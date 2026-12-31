@@ -7,8 +7,7 @@ Page {
     id: root
 
     readonly property var hw: root.services?.hardware ?? null
-    // One stands for all when they are set together
-    readonly property var shown: root.hw?.together ? root.hw.lights.filter(l => l.usable).slice(0, 1) : (root.hw?.lights ?? [])
+    readonly property var shown: root.hw?.lightsShown ?? []
 
     Component.onCompleted: root.hw?.refresh()
 
@@ -57,13 +56,6 @@ Page {
 
             function set(what: var): void {
                 root.hw.setLook(part.light.id, what);
-            }
-
-            function setLevel(value: real): void {
-                const steps = Math.min(100, part.light.steps);
-                const level = Math.round(Math.max(1, Math.round(value * steps)) * 100 / steps);
-                if (level !== part.look.level)
-                    part.set({ level, on: true });
             }
 
             function setColor(color: string): void {
@@ -135,7 +127,7 @@ Page {
                 icon: "brightness"
                 title: root.tr("Brightness")
                 level: (part.look.level ?? 0) / 100
-                onMoved: level => part.setLevel(level)
+                onMoved: level => root.hw.setLevelPart(part.light.id, level)
             }
 
             Expander {
@@ -151,48 +143,48 @@ Page {
                     page: root
                     title: root.tr("Ready looks")
                     otherText: root.tr("Choose")
-                    choices: root.hw && part.light ? root.hw.presetsFor(part.light.id).map(p => ({ text: p.name, value: p })) : []
+                    choices: part.light ? root.hw.presetChoices(part.light.id) : []
                     onPicked: v => root.hw.usePreset(part.light.id, v)
                 }
                 InnerCombo {
                     page: root
                     title: root.tr("Effect")
                     otherText: root.tr("Choose")
-                    choices: (part.light?.effects ?? []).map(e => ({ text: root.tr(e.name), value: e.id }))
+                    choices: part.light ? root.hw.effectChoices(part.light.id) : []
                     value: part.look.effect
                     onPicked: v => root.hw.chooseEffect(part.light.id, v)
                 }
                 Repeater {
-                    model: (part.effect?.settings ?? []).filter(s => s.choices.length > 0)
+                    model: root.hw?.listSettings(part.effect) ?? []
 
                     InnerCombo {
                         required property var modelData
 
                         page: root
-                        title: root.tr(modelData.name)
-                        choices: modelData.choices.map(c => ({ text: root.tr(c.name), value: c.value }))
+                        title: modelData.name
+                        choices: modelData.choices
                         value: root.hw.settingOf(part.light.id, modelData)
                         onPicked: v => root.hw.setSetting(part.light.id, modelData.id, v)
                     }
                 }
                 Repeater {
-                    model: (part.effect?.settings ?? []).filter(s => s.choices.length === 0)
+                    model: root.hw?.rangeSettings(part.effect) ?? []
 
                     InnerSlider {
                         required property var modelData
 
                         page: root
-                        title: root.tr(modelData.name)
-                        value: Math.round((root.hw.settingOf(part.light.id, modelData) - modelData.min) / (modelData.max - modelData.min) * 100)
-                        onPicked: v => root.hw.setSetting(part.light.id, modelData.id, Math.round((modelData.min + v / 100 * (modelData.max - modelData.min)) * 100) / 100)
+                        title: modelData.name
+                        value: Math.round(root.hw.settingPart(part.light.id, modelData) * 100)
+                        onPicked: v => root.hw.setSettingPart(part.light.id, modelData, v / 100)
                     }
                 }
                 InnerCombo {
                     page: root
                     visible: (part.effect?.colors ?? 0) > 0
                     title: root.tr("Colors from")
-                    choices: [{ text: root.tr("Own"), value: "own" }, { text: root.tr("Accent colour"), value: "accent" }, ...(part.light?.draws ? [{ text: root.tr("Colours of the style"), value: "palette" }] : [])]
-                    value: part.look.accent ? "accent" : part.look.palette ? "palette" : "own"
+                    choices: part.light ? root.hw.sourceChoices(part.light.id) : []
+                    value: part.light ? root.hw.sourceOf(part.light.id) : null
                     onPicked: v => root.hw.setSource(part.light.id, v)
                 }
                 InnerColor {
@@ -260,7 +252,7 @@ Page {
                     page: root
                     visible: Boolean(part.effect?.speed)
                     title: root.tr("Effect speed")
-                    choices: [{ text: root.tr("Slow"), value: "low" }, { text: root.tr("Medium"), value: "med" }, { text: root.tr("Fast"), value: "high" }]
+                    choices: root.hw?.speeds ?? []
                     value: part.look.speed
                     onPicked: v => part.set({ speed: v })
                 }
@@ -346,13 +338,7 @@ Page {
         sub: root.tr("To typed keys, heat, volume, brightness and jobs")
 
         Repeater {
-            model: [
-                { key: "keys", title: root.tr("Typed keys glow"), sub: root.hw?.keysWhy || root.tr("Only where a key was pressed, never which one; nothing is kept") },
-                { key: "heat", title: root.tr("Heat of the processor as a bar"), sub: "" },
-                { key: "volume", title: root.tr("Volume as a bar while it changes"), sub: "" },
-                { key: "brightness", title: root.tr("Screen brightness as a bar while it changes"), sub: "" },
-                { key: "jobs", title: root.tr("A colour when a job ends"), sub: root.tr("In a terminal: make; muda device job $?") }
-            ]
+            model: root.hw?.reactions ?? []
 
             InnerSwitch {
                 required property var modelData
@@ -382,7 +368,7 @@ Page {
         page: root
         visible: root.shown.length > 0
         title: root.tr("Turn off when nobody is there")
-        choices: [0, 1, 2, 5, 10, 30].map(n => ({ text: n === 0 ? root.tr("Never") : n === 1 ? root.tr("After 1 minute") : root.tr("After %1 minutes").arg(n), value: n }))
+        choices: root.hw?.darkTimes ?? []
         value: root.hw?.darkAfter ?? 0
         onPicked: v => root.hw.setOption("darkAfter", v)
     }

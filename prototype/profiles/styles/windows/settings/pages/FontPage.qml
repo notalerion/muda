@@ -51,10 +51,10 @@ Page {
     Rectangle {
         width: root.width
         height: sizes.implicitHeight
-        radius: root.kit?.cardRadius ?? 4
-        color: root.kit?.cardColor ?? "#2b2b2b"
+        radius: root.kit.cardRadius
+        color: root.kit.cardColor
         border.width: 1
-        border.color: root.kit?.cardBorderColor ?? "#353535"
+        border.color: root.kit.cardBorderColor
 
         SliderRow {
             id: sizes

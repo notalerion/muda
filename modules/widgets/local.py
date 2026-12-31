@@ -17,9 +17,9 @@ class Problem(Exception):
     pass
 
 
-def run(*command, seconds=20):
+def run(*command, seconds=20, **more):
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL)
+        done = subprocess.run(command, capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL, env={**os.environ, **more})
     except FileNotFoundError as e:
         raise Problem(f"{command[0]} is not installed") from e
     except subprocess.TimeoutExpired as e:
@@ -138,8 +138,18 @@ def show(pid, pane):
 
 # --- Repositories ---
 
+def ask_git(folder, *args):
+    quiet = ("-c", "core.fsmonitor=false", "-c", "log.showSignature=false")
+    return run("git", "--no-optional-locks", *quiet, "-C", str(folder), *args, GIT_NO_LAZY_FETCH="1")
+
+
 def git(folder, *args):
-    return run("git", "--no-optional-locks", "-C", str(folder), *args)[1]
+    return ask_git(folder, *args)[1]
+
+
+def has_own_filters(repo):
+    code, names, *_ = ask_git(repo, "config", "--show-scope", "--name-only", "--get-regexp", r"^filter\.")
+    return code not in (0, 1) or any(line.split("\t")[0] in ("local", "worktree") for line in names.splitlines())
 
 
 def repositories(folder):
@@ -160,7 +170,8 @@ def each(work, folder):
 def unsaved(folder):
     def look(repo):
         files, ahead, oldest = 0, 0, 0
-        for line in git(repo, "status", "--porcelain=v2", "--branch", "-z").split("\0"):
+        said = "" if has_own_filters(repo) else git(repo, "status", "--porcelain=v2", "--branch", "--ignore-submodules=all", "-z")
+        for line in said.split("\0"):
             if line.startswith("# branch.ab"):
                 ahead = int(line.split()[2])
             elif line[:2] in ("1 ", "2 ", "u ", "? "):

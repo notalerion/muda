@@ -4,204 +4,141 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQml
 import Quickshell
 import "../../../styles/windows"
 
 BodyRectangle {
     id: root
 
-    required property var services
-    required property var bus
-    required property string screenName
     required property string searchQuery
     required property StartPins pins
     property int currentIndex: 0
     property string activeFilter: "all"
 
-    signal clearSearch()
-
-    readonly property string trimmedQuery: root.searchQuery.trim()
-    readonly property var rawResults: root.trimmedQuery !== "" ? (root.services.apps.search(root.trimmedQuery) ?? []) : []
-    readonly property var pageResults: root.trimmedQuery !== "" ? (root.services.pages?.search(root.trimmedQuery) ?? []) : []
-    readonly property string answer: root.services.search?.answer ?? ""
-    readonly property string sumNote: {
-        const day = root.answer !== "" ? root.services.search.ratesOf(root.trimmedQuery) : "";
-        return day === "" ? "" : root.services.i18n.tr("Rates of %1").arg(day);
-    }
-    readonly property var sums: root.answer !== "" ? [{ id: "muda-sum", name: root.answer, sum: root.sumNote || root.trimmedQuery }] : []
-    readonly property var filteredResults: {
-        if (root.trimmedQuery === "")
-            return [];
-        const list = root.rawResults;
-        if (root.activeFilter === "pinned")
-            return list.filter(e => root.pins.has(String(e?.id ?? "")));
-        if (root.activeFilter === "settings")
-            return root.pageResults;
-        if (root.activeFilter === "apps")
-            return list;
-        const most = root.activeFilter === "files" ? 60 : 6;
-        const names = (root.finder?.names ?? []).slice(0, most).map(f => ({ id: f.path, file: f, group: "files" }));
-        const texts = (root.finder?.texts ?? []).slice(0, most).map(f => ({ id: f.path, file: f, group: "inside" }));
-        const files = names.concat(texts);
-        return root.activeFilter === "files" ? files : root.sums.concat(list, root.pageResults, files);
-    }
+    readonly property var services: root.pins.services
     readonly property var finder: root.services.search?.available ? root.services.search : null
-    readonly property var selectedEntry: {
-        const list = root.filteredResults;
-        if (list.length === 0)
-            return null;
-        const idx = Math.max(0, Math.min(root.currentIndex, list.length - 1));
-        return list[idx];
-    }
-    readonly property bool showPreview: root.width >= 540 && root.selectedEntry !== null
+    readonly property string query: root.searchQuery.trim()
+    readonly property bool searching: root.query !== "" && root.visible
 
-    ListModel {
-        id: resultsModel
+    readonly property var sums: {
+        const answer = root.query !== "" ? root.services.search?.answer ?? "" : "";
+        if (answer === "")
+            return [];
+        const day = root.services.search.ratesOf(root.query);
+        const about = day === "" ? root.query : root.tr("Rates of %1").arg(day);
+        return [{ group: "sum", id: "muda-sum", name: answer, about: about, note: `${about} · ${root.tr("Enter copies the answer")}`, run: () => root.services.search.copyAnswer() }];
     }
-
-    function reset(): void {
-        root.currentIndex = 0;
-        root.activeFilter = "all";
-        resultsList.contentY = 0;
+    readonly property var apps: root.query === "" ? [] : root.services.apps.search(root.query).map(e => ({
+        group: "apps", id: e.id, name: e.name, picture: root.services.apps.iconFor(e.id), about: root.tr("App"),
+        run: () => root.services.apps.launch(e.id)
+    }))
+    readonly property var pages: root.query === "" ? [] : (root.services.pages?.search(root.query) ?? []).map(p => ({
+        group: "settings", id: p.id, name: p.name, picture: root.services.apps.iconFor(p.id), about: root.tr("System settings"),
+        run: () => root.services.session.openSettings(p.page)
+    }))
+    readonly property var results: {
+        if (root.query === "")
+            return [];
+        const lists = ({
+            all: () => root.sums.concat(root.apps, root.pages, root.files(6)),
+            apps: () => root.apps,
+            files: () => root.files(60),
+            settings: () => root.pages,
+            pinned: () => root.apps.filter(e => root.pins.has(e.id))
+        });
+        const list = lists[root.activeFilter];
+        return list();
     }
+    readonly property var selected: root.results[Math.max(0, Math.min(root.currentIndex, root.results.length - 1))] ?? null
+    readonly property bool showPreview: root.width >= 540 && root.selected !== null
+    readonly property var deeds: root.showPreview ? root.deedsOf(root.selected) : []
 
-    function nameOf(entry: var): string {
-        if (!entry)
-            return "";
-        if (entry.file)
-            return String(entry.file.name);
-        if (entry.page || entry.sum)
-            return String(entry.name);
-        if (entry.displayName)
-            return String(entry.displayName);
-        return Looks.appName(String(entry.id ?? ""), String(entry.name ?? ""));
-    }
+    signal clearSearch
+    signal leave
 
-    function iconOf(entry: var): string {
-        const id = String(entry?.id ?? "");
-        if (entry?.sum)
-            return "";
-        if (entry?.file)
-            return String(root.services.apps.iconForAny(root.finder?.icons(entry.file) ?? []));
-        if (entry?.iconPath)
-            return String(entry.iconPath);
-        if (entry?.iconSource)
-            return String(entry.iconSource);
-        return String(root.services.apps.iconFor(id) || id);
-    }
-
-    function toRowObject(entry: var): var {
-        return {
-            entryId: String(entry?.id ?? ""),
-            entryName: root.nameOf(entry),
-            entryIcon: root.iconOf(entry),
-            entryPage: String(entry?.page ?? ""),
-            entryGroup: String(entry?.group ?? (entry?.sum ? "sum" : entry?.page ? "settings" : "apps")),
-            entryNote: entry?.sum ? `${entry.sum} · ${root.services.i18n.tr("Enter copies the answer")}` : entry?.file ? String(entry.file.line || root.finder?.place(entry.file) || "") : ""
-        };
+    function tr(text: string): string {
+        return root.services.i18n.tr(text);
     }
 
-    function syncResultsModel(): void {
-        const list = root.filteredResults;
-        // Rows that change their group leave shadows in the list, so those start anew
-        for (let i = 0; i < Math.min(resultsModel.count, list.length); i++) {
-            if (resultsModel.get(i).entryGroup !== root.toRowObject(list[i]).entryGroup) {
-                resultsList.model = null;
-                resultsModel.clear();
-                resultsList.model = resultsModel;
-                break;
-            }
-        }
-        const nextLen = list.length;
-        const curLen = resultsModel.count;
-        const common = Math.min(curLen, nextLen);
-        for (let i = 0; i < common; i++) {
-            const row = root.toRowObject(list[i]);
-            const prev = resultsModel.get(i);
-            if (prev.entryId !== row.entryId
-                || prev.entryPage !== row.entryPage
-                || prev.entryName !== row.entryName
-                || prev.entryIcon !== row.entryIcon
-                || prev.entryGroup !== row.entryGroup
-                || prev.entryNote !== row.entryNote) {
-                resultsModel.set(i, row);
-            }
-        }
-        if (curLen > nextLen) {
-            resultsModel.remove(nextLen, curLen - nextLen);
-        } else {
-            for (let i = curLen; i < nextLen; i++)
-                resultsModel.append(root.toRowObject(list[i]));
-        }
+    function files(most: int): var {
+        const rows = (list, group) => (list ?? []).slice(0, most).map(f => ({
+            group: group, id: f.path, file: f, name: f.name, picture: root.services.apps.iconForAny(root.finder.icons(f)),
+            note: String(f.line || root.finder.place(f) || ""), run: () => root.finder.open(f)
+        }));
+        return rows(root.finder?.names, "files").concat(rows(root.finder?.texts, "inside"));
     }
 
-    function launchByIdAndPage(id: string, page: string): void {
-        if (id === "")
-            return;
-        if (page !== "")
-            root.services.session.openSettings(page);
-        else
-            root.services.apps.launch(id);
-        root.bus.close("launcher", root.screenName);
+    function whenOf(file: var): string {
+        const size = file.dir ? "" : ` · ${Qt.locale().formattedDataSize(file.size, 1)}`;
+        return new Date(file.time).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + size;
     }
 
-    function launchEntry(entry: var): void {
-        if (!entry || !entry.id)
-            return;
-        if (entry.sum) {
-            root.services.search.copyAnswer();
-            root.bus.close("launcher", root.screenName);
-            return;
-        }
-        if (entry.file) {
-            root.finder?.open(entry.file);
-            root.bus.close("launcher", root.screenName);
-            return;
-        }
-        root.launchByIdAndPage(String(entry.id), String(entry.page ?? ""));
+    function deedsOf(result: var): var {
+        if (!result)
+            return [];
+        const open = { text: root.tr("Open"), sign: "open", leaves: true, run: result.run };
+        const more = ({
+            sum: () => [{ text: root.tr("Copy"), sign: "clipboard", leaves: true, run: result.run }],
+            settings: () => [open],
+            apps: () => [open, ...root.pins.menu(result.id).filter(e => ["favourite", "bar"].includes(e.id))]
+        })[result.group];
+        return more ? more() : [
+            open,
+            { text: root.tr("Open file location"), sign: "folder", leaves: true, run: () => root.finder.show(result.file) },
+            { text: root.tr("Copy as path"), sign: "clipboard", run: () => Quickshell.clipboardText = result.file.path }
+        ];
+    }
+
+    function press(deed: var): void {
+        deed.run();
+        if (deed.leaves)
+            root.leave();
     }
 
     function launchCurrent(): void {
-        root.launchEntry(root.selectedEntry);
+        if (root.selected)
+            root.press({ run: root.selected.run, leaves: true });
     }
 
-    function moveSelection(delta: int): void {
-        const count = root.filteredResults.length;
-        if (count === 0) {
-            root.currentIndex = 0;
-            return;
-        }
-        root.currentIndex = Math.max(0, Math.min(count - 1, root.currentIndex + delta));
+    function moveSelection(by: int): void {
+        root.currentIndex = Math.max(0, Math.min(root.results.length - 1, root.currentIndex + by));
         resultsList.positionViewAtIndex(root.currentIndex, ListView.Contain);
     }
 
-    // The names of the files are read when typing starts and forgotten when it ends
-    readonly property bool searching: root.trimmedQuery !== "" && root.visible
-    onSearchingChanged: {
-        if (root.searching)
-            root.services.search?.begin();
-        else
-            root.services.search?.end();
+    function toTop(): void {
+        root.currentIndex = 0;
+        resultsList.contentY = 0;
     }
-    Component.onDestruction: if (root.searching) root.services.search?.end()
 
     function find(): void {
-        root.services.search?.ask(root.trimmedQuery);
-        root.services.search?.wonder(root.trimmedQuery);
+        root.services.search?.ask(root.query);
+        root.services.search?.wonder(root.query);
     }
 
-    // What was typed before this page was there
-    Component.onCompleted: root.find()
-    onFilteredResultsChanged: root.syncResultsModel()
-    onTrimmedQueryChanged: {
-        root.find();
-        root.currentIndex = 0;
-        resultsList.contentY = 0;
+    function sync(): void {
+        const rows = root.results.map(e => ({ group: e.group, name: e.name, picture: e.picture ?? "", note: e.note ?? "", appId: e.id }));
+        if (rows.some((row, i) => i < shown.count && shown.get(i).group !== row.group)) {
+            resultsList.model = null;
+            shown.clear();
+            resultsList.model = shown;
+        }
+        if (shown.count > rows.length)
+            shown.remove(rows.length, shown.count - rows.length);
+        rows.forEach((row, i) => i < shown.count ? shown.set(i, row) : shown.append(row));
     }
-    onActiveFilterChanged: {
-        root.currentIndex = 0;
-        resultsList.contentY = 0;
+
+    onSearchingChanged: root.searching ? root.services.search?.begin() : root.services.search?.end()
+    Component.onCompleted: root.find()
+    Component.onDestruction: if (root.searching) root.services.search?.end()
+    onResultsChanged: root.sync()
+    onQueryChanged: {
+        root.find();
+        root.toTop();
+    }
+    onActiveFilterChanged: root.toTop()
+
+    ListModel {
+        id: shown
     }
 
     ColumnLayout {
@@ -214,7 +151,6 @@ BodyRectangle {
         }
         spacing: 12
 
-        // Filter strip
         RowLayout {
             Layout.fillWidth: true
             spacing: 6
@@ -229,11 +165,11 @@ BodyRectangle {
 
             Repeater {
                 model: [
-                    { id: "all", label: root.services.i18n.tr("All") },
-                    { id: "apps", label: root.services.i18n.tr("Apps") },
-                    ...(root.finder ? [{ id: "files", label: root.services.i18n.tr("Files") }] : []),
-                    { id: "settings", label: root.services.i18n.tr("Settings") },
-                    { id: "pinned", label: root.services.i18n.tr("Pinned") }
+                    { id: "all", label: root.tr("All") },
+                    { id: "apps", label: root.tr("Apps") },
+                    ...(root.finder ? [{ id: "files", label: root.tr("Files") }] : []),
+                    { id: "settings", label: root.tr("Settings") },
+                    { id: "pinned", label: root.tr("Pinned") }
                 ]
 
                 WBorderedButton {
@@ -265,7 +201,6 @@ BodyRectangle {
             }
         }
 
-        // Kind and age, for files only
         RowLayout {
             visible: root.activeFilter === "files" && root.finder !== null
             Layout.fillWidth: true
@@ -287,13 +222,12 @@ BodyRectangle {
             WText {
                 Layout.fillWidth: true
                 visible: root.finder?.busy ?? false
-                text: root.services.i18n.tr("Looking inside files…")
+                text: root.tr("Looking inside files…")
                 color: Looks.colors.subfg
                 elide: Text.ElideRight
             }
         }
 
-        // Results + preview split
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -308,26 +242,26 @@ BodyRectangle {
                 spacing: 4
                 reuseItems: false // with sections, reused rows stay visible below new ones
                 displaced: null
-                model: resultsModel
-                section.property: "entryGroup"
+                model: shown
+                section.property: "group"
                 section.delegate: Item {
                     id: groupHead
 
                     required property string section
-                    readonly property bool shown: groupHead.section === "files" || groupHead.section === "inside"
+                    readonly property bool written: groupHead.section === "files" || groupHead.section === "inside"
 
                     width: resultsList.width
-                    height: groupHead.shown ? 32 : 0
+                    height: groupHead.written ? 32 : 0
 
                     WText {
-                        visible: groupHead.shown
+                        visible: groupHead.written
                         anchors {
                             left: parent.left
                             leftMargin: 10
                             bottom: parent.bottom
                             bottomMargin: 6
                         }
-                        text: groupHead.section === "inside" ? root.services.i18n.tr("Found inside files") : root.services.i18n.tr("Files and folders")
+                        text: groupHead.section === "inside" ? root.tr("Found inside files") : root.tr("Files and folders")
                         font.weight: Looks.font.weight.strong
                     }
                 }
@@ -335,71 +269,43 @@ BodyRectangle {
                 delegate: WChoiceButton {
                     id: resultRow
 
-                    required property string entryId
-                    required property string entryName
-                    required property string entryIcon
-                    required property string entryPage
-                    required property string entryGroup
-                    required property string entryNote
+                    required property string appId
+                    required property string group
+                    required property string name
+                    required property string picture
+                    required property string note
                     required property int index
-                    readonly property bool best: resultRow.index === 0 && resultRow.entryNote === ""
+                    readonly property bool first: resultRow.index === 0
 
                     width: resultsList.width
                     checked: root.currentIndex === resultRow.index
                     animateChoiceHighlight: false
-                    implicitHeight: resultRow.index === 0 || resultRow.entryNote !== "" ? 54 : 40
+                    implicitHeight: resultRow.first || resultRow.note !== "" ? 54 : 40
                     horizontalPadding: 10
                     verticalPadding: 6
 
-                    onClicked: root.launchEntry(root.filteredResults[resultRow.index])
+                    onClicked: root.press({ run: root.results[resultRow.index].run, leaves: true })
                     altAction: () => {
-                        if (resultRow.entryGroup !== "apps")
+                        if (resultRow.group !== "apps")
                             return;
                         root.currentIndex = resultRow.index;
-                        rowMenu.active = true;
-                        (rowMenu.item as AppMenu)?.popup();
+                        rowMenu.popup();
                     }
 
-                    Loader {
+                    WMenuLoader {
                         id: rowMenu
 
-                        active: false
-                        sourceComponent: AppMenu {
-                            appId: resultRow.entryId
-                            services: root.services
-                            pins: root.pins
-                            onClosed: Qt.callLater(() => rowMenu.active = false)
-                            onLeft: root.bus.close("launcher", root.screenName)
-                        }
+                        rows: () => root.pins.menu(resultRow.appId)
+                        onLeave: root.leave()
                     }
 
                     contentItem: RowLayout {
                         spacing: 10
 
-                        Item {
-                            implicitWidth: resultRow.index === 0 ? 28 : 22
-                            implicitHeight: resultRow.index === 0 ? 28 : 22
-
-                            WAppIcon {
-                                id: resultIcon
-
-                                anchors.centerIn: parent
-                                iconName: resultRow.entryIcon
-                                implicitSize: resultRow.index === 0 ? 28 : 22
-                                tryCustomIcon: false
-                            }
-
-                            Loader {
-                                anchors.fill: parent
-                                active: resultIcon.source.toString() === ""
-
-                                sourceComponent: FluentIcon {
-                                    anchors.centerIn: parent
-                                    icon: resultRow.entryGroup === "sum" ? "calculator" : WIcons.guessIconForName(resultRow.entryName)
-                                    implicitSize: resultRow.index === 0 ? 22 : 18
-                                    color: Looks.colors.accent
-                                }
-                            }
+                        Picture {
+                            picture: resultRow.picture
+                            size: resultRow.first ? 28 : 22
+                            signSize: resultRow.first ? 22 : 18
                         }
 
                         ColumnLayout {
@@ -408,16 +314,16 @@ BodyRectangle {
 
                             WText {
                                 Layout.fillWidth: true
-                                text: resultRow.entryName
+                                text: resultRow.name
                                 elide: Text.ElideRight
                                 font.pixelSize: Looks.font.pixelSize.large
-                                font.weight: resultRow.index === 0 ? Looks.font.weight.strong : Looks.font.weight.regular
+                                font.weight: resultRow.first ? Looks.font.weight.strong : Looks.font.weight.regular
                             }
 
                             WText {
-                                visible: resultRow.best || resultRow.entryNote !== ""
+                                visible: resultRow.first || resultRow.note !== ""
                                 Layout.fillWidth: true
-                                text: resultRow.entryNote !== "" ? resultRow.entryNote : resultRow.entryPage !== "" ? root.services.i18n.tr("Best match · Settings") : root.services.i18n.tr("Best match · App")
+                                text: resultRow.note !== "" ? resultRow.note : resultRow.group === "settings" ? root.tr("Best match · Settings") : root.tr("Best match · App")
                                 color: Looks.colors.subfg
                                 elide: Text.ElideRight
                             }
@@ -441,15 +347,14 @@ BodyRectangle {
                 }
 
                 WText {
-                    visible: root.filteredResults.length === 0
+                    visible: root.results.length === 0
                     anchors.centerIn: parent
-                    text: root.services.i18n.tr("No results found")
+                    text: root.tr("No results found")
                     color: Looks.colors.subfg
                     font.pixelSize: Looks.font.pixelSize.large
                 }
             }
 
-            // Right preview pane
             Rectangle {
                 id: previewPane
 
@@ -463,49 +368,20 @@ BodyRectangle {
                     color: Looks.colors.bg1Border
                 }
 
-                readonly property string selId: String(root.selectedEntry?.id ?? "")
-                readonly property string selName: root.nameOf(root.selectedEntry)
-                readonly property string selIcon: root.selectedEntry ? root.iconOf(root.selectedEntry) : ""
-                readonly property var file: root.selectedEntry?.file ?? null
-                readonly property bool isStartPinned: root.pins.has(previewPane.selId)
-                readonly property bool isBarPinned: root.pins.isBarPinned(previewPane.selId)
+                readonly property var file: root.selected?.file ?? null
 
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 18
                     spacing: 12
 
-                    Item {
+                    Picture {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.topMargin: 8
-                        implicitWidth: 56
-                        implicitHeight: 56
-
-                        WAppIcon {
-                            id: previewIcon
-
-                            anchors.centerIn: parent
-                            iconName: previewPane.selIcon
-                            implicitSize: 56
-                            tryCustomIcon: false
-                        }
-
-                        Loader {
-                            anchors.fill: parent
-                            active: previewIcon.source.toString() === ""
-
-                            sourceComponent: Rectangle {
-                                radius: Looks.radius.large
-                                color: Looks.colors.bg2
-
-                                FluentIcon {
-                                    anchors.centerIn: parent
-                                    icon: root.selectedEntry?.sum ? "calculator" : WIcons.guessIconForName(previewPane.selName)
-                                    implicitSize: 32
-                                    color: Looks.colors.accent
-                                }
-                            }
-                        }
+                        picture: root.selected?.picture ?? ""
+                        size: 56
+                        signSize: 32
+                        plate: true
                     }
 
                     WText {
@@ -514,14 +390,14 @@ BodyRectangle {
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        text: previewPane.selName
+                        text: root.selected?.name ?? ""
                         font.pixelSize: Looks.font.pixelSize.xlarger
                         font.weight: Looks.font.weight.strong
                     }
 
                     WText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: previewPane.file ? root.whenOf(previewPane.file) : root.selectedEntry?.sum ? root.selectedEntry.sum : root.selectedEntry?.page ? root.services.i18n.tr("System settings") : root.services.i18n.tr("App")
+                        text: previewPane.file ? root.whenOf(previewPane.file) : root.selected?.about ?? ""
                         color: Looks.colors.subfg
                     }
 
@@ -529,60 +405,22 @@ BodyRectangle {
                         Layout.fillWidth: true
                     }
 
-                    WButton {
-                        Layout.fillWidth: true
-                        implicitHeight: 34
-                        horizontalAlignment: Text.AlignLeft
-                        icon.name: root.selectedEntry?.sum ? "clipboard" : "open"
-                        text: root.selectedEntry?.sum ? root.services.i18n.tr("Copy") : root.services.i18n.tr("Open")
-                        onClicked: root.launchCurrent()
-                    }
+                    Repeater {
+                        model: root.deeds.length
 
-                    WButton {
-                        visible: !root.selectedEntry?.page && !root.selectedEntry?.sum && !previewPane.file
-                        Layout.fillWidth: true
-                        implicitHeight: 34
-                        horizontalAlignment: Text.AlignLeft
-                        icon.name: previewPane.isStartPinned ? "pin-off" : "pin"
-                        text: previewPane.isStartPinned
-                            ? root.services.i18n.tr("Unpin from Start")
-                            : root.services.i18n.tr("Pin to Start")
-                        onClicked: root.pins.toggle(previewPane.selId)
-                    }
+                        WButton {
+                            id: deed
 
-                    WButton {
-                        visible: !root.selectedEntry?.page && !root.selectedEntry?.sum && !previewPane.file
-                        Layout.fillWidth: true
-                        implicitHeight: 34
-                        horizontalAlignment: Text.AlignLeft
-                        icon.name: previewPane.isBarPinned ? "pin-off" : "pin"
-                        text: previewPane.isBarPinned
-                            ? root.services.i18n.tr("Unpin from taskbar")
-                            : root.services.i18n.tr("Pin to taskbar")
-                        onClicked: root.services.apps.toggleBarPin(previewPane.selId)
-                    }
+                            required property int index
+                            readonly property var entry: root.deeds[deed.index] ?? null
 
-                    WButton {
-                        visible: previewPane.file !== null
-                        Layout.fillWidth: true
-                        implicitHeight: 34
-                        horizontalAlignment: Text.AlignLeft
-                        icon.name: "folder"
-                        text: root.services.i18n.tr("Open file location")
-                        onClicked: {
-                            root.finder?.show(previewPane.file);
-                            root.bus.close("launcher", root.screenName);
+                            Layout.fillWidth: true
+                            implicitHeight: 34
+                            horizontalAlignment: Text.AlignLeft
+                            icon.name: deed.entry?.sign ?? ""
+                            text: deed.entry?.text ?? ""
+                            onClicked: root.press(deed.entry)
                         }
-                    }
-
-                    WButton {
-                        visible: previewPane.file !== null
-                        Layout.fillWidth: true
-                        implicitHeight: 34
-                        horizontalAlignment: Text.AlignLeft
-                        icon.name: "clipboard"
-                        text: root.services.i18n.tr("Copy as path")
-                        onClicked: Quickshell.clipboardText = previewPane.file.path
                     }
 
                     WText {
@@ -603,12 +441,6 @@ BodyRectangle {
         }
     }
 
-    function whenOf(file: var): string {
-        const size = file.dir ? "" : ` · ${Qt.locale().formattedDataSize(file.size, 1)}`;
-        return new Date(file.time).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + size;
-    }
-
-    // A pill that opens a list
     component FilePick: WBorderedButton {
         id: pick
 
@@ -621,7 +453,7 @@ BodyRectangle {
         implicitHeight: 28
         implicitWidth: pickRow.implicitWidth + 24
         checked: pick.chosen > 0
-        onClicked: pickMenu.active = true
+        onClicked: pickMenu.open()
 
         contentItem: Item {
             Row {
@@ -632,7 +464,7 @@ BodyRectangle {
 
                 WText {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.services.i18n.tr(pick.names[pick.chosen] ?? "")
+                    text: root.tr(pick.names[pick.chosen] ?? "")
                     color: pick.fgColor
                 }
 
@@ -645,30 +477,41 @@ BodyRectangle {
             }
         }
 
-        Loader {
+        WMenuLoader {
             id: pickMenu
 
-            active: false
-            sourceComponent: WMenu {
-                id: list
+            rows: () => pick.names.map((name, i) => ({ text: root.tr(name), run: () => pick.picked(i) }))
+        }
+    }
 
-                y: pick.height
-                downDirection: true
-                Component.onCompleted: open()
-                onClosed: pickMenu.active = false
+    component Picture: Item {
+        id: sign
 
-                Instantiator {
-                    model: pick.names
-                    onObjectAdded: (index, item) => list.insertItem(index, item)
-                    onObjectRemoved: (index, item) => list.removeItem(item)
-                    delegate: WMenuItem {
-                        required property string modelData
-                        required property int index
+        property string picture: ""
+        property int size: 22
+        property int signSize: 18
+        property bool plate: false
 
-                        text: root.services.i18n.tr(modelData)
-                        onTriggered: pick.picked(index)
-                    }
-                }
+        implicitWidth: sign.size
+        implicitHeight: sign.size
+
+        WAppIcon {
+            iconName: sign.picture
+            implicitSize: sign.size
+            tryCustomIcon: false
+        }
+
+        Rectangle {
+            visible: sign.picture === ""
+            anchors.fill: parent
+            radius: Looks.radius.large
+            color: sign.plate ? Looks.colors.bg2 : "transparent"
+
+            FluentIcon {
+                anchors.centerIn: parent
+                icon: "calculator"
+                implicitSize: sign.signSize
+                color: Looks.colors.accent
             }
         }
     }

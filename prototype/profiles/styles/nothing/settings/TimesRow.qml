@@ -18,10 +18,10 @@ Item {
     readonly property real pitch: Math.min(15, (width - 60) / root.neverAt)
     readonly property real rowHeight: 76
     readonly property real lineY: root.events.length * root.rowHeight + 18
-    readonly property color fg: root.kit?.fg ?? "#f2f2f2"
-    readonly property color grey: root.kit?.subfg ?? "#8c8c8c"
-    readonly property color mute: root.kit?.quiet ?? "#4a4a4a"
-    readonly property color off: root.kit?.trackBg ?? "#262626"
+    readonly property color fg: root.kit.fg
+    readonly property color grey: root.kit.subfg
+    readonly property color mute: root.kit.quiet
+    readonly property color off: root.kit.trackBg
     readonly property var shades: [root.fg, root.grey, root.mute, root.off]
 
     implicitHeight: root.lineY + 60
@@ -68,7 +68,7 @@ Item {
         x: root.neverAt * root.pitch + 14
         y: root.lineY - height / 2
         px: 10
-        text: root.kit?.tr("Never") ?? "Never"
+        text: root.kit.tr("Never") ?? "Never"
         color: root.grey
     }
 
@@ -136,12 +136,12 @@ Item {
                 x: turned ? -width - 12 : 12
 
                 GlyphNum {
-                    anchors.right: parent.turned ? parent.right : undefined
+                    x: parent.turned ? parent.width - width : 0
                     text: mark.minutes === 0 ? "—" : String(mark.minutes)
                     color: root.fg
                 }
                 GlyphLabel {
-                    anchors.right: parent.turned ? parent.right : undefined
+                    x: parent.turned ? parent.width - width : 0
                     topPadding: 6
                     px: 10
                     text: mark.event.title

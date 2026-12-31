@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The eye: one Muda in a sandbox that stays open. When files are saved, in the main tree or in the copy of an agent
-(tools/tree), it loads that tree, goes through the styles and panels that these files can reach, and writes what is wrong
+"""The eye: one Muda in a sandbox that stays open. When commits come into the main branch or files are saved in the copy of an agent
+(tools/tree), it loads that tree as it was when the round began (build/eye/main, build/eye/copy), so that others give and save meanwhile, goes through the styles and panels that these files can reach, and writes what is wrong
 to build/eye/faults.json: what the shell complains about, and what one would see (tools/eye/see): text that is cut or lies
 over other text, a panel that is empty or reaches outside the screen. Nobody asks and nobody waits: tools/eye/hook.py hands each fault to the agent that changed the
 file. With nothing else to do it goes through everything. Pictures: build/eye/{windows,nothing,default}[-PANEL].png
@@ -9,7 +9,7 @@ file. With nothing else to do it goes through everything. Pictures: build/eye/{w
     tools/eye/eye --once   one round through everything
     tools/eye/eye --reach FILE...   what it would look at for these files
 """
-import fcntl, filecmp, glob, hashlib, json, os, re, subprocess, sys, time
+import collections, fcntl, filecmp, glob, hashlib, json, os, re, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 DIR, LAB = f"{ROOT}/build/eye", f"{ROOT}/tools/nested/lab"
@@ -19,7 +19,10 @@ STRANGERS = True  # False: like TRIAL, for what belongs to another style
 STYLES = ("windows", "nothing", "default")
 PANELS = ("launcher", "sidebar", "utilities", "session", "dashboard")
 SLOTS = {"launcher": "launcher", "notifications": "sidebar", "quickSettings": "utilities", "power": "session", "widgets": "dashboard"}
+NEEDS_A_FILE = {"modules/files/preview.qml"}  # opens only through modules/files/preview, else a black window
 NAME = "eye"  # of its sandbox
+FIXED = f"{DIR}/main"  # the main branch as it was when the round began
+STILL = f"{DIR}/copy"  # the copy of an agent as it was when the round began
 CALL = 'export DRAWN_ON=WAYLAND-1; q() { qs ipc --pid "$(pgrep -xo qs)" call "$@"; }; '
 
 
@@ -116,7 +119,7 @@ def reach(tree, changed, every):
             add("default", *[panel[1]] if panel[1] in PANELS else [])
             continue
         if kind == "module" and p.count("/") == 2 and "ShellRoot" in words.get(p, ()):
-            windows.add(p)
+            windows.update({p} - NEEDS_A_FILE)
             continue
         if kind == "style":
             add(of)
@@ -231,22 +234,129 @@ def own(tree):
 
 
 def name(tree):
-    return "" if tree == ROOT else os.path.basename(tree)
+    return "" if tree in (ROOT, FIXED) else os.path.basename(tree)
 
 
-def tell(tree, found, style, panels, changed):
-    """what was seen now takes the place of what was known about the same"""
+def git(*args, at=ROOT):
+    return subprocess.run(["git", "-C", at, *args], capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+
+
+def fix(commit):
+    """puts the tree of the main branch at this commit"""
+    if not os.path.exists(f"{FIXED}/.git"):
+        git("worktree", "add", "-q", "--force", "--detach", FIXED, commit)
+    git("checkout", "-q", "--force", "--detach", commit, at=FIXED)
+    share(FIXED)
+
+
+def share(folder):
+    for link in ("build", "upstream"):
+        if os.path.exists(f"{ROOT}/{link}") and not os.path.lexists(f"{folder}/{link}"):
+            os.symlink(f"{ROOT}/{link}", f"{folder}/{link}")
+
+
+def still(tree):
+    """the folder that the shell loads this tree from; nothing changes in it while one looks"""
+    if tree == FIXED:
+        return FIXED
+    subprocess.run(["rsync", "-a", "--delete", "--modify-window=-1", "--exclude=/.git", "--exclude=/build", "--exclude=/upstream", f"{tree}/", f"{STILL}/"],
+                   capture_output=True, timeout=120)
+    share(STILL)
+    return STILL
+
+
+def givers():
+    """{commit: the copy it was made in}"""
+    out = {}
+    for path in glob.glob(f"{git('rev-parse', '--path-format=absolute', '--git-common-dir')}/worktrees/*/logs/HEAD"):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for l in f:
+                if re.search(r"\t(commit|rebase \((pick|continue|reword)\))", l):
+                    out[l.split()[1]] = path.split("/")[-3]
+    return out
+
+
+def signed(found, since, commit):
+    """the faults of the main branch with the commit that was looked at and the copies whose commits since then can have made them;
+    what was known before keeps its own"""
+    if not found:
+        return found
+    known, gave = {(f["id"], f["style"]): f for f in known_faults() if not f.get("tree")}, givers()
+    news = {c: git("show", "--name-only", "--format=", "--no-renames", c).split("\n") for c in git("rev-list", "--no-merges", f"{since}..{commit}").split()}
+
+    def words(path):
+        try:
+            with open(f"{FIXED}/{path}", encoding="utf-8", errors="replace") as f:
+                return set(re.findall(r"\w+", f.read()))
+        except OSError:
+            return set()
+
+    def stem(path):
+        return os.path.basename(path).rsplit(".", 1)[0]
+
+    def makers(file):
+        its = words(file)
+        for near in (lambda p: p == file, lambda p: stem(p) in its or stem(file) in words(p), lambda p: True):
+            if commits := [c for c, paths in news.items() if any(near(p) for p in paths if p.endswith((".qml", ".js")))]:
+                return sorted({gave.get(c, "") for c in commits} - {""})
+        return []
+
+    for f in found:
+        old = known.get((f["id"], f["style"]))
+        f.update({k: old[k] for k in ("commit", "makers") if k in old} if old else {"commit": commit[:8], "makers": makers(f["file"])})
+    return found
+
+
+def known_faults():
     try:
         with open(f"{DIR}/faults.json", encoding="utf-8") as f:
-            old = json.load(f)
+            return json.load(f)
     except (OSError, ValueError):
-        old = []
-    keep = [f for f in old if os.path.exists(f"{ROOT}/build/trees/{f['tree']}" if f.get("tree") else ROOT) and
+        return []
+
+
+def write_faults(faults):
+    with open(f"{DIR}/faults.json.new", "w", encoding="utf-8") as f:
+        json.dump(faults, f, indent=1)
+    os.replace(f"{DIR}/faults.json.new", f"{DIR}/faults.json")
+
+
+def forget(tree, given):
+    """a file of a copy that is as the main tree has it is looked at there"""
+    old = known_faults()
+    keep = [f for f in old if f.get("tree", "") != name(tree) or f["file"] not in given]
+    if len(keep) < len(old):
+        write_faults(keep)
+
+
+def worked_in():
+    """the copies in which a process has its folder: an agent lives there"""
+    out = set()
+    for link in glob.glob("/proc/[0-9]*/cwd"):
+        try:
+            m = re.match(re.escape(ROOT) + r"/build/trees/[^/]+", os.readlink(link))
+        except OSError:
+            continue
+        if m:
+            out.add(m[0])
+    return out
+
+
+def leave(trees):
+    """nobody works there: what was seen in it is told to nobody"""
+    old = known_faults()
+    keep = [f for f in old if not f.get("tree") or f"{ROOT}/build/trees/{f['tree']}" not in trees]
+    if len(keep) < len(old):
+        write_faults(keep)
+
+
+def tell(tree, found, style, panels, changed, sign=lambda found: found):
+    """what was seen now takes the place of what was known about the same"""
+    found = sign(found)
+    keep = [f for f in known_faults() if os.path.exists(f"{ROOT}/build/trees/{f['tree']}" if f.get("tree") else ROOT) and
             (f.get("tree", "") != name(tree) or f["style"] != style or f.get("panel", "") not in panels and f["file"] not in changed)]
     new = {(f["id"], f["tree"]): f for f in keep + found}
-    with open(f"{DIR}/faults.json.new", "w", encoding="utf-8") as f:
-        json.dump(list(new.values()), f, indent=1)
-    os.replace(f"{DIR}/faults.json.new", f"{DIR}/faults.json")
+    write_faults(list(new.values()))
 
 
 def wear(style, ask):
@@ -255,9 +365,24 @@ def wear(style, ask):
                   f"drawn 4; {ask}")[1]
 
 
-def look(tree, looks, windows, changed, stop=lambda: False):
+def again(tree, looks):
+    """these panels and those with a fault that is still open, so that it is seen once more or goes"""
+    out = {s: set(panels) for s, panels in looks.items()}
+    for f in known_faults():
+        if f.get("tree", "") == name(tree) and f["style"] in STYLES and (f["panel"] in PANELS or f["panel"].startswith("settings:")):
+            out.setdefault(f["style"], set()).add(f["panel"])
+    return out
+
+
+def look(tree, looks, windows, changed, stop=lambda: False, sign=lambda found: found):
     """goes through it, tells after each style; False when `stop` said that something else comes first"""
-    every = files(tree)
+    whole, looks = set(looks) == set(STYLES), again(tree, looks)
+    at = still(tree)
+    every = files(at)
+
+    def named(text):
+        return text.replace(f"{at}/", f"{tree}/")
+
     if NAME not in lab("list")[1].split():
         while free() < 6:
             time.sleep(10)
@@ -271,29 +396,41 @@ def look(tree, looks, windows, changed, stop=lambda: False):
         print("see:", getattr(e, "stderr", "") or e, flush=True)
         eyes = ""
     ask = f'echo "@@$({SEE} --json)"; ' if eyes else ""
-    inside(f"{eyes}{tree}/tools/nested/lab fresh")
+    inside(f"{eyes}{at}/tools/nested/lab fresh")
     up, seen, total = inside("""hyprctl eval "hl.dispatch(hl.dsp.dpms({ action = 'enable' }))"; q lock unlock; q idleInhibitor enable; q profile status""")[0] == 0, 0, 0  # after idling the screen is off, locked and refuses every style
     pic = f"{DIR}/{name(tree) + '-' if name(tree) else ''}"
 
     def gather(style, panel):
         nonlocal seen
-        lines = log()
+        lines = [named(l) for l in log()]
         new = list(faults(lines[seen:], tree, every, style=style, panel=panel))
         seen = len(lines)
         return new
+
+    def empty_again(style, panel, closed, open_):
+        """a panel that is empty is so twice: the closed screen read anew, then the panel; seen.log says what the first look had counted"""
+        before = seen_in(inside(f"drawn 3; {ask}")[1])[1]
+        after = seen_in(inside(f"q drawers toggle {panel}; drawn 3; {ask}q drawers toggle {panel}", limit=20)[1])[1]
+        if not before or not after - before:
+            return True
+        count = lambda texts: dict(collections.Counter(window for window, *_ in texts))
+        with open(f"{DIR}/seen.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {name(tree) or 'main'} {style} {panel} | not empty at the second look | closed {count(closed)}, "
+                    f"open {count(open_)}; then closed {count(before)}, open {count(after)}\n")
+        return False
 
     first = gather("start", "")
     if not up:
         last = " / ".join(l[:160] for l in log()[-3:])
         first += [{"id": hashlib.sha1(f"{p}{last}".encode()).hexdigest()[:10], "tree": name(tree), "file": p, "line": 0, "style": "start",
                    "panel": "", "text": f"the shell does not start with this: {last}"} for p in changed or ["shell/shell.qml"]]
-    tell(tree, first, "start", [""], changed)
+    tell(tree, first, "start", [""], changed, sign)
     if not up:  # nothing loads: that is the fault of all styles
         return True
     for style in sorted(looks, key=STYLES.index):
         if stop():
             return False
-        saw, closed = seen_in(wear(style, ask))
+        saw, closed = seen_in(named(wear(style, ask)))
         found = gather(style, "") + trial(list(look_faults(saw, tree, every, changed, style=style, panel="")))
         found += trial(list(strangers(saw, tree, style=style, panel="")), not STRANGERS)
         for p in sorted(looks[style], key=lambda p: (p.startswith("settings:"), p)):
@@ -304,12 +441,12 @@ def look(tree, looks, windows, changed, stop=lambda: False):
                 _, text = inside(f"hyprctl eval \"hl.dispatch(hl.dsp.event('muda-shell>>settings>>{page}'))\"; "
                        "until-ok 5 sh -c 'hyprctl -j activewindow | grep -q quickshell'; drawn 4; "
                        f"grim -s 0.5 -l 1 -o WAYLAND-1 {pic}{style}-settings-{page}.png; {ask}hyprctl eval 'hl.dispatch(hl.dsp.window.close())'", limit=30)
-                found += gather(style, p) + trial(list(look_faults(seen_in(text)[0], tree, every, changed, style=style, panel=p)))
+                found += gather(style, p) + trial(list(look_faults(seen_in(named(text))[0], tree, every, changed, style=style, panel=p)))
                 continue
             _, text = inside(f"q drawers toggle {p}; drawn 3; grim -s 0.5 -l 1 -o WAYLAND-1 {pic}{style}-{p}.png; {ask}q drawers toggle {p}", limit=20)
-            saw, open_ = seen_in(text)
+            saw, open_ = seen_in(named(text))
             found += gather(style, p) + trial(list(look_faults(saw, tree, every, changed, style=style, panel=p)))
-            if saw and closed and not open_ - closed:
+            if saw and closed and not open_ - closed and empty_again(style, p, closed, open_):
                 path = panel_file(style, p, every)
                 found += trial([{"id": hashlib.sha1(f"{path}empty".encode()).hexdigest()[:10], "tree": name(tree), "file": path, "line": 0,
                               "text": f"{p} opens empty, or not at all: not one new word on the screen", "style": style, "panel": p}])
@@ -318,19 +455,19 @@ def look(tree, looks, windows, changed, stop=lambda: False):
             if stop():
                 return False
             shot = f"{pic}{style}-{w.split('/')[1]}.png"
-            _, text = inside(f"{eyes}QML_IMPORT_PATH={tree}/build/prefix/lib/qt6/qml qs -p {tree}/{w} & w=$!; until-ok 8 sh -c \"hyprctl -j clients | grep -q '\\\"pid\\\": $w,'\"; drawn 3; "
+            _, text = inside(f"{eyes}eval \"$({at}/tools/build/env.sh)\"; qs -p {at}/{w} & w=$!; until-ok 8 sh -c \"hyprctl -j clients | grep -q '\\\"pid\\\": $w,'\"; drawn 3; "
                              f"grim -s 0.5 -l 1 -o WAYLAND-1 {shot}; {ask.replace('--json', '--json $w')}kill $w", limit=30)
-            found += trial(list(look_faults(seen_in(text)[0], tree, every, changed, style=style, panel=w)))
-            found += faults(re.sub(r"\x1b\[[0-9;]*m", "", text).splitlines(), tree, every, style=style, panel=w)
-        tell(tree, found, style, ["", *looks[style], *windows], changed)
+            found += trial(list(look_faults(seen_in(named(text))[0], tree, every, changed, style=style, panel=w)))
+            found += faults(re.sub(r"\x1b\[[0-9;]*m", "", named(text)).splitlines(), tree, every, style=style, panel=w)
+        tell(tree, found, style, ["", *looks[style], *windows], changed, sign)
         total += len(found)
     left = {}
-    for style in ("windows", "default", "nothing", "windows") if set(looks) == set(STYLES) and ask else ():  # with those above: each to each
+    for style in ("windows", "default", "nothing", "windows") if whole and ask else ():  # with those above: each to each
         if stop():
             return False
-        left.setdefault(style, []).extend(trial(list(strangers(seen_in(wear(style, ask))[0], tree, style=style, panel="change")), not STRANGERS))
+        left.setdefault(style, []).extend(trial(list(strangers(seen_in(named(wear(style, ask)))[0], tree, style=style, panel="change")), not STRANGERS))
     for style, found in left.items():
-        tell(tree, found, style, ["change"], ())
+        tell(tree, found, style, ["change"], (), sign)
         total += len(found)
     print(time.strftime("%H:%M:%S"), name(tree) or "main", " ".join(f"{s}:{len(p)}" for s, p in looks.items()), *windows,
           f"| {total + len(first)} faults", end=" ", flush=True)
@@ -348,40 +485,61 @@ def main():
         fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         sys.exit("the eye is open already")
-    known, whole, asked, me = {ROOT: files(ROOT)}, True, 0, os.stat(__file__).st_mtime_ns
+    known, whole, asked, me = {}, True, 0, os.stat(__file__).st_mtime_ns
+    seen, noticed = git("rev-parse", "HEAD"), {}
+    good = seen
+    fix(seen)
 
     def waiting():
-        """[(when, tree, what is new in it, its files)], the longest waiting first; not yet what is being saved right now"""
-        out = []
-        for tree in [ROOT, *(os.path.dirname(g) for g in glob.glob(f"{ROOT}/build/trees/*/.git"))]:
+        """[(noticed when, tree, what is new in it, its files)], the longest waiting first; not yet what is being saved right now"""
+        out, head = [], git("rev-parse", "HEAD")
+        if head != seen and (new := [p for p in git("diff", "--name-only", "--no-renames", seen, head, "--", "shell", "prototype", "modules").split("\n")
+                                     if p.endswith((".qml", ".js"))]):
+            out.append((noticed.setdefault(FIXED, time.time()), FIXED, new, head))
+        copies, living = {os.path.dirname(g) for g in glob.glob(f"{ROOT}/build/trees/*/.git")}, worked_in()
+        for tree in copies - living:
+            known.pop(tree, None)
+            noticed.pop(tree, None)
+        leave(copies - living)
+        for tree in copies & living:
             now = files(tree)
             old = known.get(tree, {})
             new = [p for p, t in now.items() if old.get(p) != t]
-            if tree != ROOT and new:  # what a copy only has from the main tree, today's or an older one, was looked at there
+            if new:  # what a copy only has from the main tree, today's or an older one, was looked at there
                 its = own(tree)
-                new = [p for p in new if p in its and not (os.path.exists(f"{ROOT}/{p}") and filecmp.cmp(f"{ROOT}/{p}", f"{tree}/{p}", False))]
+                ours = [p for p in new if p in its and not (os.path.exists(f"{ROOT}/{p}") and filecmp.cmp(f"{ROOT}/{p}", f"{tree}/{p}", False))]
+                forget(tree, set(new) - set(ours))
+                new = ours
             if not new:
                 known[tree] = now
+                noticed.pop(tree, None)
             elif time.time_ns() - max(now[p] for p in new) > 2e9:
-                out.append((min(now[p] for p in new), tree, new, now))
-        return sorted(out)
+                out.append((noticed.setdefault(tree, time.time()), tree, new, now))
+        return sorted(out, key=lambda job: job[0])
 
     while True:
         jobs = waiting()
         start = time.time()
         if jobs:
             when, tree, new, now = jobs[0]
+            noticed.pop(tree, None)
+            sign = lambda found: found
+            if tree == FIXED:
+                fix(now)
+                since, seen, now = seen, now, files(FIXED)
+                new = [p for p in new if p in now]
+                sign = lambda found, since=since, commit=seen: signed(found, since, commit)
             looks, windows = reach(tree, new, now)
             if windows and not looks:
                 looks = {s: set() for s in STYLES if any(f"/{s}/" in p for p in new)} or {s: set() for s in STYLES}
             known[tree] = now
-            look(tree, looks, windows, new)
-            whole = whole or tree == ROOT
-            print(f"{time.time() - start:.0f} s, {time.time() - max(now[p] for p in new) / 1e9:.0f} s after the last save", flush=True)
+            look(tree, looks, windows, new, sign=sign)
+            whole = whole or tree == FIXED
+            print(f"{seen[:8] if tree == FIXED else ''} {time.time() - start:.0f} s, {time.time() - when:.0f} s since it was noticed", flush=True)
             asked = time.time()
         elif whole:
-            if look(ROOT, everything, (), (), stop=lambda: bool(waiting())):
-                whole = False
+            if look(FIXED, everything, (), (), stop=lambda: bool(waiting()), sign=lambda found: signed(found, good, seen)):
+                whole, good = False, seen
                 if os.path.exists(f"{ROOT}/tools/pieces"):  # keeps docs/PIECES.md as the tree is
                     print(subprocess.run([f"{ROOT}/tools/pieces"], capture_output=True, text=True, timeout=60).stdout.strip(), end=" ")
                 print(f"{time.time() - start:.0f} s, everything", flush=True)

@@ -5,7 +5,7 @@ Rectangle {
     id: root
 
     property var ui: null
-    readonly property string message: ui?.monitor?.notice ?? ""
+    readonly property string message: ui?.monitor.error ?? ""
 
     visible: message !== ""
     width: Math.min(words.implicitWidth + 32, parent.width - 32)
@@ -13,9 +13,6 @@ Rectangle {
     radius: 4
     color: ui.menu
     border.color: ui.stroke
-    onMessageChanged: if (message !== "")
-        gone.restart()
-
     Words {
         id: words
 
@@ -24,12 +21,5 @@ Rectangle {
         verticalAlignment: Text.AlignVCenter
         ui: root.ui
         text: root.message
-    }
-
-    Timer {
-        id: gone
-
-        interval: 6000
-        onTriggered: root.ui.monitor.notice = ""
     }
 }

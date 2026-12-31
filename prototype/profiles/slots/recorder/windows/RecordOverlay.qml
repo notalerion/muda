@@ -70,7 +70,7 @@ Item {
             property: "scale"
             from: 1.35
             to: 1
-            duration: 300
+            duration: Motion.time(300)
             easing.type: Easing.OutCubic
         }
     }

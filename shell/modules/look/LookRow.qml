@@ -4,7 +4,7 @@ import Caelestia.Config
 import qs.components.controls
 
 // A line to choose: icon, title, one line below, and a mark at the right
-Rectangle {
+LookChoice {
     id: root
 
     property string title: ""
@@ -18,34 +18,13 @@ Rectangle {
     property bool toggle: false
     default property alias ending: extra.data
 
-    readonly property bool picked: root.chosen && !root.box && !root.toggle
-
-    signal clicked
-
+    picked: root.chosen && !root.box && !root.toggle
     implicitHeight: Math.max(root.sub !== "" ? 56 : 44, words.implicitHeight + (Look.own ? 24 : 16))
     radius: Look.own ? Tokens.rounding.extraLarge : Look.small
-    color: root.picked && Look.neutral ? Look.cardHover : root.picked ? Qt.alpha(Look.nothing ? Look.fg : Look.accent, 0.14) : area.containsMouse ? Look.cardHover : Look.card
+    color: root.picked && Look.neutral ? Look.cardHover : root.picked ? Qt.alpha(Look.nothing ? Look.fg : Look.accent, 0.14) : root.hovered ? Look.cardHover : Look.card
     border.width: root.activeFocus ? 2 : 1
     border.color: root.activeFocus ? Look.fg : root.picked && !Look.neutral ? Look.button : Look.line
-    activeFocusOnTab: true
-    Keys.onSpacePressed: root.clicked()
-    Keys.onReturnPressed: event => root.enter(event)
-    Keys.onEnterPressed: event => root.enter(event)
 
-    // On the line that is chosen already, or from a field in it, the page may take the key
-    function enter(event: var): void {
-        event.accepted = root.activeFocus && !root.picked;
-        if (event.accepted && !event.isAutoRepeat)
-            root.clicked();
-    }
-
-    MouseArea {
-        id: area
-
-        anchors.fill: parent
-        hoverEnabled: true
-        onClicked: root.clicked()
-    }
     // Windows marks the chosen line of a list so
     Rectangle {
         visible: root.picked && Look.neutral

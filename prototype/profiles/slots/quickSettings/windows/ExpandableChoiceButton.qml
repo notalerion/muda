@@ -16,7 +16,7 @@ WChoiceButton {
     animateChoiceHighlight: false
 
     Behavior on implicitHeight {
-        animation: Looks.transition.resize.createObject(root)
+        Move {}
     }
 
     onClicked: root.expanded = !root.expanded

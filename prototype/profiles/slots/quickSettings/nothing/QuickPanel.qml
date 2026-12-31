@@ -29,7 +29,7 @@ PanelView {
     readonly property var security: root.services.security ?? null
     readonly property var media: root.services.media
     readonly property var notes: Array.from(root.services.notifications?.list ?? [])
-    readonly property bool hasPlayer: Boolean(root.media.playing) || String(root.media.title) !== ""
+    readonly property bool hasPlayer: root.media.there
     readonly property var guards: Array.from(root.security?.modes ?? [])
 
     readonly property string wifiSub: {
@@ -46,7 +46,7 @@ PanelView {
         return root.net.type === "ethernet" && root.net.connected ? root.tr("cable in use") : root.tr("no network");
     }
     readonly property string btSub: !root.bt.available ? root.tr("unavailable") : !root.bt.enabled ? root.tr("off")
-        : Array.from(root.bt.devices ?? []).find(d => d.connected && d.name)?.name ?? root.tr("on")
+        : root.bt.connectedName || root.tr("on")
 
     readonly property var faces: ({
             notifications: { icon: "\u{F009B}", name: root.tr("dnd") },
@@ -539,7 +539,7 @@ PanelView {
                             width: notes.width
                         }
 
-                        Behavior on shown { enabled: Theme.moving && root.open; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Behavior on shown { enabled: Theme.moving && root.open; Glide {} }
                     }
                 }
             }
@@ -584,7 +584,7 @@ PanelView {
         visible: height > 0
         clip: true
 
-        Behavior on height { enabled: Theme.moving && root.open; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+        Behavior on height { enabled: Theme.moving && root.open; Glide {} }
 
         Loader {
             id: loader
@@ -692,7 +692,7 @@ PanelView {
             opacity: pill.picked ? 1 : 0.4
             rotation: pill.picked ? 180 : 0
 
-            Behavior on rotation { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+            Behavior on rotation { Glide {} }
         }
 
         Tap {

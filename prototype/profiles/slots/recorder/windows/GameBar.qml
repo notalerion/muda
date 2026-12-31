@@ -72,14 +72,14 @@ FocusScope {
             property: "opacity"
             from: 0
             to: 1
-            duration: 150
+            duration: Motion.fading(150)
         }
         NumberAnimation {
             target: bar
             property: "anchors.topMargin"
             from: 8
             to: 24
-            duration: 250
+            duration: Motion.time(250)
             easing.type: Easing.OutCubic
         }
     }
@@ -90,7 +90,7 @@ FocusScope {
         target: root
         property: "opacity"
         to: 0
-        duration: 120
+        duration: Motion.fading(120)
         onFinished: root.panel.gone()
     }
 
@@ -212,12 +212,13 @@ FocusScope {
 
         // What records the screen now, each with its own stop
         Repeater {
-            model: root.capture.marks
+            model: root.capture.marks.length
 
             RowLayout {
                 id: mark
 
-                required property var modelData
+                required property int index
+                readonly property var now: root.capture.marks[mark.index] ?? null
 
                 width: parent.width
                 spacing: 10
@@ -230,18 +231,18 @@ FocusScope {
                 }
                 WText {
                     Layout.fillWidth: true
-                    text: mark.modelData.name
+                    text: mark.now?.name ?? ""
                     elide: Text.ElideRight
                     font.pixelSize: 14
                 }
                 WText {
-                    text: mark.modelData.time
+                    text: mark.now?.time ?? ""
                     font.pixelSize: 14
                     color: Looks.colors.subfg
                 }
                 WBorderedButton {
                     text: root.tr("Stop")
-                    onClicked: mark.modelData.stop()
+                    onClicked: mark.now?.stop()
                 }
             }
         }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// From: settings/pages/ControllerPage.qml of the style nothing
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -6,115 +7,25 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
-import qs.components
-import qs.components.controls
-import qs.services
+import qs.pieces
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-// Game controllers: the list, and a test of the chosen one
 PageBase {
     id: root
 
-    readonly property var game: SettingsKit.services?.gamepads ?? null
-    readonly property var pads: root.game?.pads ?? []
-    readonly property var pad: root.game?.pad ?? null
-    readonly property var now: root.game?.now ?? null
-    readonly property var down: root.game?.down ?? []
+    readonly property var game: test.game
+    readonly property var pads: test.pads
+    readonly property var pad: test.pad
+    readonly property string mono: SettingsKit.kit?.monoFont ?? ""
+
+    function facts(pad: var): string {
+        const charge = pad.battery < 0 ? "" : pad.charging ? Tr.tr("%1% (charging)").arg(pad.battery) : Tr.tr("Battery: %1%").arg(pad.battery);
+        return [({ usb: "USB", bluetooth: "Bluetooth" })[pad.bus] ?? "", charge, pad.usable ? "" : Tr.tr("This account may not read the controller.")].filter(Boolean).join("  ·  ");
+    }
 
     title: Tr.tr("Game controllers")
     isSubPage: true
-    Component.onCompleted: root.game?.hold(true)
-    Component.onDestruction: root.game?.hold(false)
-
-    component Key: StyledRect {
-        id: key
-
-        property string name
-        property bool lit: false
-
-        implicitWidth: Math.max(implicitHeight, word.implicitWidth + Tokens.padding.large * 2)
-        implicitHeight: 40
-        radius: Tokens.rounding.full
-        color: key.lit ? Colours.palette.primary : Colours.palette.secondaryContainer
-
-        StyledText {
-            id: word
-
-            anchors.centerIn: parent
-            text: key.name
-            color: key.lit ? Colours.palette.onPrimary : Colours.palette.onSecondaryContainer
-        }
-    }
-
-    // Four buttons around a middle
-    component Cross: Item {
-        id: cross
-
-        property var keys: ({})
-        property var words: ({})
-
-        implicitWidth: 120
-        implicitHeight: 120
-
-        Repeater {
-            model: [["north", 40, 0], ["east", 80, 40], ["south", 40, 80], ["west", 0, 40]]
-
-            Key {
-                required property var modelData
-
-                x: modelData[1]
-                y: modelData[2]
-                width: 40
-                height: 40
-                name: cross.words[modelData[0]]
-                lit: root.down.includes(cross.keys[modelData[0]])
-            }
-        }
-    }
-
-    component Stick: StyledRect {
-        id: stick
-
-        property var at: []
-        property bool pressed: false
-
-        implicitWidth: 120
-        implicitHeight: 120
-        radius: Tokens.rounding.full
-        color: Colours.palette.secondaryContainer
-
-        Rectangle {
-            x: 60 + 44 * (stick.at[0] ?? 0) - width / 2
-            y: 60 + 44 * (stick.at[1] ?? 0) - height / 2
-            width: 28
-            height: 28
-            radius: 14
-            color: stick.pressed ? Colours.palette.tertiary : Colours.palette.primary
-        }
-    }
-
-    component Trigger: ColumnLayout {
-        id: trigger
-
-        property string name
-        property real level: 0
-
-        Layout.fillWidth: true
-        spacing: Tokens.spacing.extraSmall
-
-        StyledText {
-            text: trigger.name
-            color: Colours.palette.onSurfaceVariant
-            font: Tokens.font.label.small
-        }
-
-        StyledProgressBar {
-            Layout.fillWidth: true
-            implicitHeight: Tokens.padding.medium
-            value: trigger.level
-        }
-    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -122,132 +33,67 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        InfoRow {
-            visible: root.pads.length === 0
+        Group {
             first: true
-            last: true
-            label: Tr.tr("No controller found")
-            subtext: Tr.tr("Plug one in, or pair it under Connected devices")
-            value: ""
-        }
 
-        Repeater {
-            model: root.pads
-
-            RowButton {
-                id: row
-
-                required property var modelData
-                required property int index
-
-                first: row.index === 0
-                last: row.index === root.pads.length - 1
-                icon: "sports_esports"
-                text: row.modelData.name
-                subtext: [({ usb: "USB", bluetooth: "Bluetooth" })[row.modelData.bus] ?? "", row.modelData.battery < 0 ? "" : row.modelData.charging ? Tr.tr("%1% (charging)").arg(row.modelData.battery) : Tr.tr("Battery: %1%").arg(row.modelData.battery)].filter(Boolean).join(" • ")
-                trailingIcon: root.pads.length > 1 && root.game.shown === row.modelData.id ? "check" : ""
-                onClicked: root.game.watch(row.modelData.id)
+            InfoRow {
+                visible: root.pads.length === 0
+                label: Tr.tr("No controller found")
+                subtext: Tr.tr("Plug one in, or connect it under Bluetooth.")
             }
-        }
 
-        SectionHeader {
-            visible: root.pad !== null
-            text: Tr.tr("Test")
-        }
+            Repeater {
+                model: root.pads
 
-        ConnectedRect {
-            Layout.fillWidth: true
-            visible: root.pad !== null
-            first: true
-            implicitHeight: test.implicitHeight + Tokens.padding.extraLarge * 2
+                InfoRow {
+                    id: row
 
-            ColumnLayout {
-                id: test
+                    required property var modelData
 
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.margins: Tokens.padding.extraLarge
-                spacing: Tokens.spacing.large
-
-                StyledText {
-                    Layout.fillWidth: true
-                    text: root.pad?.usable === false ? Tr.tr("This account may not read the controller.") : Tr.tr("Move the sticks and press the buttons: each one lights up here.")
-                    color: Colours.palette.onSurfaceVariant
-                    wrapMode: Text.WordWrap
-                }
-
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: Tokens.spacing.large
-
-                    Cross {
-                        visible: root.pad?.hat ?? false
-                        keys: ({ north: "up", east: "right", south: "down", west: "left" })
-                        words: ({ north: "↑", east: "→", south: "↓", west: "←" })
-                    }
-
-                    Stick {
-                        visible: root.pad?.sticks[0] ?? false
-                        at: root.now?.left ?? []
-                        pressed: root.down.includes("l3")
-                    }
-
-                    Stick {
-                        visible: root.pad?.sticks[1] ?? false
-                        at: root.now?.right ?? []
-                        pressed: root.down.includes("r3")
-                    }
-
-                    Cross {
-                        visible: root.pad?.buttons.includes("south") ?? false
-                        keys: ({ north: "north", east: "east", south: "south", west: "west" })
-                        words: root.game?.letters ?? ({})
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: root.pad?.triggers ?? false
-                    spacing: Tokens.spacing.large
-
-                    Trigger {
-                        name: Tr.tr("Left trigger")
-                        level: root.now?.triggers[0] ?? 0
-                    }
-
-                    Trigger {
-                        name: Tr.tr("Right trigger")
-                        level: root.now?.triggers[1] ?? 0
-                    }
-                }
-
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: Tokens.spacing.small
-
-                    Repeater {
-                        model: root.game?.keys ?? []
-
-                        Key {
-                            required property var modelData
-
-                            name: modelData.name
-                            lit: root.down.includes(modelData.key)
-                        }
-                    }
+                    icon: "sports_esports"
+                    label: row.modelData.name
+                    subtext: root.facts(row.modelData)
+                    actions: [
+                        ...(root.pads.length > 1 ? [{ text: Tr.tr("Test"), off: root.game.shown === row.modelData.id, run: () => root.game.watch(row.modelData.id) }] : []),
+                        ...(row.modelData.rumble ? [{ text: Tr.tr("Vibrate"), off: root.game.shaking, run: () => root.game.shake(row.modelData.id) }] : [])
+                    ]
                 }
             }
         }
 
-        RowButton {
+        Group {
             visible: root.pad !== null
-            last: true
-            icon: "vibration"
-            text: Tr.tr("Test the vibration")
-            subtext: root.pad?.rumble ? Tr.tr("First the strong motor, then the weak one") : Tr.tr("This controller has none, or its driver does not offer it")
-            disabled: !root.pad?.rumble || root.game.shaking
-            onClicked: root.game.shake(root.pad.id)
+            title: Tr.tr("Test")
+
+            NoteText {
+                text: Tr.tr("Move the sticks and press the buttons: each one lights up here.")
+            }
+
+            ConnectedRect {
+                width: parent?.width ?? 0
+                implicitHeight: test.implicitHeight + Tokens.padding.extraLarge * 2
+
+                PadTest {
+                    id: test
+
+                    x: SettingsKit.active ? 0 : Tokens.padding.extraLarge
+                    y: Tokens.padding.extraLarge
+                    services: SettingsKit.services
+                    tr: text => Tr.tr(text)
+                    nameFont: root.mono === "" ? Tokens.font.label.small : Qt.font({ family: root.mono, pixelSize: 12, letterSpacing: 1.68, capitalization: Font.AllUppercase })
+                    keyFont: root.mono === "" ? Tokens.font.body.small : test.nameFont
+                    fg: SettingsKit.colorValue("fg", Colours.palette.onSecondaryContainer)
+                    soft: SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant)
+                    accent: SettingsKit.colorValue("accent", Colours.palette.primary)
+                    lit: SettingsKit.colorValue("fg", Colours.palette.primary)
+                    litInk: SettingsKit.colorValue("ink", Colours.palette.onPrimary)
+                    face: SettingsKit.colorValue("tile", Colours.palette.secondaryContainer)
+                    gauge: LevelBar {
+                        implicitWidth: 220
+                        implicitHeight: 24
+                    }
+                }
+            }
         }
 
         NoteText {

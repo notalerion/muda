@@ -47,7 +47,12 @@ Scope {
         if (root.asked)
             return;
         root.asked = true;
-        lister.running = true;
+        root.list();
+    }
+
+    // Nothing is marked before the person marks it
+    function list(): void {
+        programs.call(["list"], said => root.groups = said.groups ?? root.groups, null);
     }
 
     function choose(name: string, on: bool): void {
@@ -60,45 +65,28 @@ Scope {
             return;
         root.error = root.progress = "";
         root.installing = true;
-        installer.command = ["python3", `${root.folder}/programs.py`, "install", ...root.chosen];
-        installer.running = true;
-    }
-
-    Process {
-        id: lister
-
-        command: ["python3", `${root.folder}/programs.py`, "list"]
-        stdout: SplitParser {
-            onRead: line => {
-                const said = JSON.parse(line);
-                // Nothing is marked before the person marks it
-                root.groups = said.groups ?? [];
-            }
-        }
-    }
-
-    Process {
-        id: installer
-
-        property var last: ({})
-
-        stdout: SplitParser {
-            onRead: line => {
-                installer.last = JSON.parse(line);
-                if (installer.last.line)
-                    root.progress = installer.last.line;
-            }
-        }
-        onExited: { // qmllint disable signal-handler-parameters
+        programs.call(["install", ...root.chosen], said => {
             root.installing = false;
-            root.installed = installer.last.ok === true;
-            root.error = root.installed ? "" : Tr.tr(installer.last.error || "The programs could not be installed");
+            root.installed = said.ok === true;
+            root.error = root.installed ? "" : Tr.tr(said.error || "The programs could not be installed");
             if (root.installed)
                 root.chosen = [];
             else if (!root.open)
-                Quickshell.execDetached(["notify-send", "-a", Tr.tr("Programs"), "-i", "dialog-error", "--", Tr.tr("The programs could not be installed"), root.error.replace(/&/g, "&amp;").replace(/</g, "&lt;")]);
-            lister.running = true;
-        }
+                notices.tell(Tr.tr("The programs could not be installed"), root.error, "dialog-error");
+            root.list();
+        }, said => root.progress = said.line || root.progress);
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Programs")
+    }
+
+    HelperProcess {
+        id: programs
+
+        script: `file://${root.folder}/programs.py`
     }
 
     Kept {

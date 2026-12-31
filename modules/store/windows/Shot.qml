@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Effects
 import Quickshell.Widgets
+import ".." as Store
 
 ClippingRectangle {
     id: root
@@ -14,19 +15,20 @@ ClippingRectangle {
     property string size: "small"
     property bool fill: true                // cut to fill the place
     property bool backdrop: true            // the colours of the icon while there is no picture
-    readonly property string url: ui.model.pictures[ui.model.pictureName(app, index, size)] ?? ""
     readonly property bool there: picture.status === Image.Ready
-    readonly property bool none: url === "none" || picture.status === Image.Error
+    readonly property bool none: shot.none || picture.status === Image.Error
     readonly property real shape: there ? picture.implicitWidth / Math.max(1, picture.implicitHeight) : 0
 
-    function load(): void {
-        if (root.app && root.index >= 0)
-            root.ui.model.loadPicture(root.app, root.index, root.size);
-    }
-
-    Component.onCompleted: load()
-    onAppChanged: load()
     color: root.ui.dark ? "#2a2d33" : "#dfe5ee"
+
+    Store.ShotSource {
+        id: shot
+
+        store: root.ui.model
+        app: root.app
+        index: root.index
+        size: root.size
+    }
 
     Loader {
         anchors.fill: parent
@@ -66,13 +68,13 @@ ClippingRectangle {
         anchors.fill: parent
         asynchronous: true
         opacity: root.there ? 1 : 0
-        source: root.url && root.url !== "none" ? root.url : ""
+        source: shot.url
         sourceSize.height: Math.ceil(root.height * Screen.devicePixelRatio)
         fillMode: root.fill ? Image.PreserveAspectCrop : Image.PreserveAspectFit
 
         Behavior on opacity {
             NumberAnimation {
-                duration: 167
+                duration: root.ui.time(167)
             }
         }
     }

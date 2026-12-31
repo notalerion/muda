@@ -36,7 +36,10 @@ Scope {
 
     function find(): void {
         root.found = [];
-        helper.call(["find"], said => root.found = said.found ?? [], null);
+        helper.call(["find"], said => {
+            root.error = said.ok ? "" : said.error;
+            root.found = said.found ?? [];
+        }, null);
     }
 
     function change(args: var): void {

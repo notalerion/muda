@@ -5,19 +5,17 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
-import qs.components
-import qs.components.controls
 import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-// Camera, microphone or screen: who may use it, who does, who did
 PageBase {
     id: root
 
     readonly property var privacy: SettingsKit.services?.privacy ?? null
     readonly property string kind: root.privacy?.opened ?? "camera"
+    readonly property bool screen: root.kind === "screen"
+    readonly property bool portal: root.privacy?.access.portal !== false
     readonly property var asked: root.privacy?.access[root.kind] ?? []
     readonly property var users: root.privacy?.users(root.kind) ?? []
 
@@ -35,57 +33,50 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        ToggleRow {
-            visible: root.kind !== "screen"
+        Group {
             first: true
-            last: true
-            text: root.kind === "camera" ? Tr.tr("Apps may use the camera") : Tr.tr("Apps may use the microphone")
-            subtext: Tr.tr("Those that ask the system for it, such as Flatpak apps")
-            checked: !root.privacy?.access.off[root.kind]
-            onToggled: root.privacy.setOff(root.kind, !checked)
-        }
-
-        SectionHeader {
-            text: root.kind === "screen" ? Tr.tr("May share the screen without asking") : Tr.tr("Apps that asked")
-        }
-
-        InfoRow {
-            visible: root.asked.length === 0
-            first: true
-            last: true
-            label: root.privacy?.access.portal === false ? Tr.tr("The permission service (xdg-desktop-portal) does not run") : Tr.tr("No app has asked yet")
-            value: ""
-        }
-
-        Repeater {
-            model: root.kind === "screen" ? [] : root.asked
+            visible: !root.screen
 
             ToggleRow {
-                required property var modelData
-                required property int index
-
-                first: index === 0
-                last: index === root.asked.length - 1
-                text: root.appName(modelData.app)
-                checked: Boolean(modelData.allow)
-                onToggled: root.privacy.setAllowed(root.kind, modelData.app, checked)
+                disabled: !root.portal
+                text: root.kind === "camera" ? Tr.tr("Apps may use the camera") : Tr.tr("Apps may use the microphone")
+                subtext: Tr.tr("Those that ask the system for it, such as Flatpak apps")
+                checked: !root.privacy?.access.off[root.kind]
+                onToggled: root.privacy.setOff(root.kind, !checked)
             }
         }
 
-        Repeater {
-            model: root.kind === "screen" ? root.asked : []
+        Group {
+            title: root.screen ? Tr.tr("May share the screen without asking") : Tr.tr("Apps that asked")
 
-            RowButton {
-                required property var modelData
-                required property int index
+            NoteText {
+                text: root.asked.length > 0 ? "" : root.portal ? Tr.tr("No app has asked yet") : Tr.tr("The permission service (xdg-desktop-portal) does not run")
+            }
 
-                first: index === 0
-                last: index === root.asked.length - 1
-                icon: "screen_share"
-                text: root.appName(modelData.app)
-                subtext: Tr.tr("Click to have it ask again")
-                trailingIcon: "delete"
-                onClicked: root.privacy.forgetScreen(modelData.app)
+            Repeater {
+                model: root.screen ? [] : root.asked
+
+                ToggleRow {
+                    required property var modelData
+
+                    text: root.appName(modelData.app)
+                    checked: Boolean(modelData.allow)
+                    onToggled: root.privacy.setAllowed(root.kind, modelData.app, checked)
+                }
+            }
+
+            Repeater {
+                model: root.screen ? root.asked : []
+
+                InfoRow {
+                    id: viewer
+
+                    required property var modelData
+
+                    icon: "screen_share"
+                    label: root.appName(viewer.modelData.app)
+                    actions: [{ text: Tr.tr("Ask again"), run: () => root.privacy.forgetScreen(viewer.modelData.app) }]
+                }
             }
         }
 
@@ -94,41 +85,31 @@ PageBase {
             text: root.privacy?.error ?? ""
         }
 
-        SectionHeader {
-            text: Tr.tr("Used by")
-        }
+        Group {
+            title: Tr.tr("Used by")
 
-        InfoRow {
-            visible: root.users.length === 0
-            first: true
-            last: true
-            label: Tr.tr("No app has used it")
-            value: ""
-        }
-
-        Repeater {
-            model: root.users
-
-            InfoRow {
-                required property var modelData
-                required property int index
-
-                first: index === 0
-                last: index === root.users.length - 1 && !clear.visible
-                label: root.appName(modelData.app)
-                value: modelData.now ? Tr.tr("In use now") : new Date(modelData.last).toLocaleString(Tr.locale, Locale.ShortFormat)
+            NoteText {
+                text: root.users.length > 0 ? "" : Tr.tr("No app has used it")
             }
-        }
 
-        RowButton {
-            id: clear
+            Repeater {
+                model: root.users
 
-            visible: root.users.some(u => !u.now)
-            last: true
-            icon: "delete"
-            text: Tr.tr("Clear this list")
-            subtext: Tr.tr("For camera, microphone and screen")
-            onClicked: root.privacy.clearHistory()
+                InfoRow {
+                    required property var modelData
+
+                    label: root.appName(modelData.app)
+                    value: modelData.now ? Tr.tr("In use now") : new Date(modelData.last).toLocaleString(Tr.locale, Locale.ShortFormat)
+                }
+            }
+
+            RowButton {
+                visible: root.users.some(u => !u.now)
+                icon: "delete"
+                text: Tr.tr("Clear this list")
+                subtext: Tr.tr("For camera, microphone and screen")
+                onClicked: root.privacy.clearHistory()
+            }
         }
 
         NoteText {

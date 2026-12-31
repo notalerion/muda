@@ -69,11 +69,7 @@ MenuItem {
         radius: Looks.radius.medium
         color: root.color
         Behavior on color {
-            ColorAnimation {
-                duration: 80
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            ColorFade {}
         }
     }
 
@@ -129,11 +125,7 @@ MenuItem {
                 Component.onCompleted: forceZeroHeight = false
 
                 Behavior on height {
-                    NumberAnimation {
-                        duration: 200
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-                    }
+                    Move {}
                 }
             }
         }

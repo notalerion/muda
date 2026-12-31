@@ -1,4 +1,5 @@
 singleton Style 1.0 Style.qml
+singleton Pictures 1.0 Pictures.qml
 singleton Desk 1.0 Desk.qml
 Look 1.0 Look.qml
 Tool 1.0 Tool.qml
@@ -12,3 +13,4 @@ Card 1.0 Card.qml
 Group 1.0 Group.qml
 Foot 1.0 Foot.qml
 Rows 1.0 Rows.qml
+Helper 1.0 Helper.qml

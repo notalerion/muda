@@ -3,7 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import ".."
+import qs.pieces
 import "../../../styles/windows"
 
 AppButton {
@@ -11,36 +11,12 @@ AppButton {
 
     required property var appEntry
     property bool nested: false
-    readonly property string appId: String(root.appEntry?.appId ?? "")
-    readonly property string displayName: String(root.appEntry?.displayName ?? "")
-    readonly property var toplevels: root.appEntry?.toplevels ?? []
-    readonly property int windowCount: root.toplevels.length
-    readonly property int minimizedCount: root.toplevels.filter(w => w.isMinimized).length
+    readonly property var windows: root.appEntry?.windows ?? []
+    readonly property int windowCount: root.windows.length
+    readonly property int minimizedCount: root.appEntry?.minimized ?? 0
     readonly property bool hasWindows: root.windowCount > 0
-    readonly property bool active: root.toplevels.some(w => w.activated)
-    readonly property string origAppName: {
-        const _rev = root.services.apps?.identityRevision ?? 0;
-        return _rev >= 0 && root.appId !== "" ? String(root.services.apps.identity?.(root.appId)?.origName ?? "") : "";
-    }
-    // Unread notifications of this app
-    readonly property int unread: {
-        if (!root.services.taskbar?.get("badges"))
-            return 0;
-        const id = root.appId.toLowerCase();
-        const names = [];
-        for (const candidate of [id, id.split(".").pop(), root.displayName.toLowerCase(), root.origAppName.toLowerCase()]) {
-            if (candidate && !names.includes(candidate))
-                names.push(candidate);
-        }
-        const byApp = root.services.notifications?.countByApp;
-        if (byApp) {
-            let total = 0;
-            for (let i = 0; i < names.length; i++)
-                total += Number(byApp[names[i]] ?? 0);
-            return total;
-        }
-        return (root.services.notifications?.list ?? []).filter(n => names.includes(String(n.appName ?? "").toLowerCase())).length;
-    }
+    readonly property bool active: root.appEntry?.active ?? false
+    readonly property int unread: root.appEntry ? root.options.unreadOf(root.appEntry) : 0
 
     signal hoverPreviewRequested()
     signal hoverPreviewDismissed()
@@ -72,9 +48,9 @@ AppButton {
 
     multiple: root.windowCount > 1
     checked: root.active
-    tip: root.displayName
+    tip: root.appEntry?.name ?? ""
     tipAllowed: (!root.hasWindows || !root.previews) && !root.dragging
-    iconName: String(root.appEntry?.iconName || root.appEntry?.appId || "")
+    iconName: root.appEntry?.icon ?? ""
     tryCustomIcon: false
 
     onHoverTimedOut: {
@@ -84,34 +60,13 @@ AppButton {
 
     onClicked: {
         root.hoverTimer.stop();
-        if (root.shiftHeld) {
-            root.services.apps.launch(root.appId);
-            return;
-        }
-        if (root.multiple) {
+        if (root.options.pressButton(root.appEntry, root.shiftHeld))
+            root.hoverPreviewDismissed();
+        else
             root.hoverPreviewRequested();
-            return;
-        }
-        root.hoverPreviewDismissed();
-        if (root.toplevels.length === 1) {
-            root.services.wm.pressWindow(String(root.toplevels[0]?.address ?? ""));
-        } else {
-            root.services.apps.launch(root.appId);
-        }
     }
 
-    middleClickAction: () => {
-        const what = root.options?.get("middleClick") ?? "new";
-        if (what === "none")
-            return;
-        if (what === "close") {
-            // One window of several would be a guess
-            if (root.toplevels.length === 1)
-                root.services.wm.closeWindow(String(root.toplevels[0].address ?? ""));
-            return;
-        }
-        root.services.apps.launch(root.appId);
-    }
+    middleClickAction: () => root.options.middlePress(root.appEntry)
 
     altAction: () => {
         root.hoverPreviewDismissed();
@@ -129,7 +84,7 @@ AppButton {
             if (root.multiple)
                 root.hoverPreviewRequested();
             else
-                root.options?.bringWindow(root.toplevels[0]);
+                root.options.bringWindow(root.windows[0]);
         }
     }
 
@@ -171,77 +126,38 @@ AppButton {
             : root.options?.get("indicatorColor") || (root.dark ? Looks.colors.accent : Looks.accentBase)
 
         Behavior on implicitWidth {
-            animation: Looks.transition.enter.createObject(this)
+            Move {
+                ms: 250
+            }
         }
         Behavior on color {
-            animation: Looks.transition.color.createObject(this)
+            ColorFade {}
         }
         Behavior on opacity {
-            animation: Looks.transition.opacity.createObject(this)
+            Fade {}
         }
     }
 
     // The jump list: files opened last, what the app offers, the app, pin, close
-    readonly property var recentFiles: {
-        if (!root.menu.active)
-            return [];
-        const id = root.appId.toLowerCase();
-        const names = [id, id.split(".").pop(), ...root.toplevels.map(t => String(t.appId ?? "").toLowerCase())];
-        return (root.services.files?.recent ?? []).filter(f => (f.apps ?? []).some(a => names.includes(a))).slice(0, 10);
-    }
-
-    function pictureOf(mime: string): string {
-        return root.services.apps.iconForAny([mime.replace("/", "-"), `${mime.split("/")[0]}-x-generic`, "text-x-generic"]);
-    }
-
     menu.nested: root.nested
     menu.minimumWidth: 256
     rows: {
         if (!root.menu.active)
             return [];
         const tr = text => root.services.i18n.tr(text);
-        const apps = root.services.apps;
-        const items = [];
-        if (root.recentFiles.length > 0) {
-            items.push({ type: "header", text: tr("Recent") });
-            for (const f of root.recentFiles)
-                items.push({
-                    text: String(f.name),
-                    iconSource: root.pictureOf(String(f.mime ?? "")),
-                    action: () => apps.openWith(root.appId, f.path)
-                });
-        }
-        const actions = apps.actions?.(root.appId) ?? [];
-        if (actions.length > 0) {
-            items.push({ type: "header", text: tr("Tasks") });
-            for (const a of actions)
-                items.push({
-                    text: a.name,
-                    iconSource: a.icon ? apps.iconNamed(a.icon) : "",
-                    action: a.run
-                });
-        }
-        if (items.length > 0)
-            items.push({ type: "separator" });
-        items.push({
-            iconSource: apps.iconFor(root.iconName),
-            text: root.displayName,
-            action: () => apps.launch(root.appId),
-            more: [
-                { iconName: "open", text: tr("Open"), action: () => apps.launch(root.appId) },
-                { iconName: "wrench", text: tr("Properties"), action: () => apps.showProperties?.(root.appId) }
-            ]
-        }, {
-            iconName: root.appEntry?.pinned ? "pin-off" : "pin",
-            text: root.appEntry?.pinned ? tr("Unpin from taskbar") : tr("Pin to taskbar"),
-            action: () => apps.toggleBarPin(root.appId)
-        });
-        if (root.hasWindows)
-            items.push({
-                iconName: "dismiss",
-                text: root.multiple ? tr("Close all windows") : tr("Close window"),
-                action: () => root.toplevels.forEach(t => root.services.wm.closeWindow(String(t.address ?? "")))
-            });
-        return items;
+        const own = root.appEntry;
+        const menu = root.services.apps.menu(own.appId, ["bar"]);
+        const part = (title, list) => list.length > 0 ? [{ type: "header", text: title }, ...list] : [];
+        const glyphs = { open: "open", properties: "wrench" };
+        const offered = [
+            ...part(tr("Recent"), root.options.recentOf(own).map(f => ({ text: f.text, iconSource: f.picture, action: f.run }))),
+            ...part(tr("Tasks"), menu.filter(m => m.id === "action").map(m => ({ text: m.text, iconSource: m.icon ? root.services.apps.iconNamed(m.icon) : "", action: m.run })))
+        ];
+        return [
+            ...offered, ...(offered.length > 0 ? [{ type: "separator" }] : []),
+            { iconSource: own.icon, text: own.name, action: menu[0].run, more: menu.filter(m => glyphs[m.id]).map(m => ({ iconName: glyphs[m.id], text: m.text, action: m.run })) },
+            ...menu.filter(m => m.id === "bar").map(m => ({ iconName: m.on ? "pin-off" : "pin", text: m.text, action: m.run })),
+            ...(root.hasWindows ? [{ iconName: "dismiss", text: root.multiple ? tr("Close all windows") : tr("Close window"), action: () => root.options.closeButton(own) }] : [])
+        ];
     }
 }

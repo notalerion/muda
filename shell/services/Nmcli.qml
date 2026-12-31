@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
+import qs.profiles.services
 
 // New: Quickshell.Networking stays dead when NetworkManager starts after the shell or starts again, and knows no band, address or saved profile
 // https://github.com/quickshell-mirror/quickshell/blob/v0.3.0/src/network/nm/backend.cpp#L51
@@ -29,19 +30,15 @@ Singleton {
     readonly property var wirelessDeviceDetails: Object.values(deviceInfo).find(d => d.type === "wifi" && d.state === 100 && d.connection !== hotspotName) ?? null
     readonly property list<EthernetDevice> ethernetDevices: []
     readonly property EthernetDevice activeEthernet: ethernetDevices.find(d => d.connected) ?? null
-    // A cable is plugged in: without one nmcli says "unavailable"
-    readonly property bool hasAvailableEthernet: ethernetDevices.some(d => d.state !== "unavailable")
     property string ethernetDataUsage: ""
 
     readonly property list<AccessPoint> networks: []
     readonly property AccessPoint active: networks.find(n => n.active) ?? null
-    readonly property bool scanning: rescanProc.running
+    readonly property bool scanning: scanner.busy
 
     // Saved Wi-Fi and cable profiles: { uuid, name, ssid, security, autoconnect, metered }
     property list<var> savedProfiles: []
     readonly property var savedWifi: savedProfiles.filter(p => p.ssid.length > 0 && p.name !== hotspotName)
-    readonly property list<string> savedConnectionSsids: savedWifi.map(p => p.ssid).filter((ssid, i, all) => all.findIndex(o => o.toLowerCase() === ssid.toLowerCase()) === i)
-    property list<string> savedConnections: []
     // Saved VPN, mobile and PPPoE connections: { uuid, type, name, active }
     property list<var> dialProfiles: []
     // Profiles that never worked yet, kept only for a repair
@@ -53,7 +50,8 @@ Singleton {
     readonly property string hotspotName: "muda-hotspot"
     readonly property int noWayOut: 100000
 
-    signal joined(ssid: string, success: bool)
+    // kind as in failureKind, "" when it worked
+    signal joined(ssid: string, kind: string)
 
     // The values of one line of `nmcli -t`; a colon inside a value comes as "\\:"
     function terseFields(line: string): list<string> {
@@ -85,57 +83,45 @@ Singleton {
     // What went wrong, for a text of our own (NetworkSignIn.describe): password, range, timeout,
     // address, device, service, enterprise or other
     function failureKind(text: string): string {
-        if (/no secrets|secrets were required|no valid secrets|passwords or encryption keys|802-11-wireless-security\.psk/i.test(text))
-            return "password";
-        if (/802\.1x|wireless-security\.key-mgmt/i.test(text))
-            return "enterprise";
-        if (/no network with ssid|could not be found|not find/i.test(text))
-            return "range";
-        if (/IP configuration/i.test(text))
-            return "address";
-        if (/not running/i.test(text))
-            return "service";
-        if (/no wi-?fi device|no suitable device|device not available/i.test(text))
-            return "device";
-        if (/timeout/i.test(text))
-            return "timeout";
-        return "other";
+        return failureWords.find(([, words]) => words.test(text))?.[0] ?? "other";
     }
 
-    function cidrToSubnetMask(cidr: string): string {
-        const cidrNum = parseInt(cidr, 10);
-        if (isNaN(cidrNum) || cidrNum < 0 || cidrNum > 32) {
-            return "";
-        }
-
-        const mask = (0xffffffff << (32 - cidrNum)) >>> 0;
-        const octet1 = (mask >>> 24) & 0xff;
-        const octet2 = (mask >>> 16) & 0xff;
-        const octet3 = (mask >>> 8) & 0xff;
-        const octet4 = mask & 0xff;
-
-        return `${octet1}.${octet2}.${octet3}.${octet4}`;
+    // The journal knows more than nmcli says; without it the word of nmcli stays
+    function whyFailed(result: var, since: real, done: var): void {
+        const said = failureKind(`${result.error}\n${result.output}`);
+        NetworkSignIn.explain(since, result.error, kind => done(["other", "python", "service"].includes(kind) ? said : kind));
     }
 
-    function securityLabel(keyMgmt: string): string {
-        switch ((keyMgmt || "").trim().toLowerCase()) {
-        case "":
-        case "none":
-            return Tr.trCtx("Open", "wifi security type");
-        case "sae":
-            return "WPA3";
-        case "wpa-psk":
-            return "WPA2";
-        case "wpa-eap":
-        case "wpa-eap-suite-b-192":
-            return Tr.tr("Enterprise");
-        case "owe":
-            return Tr.tr("Enhanced Open");
-        case "ieee8021x":
-            return "802.1X";
-        default:
-            return keyMgmt.trim();
-        }
+    readonly property var failureWords: [
+        ["password", /no secrets|secrets were required|no valid secrets|passwords or encryption keys|802-11-wireless-security\.psk/i],
+        ["enterprise", /802\.1x|wireless-security\.key-mgmt/i],
+        ["range", /no network with ssid|could not be found|not find/i],
+        ["address", /IP configuration/i],
+        ["service", /not running/i],
+        ["device", /no wi-?fi device|no suitable device|device not available/i],
+        ["timeout", /timeout/i]
+    ]
+
+    // What joinWifi and addHiddenNetwork answer
+    function outcome(result: var, kind: string, uuid: string): var {
+        return {
+            success: result.success,
+            error: result.success ? "" : result.error,
+            exitCode: result.exitCode,
+            kind: kind,
+            needsPassword: kind === "password",
+            uuid: uuid
+        };
+    }
+
+    function subnetMask(prefix: string): string {
+        const bits = parseInt(prefix, 10);
+        return bits >= 0 && bits <= 32 ? [0, 8, 16, 24].map(before => 256 - 2 ** (8 - Math.max(0, Math.min(8, bits - before)))).join(".") : "";
+    }
+
+    // nmcli says "--" for nothing
+    function given(value: var): string {
+        return value === undefined || value === "--" ? "" : value;
     }
 
     // callback({ success, output, error, exitCode }). A secret goes through the input of nmcli, because every program can read command lines
@@ -168,7 +154,7 @@ Singleton {
     }
 
     function readDevice(b: var): var {
-        const field = key => (b[key] ?? "") === "--" ? "" : b[key] ?? "";
+        const field = key => given(b[key]);
         const list = start => Object.keys(b).filter(k => k.startsWith(start)).map(field).filter(v => v !== "");
         const [ip, prefix] = (list("IP4.ADDRESS")[0] ?? "").split("/");
         const state = field("GENERAL.STATE");
@@ -187,7 +173,7 @@ Singleton {
             metric: Math.min(...[...list("IP4.ROUTE"), ...list("IP6.ROUTE")].filter(r => /dst = (0\.0\.0\.0|::)\/0/.test(r)).map(r => parseInt(/mt = (\d+)/.exec(r)?.[1] ?? "9999", 10)), noWayOut),
             ipAddress: ip ?? "",
             prefix: prefix ?? "",
-            subnet: cidrToSubnetMask(prefix ?? ""),
+            subnet: subnetMask(prefix ?? ""),
             gateway: field("IP4.GATEWAY"),
             dns: list("IP4.DNS"),
             ipv6: (list("IP6.ADDRESS")[0] ?? "").split("/")[0]
@@ -262,18 +248,33 @@ Singleton {
     }
 
     function rescanWifi(): void {
-        rescanProc.running = true;
+        if (!scanner.busy)
+            scanner.call(["device", "wifi", "list", "--rescan", "yes"], () => root.getNetworks());
     }
 
     function refreshOnConnectionChange(): void {
         stateReader.ask();
     }
 
+    function readSaved(): void {
+        savedReader.ask();
+    }
+
+    function readAll(): void {
+        readSaved();
+        refreshOnConnectionChange();
+    }
+
     function loadSavedConnections(callback: var): void {
+        savedReader.ask(callback);
+    }
+
+    function readProfiles(tries: int, done: var): void {
         executeCommand(["-t", "-f", "UUID,TYPE,NAME,ACTIVE", "connection", "show"], result => {
-            const rows = result.success ? result.output.trim().split("\n").filter(l => l.length > 0).map(terseFields) : [];
+            if (!result.success)
+                return done(false);
+            const rows = result.output.trim().split("\n").filter(l => l.length > 0).map(terseFields);
             const uuids = rows.filter(r => r[1] === "802-11-wireless" || r[1] === "802-3-ethernet").map(r => r[0]);
-            root.savedConnections = rows.map(r => r[2]);
             root.dialProfiles = rows.filter(r => ["vpn", "wireguard", "gsm", "cdma", "pppoe"].includes(r[1])).map(r => ({
                         uuid: r[0],
                         type: r[1],
@@ -282,12 +283,15 @@ Singleton {
                     }));
             if (uuids.length === 0) {
                 root.savedProfiles = [];
-                callback?.();
+                done(true);
                 return;
             }
             executeCommand(["-t", "-f", "connection.id,connection.uuid,connection.autoconnect,connection.metered,802-11-wireless.ssid,802-11-wireless-security.key-mgmt", "connection", "show", ...uuids], shown => {
-                // Fails as a whole when one was deleted meanwhile; the rest is printed all the same
-                root.savedProfiles = terseBlocks(shown.output).filter(b => b["connection.uuid"]).map(b => ({
+                const blocks = terseBlocks(shown.output).filter(b => b["connection.uuid"]);
+                const deletedMeanwhile = blocks.length < uuids.length;
+                if (deletedMeanwhile && tries > 1)
+                    return readProfiles(tries - 1, done);
+                root.savedProfiles = blocks.map(b => ({
                             uuid: b["connection.uuid"],
                             name: b["connection.id"] ?? "",
                             ssid: b["802-11-wireless.ssid"] ?? "",
@@ -295,29 +299,14 @@ Singleton {
                             autoconnect: b["connection.autoconnect"] !== "no",
                             metered: b["connection.metered"] ?? "unknown"
                         }));
-                callback?.();
+                done(!deletedMeanwhile);
             });
         });
-    }
-
-    function findNetwork(ssid: string): var {
-        return networks.find(n => n.ssid === ssid) ?? null;
     }
 
     // The newest saved profile of a network, or null
     function savedProfile(ssid: string): var {
         return savedWifi.find(p => p.ssid === ssid) ?? null;
-    }
-
-    // The key management of a saved network, "" when it is open or not saved
-    function savedSecurityFor(ssid: string): string {
-        const name = ssid.toLowerCase().trim();
-        return savedWifi.find(p => p.ssid.toLowerCase() === name)?.security ?? "";
-    }
-
-    function hasSavedProfile(ssid: string): bool {
-        const name = ssid.toLowerCase().trim();
-        return name !== "" && [active?.ssid ?? "", ...savedConnectionSsids, ...savedConnections].some(s => s.toLowerCase().trim() === name);
     }
 
     function connectingSsid(): string {
@@ -329,9 +318,9 @@ Singleton {
     function joinWifi(ssid: string, password: string, callback: var): void {
         root.joiningSsid = ssid;
         // Read again first: a profile that is not in the list counts as left behind and may be deleted
-        loadSavedConnections(() => {
+        loadSavedConnections(whole => {
             const isKnown = p => p.ssid === ssid;
-            const wasKnown = savedProfiles.some(isKnown);
+            const wasKnown = !whole || savedProfiles.some(isKnown);
             const since = Date.now() / 1000 - 1;
             executeCommand([...(password ? ["--ask"] : []), "--wait", "45", "device", "wifi", "connect", ssid], result => {
                 const said = result.success ? "" : failureKind(`${result.error}\n${result.output}`);
@@ -340,20 +329,12 @@ Singleton {
                     settleProfile(profile, result.success, wasKnown, kind);
                     if (root.joiningSsid === ssid)
                         root.joiningSsid = "";
-                    root.joined(ssid, result.success);
-                    callback?.({
-                        success: result.success,
-                        error: result.success ? "" : result.error,
-                        exitCode: result.exitCode,
-                        kind: kind,
-                        needsPassword: kind === "password",
-                        uuid: profile?.uuid ?? ""
-                    });
+                    root.joined(ssid, kind);
+                    callback?.(outcome(result, kind, profile?.uuid ?? ""));
                 });
                 const neverAsked = said === "password" && !password && !wasKnown;
-                // The journal knows more than nmcli says; without it the word of nmcli stays
                 if (!neverAsked && ["other", "timeout", "password", "range"].includes(said))
-                    NetworkSignIn.explain(since, parseInt(/\((\d+)\)/.exec(result.error)?.[1] ?? "0", 10), kind => finish(["other", "python", "service"].includes(kind) ? said : kind));
+                    whyFailed(result, since, finish);
                 else
                     finish(said);
             }, password);
@@ -369,7 +350,7 @@ Singleton {
             root.unfinished = unfinished.filter(u => u !== profile.uuid);
             modifyProfile(profile.uuid, "connection.autoconnect", "yes", null);
         } else if (!success && !wasKnown && ["password", "enterprise", "range"].includes(kind)) {
-            executeCommand(["connection", "delete", "uuid", profile.uuid]);
+            deleteProfiles([profile.uuid]);
         } else if (!success && !wasKnown) {
             root.unfinished = [...unfinished, profile.uuid];
             modifyProfile(profile.uuid, "connection.autoconnect", "no", null);
@@ -381,29 +362,18 @@ Singleton {
     // callback({ success, error, exitCode, kind, needsPassword })
     function addHiddenNetwork(ssid: string, password: string, security: string, hidden: bool, callback: var): void {
         const isSecure = !!security && security !== "none";
-        const answer = result => {
-            const kind = result.success ? "" : failureKind(`${result.error}\n${result.output}`);
-            callback?.({
-                success: result.success,
-                error: result.error,
-                exitCode: result.exitCode,
-                kind: kind,
-                needsPassword: kind === "password"
-            });
-        };
+        const answer = (result, uuid) => callback?.(outcome(result, result.success ? "" : failureKind(`${result.error}\n${result.output}`), uuid));
         const keys = isSecure ? ["802-11-wireless-security.key-mgmt", security === "sae" ? "sae" : "wpa-psk"] : [];
         executeCommand(["connection", "add", "type", "wifi", "con-name", ssid, "ifname", "*", "ssid", ssid, "802-11-wireless.hidden", hidden ? "yes" : "no", ...keys], added => {
             const uuid = /\(([0-9a-f-]{36})\)/.exec(added.output)?.[1] ?? "";
             if (!added.success || uuid === "")
-                return answer(added);
+                return answer(added, "");
             root.joiningSsid = ssid;
             executeCommand([...(isSecure ? ["--ask"] : []), "--wait", "45", "connection", "up", "uuid", uuid], result => loadSavedConnections(() => {
                     if (root.joiningSsid === ssid)
                         root.joiningSsid = "";
-                    const old = result.success ? savedProfiles.filter(p => p.ssid === ssid && p.uuid !== uuid).map(p => p.uuid) : [uuid];
-                    for (const u of old)
-                        executeCommand(["connection", "delete", "uuid", u]);
-                    answer(result);
+                    deleteProfiles(result.success ? savedProfiles.filter(p => p.ssid === ssid && p.uuid !== uuid).map(p => p.uuid) : [uuid]);
+                    answer(result, result.success ? uuid : "");
                 }), isSecure ? password : "");
         });
     }
@@ -414,7 +384,10 @@ Singleton {
     }
 
     function forgetNetwork(ssid: string, callback: var): void {
-        const uuids = savedProfiles.filter(p => p.ssid !== "" && p.ssid === ssid).map(p => p.uuid);
+        deleteProfiles(savedProfiles.filter(p => p.ssid !== "" && p.ssid === ssid).map(p => p.uuid), callback);
+    }
+
+    function deleteProfiles(uuids: var, callback: var): void {
         if (uuids.length > 0)
             executeCommand(["connection", "delete", ...uuids], callback);
     }
@@ -422,15 +395,6 @@ Singleton {
     // key: a name of nmcli, such as connection.autoconnect
     function modifyProfile(uuid: string, key: string, value: string, callback: var): void {
         executeCommand(["connection", "modify", "uuid", uuid, key, value], callback);
-    }
-
-    // Off also asks for the password at the next connection by hand (psk-flags 2)
-    function setAutoconnect(ssid: string, enabled: bool, callback: var): void {
-        const profile = savedProfile(ssid);
-        if (!profile)
-            return;
-        const password = profile.security === "" ? [] : enabled ? ["802-11-wireless-security.psk-flags", "0"] : ["802-11-wireless-security.psk-flags", "2", "802-11-wireless-security.psk", ""];
-        executeCommand(["connection", "modify", "uuid", profile.uuid, "connection.autoconnect", enabled ? "yes" : "no", ...password], callback);
     }
 
     function enableWifi(enabled: bool, callback: var): void {
@@ -446,7 +410,10 @@ Singleton {
     }
 
     function connectEthernet(connectionName: string, interfaceName: string, callback: var): void {
-        executeCommand(connectionName ? ["connection", "up", connectionName] : ["device", "connect", interfaceName], callback);
+        if (connectionName)
+            executeCommand(["connection", "up", connectionName], callback);
+        else
+            bringInterfaceUp(interfaceName, callback);
     }
 
     function disconnectEthernet(connectionName: string, callback: var): void {
@@ -469,7 +436,7 @@ Singleton {
             const b = terseBlocks(result.output)[0];
             if (!result.success || !b)
                 return callback(null);
-            const field = key => (b[key] ?? "") === "--" ? "" : b[key] ?? "";
+            const field = key => given(b[key]);
             const method = field("ipv4.method") || "auto";
             const ignoreAutoDns = b["ipv4.ignore-auto-dns"] === "yes";
             callback({
@@ -483,13 +450,13 @@ Singleton {
         });
     }
 
-    // config as getIpv4Config gives it; the connection starts again with it
+    // config as getIpv4Config gives it; a connection in use starts again with it, another only keeps it
     function setIpv4Config(connectionName: string, config: var, callback: var): void {
         const manual = config.method === "manual";
         const ownDns = manual || config.method === "auto-dns";
         const dns = (config.dns ?? "").split(",").map(d => d.trim()).filter(d => d.length > 0).join(" ");
         executeCommand(["connection", "modify", connectionName, "ipv4.method", manual ? "manual" : "auto", "ipv4.addresses", manual ? config.address ?? "" : "", "ipv4.gateway", manual ? config.gateway ?? "" : "", "ipv4.dns", ownDns ? dns : "", "ipv4.ignore-auto-dns", ownDns ? "yes" : "no"], result => {
-            if (result.success)
+            if (result.success && Object.values(root.deviceInfo).some(d => d.uuid === connectionName && d.state >= 40))
                 executeCommand(["connection", "up", connectionName], callback);
             else
                 callback?.(result);
@@ -499,12 +466,14 @@ Singleton {
     // What went through a card since the computer started, into ethernetDataUsage
     function getEthernetDataUsage(interfaceName: string): void {
         const dir = `/sys/class/net/${interfaceName}/statistics`;
-        dataUsageProc.exec(["cat", `${dir}/rx_bytes`, `${dir}/tx_bytes`]);
+        counter.call([`${dir}/rx_bytes`, `${dir}/tx_bytes`], said => {
+            const bytes = said.text.trim().split("\n").map(n => parseInt(n, 10));
+            root.ethernetDataUsage = bytes.length === 2 ? Units.formatBytes(bytes[0] + bytes[1]) : "";
+        });
     }
 
     Component.onCompleted: {
-        stateReader.ask();
-        savedReader.ask();
+        readAll();
     }
 
     Reader {
@@ -521,7 +490,7 @@ Singleton {
     Reader {
         id: savedReader
 
-        read: done => root.loadSavedConnections(done)
+        read: done => root.readProfiles(3, done)
     }
 
     BusWatch {
@@ -536,22 +505,19 @@ Singleton {
         }
     }
 
-    Process {
-        id: rescanProc
+    HelperProcess {
+        id: scanner
 
-        command: ["nmcli", "device", "wifi", "list", "--rescan", "yes"]
-        onExited: root.getNetworks()
+        script: "nmcli"
+        text: true
     }
 
-    Process {
-        id: dataUsageProc
+    HelperProcess {
+        id: counter
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const bytes = text.trim().split("\n").map(n => parseInt(n, 10));
-                root.ethernetDataUsage = bytes.length === 2 ? Units.formatBytes(bytes[0] + bytes[1]) : "";
-            }
-        }
+        script: "cat"
+        text: true
+        latest: true
     }
 
     Component {
@@ -608,17 +574,24 @@ Singleton {
     component Reader: QtObject {
         required property var read
         property bool busy: false
-        property bool again: false
+        property var waiting: []
 
-        function ask(): void {
-            again = busy;
-            if (busy)
-                return;
+        function ask(done: var): void {
+            waiting = [...waiting, done];
+            if (!busy)
+                readOnce();
+        }
+
+        function readOnce(): void {
+            const asked = waiting;
+            waiting = [];
             busy = true;
-            read(() => {
+            read(whole => {
                 busy = false;
-                if (again)
-                    ask();
+                for (const done of asked)
+                    done?.(whole);
+                if (waiting.length > 0 && !busy)
+                    readOnce();
             });
         }
     }

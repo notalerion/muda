@@ -308,12 +308,10 @@ Scope {
 
     // done({ ok, shown, picture }): what would be sent, word for word. asked: { text, kind, recent, picture }
     function draft(asked: var, done: var): void {
-        drafter.asked = JSON.stringify(asked);
-        drafter.done = done;
-        if (drafter.running)
-            drafter.again = true;
-        else
-            drafter.running = true;
+        drafter.call(["feedback", "draft"], said => {
+            if (drafter.queue.length === 0)
+                done?.(said);
+        }, null, JSON.stringify(asked));
     }
 
     // done({ ok, path }), of the screen with this name
@@ -363,35 +361,11 @@ Scope {
     }
 
     // The text goes through a pipe: the arguments of a program can be read by others
-    Process {
+    HelperProcess {
         id: drafter
 
-        property string asked: ""
-        property var done: null
-        property bool again: false
-
-        command: ["python3", `${root.folder}/diagnostics.py`, "feedback", "draft"]
-        stdinEnabled: true
-        onStarted: {
-            drafter.write(drafter.asked);
-            drafter.stdinEnabled = false;
-        }
-        stdout: StdioCollector {
-            id: drafted
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            drafter.stdinEnabled = true;
-            if (drafter.again) {
-                drafter.again = false;
-                Qt.callLater(() => drafter.running = true);
-                return;
-            }
-            let said = { ok: false, error: "No answer" };
-            try {
-                said = JSON.parse(drafted.text);
-            } catch (e) {}
-            drafter.done?.(said);
-        }
+        script: helper.script
+        latest: true
     }
 
     IpcHandler {

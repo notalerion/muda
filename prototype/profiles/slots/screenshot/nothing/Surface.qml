@@ -70,11 +70,7 @@ ScreenPanel {
         }
 
         Behavior on shown {
-            NumberAnimation {
-                duration: Theme.t
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.glide
-            }
+            Glide {}
         }
 
         Aim {

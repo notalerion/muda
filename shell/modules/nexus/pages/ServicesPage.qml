@@ -45,9 +45,6 @@ PageBase {
         }
     ]
 
-
-    readonly property var displays: SettingsKit.services?.displays ?? null
-
     title: Tr.tr("Services")
 
     ColumnLayout {
@@ -73,65 +70,11 @@ PageBase {
 
         NavRow {
             first: true
-            last: displaysHeader.visible
             icon: "settings_ethernet"
             text: Tr.tr("Services and open ports")
             subtext: Tr.tr("What runs on this computer, and who can reach it")
             trailingIcon: "open_in_new"
             onClicked: SettingsKit.services?.session?.execApp("services")
-        }
-
-        // Displays
-        Variants {
-            id: displayVariants
-
-            model: root.displays?.list ?? []
-
-            MenuItem {
-                required property var modelData
-
-                text: modelData.model ? `${modelData.model} (${modelData.name})` : modelData.name
-            }
-        }
-
-        SectionHeader {
-            id: displaysHeader
-
-            visible: displayVariants.instances.length > 1
-            text: Tr.tr("Displays")
-        }
-
-        SelectRow {
-            first: true
-            visible: displaysHeader.visible
-            label: Tr.tr("Main display")
-            subtext: Tr.tr("Programs without a place of their own open here")
-            menuItems: displayVariants.instances
-            active: displayVariants.instances.find(i => i.modelData.name === root.displays?.main) ?? null
-            onSelected: item => root.displays.setMain(item.modelData.name)
-        }
-
-        ToggleRow {
-            visible: displaysHeader.visible
-            text: Tr.tr("Open programs on the display where they were closed")
-            checked: Boolean(root.displays?.get("remember"))
-            onToggled: root.displays.set("remember", checked)
-        }
-
-        ToggleRow {
-            visible: displaysHeader.visible
-            text: Tr.tr("Hold dragged windows at the edge between displays")
-            checked: Boolean(root.displays?.get("hold"))
-            onToggled: root.displays.set("hold", checked)
-        }
-
-        NavRow {
-            last: true
-            visible: displaysHeader.visible
-            icon: "monitor"
-            text: Tr.tr("Identify")
-            subtext: Tr.tr("Show the number of each display on it")
-            onClicked: root.displays.identify()
         }
 
         NavRow {
@@ -237,6 +180,7 @@ PageBase {
         }
 
         StepperRow {
+            last: true
             label: Tr.tr("Brightness step")
             subtext: Tr.tr("Amount the brightness changes per scroll (%)")
             value: Math.round(GlobalConfig.services.brightnessIncrement * 100)
@@ -244,17 +188,6 @@ PageBase {
             to: 50
             stepSize: 1
             onMoved: v => GlobalConfig.services.brightnessIncrement = v / 100
-        }
-
-        StepperRow {
-            last: true
-            label: Tr.tr("Max volume")
-            subtext: Tr.tr("Upper limit for output volume (%)")
-            value: Math.round(GlobalConfig.services.maxVolume * 100)
-            from: 50
-            to: 200
-            stepSize: 5
-            onMoved: v => GlobalConfig.services.maxVolume = v / 100
         }
 
         // Service tuning

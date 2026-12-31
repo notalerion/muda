@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "../../../styles/nothing"
+import qs.pieces
 
 KeyPanel {
     id: root
@@ -22,10 +23,10 @@ KeyPanel {
         id: panel
 
         readonly property var found: {
-            const words = search.text.toLowerCase().split(/\s+/).filter(Boolean);
+            const found = Find.find(root.source.list, search.text, e => `${root.tr(e.text)} ${e.keys.join(" ")}`);
             const out = [];
             for (const group of root.source.groups) {
-                const own = root.source.list.filter(e => e.group === group && words.every(w => `${root.tr(e.text)} ${e.keys.join(" ")}`.toLowerCase().includes(w)));
+                const own = found.filter(e => e.group === group);
                 if (own.length > 0)
                     out.push({ title: group }, ...own);
             }

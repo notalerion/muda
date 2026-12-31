@@ -20,7 +20,7 @@ Column {
     property string text: String(Math.round(root.v))
     property real v: root.value
 
-    readonly property color fg: root.kit?.fg ?? "#f2f2f2"
+    readonly property color fg: root.kit.fg
     readonly property real dot: Math.max(5, root.size / 26)
     readonly property int lit: Math.round(root.n * (root.v - root.from) / Math.max(root.step, root.to - root.from))
 
@@ -75,7 +75,7 @@ Column {
                 width: across
                 height: across
                 radius: across / 2
-                color: index < root.lit ? root.fg : root.kit?.trackBg ?? "#262626"
+                color: index < root.lit ? root.fg : root.kit.trackBg
             }
         }
         GlyphNum {
@@ -137,7 +137,7 @@ Column {
             width: Math.min(implicitWidth, root.size)
             text: root.label
             elide: Text.ElideRight
-            color: (root.activeFocus ? root.kit?.ink : root.kit?.subfg) ?? "#8c8c8c"
+            color: root.activeFocus ? root.kit.ink : root.kit.subfg
         }
     }
 }

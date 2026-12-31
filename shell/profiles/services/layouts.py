@@ -15,8 +15,11 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(pathlib.Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
+
 RULES = pathlib.Path("/usr/share/X11/xkb/rules/evdev.xml")
-STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda" / "keyboard.json"
+STATE = hooks.Kept(pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda" / "keyboard.json")
 
 
 def every():
@@ -47,10 +50,7 @@ def use(wanted):
         chosen.append({"layout": layout, "variant": variant})
     if not chosen:
         raise ValueError("at least one layout is needed")
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    new = STATE.with_suffix(".new")
-    new.write_text(json.dumps({"layouts": chosen}) + "\n")
-    new.replace(STATE)
+    STATE.write({"layouts": chosen})
     names, variants = (",".join(c[k] for c in chosen) for k in ("layout", "variant"))
     subprocess.run(["hyprctl", "eval", f'hl.config({{ input = {{ kb_layout = "{names}", kb_variant = "{variants}" }} }})'],
                    stdout=subprocess.DEVNULL, check=True, timeout=5)

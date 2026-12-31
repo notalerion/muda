@@ -20,7 +20,7 @@ InnerRow {
         anchors.verticalCenter: parent.verticalCenter
         width: 350
         height: 56
-        kit: root.page?.kit ?? null
+        kit: root.page.kit
         control: QtObject {
             readonly property bool enabled: root.enabled
             readonly property string icon: ""

@@ -54,13 +54,13 @@ Page {
             width: parent.width
             height: visible ? 4 : 0
             radius: 2
-            color: root.kit?.trackBg ?? "#545454"
+            color: root.kit.trackBg
 
             Rectangle {
                 width: parent.width * (root.care?.progress.part ?? 0)
                 height: 4
                 radius: 2
-                color: root.kit?.accent ?? "#4cc2ff"
+                color: root.kit.accent
             }
         }
     }

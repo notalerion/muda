@@ -52,13 +52,13 @@ Page {
             width: parent.width
             height: 6
             radius: 3
-            color: root.kit?.trackBg ?? "#545454"
+            color: root.kit.trackBg
 
             Rectangle {
                 width: parent.width * (1 - (root.st?.free ?? 0) / Math.max(1, root.st?.total ?? 1))
                 height: 6
                 radius: 3
-                color: root.kit?.accent ?? "#4cc2ff"
+                color: root.kit.accent
             }
         }
         Label {
@@ -108,7 +108,7 @@ Page {
                 width: Math.max(4, (parent.width - 130) * part.modelData.size / Math.max(1, root.st.total - root.st.free))
                 height: 3
                 radius: 1.5
-                color: root.kit?.accent ?? "#4cc2ff"
+                color: root.kit.accent
             }
         }
     }
@@ -215,14 +215,14 @@ Page {
                 width: parent.width
                 height: 6
                 radius: 3
-                color: root.kit?.trackBg ?? "#545454"
+                color: root.kit.trackBg
 
                 Rectangle {
                     width: Math.max(6, parent.width * Math.min(1, disk.modelData.part))
                     height: 6
                     radius: 3
                     // Windows warns with red when a drive is nearly full
-                    color: disk.modelData.part > 0.9 ? (root.kit?.closeHover ?? "#c42b1c") : (root.kit?.accent ?? "#4cc2ff")
+                    color: disk.modelData.part > 0.9 ? root.kit.closeHover : root.kit.accent
                 }
             }
         }

@@ -18,30 +18,7 @@ FooterRectangle {
         groupList.contentY = 0;
     }
 
-    readonly property var notificationList: root.panelVisible ? (root.services?.notifications?.list ?? []) : []
-    readonly property var groupedNotifications: {
-        const list = root.notificationList;
-        const map = ({});
-        const order = [];
-        for (let i = 0; i < list.length; i++) {
-            const n = list[i];
-            if (!n)
-                continue;
-            const appName = String(n.appName || root.tr("System"));
-            if (!map[appName]) {
-                map[appName] = {
-                    appName: appName,
-                    appIcon: String(n.appIcon ?? ""),
-                    notifications: []
-                };
-                order.push(appName);
-            }
-            if (map[appName].appIcon === "" && n.appIcon)
-                map[appName].appIcon = String(n.appIcon);
-            map[appName].notifications.push(n);
-        }
-        return order.map(name => map[name]);
-    }
+    readonly property var groups: root.panelVisible ? (root.services?.notifications?.groups ?? []) : []
 
     function tr(text: string): string {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
@@ -79,20 +56,14 @@ FooterRectangle {
             SmallBorderedIconButton {
                 iconName: "alert-snooze"
                 checked: Boolean(root.services?.notifications?.dnd ?? false)
-                onClicked: {
-                    if (root.services?.notifications?.toggleDnd)
-                        root.services.notifications.toggleDnd();
-                }
+                onClicked: root.services.notifications.toggleDnd()
             }
 
             SmallBorderedIconAndTextButton {
-                visible: root.notificationList.length > 0
+                visible: root.groups.length > 0
                 iconVisible: false
                 text: root.tr("Clear all")
-                onClicked: {
-                    if (root.services?.notifications?.clearAll)
-                        root.services.notifications.clearAll();
-                }
+                onClicked: root.services.notifications.clearAll()
             }
         }
 
@@ -106,7 +77,7 @@ FooterRectangle {
             clip: true
 
             model: ScriptModel {
-                values: root.groupedNotifications
+                values: root.groups
                 objectProp: "appName"
             }
 
@@ -123,7 +94,7 @@ FooterRectangle {
             }
 
             WText {
-                visible: root.notificationList.length === 0
+                visible: root.groups.length === 0
                 anchors.centerIn: parent
                 horizontalAlignment: Text.AlignHCenter
                 text: root.tr("No new notifications")

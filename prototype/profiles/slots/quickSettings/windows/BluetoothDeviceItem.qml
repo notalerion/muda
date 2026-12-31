@@ -20,8 +20,7 @@ Column {
     readonly property var pairing: root.bt?.pairing?.id === root.deviceId ? root.bt.pairing : null
     readonly property string step: String(root.pairing?.step ?? "")
     readonly property string error: root.bt?.errorId === root.deviceId ? String(root.bt?.error ?? "") : ""
-    readonly property real battery: Number(root.device?.battery ?? -1)
-    readonly property int percent: Math.round(root.battery * 100)
+    readonly property int percent: root.device?.percent ?? -1
 
     function tr(text: string): string {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
@@ -110,13 +109,13 @@ Column {
                     }
 
                     WText {
-                        visible: root.battery >= 0
+                        visible: root.percent >= 0
                         font.pixelSize: Looks.font.pixelSize.large
                         text: `${root.percent}%`
                     }
 
                     FluentIcon {
-                        visible: root.battery >= 0
+                        visible: root.percent >= 0
                         icon: root.percent >= 95 ? "battery-full" : `battery-${Math.min(9, Math.max(0, Math.round(root.percent / 10)))}`
                         implicitSize: 20
                     }

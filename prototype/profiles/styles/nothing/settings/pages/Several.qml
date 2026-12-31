@@ -25,7 +25,7 @@ Item {
         width: parent.width
         text: root.title
         elide: Text.ElideRight
-        color: root.kit?.subfg ?? "#8c8c8c"
+        color: root.kit.subfg
     }
     Flow {
         id: pills
@@ -36,7 +36,7 @@ Item {
 
         Pill {
             kit: root.kit
-            text: root.kit?.tr("All") ?? "All"
+            text: root.kit.tr("All") ?? "All"
             on: root.all
             onClicked: root.picked(root.all ? [root.choices[0].value] : root.choices.map(c => c.value))
         }

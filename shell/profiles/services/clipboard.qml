@@ -22,12 +22,11 @@ Scope {
     // { key, kind ("text" or "image"), text, picture (a path), pinned }, newest first; after refresh()
     property var items: []
     property string error: ""
-    readonly property bool busy: helper.running
+    readonly property bool busy: helper.busy
 
     property int holders: 0
 
     readonly property bool loaded: kept.settled
-    property var queue: []
     readonly property string runtime: `${Quickshell.env("XDG_RUNTIME_DIR")}/muda-clipboard`
     readonly property string state: Paths.kept
 
@@ -81,20 +80,15 @@ Scope {
     }
 
     function run(action: string, key: string): void {
-        const last = root.queue[root.queue.length - 1];
-        if (action === "list" && last?.[0] === "list")
+        const args = ["clipboard", action, ...(key === "" ? [] : [key])];
+        const last = helper.queue[helper.queue.length - 1];
+        if (action === "list" && last?.args[1] === "list")
             return;
-        root.queue = [...root.queue, key === "" ? [action] : [action, key]];
-        root.next();
-    }
-
-    function next(): void {
-        if (helper.running || root.queue.length === 0)
-            return;
-        const args = root.queue[0];
-        root.queue = root.queue.slice(1);
-        helper.command = [Paths.core, "clipboard", ...args];
-        helper.running = true;
+        helper.call(args, said => {
+            root.error = said.ok ? "" : String(said.error);
+            if (said.items)
+                root.items = said.items;
+        }, null);
     }
 
     Timer {
@@ -103,23 +97,11 @@ Scope {
         onTriggered: root.letPicturesGo()
     }
 
-    Process {
+    HelperProcess {
         id: helper
 
-        stdout: StdioCollector {
-            id: answer
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            try {
-                const said = JSON.parse(answer.text);
-                root.error = said.ok ? "" : String(said.error);
-                if (said.items)
-                    root.items = said.items;
-            } catch (e) {
-                root.error = String(e);
-            }
-            root.next();
-        }
+        script: `file://${Paths.core}`
+        repeats: true
     }
 
     Kept {

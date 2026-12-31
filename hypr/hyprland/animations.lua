@@ -1,3 +1,5 @@
+local files = require("utils.files")
+
 local function deep_copy(val, seen)
     if type(val) ~= "table" then
         return val
@@ -67,8 +69,8 @@ local function record_animation(spec)
     recorded_anims[spec.leaf] = deep_copy(spec)
 end
 
--- Speed chosen in Settings: every time is multiplied by it, whatever style is on
 local factor  = 1
+local moving  = true
 local playing = {}
 
 local function play(spec)
@@ -80,12 +82,16 @@ local function play(spec)
     return hl.animation(out)
 end
 
-local function set_speed(value)
-    value = tonumber(value)
-    if not value or value <= 0 or value > 5 or value == factor then
+local function take_pace()
+    local pace = tonumber(files.text(files.state("caelestia/pace.json")) or "") or 1
+    if moving ~= (pace > 0) then
+        moving = pace > 0
+        hl.config({ animations = { enabled = moving } })
+    end
+    if pace <= 0 or pace > 5 or pace == factor then
         return
     end
-    factor = value
+    factor = pace
     for _, spec in pairs(playing) do
         play(spec)
     end
@@ -94,7 +100,7 @@ end
 local function apply_defaults()
     hl.config({
         animations = {
-            enabled = true,
+            enabled = moving,
         },
     })
 
@@ -109,12 +115,22 @@ local function apply_defaults()
     end
 end
 
+-- What only a style sets goes back to what Hyprland takes it from: the tree of https://wiki.hypr.land/Configuring/Animations/
+local FROM = { fadeIn = "fade" }
+
 local function restore_base()
     for _, name in ipairs(curve_order) do
         hl.curve(name, deep_copy(recorded_curves[name]))
     end
     for _, leaf in ipairs(anim_order) do
         play(deep_copy(recorded_anims[leaf]))
+    end
+    for leaf, parent in pairs(FROM) do
+        if playing[leaf] and not recorded_anims[leaf] then
+            local spec = deep_copy(recorded_anims[parent])
+            spec.leaf = leaf
+            play(spec)
+        end
     end
 end
 
@@ -141,13 +157,14 @@ local function wrap_hl(real_hl)
     })
 end
 
+take_pace()
 apply_defaults()
 
 return {
     apply_defaults   = apply_defaults,
     restore_base     = restore_base,
     play             = play,
-    set_speed        = set_speed,
+    take_pace        = take_pace,
     record_curve     = record_curve,
     record_animation = record_animation,
     wrap_hl          = wrap_hl,

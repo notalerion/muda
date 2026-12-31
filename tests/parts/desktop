@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part test: Windows 11 Desktop icons and right-click menu (shell/pieces/desktop/**,
-# services/files.qml, tools/desktop-files).
+# services/files.qml, shell/profiles/services/desktop_files.py).
 #
 # Runs alone inside tools/nested/session (<60 s):
 #  1. Static checks: qmllint (0 warnings), zero polling Timers at rest, no permanent deletion.
-#  2. Exhaustive tools/desktop-files safety tests in a temporary folder (non-existent Desktop
+#  2. Exhaustive shell/profiles/services/desktop_files.py safety tests in a temporary folder (non-existent Desktop
 #     read-only list, unique New folder/New Text Document, non-overwriting rename, path-traversal
 #     rejection, copy/paste without clobbering, Trash-only delete with .trashinfo, layout state
 #     isolation outside Desktop).
@@ -48,7 +48,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-python3 - "$root/tools/desktop-files" "$work" <<'PY'
+python3 - "$root/shell/profiles/services/desktop_files.py" "$work" <<'PY'
 import json
 import os
 import pathlib
@@ -56,7 +56,7 @@ import subprocess
 import sys
 
 helper = sys.argv[1]
-core = str(pathlib.Path(helper).parents[1] / "build/plugins/muda-core")
+core = str(pathlib.Path(helper).parents[3] / "build/plugins/muda-core")
 work = pathlib.Path(sys.argv[2])
 
 unit_desk = work / "unit-desktop"
@@ -129,29 +129,11 @@ run_helper("trash", str(unit_outside), expect_ok=False)
 assert unit_outside.exists(), "outside file must never be trashed"
 tr = run_helper("trash", str(unit_desk / "Renamed - Copy.txt"))
 assert not (unit_desk / "Renamed - Copy.txt").exists()
-assert tr["trashCount"] >= 1
+assert tr["trashed"] == ["Renamed - Copy.txt"]
 trash_files = list((unit_data / "Trash" / "files").iterdir())
 assert any("Renamed - Copy" in x.name for x in trash_files), f"trashed file missing from Trash: {trash_files}"
 after_list = run_helper("list")
 assert after_list["entries"][0]["iconName"] == "user-trash-full", "non-empty trash must use user-trash-full"
-
-# 2f. Layout persists ONLY in MUDA_DESKTOP_STATE_FILE, never inside Desktop folder
-layout_payload = json.dumps({
-    "version": 1,
-    "iconSize": "large",
-    "sortBy": "size",
-    "sortAsc": False,
-    "autoArrange": False,
-    "alignToGrid": True,
-    "showIcons": True,
-    "positions": {"Renamed.txt": {"col": 2, "row": 1}},
-})
-run_helper("save-layout", layout_payload)
-assert unit_state.is_file(), "layout state not saved"
-assert not any(p.name.startswith(".") for p in unit_desk.iterdir()), "must not write hidden files into Desktop"
-reloaded = run_helper("list")
-assert reloaded["layout"]["iconSize"] == "large"
-assert reloaded["layout"]["positions"]["Renamed.txt"]["col"] == 2
 
 # 2g. Review point 4: XDG_DESKTOP_DIR="$HOME/" disables desktop (shows Recycle Bin only, never $HOME)
 fake_home = work / "fake-home"

@@ -11,6 +11,7 @@ import qs.components
 import qs.components.containers
 import qs.components.controls
 import qs.modules.nexus
+import qs.pieces
 
 // A row with a long list to search in, opened like the one of the default apps. choices: [{ text, value }]
 PopupRow {
@@ -76,11 +77,9 @@ PopupRow {
             VerticalFadeListView {
                 id: list
 
-                readonly property string wanted: search.text.trim().toLowerCase()
-
                 implicitWidth: Tokens.sizes.nexus.popupWidth
                 implicitHeight: root.choices.length > 8 ? CUtils.clamp(root.room, Tokens.sizes.nexus.minPopupHeight, Tokens.sizes.nexus.maxPopupHeight) - search.implicitHeight - parent.spacing : contentHeight
-                model: root.choices.filter(c => c.text.toLowerCase().includes(list.wanted))
+                model: Find.find(root.choices, search.text, c => c.text)
                 Component.onCompleted: positionViewAtIndex(Math.max(0, root.choices.findIndex(c => c.value === root.value)), ListView.Center)
 
                 delegate: StateLayer {

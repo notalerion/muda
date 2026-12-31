@@ -11,24 +11,11 @@ import "../../../styles/windows"
 WMouseAreaButton {
     id: wsCard
 
-    required property var services
-    required property int workspace
-    property int number: 0
-    property string name: ""
-    property string screenLabel: "" // when desktops of several screens are shown
-    property bool canClose: false
-    property bool panelVisible: true
-    property bool isActiveWorkspace: false
-    property bool newWorkspace: false
-    property bool droppable: false
-    property real screenWidth: 1920
-    property real screenHeight: 1080
-    property var workspaceToplevels: []
+    required property OverviewDesktop desk
+    readonly property OverviewContent view: wsCard.desk.view
+    readonly property var services: wsCard.view.services
     property real wallpaperHeight: 124
     property real cardWidth: 244
-
-    signal closeRequested()
-    signal renamed(name: string)
 
     function openMenu(): void {
         desktopMenuLoader.active = true;
@@ -36,10 +23,7 @@ WMouseAreaButton {
     }
 
     function edit(): void {
-        nameEdit.text = wsCard.name || wsCard.services.i18n.tr("Desktop %1").arg(wsCard.number);
-        nameEdit.visible = true;
-        nameEdit.selectAll();
-        nameEdit.forceActiveFocus();
+        nameEdit.edit(wsCard.desk.name || wsCard.services.i18n.tr("Desktop %1").arg(wsCard.desk.number));
     }
 
     readonly property string wallpaperSource: String(wsCard.services?.wallpaper?.currentStill ?? wsCard.services?.wallpaper?.current ?? "")
@@ -47,13 +31,13 @@ WMouseAreaButton {
     height: ListView.view ? ListView.view.height : 164
     implicitWidth: wsCard.cardWidth
 
-    colBackground: ColorUtils.transparentize(Looks.colors.bg2, (wsCard.isActiveWorkspace || wsCard.droppable) ? 0 : 1)
+    colBackground: ColorUtils.transparentize(Looks.colors.bg2, (wsCard.desk.shown || wsCard.desk.droppable) ? 0 : 1)
 
     scale: wsCard.containsPress ? 0.95 : 1
 
     Behavior on scale {
         NumberAnimation {
-            duration: 250
+            duration: Motion.time(250)
             easing.type: Easing.OutExpo
         }
     }
@@ -86,13 +70,13 @@ WMouseAreaButton {
                 horizontalAlignment: Text.AlignLeft
                 elide: Text.ElideRight
                 font.pixelSize: Looks.font.pixelSize.large
-                text: wsCard.newWorkspace
+                text: wsCard.desk.newWorkspace
                     ? wsCard.services.i18n.tr("New desktop")
-                    : (wsCard.name || wsCard.services.i18n.tr("Desktop %1").arg(wsCard.number)) + (wsCard.screenLabel ? ` · ${wsCard.screenLabel}` : "")
+                    : (wsCard.desk.name || wsCard.services.i18n.tr("Desktop %1").arg(wsCard.desk.number)) + (wsCard.desk.screenLabel ? ` · ${wsCard.desk.screenLabel}` : "")
 
                 // A click on the name writes a new one, as in Windows
                 MouseArea {
-                    enabled: !wsCard.newWorkspace
+                    enabled: !wsCard.desk.newWorkspace
                     width: Math.min(parent.implicitWidth, parent.width)
                     height: parent.height
                     cursorShape: enabled ? Qt.IBeamCursor : Qt.ArrowCursor
@@ -100,7 +84,7 @@ WMouseAreaButton {
                 }
             }
 
-            TextInput {
+            NameEdit {
                 id: nameEdit
 
                 anchors {
@@ -108,23 +92,10 @@ WMouseAreaButton {
                     right: parent.right
                     verticalCenter: parent.verticalCenter
                 }
-                visible: false
-                clip: true
-                maximumLength: 50
                 color: Looks.colors.fg
                 selectionColor: Looks.colors.accent
                 font: nameText.font
-                Keys.onEscapePressed: visible = false
-                onAccepted: {
-                    wsCard.renamed(text);
-                    visible = false;
-                }
-                onActiveFocusChanged: {
-                    if (!activeFocus && visible) {
-                        wsCard.renamed(text);
-                        visible = false;
-                    }
-                }
+                onRenamed: name => wsCard.desk.rename(name)
 
                 Rectangle {
                     anchors {
@@ -149,11 +120,11 @@ WMouseAreaButton {
                     right: parent.right
                     verticalCenter: parent.verticalCenter
                 }
-                visible: wsCard.canClose && !wsCard.newWorkspace && !nameEdit.visible && (wsCard.containsMouse || hovered)
+                visible: wsCard.desk.canClose && !nameEdit.visible && (wsCard.containsMouse || hovered)
                 implicitWidth: 24
                 implicitHeight: 24
                 radius: Looks.radius.medium
-                onClicked: wsCard.closeRequested()
+                onClicked: wsCard.desk.close()
             }
         }
 
@@ -166,22 +137,22 @@ WMouseAreaButton {
             color: Looks.colors.bg1
             radius: Looks.radius.medium
             clip: true
-            border.width: wsCard.newWorkspace ? 1 : 0
+            border.width: wsCard.desk.newWorkspace ? 1 : 0
             border.color: Looks.colors.bg2Border
 
             Loader {
                 anchors.fill: parent
-                active: !wsCard.newWorkspace
+                active: !wsCard.desk.newWorkspace
 
                 sourceComponent: Item {
                     id: previewContainer
 
                     StyledImage {
                         anchors.fill: parent
-                        visible: wsCard.panelVisible && wsCard.wallpaperSource.length > 0
+                        visible: wsCard.view.panelVisible && wsCard.wallpaperSource.length > 0
                         asynchronous: true
                         cache: false
-                        source: wsCard.panelVisible ? wsCard.wallpaperSource : ""
+                        source: wsCard.view.panelVisible ? wsCard.wallpaperSource : ""
                         sourceSize: Qt.size(Math.max(1, Math.round(wsBg.width)), Math.max(1, Math.round(wsBg.height)))
                         fillMode: Image.PreserveAspectCrop
                     }
@@ -189,7 +160,7 @@ WMouseAreaButton {
                     Repeater {
                         model: ScriptModel {
                             objectProp: "address"
-                            values: wsCard.workspaceToplevels
+                            values: wsCard.desk.windows
                         }
 
                         delegate: WindowOnDesktop {
@@ -199,9 +170,9 @@ WMouseAreaButton {
 
                             window: miniWin.modelData
                             stage: wsBg
-                            usualScreen: Qt.size(wsCard.screenWidth, wsCard.screenHeight)
+                            usualScreen: Qt.size(wsCard.view.screenWidth, wsCard.view.screenHeight)
                             smallest: Qt.size(18, 12)
-                            shown: wsCard.panelVisible
+                            shown: wsCard.view.panelVisible
                             live: Boolean(wsCard.services?.wm?.liveWindows)
 
                             Rectangle {
@@ -229,7 +200,7 @@ WMouseAreaButton {
 
             Loader {
                 anchors.centerIn: parent
-                active: wsCard.newWorkspace
+                active: wsCard.desk.newWorkspace
 
                 sourceComponent: FluentIcon {
                     icon: "add"
@@ -240,7 +211,7 @@ WMouseAreaButton {
 
             Rectangle {
                 z: 2
-                visible: wsCard.droppable
+                visible: wsCard.desk.droppable
                 anchors.fill: parent
                 color: Looks.colors.accent
                 opacity: 0.2
@@ -253,7 +224,7 @@ WMouseAreaButton {
             horizontalCenter: parent.horizontalCenter
             bottom: parent.bottom
         }
-        shown: wsCard.isActiveWorkspace
+        shown: wsCard.desk.shown
 
         sourceComponent: Rectangle {
             implicitWidth: 32
@@ -278,10 +249,10 @@ WMouseAreaButton {
             }
 
             Action {
-                enabled: wsCard.canClose
+                enabled: wsCard.desk.canClose
                 icon.name: "dismiss"
                 text: wsCard.services.i18n.tr("Close")
-                onTriggered: wsCard.closeRequested()
+                onTriggered: wsCard.desk.close()
             }
         }
     }

@@ -8,6 +8,7 @@ import Quickshell.Io
 import Caelestia
 import qs.services
 import qs.utils
+import "../../pieces/appNames.js" as Names
 
 Scope {
     id: root
@@ -26,13 +27,9 @@ Scope {
     property var roles: ({})
 
     // Shown for a program that nobody knows. Never empty, never a letter
-    readonly property string generic: address(index.generic) || Qt.resolvedUrl("application.svg").toString()
+    readonly property string generic: Names.address(index.generic) || Qt.resolvedUrl("application.svg").toString()
 
     readonly property var browsers: ({ chrome: "google-chrome", brave: "brave-browser", vivaldi: "vivaldi-stable", msedge: "microsoft-edge", chromium: "chromium", crx: "google-chrome" })
-
-    function address(path: string): string {
-        return path ? `file://${path.split("/").map(encodeURIComponent).join("/")}` : "";
-    }
 
     ProgramIcons {
         id: list
@@ -40,16 +37,6 @@ Scope {
 
     function has(section: string, key: string): string {
         return root.index ? list.find(section, key) : "";
-    }
-
-    // The ways to write one name, the exact one first
-    function spellings(name: string): list<string> {
-        const low = name.trim().toLowerCase();
-        const bare = low.replace(/\.(desktop|png|svgz?|xpm|ico|exe|appimage)$/, "");
-        const base = bare.slice(bare.lastIndexOf("/") + 1);
-        const plain = base.replace(/[-_ ]v?\d+(\.\d+)*$/, ""); // gimp-3.0
-        const out = [low, bare, base, base.replace(/ /g, "-"), base.slice(base.lastIndexOf(".") + 1), plain];
-        return out.filter((n, i) => n !== "" && out.indexOf(n) === i);
     }
 
     // An icon by its name or address, "" when there is none
@@ -63,11 +50,11 @@ Scope {
         if (!themed && /^(image|file|qrc|qs|data):/.test(raw))
             return raw;
         if (raw.startsWith("/"))
-            return address(has("icons", raw) || raw);
-        for (const key of spellings(themed ? decodeURIComponent(themed[1]) : raw)) {
+            return Names.address(has("icons", raw) || raw);
+        for (const key of Names.spellings(themed ? decodeURIComponent(themed[1]) : raw)) {
             const hit = has("icons", key);
             if (hit)
-                return address(hit);
+                return Names.address(hit);
         }
         return ready ? "" : String(Quickshell.iconPath(themed ? themed[1] : raw, true) || "");
     }
@@ -76,25 +63,30 @@ Scope {
     function classIcon(name: string): string {
         if (index.style !== style || /[/:]/.test(String(name ?? ""))) // an address is no class
             return "";
-        for (const key of spellings(String(name ?? ""))) {
+        for (const key of Names.spellings(String(name ?? ""))) {
             const hit = has("classes", key);
             if (hit)
-                return address(hit);
+                return Names.address(hit);
         }
         return "";
     }
 
     function use(nextStyle: string, nextRoles: var): void {
-        if (style === nextStyle && JSON.stringify(roles) === JSON.stringify(nextRoles) && (ready || scan.running))
+        if (style === nextStyle && JSON.stringify(roles) === JSON.stringify(nextRoles) && (ready || scanner.busy))
             return;
         style = nextStyle;
         roles = nextRoles;
-        if (scan.running) {
-            scan.again = true;
-        } else {
-            wait.stop();
-            scan.running = true;
-        }
+        wait.stop();
+        root.scan();
+    }
+
+    function scan(): void {
+        scanner.call(["-n", "15", root.program, "app-icons", root.file, "--generic", Qt.resolvedUrl("application.svg").toString().replace(/^file:\/\//, ""), "--style", root.style, "--mode", root.mode, "--roles", JSON.stringify(root.roles)], said => {
+            if (said.text.trim() === "changed")
+                root.load();
+            if (said.error)
+                console.warn(`[icons] ${said.error}`);
+        }, null);
     }
 
     function load(): void {
@@ -107,7 +99,7 @@ Scope {
 
     // The .desktop id of a window class, "" when unknown
     function idOf(windowClass: string): string {
-        for (const key of spellings(String(windowClass ?? ""))) {
+        for (const key of Names.spellings(String(windowClass ?? ""))) {
             const hit = has("ids", key);
             if (hit)
                 return hit;
@@ -120,10 +112,10 @@ Scope {
         const raw = String(name ?? "").trim();
         if (/^(\/|[a-z]+:\/)/i.test(raw))
             return icon(raw);
-        for (const key of spellings(raw)) {
+        for (const key of Names.spellings(raw)) {
             const hit = has("apps", key);
             if (hit)
-                return address(hit);
+                return Names.address(hit);
         }
         if (!ready) {
             const early = raw ? (DesktopEntries.byId(raw) ?? DesktopEntries.heuristicLookup(raw))?.icon ?? "" : "";
@@ -163,36 +155,16 @@ Scope {
         interval: initial ? 150 : 1500
         onTriggered: {
             initial = false;
-            if (scan.running)
-                wait.restart();
-            else
-                scan.running = true;
+            root.scan();
         }
     }
 
-    Process {
-        id: scan
+    HelperProcess {
+        id: scanner
 
-        property bool again: false
-
-        command: ["nice", "-n", "15", root.program, "app-icons", root.file, "--generic", Qt.resolvedUrl("application.svg").toString().replace(/^file:\/\//, ""), "--style", root.style, "--mode", root.mode, "--roles", JSON.stringify(root.roles)]
-        onStarted: again = false
-        onExited: {
-            if (again) // the style changed meanwhile
-                wait.restart();
-        }
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (text.trim() === "changed")
-                    root.load();
-            }
-        }
-        stderr: StdioCollector {
-            onStreamFinished: {
-                if (text.trim() !== "")
-                    console.warn(`[icons] ${text.trim().split("\n").pop()}`);
-            }
-        }
+        script: "nice"
+        text: true
+        latest: true
     }
 
     // Now, not in a moment: the taskbar comes next, and would ask Qt's own lookup for every picture and then ask again

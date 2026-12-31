@@ -19,8 +19,12 @@ Singleton {
     readonly property bool on: root.stored.on === true || Reserve.on
     // Every animation takes this many times its length
     readonly property real motion: Reserve.on ? 0 : GlobalConfig.appearance.anim.durations.scale * (root.on ? 0.5 : 1)
-    // How everything was before; only SaverMode writes it
-    readonly property var before: root.stored.before ?? null
+    // { name, size, was, set } of the screen whose rate is held, else null
+    readonly property var slowed: {
+        const thing = Holds.by("saver").find(t => t.startsWith("rate "));
+        const [, name, size] = thing?.split(" ") ?? [];
+        return thing ? { name, size, was: Holds.things[thing].was, set: Holds.setBy("saver", thing) } : null;
+    }
 
     readonly property string source: !Power.onBattery ? "charger" : Power.saverBelow > 0 && Power.percent <= Power.saverBelow ? "low" : "battery"
     readonly property string lastSource: root.stored.source ?? "charger"

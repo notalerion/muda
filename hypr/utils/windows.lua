@@ -141,4 +141,28 @@ function M.screens()
     return out
 end
 
+function M.leave_fullscreen(win)
+    if M.fullscreen(win) ~= 0 then
+        hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 0, client = 0, window = win }))
+    end
+end
+
+function M.ensure_floating(win)
+    if not win.floating then
+        M.float(win, true)
+    end
+end
+
+function M.bring_to(win, screen)
+    local desktop = screen.monitor.active_workspace
+    if desktop and not (win.monitor and win.monitor.name == screen.name) then
+        M.to_workspace(win, desktop.addressable_name, true)
+    end
+end
+
+function M.pointer()
+    local at = hl.get_cursor_pos()
+    return at and { x = M.round(at.x), y = M.round(at.y) }
+end
+
 return M

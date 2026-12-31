@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// New: looked at the clock of pages/TimePage.qml and at UpdatePage.qml, both of this style
+// New: looked at the clock of pages/TimePage.qml of this style
 import QtQuick
 import "pages"
 
@@ -15,9 +15,9 @@ Column {
         text: String(root.control?.text ?? "")
         textFormat: Text.PlainText
         elide: Text.ElideRight
-        color: root.kit?.fg ?? "#f2f2f2"
+        color: root.kit.fg
         font {
-            family: root.kit?.dotFont ?? "Doto"
+            family: root.kit.dotFont
             pixelSize: 88
             weight: Font.Black
             variableAxes: ({ "ROND": 100, "wght": 900 })

@@ -7,6 +7,7 @@ PanelView {
     id: root
 
     required property var services
+    required property ListView list
     property string screenName: ""
     property bool panelVisible: true
     property real screenWidth: 1920
@@ -20,7 +21,8 @@ PanelView {
     readonly property real room: Math.max(200, root.width - root.padding * 2)
 
     property bool draggingWindow: false
-    property var hoveredWorkspace: null
+    property QtObject hoveredWorkspace: null
+    property int chosen: -1
     readonly property real openProgress: root.motion.progress
 
     readonly property var overview: root.services.overview
@@ -52,8 +54,8 @@ PanelView {
         root.closeRequested();
     }
 
-    function leaveDesktop(tile: Item): void {
-        if (root.hoveredWorkspace === tile)
+    function leaveDesktop(desk: QtObject): void {
+        if (root.hoveredWorkspace === desk)
             root.hoveredWorkspace = null;
     }
 
@@ -67,9 +69,64 @@ PanelView {
         root.overview.dropDesktop(desktop, root.screenName, at, root.desktops[under] ?? null);
     }
 
+    function isChosen(win: var): bool {
+        return root.chosen >= 0 && root.visibleToplevels[root.chosen]?.address === win.address;
+    }
+
+    function step(by: int): void {
+        const n = root.visibleToplevels.length;
+        if (n > 0)
+            root.chosen = root.chosen < 0 ? (by > 0 ? 0 : n - 1) : (root.chosen + by + n) % n;
+        root.follow();
+    }
+
+    function stepRow(by: int): void {
+        const rows = root.arrangedToplevels;
+        const at = root.rowOfChosen();
+        if (root.chosen < 0 || !rows[at.row + by])
+            return root.chosen < 0 ? root.step(by) : undefined;
+        root.chosen = rows.slice(0, at.row + by).reduce((n, r) => n + r.length, 0) + Math.min(at.col, rows[at.row + by].length - 1);
+        root.follow();
+    }
+
+    function rowOfChosen(): var {
+        let left = root.chosen;
+        for (let row = 0; row < root.arrangedToplevels.length; row++) {
+            if (left < root.arrangedToplevels[row].length)
+                return { row: row, col: left };
+            left -= root.arrangedToplevels[row].length;
+        }
+        return { row: 0, col: 0 };
+    }
+
+    function follow(): void {
+        if (root.chosen >= 0)
+            root.list.positionViewAtIndex(root.rowOfChosen().row, ListView.Contain);
+    }
+
     onOpening: {
+        root.chosen = -1;
+        root.list.contentY = 0;
         root.services.wm.refresh();
         root.hoveredWorkspace = null;
         root.draggingWindow = false;
+    }
+    onVisibleToplevelsChanged: root.chosen = Math.min(root.chosen, root.visibleToplevels.length - 1)
+    Keys.onPressed: event => {
+        const key = event.key;
+        const win = root.visibleToplevels[root.chosen] ?? null;
+        if (key === Qt.Key_Right || key === Qt.Key_Tab)
+            root.step(1);
+        else if (key === Qt.Key_Left || key === Qt.Key_Backtab)
+            root.step(-1);
+        else if (key === Qt.Key_Down || key === Qt.Key_Up)
+            root.stepRow(key === Qt.Key_Down ? 1 : -1);
+        else if (win && (key === Qt.Key_Return || key === Qt.Key_Enter))
+            root.enterWindow(win);
+        else if (win && key === Qt.Key_Delete)
+            root.services.wm.closeWindow(win.address);
+        else
+            return;
+        event.accepted = true;
     }
 }

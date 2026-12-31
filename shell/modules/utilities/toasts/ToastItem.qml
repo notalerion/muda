@@ -113,7 +113,7 @@ StyledRect {
 
             StyledText {
                 Layout.fillWidth: true
-                textFormat: Text.StyledText
+                textFormat: Text.PlainText
                 text: Tr.trMarked(root.modelData.message)
                 color: {
                     if (root.modelData.type === Toast.Success)

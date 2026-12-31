@@ -33,7 +33,7 @@ PillRow {
         width: parent.width - x - 6
         height: 52
         radius: 26
-        color: root.kit?.bg ?? "#000000"
+        color: root.kit.bg
         border.width: root.wrong ? 2 : 0
         border.color: root.danger
 
@@ -51,7 +51,7 @@ PillRow {
             color: root.fg
             selectionColor: root.accent
             selectedTextColor: "#ffffff"
-            font.family: root.kit?.monoFont ?? "Space Mono"
+            font.family: root.kit.monoFont
             font.pixelSize: 14
 
             Text {

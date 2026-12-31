@@ -37,9 +37,9 @@ InnerRow {
                 width: word.implicitWidth + 20
                 height: 32
                 radius: 4
-                color: (chip.part === root.held ? root.page?.kit?.accent : area.containsMouse ? root.page?.kit?.cardHover : root.page?.kit?.inputBg) ?? "#2d2d2d"
+                color: chip.part === root.held ? root.page.kit.accent : area.containsMouse ? root.page.kit.cardHover : root.page.kit.inputBg
                 border.width: 1
-                border.color: root.page?.kit?.inputBorder ?? "#3d3d3d"
+                border.color: root.page.kit.inputBorder
 
                 Label {
                     id: word
@@ -48,7 +48,7 @@ InnerRow {
                     page: root.page
                     font.pixelSize: 12
                     text: root.names[chip.part] ?? chip.part
-                    color: (chip.part === root.held ? root.page?.kit?.accentFg : root.page?.kit?.fg) ?? "#ffffff"
+                    color: chip.part === root.held ? root.page.kit.accentFg : root.page.kit.fg
                 }
                 MouseArea {
                     id: area

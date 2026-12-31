@@ -4,7 +4,6 @@
 // From: ProfileHost.qml
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import qs.services
 
 Scope {
@@ -30,16 +29,12 @@ Scope {
     }
 
     Connections {
-        target: Hyprland
+        target: Hypr
         enabled: root.enabled
 
-        function onRawEvent(event: HyprlandEvent): void {
-            if (event.name !== "custom")
-                return;
-            const [, from, topic, said] = /^muda-(snap|shell)>>(\w+)>>([^]*)$/.exec(String(event.data ?? "")) ?? [];
-            const text = String(said ?? "").trim();
-            if (from === "snap")
-                root.snap(topic, text);
+        function onTold(topic: string, text: string): void {
+            if (topic === "snap")
+                root.snap(...text.split(">>"));
             else if (topic === "toggle" && root.provides(text))
                 root.bus.toggle(text, Hypr.focusedMonitor?.name ?? "");
             else if (topic === "event" && text !== "")

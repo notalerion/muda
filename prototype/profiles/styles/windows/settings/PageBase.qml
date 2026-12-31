@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import ".." as Style
 import "pages"
 
 // Page title; under another page "Parent > Title", where the parent is a link. Back is in the title bar.
@@ -11,15 +12,15 @@ Item {
     property var kit: null
     property var tokens: ({})
 
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c5c5c5"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property string fontFamily: root.kit.fontFamily
     readonly property var nState: root.control?.nState ?? null
     readonly property bool isSubPage: Boolean(root.control?.isSubPage ?? false)
     readonly property int pageIdx: Number(root.nState?.currentPageIdx ?? -1)
     readonly property string rawTitle: String(root.control?.title ?? "")
-    readonly property string ownTitle: String(root.kit?.pageTitle(root.pageIdx, root.rawTitle) ?? root.rawTitle)
-    readonly property string breadcrumb: root.isSubPage ? root.ownTitle : String(root.kit?.pageBreadcrumb(root.pageIdx) ?? "")
+    readonly property string ownTitle: String(root.kit.pageTitle(root.pageIdx, root.rawTitle) ?? root.rawTitle)
+    readonly property string breadcrumb: root.isSubPage ? root.ownTitle : String(root.kit.pageBreadcrumb(root.pageIdx) ?? "")
     readonly property string pageTitle: root.isSubPage ? root.rawTitle : root.ownTitle
 
     implicitWidth: headerRow.implicitWidth
@@ -98,11 +99,11 @@ Item {
             width: barArea.containsMouse || barArea.pressed ? 6 : 2
             height: Math.max(30, bar.height * bar.share)
             radius: width / 2
-            color: root.kit?.dark ? "#8bffffff" : "#72000000"
+            color: root.kit.dark ? "#8bffffff" : "#72000000"
 
             Behavior on width {
                 NumberAnimation {
-                    duration: 120
+                    duration: Style.Motion.time(120)
                 }
             }
         }

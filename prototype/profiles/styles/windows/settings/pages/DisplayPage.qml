@@ -16,19 +16,12 @@ Page {
     property string chosen: ""
     // Screens as they were dragged, not applied yet
     property var draft: null
-    readonly property var shown: root.draft ?? root.screens.map(s => Object.assign({}, s, root.service.size(s)))
+    readonly property var shown: root.draft ?? root.service?.sized ?? []
 
     onScreensChanged: root.draft = null
 
     function drop(name: string, x: real, y: real): void {
-        root.draft = root.service.settle(root.shown.map(s => s.name === name ? Object.assign({}, s, { x, y }) : s), root.screens.length > 1 && name === root.main ? root.screens.find(s => s.name !== name).name : root.main);
-    }
-
-    function place(): void {
-        const parts = {};
-        for (const s of root.draft)
-            parts[s.name] = { x: s.x, y: s.y };
-        root.service.change(parts, root.main);
+        root.draft = root.service.moved(root.shown, name, x, y);
     }
 
     Label {
@@ -43,10 +36,10 @@ Page {
     Rectangle {
         width: root.width
         height: map.height + (root.screens.length > 0 ? 48 : 0)
-        radius: root.kit?.cardRadius ?? 4
-        color: root.kit?.cardColor ?? "#2b2b2b"
+        radius: root.kit.cardRadius
+        color: root.kit.cardColor
         border.width: 1
-        border.color: root.kit?.cardBorderColor ?? "#353535"
+        border.color: root.kit.cardBorderColor
 
         ScreenMap {
             id: map
@@ -74,7 +67,7 @@ Page {
                 page: root
                 primary: true
                 text: root.tr("Apply")
-                onClicked: root.place()
+                onClicked: root.service.place(root.draft)
             }
             PushButton {
                 page: root

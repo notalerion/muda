@@ -59,7 +59,7 @@ Expander {
         Rectangle {
             width: parent.width
             height: 1
-            color: root.page?.kit?.dividerColor ?? "#323232"
+            color: root.page.kit.dividerColor
         }
 
         Loader {

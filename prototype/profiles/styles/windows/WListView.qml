@@ -8,11 +8,9 @@ ListView {
     ScrollBar.vertical: WScrollBar {}
 
     displaced: Transition {
-        NumberAnimation {
+        Move {
             property: "y"
-            duration: 250
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
+            ms: 250
         }
     }
 }

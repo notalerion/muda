@@ -15,14 +15,14 @@ Scope {
     property bool active: false
     property var sessionHost: null
     readonly property var firstBarRoles: ["web-browser", "files", "store"]
-    property var pinnedBar: root.active ? root.firstBarRoles.map(root.installedForRole).filter(id => id !== "") : []
+    readonly property var firstPins: root.active ? root.firstBarRoles.map(root.installedForRole).filter(id => id !== "") : []
+    required property Kept pins
+    readonly property var pinnedBar: root.pins.values.pinnedBar.map(String)
     property int identityRevision: 0
     property var identityRoles: ({})
     property var identityByDesktopId: ({})
     property var identityByWmClass: ({})
     property var identityByRole: ({})
-
-    signal pinsChanged
 
     Component {
         id: identityFileComp
@@ -85,18 +85,6 @@ Scope {
         }
     }
 
-    function resolveShippedModulesRoot(profilesRoot) {
-        const envDir = String(Quickshell.env("MUDA_MODULES_ROOT") || "").trim();
-        if (envDir !== "")
-            return envDir.replace(/\/+$/, "");
-        const pRoot = String(profilesRoot || "").replace(/\/+$/, "");
-        if (pRoot.endsWith("/prototype/profiles"))
-            return pRoot.slice(0, -"/prototype/profiles".length) + "/modules";
-        if (pRoot.endsWith("/shell/profiles"))
-            return pRoot.slice(0, -"/shell/profiles".length) + "/modules";
-        return Quickshell.shellPath("../modules");
-    }
-
     function resolveUserModulesRoot() {
         const userDir = String(Quickshell.env("MUDA_USER_DIR") || "").trim();
         if (userDir !== "")
@@ -132,7 +120,7 @@ Scope {
         }
     }
 
-    property var lastIdentity: ["", "", ""]
+    property var lastIdentity: ["", ""]
 
     // The user picked another program for a job
     function reloadChoice() {
@@ -149,8 +137,8 @@ Scope {
         }
     }
 
-    function loadIdentityMap(styleName, fallbackStyle, profilesRoot) {
-        lastIdentity = [styleName, fallbackStyle, profilesRoot];
+    function loadIdentityMap(styleName, fallbackStyle) {
+        lastIdentity = [styleName, fallbackStyle];
         const cleanStyle = String(styleName ?? "").trim();
         const cleanFallback = String(fallbackStyle ?? "").trim();
         const isSafe = s => /^[a-zA-Z0-9_-]+$/.test(s);
@@ -162,12 +150,11 @@ Scope {
 
         const merged = ({});
         if (styles.length > 0) {
-            const shippedModules = resolveShippedModulesRoot(profilesRoot);
             const userModules = resolveUserModulesRoot();
             for (let i = 0; i < styles.length; i++)
-                mergeOverlay(merged, readJsonSync(`${shippedModules}/apps/styles/${styles[i]}.json`));
+                mergeOverlay(merged, readJsonSync(`${Paths.modules}/apps/styles/${styles[i]}.json`));
             if (Object.keys(merged).length === 0)
-                console.warn(`[apps] nothing for ${styles.join(", ")} in ${shippedModules}/apps/styles: programs keep their own names and icons`);
+                console.warn(`[apps] nothing for ${styles.join(", ")} in ${Paths.modules}/apps/styles: programs keep their own names and icons`);
             if (userModules !== "") {
                 for (let i = 0; i < styles.length; i++)
                     mergeOverlay(merged, readJsonSync(`${userModules}/apps/styles/${styles[i]}.json`));
@@ -505,9 +492,8 @@ Scope {
             seen[own.id] = true;
             out.unshift(own);
         }
-        const rawMatches = Apps.search(q);
-        for (let i = 0; i < rawMatches.length; i++) {
-            const rawItem = rawMatches[i];
+        const described = allEntries.filter(e => `${e.id} ${e.genericName}`.toLowerCase().includes(ql));
+        for (const rawItem of [...Apps.search(q), ...described]) {
             const id = String(rawItem.id ?? "");
             if (!seen[id]) {
                 seen[id] = true;
@@ -564,13 +550,11 @@ Scope {
             cur.splice(idx, 1);
         else
             cur.push(id);
-        pinnedBar = cur;
-        root.pinsChanged();
+        root.setBarPins(cur);
     }
 
     function setBarPins(ids) {
-        pinnedBar = ids.map(String);
-        root.pinsChanged();
+        root.pins.change({ pinnedBar: ids.map(String) });
     }
 
     function entryOf(appId) {
@@ -655,6 +639,12 @@ Scope {
                 return hit;
         }
         return icons.generic;
+    }
+
+    // Who sent a notice, by the words it says of itself: { name, icon }
+    function sender(appName: string, appIcon: string): var {
+        const own = [appIcon, appName].filter(n => n.trim() !== "").map(n => root.identity(n)).find(i => i.overridden);
+        return { name: own?.name || appName, icon: own?.iconPath || root.iconForAny([appIcon, appName]) };
     }
 
     function iconForTray(item) {

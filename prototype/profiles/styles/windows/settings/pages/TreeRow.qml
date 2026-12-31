@@ -23,7 +23,7 @@ Rectangle {
     width: parent?.width ?? 0
     height: 30
     radius: 4
-    color: root.marked || area.containsMouse ? (root.page?.kit?.rowHover ?? "#08ffffff") : "transparent"
+    color: root.marked || area.containsMouse ? root.page.kit.rowHover : "transparent"
 
     SettingsIcon {
         x: root.level * 28 - 18
@@ -31,7 +31,7 @@ Rectangle {
         visible: root.folder
         size: 12
         name: root.open ? "chevron_down" : "chevron_right"
-        color: root.page?.kit?.subfg ?? "#c5c5c5"
+        color: root.page.kit.subfg
     }
     SettingsMark {
         page: root.page

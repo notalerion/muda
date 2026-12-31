@@ -9,56 +9,21 @@ import Quickshell
 import "kit" as Kit
 import "parts" as Parts
 
-FocusScope {
+Parts.Skin {
     id: root
 
-    required property var model
-    required property var look
-    readonly property var win: look.win
-    readonly property bool dark: look.dark
-    readonly property color accentColor: look.accentColor
-    readonly property color accentInk: look.accentInk
-    readonly property color base: look.base
     readonly property color sheet: dark ? "#4d3a3a3a" : "#80ffffff"
     readonly property color card: dark ? "#0dffffff" : "#b3ffffff"
     readonly property color cardHover: dark ? "#15ffffff" : "#80f9f9f9"
     readonly property color cardPressed: dark ? "#08ffffff" : "#4df9f9f9"
     readonly property color cardStroke: dark ? "#19000000" : "#0f000000"
-    readonly property color text: look.text
-    readonly property color dim: look.dim
-    readonly property color off: look.off
-    readonly property color hover: look.hover
-    readonly property color pressed: look.pressed
-    readonly property color menu: look.menu
-    readonly property color stroke: look.stroke
-    readonly property color strokeStrong: dark ? "#9a9a9a" : "#868686"
     readonly property color control: dark ? "#0fffffff" : "#b3ffffff"
     readonly property color controlHover: dark ? "#1affffff" : "#80f9f9f9"
     readonly property color controlStroke: dark ? "#18ffffff" : "#1f000000"
-    // System colours of WinUI: critical, caution, success
-    readonly property color bad: look.bad
-    readonly property color badBack: dark ? "#442726" : "#fde7e9"
-    readonly property color warn: dark ? "#fce100" : "#9d5d00"
-    readonly property color warnBack: dark ? "#433519" : "#fff4ce"
-    readonly property color good: look.good
-    readonly property string font: look.font
-    readonly property string iconFont: segoe.status === FontLoader.Ready ? segoe.name : ""
 
-    // Hyprland calls every window maximized; the size tells the truth
-    readonly property bool filled: win?.screen ? width >= win.screen.width - 24 : false
     readonly property bool lists: ["library", "downloads", "mine"].includes(model?.page ?? "")
     property string details: ""            // what a program said when it failed
     property int large: -1                 // the picture shown over the window
-
-    FontLoader {
-        id: segoe
-
-        source: Quickshell.env("MUDA_ICON_FONT") ? `file://${Quickshell.env("MUDA_ICON_FONT")}` : ""
-    }
-
-    function fill(): void {
-        Quickshell.execDetached(["hyprctl", "eval", "hl.dispatch(hl.dsp.window.fullscreen({ mode = 'maximized' }))"]);
-    }
 
     function menuAt(item: var, x: real, y: real, list: var): void {
         const at = item.mapToItem(root, x, y);
@@ -79,23 +44,11 @@ FocusScope {
     }
 
     focus: true
-    Keys.onPressed: event => {
-        const m = root.model, ctrl = event.modifiers & Qt.ControlModifier, alt = event.modifiers & Qt.AltModifier;
-        if (ctrl && event.key === Qt.Key_F || ctrl && event.key === Qt.Key_E || event.key === Qt.Key_F3)
-            search.focusInput();
-        else if ((alt && event.key === Qt.Key_Left || event.key === Qt.Key_Back || event.key === Qt.Key_Escape) && m.canBack)
-            m.back();
-        else if (event.key === Qt.Key_F5)
-            m.refresh();
-        else if (!ctrl && !alt && /^[\p{L}\p{N}]$/u.test(event.text)) {
-            // Typing anywhere searches
-            search.focusInput();
-            search.text = event.text;
-            m.search(event.text);
-        } else
-            return;
-        event.accepted = true;
-    }
+    Keys.onPressed: event => event.accepted = root.model.key(event, search.focusInput, text => {
+        search.focusInput();
+        search.text = text;
+        root.model.search(text);
+    })
 
     Parts.Mica {
         anchors.fill: parent
@@ -109,25 +62,15 @@ FocusScope {
     }
 
     // --- Title bar, 48 px ---
-    Item {
+    Kit.TitleBar {
         id: titleBar
 
         width: parent.width
         height: 48
-
-        MouseArea {
-            anchors.fill: parent
-            onDoubleClicked: root.fill()
-
-            DragHandler {
-                target: null
-                dragThreshold: 4
-                onActiveChanged: {
-                    if (active)
-                        root.win.startSystemMove();
-                }
-            }
-        }
+        ui: root
+        win: root.win
+        tr: text => root.model?.tr(text) ?? text
+        close: () => root.win.askClose()
 
         Parts.PushButton {
             id: backButton
@@ -177,7 +120,8 @@ FocusScope {
             onEdited: value => root.model.search(value)
             onAccepted: {
                 root.takeKeys();
-                results.item?.forceActiveFocus(); // the first card
+                results.item?.first();
+                results.item?.forceActiveFocus();
             }
 
             // Typing would break a binding on the text
@@ -187,53 +131,6 @@ FocusScope {
                 function onQueryChanged(): void {
                     if (search.text !== root.model.query)
                         search.text = root.model.query;
-                }
-            }
-        }
-
-        Row {
-            anchors.right: parent.right
-
-            Repeater {
-                model: ["minimize", "maximize", "close"]
-
-                Rectangle {
-                    id: caption
-
-                    required property string modelData
-                    readonly property bool closes: modelData === "close"
-
-                    function use(): void {
-                        if (closes)
-                            root.win.askClose();
-                        else if (modelData === "maximize")
-                            root.fill();
-                        else // Hyprland itself has no minimize; ours keeps the window in the taskbar
-                            Quickshell.execDetached(["hyprctl", "eval", "require('hyprland.minimize').minimize()"]);
-                    }
-
-                    width: 46
-                    height: 32
-                    color: captionMouse.containsMouse ? (closes ? (captionMouse.pressed ? "#b62d1f" : "#c42b1c") : captionMouse.pressed ? root.pressed : root.hover) : "transparent"
-                    Accessible.role: Accessible.Button
-                    Accessible.name: closes ? root.model.tr("Close") : modelData === "minimize" ? root.model.tr("Minimize") : root.filled ? root.model.tr("Restore") : root.model.tr("Maximize")
-                    Accessible.onPressAction: use()
-
-                    Glyph {
-                        anchors.centerIn: parent
-                        ui: root
-                        size: 10
-                        name: `caption-${caption.modelData === "maximize" && root.filled ? "restore" : caption.modelData}`
-                        color: caption.closes && captionMouse.containsMouse ? "#ffffff" : root.text
-                    }
-
-                    MouseArea {
-                        id: captionMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: caption.use()
-                    }
                 }
             }
         }
@@ -288,7 +185,7 @@ FocusScope {
 
             Behavior on height {
                 NumberAnimation {
-                    duration: 167
+                    duration: root.look.time(167)
                     easing.type: Easing.OutCubic
                 }
             }
@@ -305,7 +202,7 @@ FocusScope {
 
             Behavior on y {
                 NumberAnimation {
-                    duration: 167
+                    duration: root.look.time(167)
                     easing.type: Easing.OutCubic
                 }
             }
@@ -441,7 +338,7 @@ FocusScope {
         Rectangle {
             id: older
 
-            readonly property var job: root.model?.jobs.find(j => j.verb === "updateAll" && root.model.isActive(j)) ?? null
+            readonly property var job: root.model.allUpdate
 
             visible: root.model?.tooOld ?? false
             x: 28
@@ -490,8 +387,7 @@ FocusScope {
             // Something is on its way
             Bar {
                 z: 1
-                visible: (root.model?.reading ?? false) || (root.model?.page === "app" && root.model.app?.full !== true && root.model.error === "")
-                    || (root.model?.page === "library" && !root.model.libraryReady) || (root.model?.page === "mine" && !root.model.mineReady && root.model.error === "")
+                visible: root.model?.loading ?? false
                 width: parent.width
                 ui: root
             }
@@ -542,115 +438,32 @@ FocusScope {
             }
         }
 
-        // --- What went wrong, and short notes ---
-        Rectangle {
-            id: notice
+        Parts.Notice {
+            ui: root
+            onDismissed: root.model.errorDetail = ""
 
-            property string note: ""
-            readonly property bool wrong: (root.model?.error ?? "") !== ""
-            readonly property string message: root.model?.error || note
-
-            visible: message !== ""
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 16
-            width: Math.min(noticeWords.implicitWidth + 44 + noticeTools.width + 24, parent.width - 32)
-            height: noticeWords.height + 28
-            radius: 8
-            color: wrong ? root.badBack : root.menu
-            border.color: root.stroke
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: message
-
-            // Lets no click through
-            MouseArea {
-                anchors.fill: parent
-                hoverEnabled: true
-            }
-
-            Connections {
-                target: root.model
-
-                function onSaid(what: string): void {
-                    notice.note = what;
-                    gone.restart();
-                }
-
-                function onCopied(what: string): void {
-                    notice.note = root.model.tr("Copied");
-                    gone.restart();
-                }
-            }
-
-            Timer {
-                id: gone
-
-                interval: 3000
-                onTriggered: notice.note = ""
-            }
-
-            Glyph {
-                x: 16
-                y: 14
+            Parts.PushButton {
+                visible: root.model.error !== "" && root.model.errorDetail !== ""
                 ui: root
-                name: notice.wrong ? "failed" : "check"
-                color: notice.wrong ? root.bad : root.good
+                flat: true
+                text: root.model.tr("Show details")
+                onClicked: root.details = root.model.errorDetail
             }
 
-            Kit.Words {
-                id: noticeWords
-
-                x: 44
-                y: 14
-                width: parent.width - x - noticeTools.width - 16
+            Parts.PushButton {
+                visible: root.model.needsRootCopy
                 ui: root
-                size: 14
-                wrapMode: Text.Wrap
-                maximumLineCount: 4
-                text: notice.message
+                flat: true
+                text: root.model.tr("Set up")
+                onClicked: root.model.rootCopy()
             }
 
-            Row {
-                id: noticeTools
-
-                anchors.right: parent.right
-                anchors.rightMargin: 6
-                y: 7
-
-                Parts.PushButton {
-                    visible: notice.wrong && (root.model?.errorDetail ?? "") !== ""
-                    ui: root
-                    flat: true
-                    text: root.model?.tr("Show details") ?? ""
-                    onClicked: root.details = root.model.errorDetail
-                }
-
-                Parts.PushButton {
-                    visible: root.model?.needsRootCopy ?? false
-                    ui: root
-                    flat: true
-                    text: root.model?.tr("Set up") ?? ""
-                    onClicked: root.model.rootCopy()
-                }
-
-                Parts.PushButton {
-                    visible: notice.wrong && !(root.model?.ready ?? true)
-                    ui: root
-                    flat: true
-                    text: root.model?.tr("Try again") ?? ""
-                    onClicked: root.model.restart()
-                }
-
-                Parts.PushButton {
-                    visible: notice.wrong
-                    ui: root
-                    flat: true
-                    bare: true
-                    glyph: "dismiss"
-                    glyphSize: 12
-                    text: root.model?.tr("Close") ?? ""
-                    onClicked: root.model.error = root.model.errorDetail = ""
-                }
+            Parts.PushButton {
+                visible: root.model.error !== "" && !root.model.ready
+                ui: root
+                flat: true
+                text: root.model.tr("Try again")
+                onClicked: root.model.restart()
             }
         }
     }

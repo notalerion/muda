@@ -148,7 +148,7 @@ Scope {
         root.lastError = "";
         root.services.profile.name = "";
         root.services.profile.look = ({});
-        root.services.apps.loadIdentityMap("", "", "");
+        root.services.apps.loadIdentityMap("", "");
         root.profileUnloaded();
         Broom.sweep();
         return root.answer(true);
@@ -232,7 +232,7 @@ Scope {
         profile.look = style.spec.look;
         profile.name = style.profile;
         profile.mode = style.spec.mode;
-        apps.loadIdentityMap(withIdentities(style.profile), withIdentities(style.spec.parentName), style.spec.rootDir);
+        apps.loadIdentityMap(withIdentities(style.profile), withIdentities(style.spec.parentName));
     }
 
     function buildScreen(style: var, screen: ShellScreen): void {

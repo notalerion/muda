@@ -13,9 +13,9 @@ GlyphNum 1.0 GlyphNum.qml
 GlyphPalette 1.0 GlyphPalette.qml
 GlyphSegments 1.0 GlyphSegments.qml
 GlyphTheme 1.0 GlyphTheme.qml
-PanelLife 1.0 PanelLife.qml
 KeyPanel 1.0 KeyPanel.qml
 KeyText 1.0 KeyText.qml
 KeyIcon 1.0 KeyIcon.qml
 KeySearch 1.0 KeySearch.qml
 GlyphPanel 1.0 GlyphPanel.qml
+Slide 1.0 Slide.qml

@@ -9,6 +9,7 @@ Button {
     implicitHeight: 32
     implicitWidth: 32
     property alias radius: closeButtonBg.radius
+    property alias topRightRadius: closeButtonBg.topRightRadius
 
     background: Rectangle {
         id: closeButtonBg
@@ -18,18 +19,10 @@ Button {
         color: root.pressed ? Looks.colors.dangerActive : Looks.colors.danger
 
         Behavior on opacity {
-            NumberAnimation {
-                duration: 120
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            Fade {}
         }
         Behavior on color {
-            ColorAnimation {
-                duration: 80
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            ColorFade {}
         }
     }
 

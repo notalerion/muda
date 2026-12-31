@@ -45,6 +45,7 @@ Tool {
                 id: program
 
                 required property var modelData
+                readonly property string name: program.modelData.app || program.modelData.name
                 property bool asked: false
 
                 width: ListView.view.width
@@ -56,7 +57,7 @@ Tool {
                     width: 28
                     height: 28
                     sourceSize: Qt.size(56, 56)
-                    source: Quickshell.iconPath(DesktopEntries.heuristicLookup(program.modelData.app || program.modelData.name)?.icon || "application-x-executable", "application-x-executable")
+                    source: Pictures.program(program.name, DesktopEntries.heuristicLookup(program.name)?.icon ?? "") || Pictures.generic
                 }
 
                 Column {

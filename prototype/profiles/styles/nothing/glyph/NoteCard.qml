@@ -13,9 +13,7 @@ Rectangle {
     readonly property var service: Theme.services?.notifications ?? null
     readonly property bool critical: Number(root.note?.urgency ?? 1) === 2
     readonly property string app: String(root.note?.appName ?? "")
-    readonly property string words: Plain.of(root.note?.body)
-    readonly property var acts: Array.from(root.note?.actions ?? [])
-    readonly property var buttons: root.acts.filter(a => a.identifier !== "default").slice(0, 3)
+    readonly property var buttons: Array.from(root.note?.buttons ?? []).slice(0, 3)
 
     function tr(text: string): string {
         return Theme.services?.i18n?.tr(text) ?? text;
@@ -38,10 +36,7 @@ Rectangle {
 
         radius: root.radius
         onTapped: {
-            const service = root.service;
-            const id = root.note.id;
-            if (root.acts.some(a => a.identifier === "default"))
-                service?.invokeAction(id, "default");
+            root.service?.invokeAction(root.note.id, "default");
             root.away();
         }
         onMenu: root.away()
@@ -96,7 +91,7 @@ Rectangle {
             maximumLineCount: 3
             elide: Text.ElideRight
             textFormat: Text.PlainText
-            text: root.words
+            text: String(root.note?.words ?? "")
             font { family: Theme.ui; pixelSize: 14 }
             color: Theme.grey
         }

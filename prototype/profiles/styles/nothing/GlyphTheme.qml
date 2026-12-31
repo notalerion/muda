@@ -44,13 +44,13 @@ QtObject {
                 border: base.border,
                 quiet: base.quiet,
                 tint: base.tint,
-                accent: base.accent ?? "#d71921"
+                accent: base.accent
             };
         }
         return {
             mode: root.light ? "light" : "dark",
             tint: base.tint,
-            accent: base.accent ?? "#d71921"
+            accent: base.accent
         };
     }
 

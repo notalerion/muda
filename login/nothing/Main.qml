@@ -108,7 +108,7 @@ Login {
         readonly property color grey: light ? "#666666" : "#8c8c8c"
         readonly property color fg: light ? "#0b0b0b" : "#f2f2f2"
         readonly property color accent: "#d71921"
-        readonly property color red: "#d71921"
+        readonly property color red: accent
 
         readonly property string mono: monoFile.status === FontLoader.Ready ? monoFile.name : "Space Mono"
         readonly property string dot: dotsFile.status === FontLoader.Ready ? dotsFile.name : greys.mono

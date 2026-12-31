@@ -21,6 +21,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(pathlib.Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
+
 BLOCK = 10000
 # One start brings all their windows back
 OWN_SESSION = re.compile(r"firefox|librewolf|zen|chrom|brave|vivaldi|opera|edge|code|codium|zed|steam|discord|slack|telegram|spotify", re.I)
@@ -36,10 +39,7 @@ def hypr(*args):
 
 
 def ask(what):
-    try:
-        return json.loads(hypr("-j", what))
-    except ValueError:
-        return []
+    return json.loads(hypr("-j", what))
 
 
 def applications():
@@ -137,12 +137,7 @@ def look():
 
 def keep(path):
     windows = look()
-    path = pathlib.Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_suffix(".new")
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
-        json.dump({"version": 1, "windows": windows}, file, ensure_ascii=False)
-    new.replace(path)
+    hooks.write(pathlib.Path(path), json.dumps({"version": 1, "windows": windows}, ensure_ascii=False), private=True)
     return windows
 
 

@@ -14,6 +14,7 @@ FloatingWindow {
     property int titleHeight: 32
     property bool plainTitle: true          // icon and name; false when the program fills the row itself
     property bool titleShown: true
+    property bool zooms: true
     property var captions: ["minimize", "maximize", "close"]
     property var askClose: () => Qt.quit()
     property alias titleItems: titleItems.data
@@ -37,11 +38,9 @@ FloatingWindow {
     readonly property color stroke: look.stroke
     readonly property color control: look.control
     readonly property string font: Glyphs.uiFont
-    // Hyprland calls every window maximized; the size tells the truth
-    readonly property bool filled: root.screen ? root.width >= root.screen.width - 24 : false
 
-    function fill(): void {
-        Quickshell.execDetached(["hyprctl", "eval", "hl.dispatch(hl.dsp.window.fullscreen({ mode = 'maximized' }))"]);
+    function time(ms: real): int {
+        return look.time(ms);
     }
 
     // All words pass here, so tools/words finds them
@@ -69,32 +68,25 @@ FloatingWindow {
 
         anchors.fill: parent
 
-        Item {
+        Zoomed {
             id: body
 
-            anchors.fill: parent
-            anchors.topMargin: root.titleShown ? root.titleHeight : 0
+            y: root.titleShown ? root.titleHeight : 0
+            zooms: root.zooms
+            least: root.minimumSize
         }
 
-        Rectangle {
+        TitleBar {
             visible: root.titleShown
             width: parent.width
             height: root.titleHeight
             color: root.titleColor
-
-            MouseArea {
-                anchors.fill: parent
-                onDoubleClicked: if (root.captions.includes("maximize")) root.fill()
-
-                DragHandler {
-                    target: null
-                    dragThreshold: 4
-                    onActiveChanged: {
-                        if (active)
-                            root.startSystemMove();
-                    }
-                }
-            }
+            ui: root
+            win: root
+            tr: root.tr
+            captions: root.captions
+            captionHeight: Math.min(40, root.titleHeight)
+            close: () => root.askClose()
 
             Image {
                 visible: root.plainTitle
@@ -121,47 +113,6 @@ FloatingWindow {
 
                 width: parent.width - 46 * root.captions.length
                 height: parent.height
-            }
-
-            Row {
-                anchors.right: parent.right
-
-                Repeater {
-                    model: root.captions
-
-                    Rectangle {
-                        id: caption
-
-                        required property string modelData
-                        readonly property bool closes: modelData === "close"
-
-                        width: 46
-                        height: Math.min(40, root.titleHeight)
-                        color: captionMouse.containsMouse ? (closes ? (captionMouse.pressed ? "#b62d1f" : "#c42b1c") : captionMouse.pressed ? root.pressed : root.hover) : "transparent"
-
-                        Icon {
-                            anchors.centerIn: parent
-                            size: 10
-                            name: `caption-${caption.modelData === "maximize" && root.filled ? "restore" : caption.modelData}`
-                            color: caption.closes && captionMouse.containsMouse ? "#ffffff" : root.text
-                        }
-
-                        MouseArea {
-                            id: captionMouse
-
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                if (caption.closes)
-                                    root.askClose();
-                                else if (caption.modelData === "maximize")
-                                    root.fill();
-                                else // Hyprland itself has no minimize; ours keeps the window in the taskbar
-                                    Quickshell.execDetached(["hyprctl", "eval", "require('hyprland.minimize').minimize()"]);
-                            }
-                        }
-                    }
-                }
             }
         }
     }

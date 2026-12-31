@@ -161,7 +161,7 @@ QtObject {
             language: "globe",
             time: "globe",
             notifications: "build",
-            display: "build", // Services has the displays in Caelestia's own settings
+            display: "monitor",
             "volume-mixer": "volume_up",
             region: "globe",
             "sign-in-options": "account_circle",

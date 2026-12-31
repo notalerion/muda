@@ -123,7 +123,7 @@ PanelWindow {
                 Text {
                     width: parent.width
                     visible: text !== ""
-                    text: card.modelData.body
+                    text: card.modelData.words
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     maximumLineCount: 4

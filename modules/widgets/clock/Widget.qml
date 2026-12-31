@@ -9,7 +9,7 @@ Item {
     id: root
 
     property var w
-    property date now: new Date()
+    readonly property date now: clock.date
     property var zones: []
     readonly property string cities: root.w.settings.cities ?? ""
 
@@ -40,17 +40,11 @@ Item {
         }
     }
 
-    // On the second, or on the minute when seconds are not shown
-    Timer {
-        running: root.w.live
-        triggeredOnStart: true
-        repeat: true
-        interval: root.w.settings.seconds ? 1000 : 60000 - Date.now() % 60000 + 30
-        onTriggered: {
-            root.now = new Date();
-            if (!root.w.settings.seconds)
-                interval = 60000 - Date.now() % 60000 + 30;
-        }
+    Now {
+        id: clock
+
+        live: root.w.live
+        seconds: Boolean(root.w.settings.seconds)
     }
 
     Num {
@@ -66,7 +60,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: big.bottom
         sub: true
-        text: root.w.locale.toString(root.now, root.w.locale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM")
+        text: root.w.longDate(root.now)
     }
 
     Rows {

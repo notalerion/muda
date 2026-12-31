@@ -5,7 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import ".."
+import qs.pieces
 import "../../../styles/windows"
 
 // qmllint disable uncreatable-type
@@ -139,10 +139,9 @@ PanelWindow {
         Behavior on y {
             enabled: root.autoHide || root.away
 
-            NumberAnimation {
+            Move {
                 duration: root.away ? Motion.panelOut : Motion.panelIn
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: root.away ? Motion.exit : Motion.enter
+                curve: root.away ? Motion.exit : Motion.enter
             }
         }
 

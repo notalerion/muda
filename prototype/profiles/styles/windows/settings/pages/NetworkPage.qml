@@ -18,7 +18,7 @@ Page {
         Image {
             id: picture
 
-            readonly property string own: root.net?.link === "ethernet" ? root.devicePicture("ethernet", "") : (root.kit?.devicePicture("router") ?? "")
+            readonly property string own: root.net?.link === "ethernet" ? root.devicePicture("ethernet", "") : (root.kit.devicePicture("router") ?? "")
 
             x: 8
             anchors.verticalCenter: parent.verticalCenter
@@ -27,7 +27,7 @@ Page {
             sourceSize.width: 128
             sourceSize.height: 128
             fillMode: Image.PreserveAspectFit
-            source: picture.own || (root.kit?.navPicture("network") ?? "")
+            source: picture.own || (root.kit.navPicture("network") ?? "")
             opacity: root.net?.connected ? 1 : 0.4
         }
 

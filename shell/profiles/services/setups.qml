@@ -113,7 +113,6 @@ Scope {
                 if (k in bar.stored)
                     next[k] = bar.stored[k];
             bar.restore(next);
-            bar.changed();
         }
     }
 

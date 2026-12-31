@@ -76,6 +76,7 @@ PanelWindow {
                     Text {
                         width: parent.width
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: card.modelData.summary || card.modelData.appName || "Notification"
                         color: "#cad3f5"
                         font {
@@ -85,12 +86,13 @@ PanelWindow {
                     }
 
                     Text {
-                        visible: Boolean(card.modelData.body)
+                        visible: text !== ""
                         width: parent.width
                         wrapMode: Text.WordWrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
-                        text: card.modelData.body || ""
+                        textFormat: Text.PlainText
+                        text: card.modelData.words
                         color: "#a5adcb"
                         font.pixelSize: 11
                     }

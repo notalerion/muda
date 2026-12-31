@@ -100,7 +100,7 @@ Column {
 
             target: list
             property: "contentX"
-            duration: 350
+            duration: root.look.time(350)
             easing.type: Easing.OutCubic
         }
     }

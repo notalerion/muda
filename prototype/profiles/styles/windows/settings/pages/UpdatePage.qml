@@ -34,13 +34,13 @@ Page {
                 width: 20
                 height: 20
                 radius: 10
-                color: root.bad ? (root.kit?.dark ? "#ff99a4" : "#c42b1c") : (root.kit?.dark ? "#fce100" : "#9d5d00")
+                color: root.bad ? (root.kit.dark ? "#ff99a4" : "#c42b1c") : (root.kit.dark ? "#fce100" : "#9d5d00")
 
                 SettingsIcon {
                     anchors.centerIn: parent
                     size: 12
                     name: "priority_high"
-                    color: root.kit?.dark ? "#000000" : "#ffffff"
+                    color: root.kit.dark ? "#000000" : "#ffffff"
                 }
             }
         }
@@ -78,14 +78,14 @@ Page {
                     y: 8
                     width: parent.width
                     height: 1
-                    color: root.kit?.dark ? "#8bffffff" : "#72000000"
+                    color: root.kit.dark ? "#8bffffff" : "#72000000"
                 }
                 Rectangle {
                     y: 7
                     width: parent.width * Math.max(0.04, root.updates?.progress ?? 0)
                     height: 3
                     radius: 1.5
-                    color: root.kit?.accent ?? "#4cc2ff"
+                    color: root.kit.accent
                 }
             }
         }
@@ -96,6 +96,12 @@ Page {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
 
+            PushButton {
+                visible: Boolean(root.updates?.needsRootCopy)
+                page: root
+                text: root.tr("Set up")
+                onClicked: root.services.session.rootCopy()
+            }
             PushButton {
                 visible: root.bad && root.level !== "warning"
                 page: root

@@ -2,13 +2,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia
 import Caelestia.I18n
 import Caelestia.Models
+import Caelestia.Services
 import Caelestia.State
 import qs.services
 import qs.utils
+import "words.js" as Words
 
 Scope {
     id: root
@@ -76,154 +77,87 @@ Scope {
         fullscreen: root.active && Notifs.hasFullscreen()
     }
 
-    property var _serializedCache: ({})
-
-    function serializeNotif(n) {
-        const id = String(n.id ?? "");
-        const summary = String(n.summary ?? "");
-        const body = String(n.body ?? "");
-        const appName = String(n.appName ?? "");
-        const appIcon = String(n.appIcon ?? "");
-        const image = String(n.image ?? "");
-        const urgency = Number(n.urgency ?? 1);
-        const timeStr = Tr.trMarked(String(n.timeStr ?? "")); // comes with its note for translators
-        const rawActions = n.actions;
-        const actLen = rawActions ? rawActions.length : 0;
-
-        const prev = id !== "" ? root._serializedCache[id] : null;
-        if (prev && prev.summary === summary && prev.body === body && prev.appName === appName
-            && prev.appIcon === appIcon && prev.image === image && prev.urgency === urgency
-            && prev.timeStr === timeStr && prev.actions.length === actLen) {
-            let sameActs = true;
-            for (let i = 0; i < actLen; i++) {
-                const a = rawActions[i];
-                if (prev.actions[i].identifier !== String(a.identifier ?? "") || prev.actions[i].text !== String(a.text ?? "")) {
-                    sameActs = false;
-                    break;
-                }
-            }
-            if (sameActs)
-                return prev;
-        }
-
-        const actions = new Array(actLen);
-        for (let i = 0; i < actLen; i++) {
-            const a = rawActions[i];
-            actions[i] = {
-                identifier: String(a.identifier ?? ""),
-                text: String(a.text ?? "")
-            };
-        }
-        const entry = { id, summary, body, appName, appIcon, image, urgency, timeStr, actions };
-        if (id !== "")
-            root._serializedCache[id] = entry;
-        return entry;
-    }
-
     readonly property int count: root.active ? Notifs.list.length : 0
     readonly property bool dnd: root.active && Notifs.quiet
     // Not even an urgent one or a call is shown
     readonly property bool muted: root.active && PersistentState.doNotDisturb
+    // The newest first: { id, summary, body, words, rich, appName, appIcon, image, urgency, timeStr, actions, buttons, opens }
     property var list: []
-    property var countByApp: ({})
-    property var popups: []
-    property bool _listQueued: false
-    property bool _popupsQueued: false
-
-    function _sameObj(a, b): bool {
-        const ka = Object.keys(a), kb = Object.keys(b);
-        if (ka.length !== kb.length)
-            return false;
-        for (let i = 0; i < ka.length; i++) {
-            const k = ka[i];
-            if (a[k] !== b[k])
-                return false;
+    property var arrived: []
+    readonly property var popups: root.muted || SessionManager.locked ? [] : root.arrived
+    // [{ appName, appIcon, notifications }]
+    readonly property var groups: {
+        const all = new Map();
+        for (const n of root.list) {
+            const group = all.get(n.appName) ?? { appName: n.appName, appIcon: "", notifications: [] };
+            group.appIcon = group.appIcon || n.appIcon;
+            group.notifications.push(n);
+            all.set(n.appName, group);
         }
-        return true;
+        return [...all.values()];
+    }
+    readonly property var countByApp: root.groups.reduce((all, g) => {
+        const name = g.appName.toLowerCase();
+        all[name] = (all[name] ?? 0) + g.notifications.length;
+        return all;
+    }, {})
+
+    // Of a program under each of its names, in small letters
+    function countFor(names: var): int {
+        return names.reduce((sum, name) => sum + (root.countByApp[name] ?? 0), 0);
     }
 
-    function _scheduleList(): void {
-        if (!root.active || root._listQueued)
-            return;
-        root._listQueued = true;
-        Qt.callLater(root._rebuildList);
+    function entry(n: var): var {
+        const body = n.body.slice(0, 4000);
+        const actions = [...n.actions].map(a => ({ identifier: String(a.identifier), text: String(a.text) }));
+        return {
+            id: String(n.id),
+            summary: n.summary,
+            body: n.body,
+            words: Words.plain(body),
+            rich: Words.rich(body, n.appName),
+            appName: n.appName,
+            appIcon: n.appIcon,
+            image: n.image,
+            urgency: Number(n.urgency),
+            timeStr: Tr.trMarked(n.timeStr),
+            actions,
+            buttons: actions.filter(a => a.identifier !== "default"),
+            opens: actions.some(a => a.identifier === "default")
+        };
     }
 
-    function _schedulePopups(): void {
-        if (!root.active || root._popupsQueued)
-            return;
-        root._popupsQueued = true;
-        Qt.callLater(root._rebuildPopups);
-    }
-
-    function _rebuildList(): void {
-        root._listQueued = false;
-        if (!root.active) {
-            root._serializedCache = ({});
-            if (root.list.length > 0)
-                root.list = [];
-            if (Object.keys(root.countByApp).length > 0)
-                root.countByApp = ({});
-            return;
-        }
-        const src = Notifs.list;
-        const nextList = new Array(src.length);
-        const counts = ({});
-        const nextCache = ({});
-        for (let i = 0; i < src.length; i++) {
-            const n = src[i];
-            const item = serializeNotif(n);
-            nextList[i] = item;
-            if (item.id !== "")
-                nextCache[item.id] = item;
-            const k = item.appName.toLowerCase();
-            if (k !== "")
-                counts[k] = (counts[k] || 0) + 1;
-        }
-        root._serializedCache = nextCache;
-
-        if (root.list.length !== nextList.length || !root.list.every((v, i) => v === nextList[i]))
-            root.list = nextList;
-        if (!root._sameObj(root.countByApp, counts))
-            root.countByApp = counts;
-        root._rebuildPopups();
-    }
-
-    function _rebuildPopups(): void {
-        root._popupsQueued = false;
-        if (!root.active) {
-            if (root.popups.length > 0)
-                root.popups = [];
-            return;
-        }
+    function refresh(): void {
+        const before = new Map(root.list.map(n => [n.id, n]));
+        const list = !root.active ? [] : [...Notifs.list].map(n => {
+            const now = root.entry(n), old = before.get(now.id);
+            return old && JSON.stringify(old) === JSON.stringify(now) ? old : now;
+        });
         const shown = new Set();
         for (const g of notifPopups.groups) {
             for (const n of g.notifs)
                 shown.add(String(n.id));
         }
-        const out = [...Notifs.list].filter(n => shown.has(String(n.id))).map(n => serializeNotif(n));
-        if (root.popups.length !== out.length || !root.popups.every((v, i) => v === out[i]))
-            root.popups = out;
+        const arrived = list.filter(n => shown.has(n.id));
+        const differs = (a, b) => a.length !== b.length || a.some((n, i) => n !== b[i]);
+        if (differs(root.list, list))
+            root.list = list;
+        if (differs(root.arrived, arrived))
+            root.arrived = arrived;
     }
 
-    onActiveChanged: {
-        root._rebuildList();
-        root._rebuildPopups();
-    }
-    Component.onCompleted: {
-        root._rebuildList();
-        root._rebuildPopups();
-    }
+    onActiveChanged: Qt.callLater(root.refresh)
+    Component.onCompleted: root.refresh()
 
     Connections {
         target: root.active ? Notifs.store : null
 
         function onNotifsChanged(): void {
-            root._scheduleList();
+            Qt.callLater(root.refresh);
         }
 
         function onNotifEdited(): void {
-            root._scheduleList();
+            Qt.callLater(root.refresh);
         }
     }
 
@@ -231,45 +165,28 @@ Scope {
         target: root.active ? notifPopups : null
 
         function onGroupsChanged(): void {
-            root._schedulePopups();
+            Qt.callLater(root.refresh);
         }
     }
 
-    function findNotif(id) {
-        const key = String(id ?? "");
-        for (const n of Notifs.list) {
-            if (String(n.id) === key)
-                return n;
-        }
-        return null;
+    function findNotif(id: string): var {
+        return [...Notifs.list].find(n => String(n.id) === id) ?? null;
     }
 
-    function dismiss(id) {
-        const n = findNotif(id);
-        if (n)
-            n.dismiss();
+    function dismiss(id: string): void {
+        root.findNotif(id)?.dismiss();
     }
 
-    function dismissPopup(id) {
-        const n = findNotif(id);
+    function dismissPopup(id: string): void {
+        const n = root.findNotif(id);
         if (n)
             notifPopups.dismiss(n);
     }
 
-    function invokeAction(id, actionId) {
-        const n = findNotif(id);
-        if (!n)
-            return;
-        if (actionId === "default") {
-            n.invokeDefaultAction();
-            return;
-        }
-        for (const a of n.actions) {
-            if (String(a.identifier) === String(actionId)) {
-                a.invoke();
-                return;
-            }
-        }
+    function invokeAction(id: string, actionId: string): void {
+        const action = [...(root.findNotif(id)?.actions ?? [])].find(a => String(a.identifier) === actionId);
+        if (action)
+            action.invoke();
     }
 
     function openLink(link: string): bool {
@@ -340,9 +257,11 @@ Scope {
     }
 
     function tellFocusEnd(pause: bool): void {
-        const buttons = ["-A", `again=${pause ? Tr.tr("Focus") : Tr.tr("Again")}`, ...(pause ? [] : ["-A", `pause=${Tr.tr("Break of 5")}`])];
-        const words = pause ? [Tr.tr("The break is over")] : [Tr.tr("Focus session complete"), Tr.tr("Time for a break")];
-        focusNotice.exec(["notify-send", "-a", Tr.tr("Focus"), "-i", "clock", ...buttons, "--", ...words]);
+        root.tell(pause ? Tr.tr("The break is over") : Tr.tr("Focus session complete"), pause ? "" : Tr.tr("Time for a break"), "clock", {
+            options: ["-a", Tr.tr("Focus")],
+            buttons: [["again", pause ? Tr.tr("Focus") : Tr.tr("Again")], ...(pause ? [] : [["pause", Tr.tr("Break of 5")]])],
+            pressed: key => key === "again" ? root.startFocus(root.focusMinutes) : root.startBreak(5)
+        });
     }
 
     onFocusChanged: root.countFocus()
@@ -351,20 +270,6 @@ Scope {
         id: focusTimer
 
         onTriggered: root.countFocus()
-    }
-
-    Process {
-        id: focusNotice
-
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const chosen = text.trim();
-                if (chosen === "again")
-                    root.startFocus(root.focusMinutes);
-                else if (chosen === "pause")
-                    root.startBreak(5);
-            }
-        }
     }
 
     // A restart of the shell must not leave do not disturb on

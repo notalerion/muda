@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import ".." as Style
 import "pages"
 
 Rectangle {
@@ -11,15 +12,15 @@ Rectangle {
     property var tokens: ({})
     property bool drawCard: false
 
-    readonly property color cardBg: root.kit?.cardColor ?? "#2b2b2b"
-    readonly property color cardBorder: root.kit?.cardBorderColor ?? "#353535"
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c8c8c8"
-    readonly property color accentColor: root.kit?.accent ?? "#4cc2ff"
-    readonly property color trackBg: root.kit?.trackBg ?? "#545454"
-    readonly property color thumbOuter: root.kit?.thumbOuter ?? "#454545"
-    readonly property color thumbBorder: root.kit?.thumbBorder ?? "#5e5e5e"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property color cardBg: root.kit.cardColor
+    readonly property color cardBorder: root.kit.cardBorderColor
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property color accentColor: root.kit.accent
+    readonly property color trackBg: root.kit.trackBg
+    readonly property color thumbOuter: root.kit.thumbOuter
+    readonly property color thumbBorder: root.kit.thumbBorder
+    readonly property string fontFamily: root.kit.fontFamily
 
     readonly property real value: Math.max(0, Math.min(1, Number(root.control?.value ?? 0)))
     readonly property bool rowEnabled: root.control ? Boolean(root.control.enabled) : true
@@ -39,8 +40,8 @@ Rectangle {
     }
 
     color: root.drawCard ? root.cardBg : "transparent"
-    radius: root.drawCard ? (root.kit?.cardRadius ?? 4) : 0
-    border.width: root.drawCard ? (root.kit?.cardBorderWidth ?? 1) : 0
+    radius: root.drawCard ? root.kit.cardRadius : 0
+    border.width: root.drawCard ? root.kit.cardBorderWidth : 0
     border.color: root.drawCard ? root.cardBorder : "transparent"
 
     implicitWidth: 360
@@ -130,7 +131,7 @@ Rectangle {
 
                     Behavior on width {
                         NumberAnimation {
-                            duration: 90
+                            duration: Style.Motion.time(90)
                         }
                     }
                 }
@@ -156,13 +157,6 @@ Rectangle {
                 onPositionChanged: mouse => {
                     if (pressed)
                         updateFromX(mouse.x);
-                }
-                onWheel: wheel => {
-                    const delta = wheel.angleDelta.y;
-                    if (delta > 0)
-                        root.emitMoved(root.value + 0.05);
-                    else if (delta < 0)
-                        root.emitMoved(root.value - 0.05);
                 }
             }
         }

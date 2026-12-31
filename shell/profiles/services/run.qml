@@ -2,7 +2,6 @@
 // The Run box: opens an address, a file, a folder or a command as the user (run.py).
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.utils
 
 QtObject {
@@ -11,9 +10,7 @@ QtObject {
     // Newest first
     property var history: []
     property bool canBrowse: false
-    // How the shell starts a program of the user: Services.qml may say it better
-    property string action: ""
-    readonly property bool busy: proc.running
+    readonly property bool busy: helper.busy
 
     // ok false: there is no such thing
     signal opened(ok: bool, text: string)
@@ -36,38 +33,24 @@ QtObject {
     }
 
     function start(action: string, text: string): void {
-        if (proc.running)
+        if (helper.busy)
             return;
-        root.action = action;
-        proc.text = text;
-        proc.command = ["python3", Qt.resolvedUrl("run.py").toString().replace(/^file:\/\//, ""), action, text];
-        proc.running = true;
-    }
-
-    readonly property Process helper: Process {
-        id: proc
-
-        property string text: ""
-
-        stdout: StdioCollector {
-            id: answer
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            let said = { ok: false };
-            try {
-                said = JSON.parse(answer.text);
-            } catch (e) {}
-            if (root.action === "open") {
+        helper.call([action, text], said => {
+            if (action === "open") {
                 if (said.ok)
                     AppRun.start(said.command, Quickshell.env("HOME"));
-                root.opened(said.ok, proc.text);
-            } else if (root.action === "browse") {
+                root.opened(said.ok, text);
+            } else if (action === "browse") {
                 if (said.ok)
                     root.chosen(said.path);
             } else if (said.ok) {
                 root.history = said.history;
                 root.canBrowse = said.browse;
             }
-        }
+        }, null);
+    }
+
+    readonly property HelperProcess helper: HelperProcess {
+        script: "run.py"
     }
 }

@@ -172,6 +172,7 @@ class Network(Service):
             "Real": V("b", True), "Ip4Connectivity": V("u", 1), "Ip6Connectivity": V("u", 1), "InterfaceFlags": V("u", 0x10003),
             "HwAddress": V("s", mac), "Ports": V("ao", [])}})
         self.set(NMP, NM, Devices=[*self.get(NMP, NM, "Devices"), path], AllDevices=[*self.get(NMP, NM, "Devices"), path])
+        self.signal(NMP, NM, "DeviceAdded", "o", [path])
 
     def stick(self, on):
         if on and self.WIFI not in self.objects:
@@ -435,6 +436,7 @@ class Network(Service):
                 self.down(d)
         del self.settings[m.path]
         self.signal(m.path, self.CON, "Removed")
+        self.signal(NMP + "/Settings", NM + ".Settings", "ConnectionRemoved", "o", [m.path])
         self.set(NMP + "/Settings", NM + ".Settings", Connections=list(self.settings))
         self.remove(m.path)
         self.available()

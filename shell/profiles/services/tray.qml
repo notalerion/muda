@@ -2,14 +2,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell.Services.SystemTray
+import qs.utils
 
 QtObject {
     id: root
 
     property bool active: false
-    property var pinnedIds: []
-
-    signal pinsChanged
+    required property Kept pins
+    readonly property var pinnedIds: root.pins.values.pinnedTray.map(String)
 
     readonly property var items: root.active ? SystemTray.items.values.map(i => ({
         id: String(i.id ?? ""),
@@ -30,12 +30,10 @@ QtObject {
             cur.splice(idx, 1);
         else
             cur.push(key);
-        pinnedIds = cur;
-        root.pinsChanged();
+        root.setPins(cur);
     }
 
     function setPins(ids) {
-        pinnedIds = ids.map(String);
-        root.pinsChanged();
+        root.pins.change({ pinnedTray: ids.map(String) });
     }
 }

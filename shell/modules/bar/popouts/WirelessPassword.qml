@@ -18,12 +18,13 @@ ColumnLayout {
     readonly property bool shouldBeVisible: root.popouts.currentName === "wirelesspassword"
     readonly property string ssid: root.popouts.passwordSsid
     readonly property bool connecting: root.ssid !== "" && Nmcli.joiningSsid === root.ssid
-    property bool failed: false
+    property string failure: ""
+    readonly property bool failed: root.failure !== ""
 
     function join(): void {
         if (root.ssid === "" || root.connecting || passwordContainer.passwordBuffer === "")
             return;
-        root.failed = false;
+        root.failure = "";
         Nmcli.joinWifi(root.ssid, passwordContainer.passwordBuffer, null);
     }
 
@@ -43,20 +44,20 @@ ColumnLayout {
         if (!shouldBeVisible)
             return;
         passwordContainer.passwordBuffer = "";
-        root.failed = false;
+        root.failure = "";
         passwordContainer.forceActiveFocus();
     }
 
     Keys.onEscapePressed: closeDialog()
 
     Connections {
-        function onJoined(ssid: string, success: bool): void {
+        function onJoined(ssid: string, kind: string): void {
             if (!root.shouldBeVisible || ssid !== root.ssid)
                 return;
-            if (success)
+            if (kind === "")
                 return root.closeDialog();
             passwordContainer.passwordBuffer = "";
-            root.failed = true;
+            root.failure = NetworkSignIn.describe(kind);
         }
 
         target: Nmcli
@@ -119,7 +120,7 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Tokens.spacing.small
                 visible: root.connecting || root.failed
-                text: root.failed ? Tr.tr("Connection failed. Please check your password and try again.") : Tr.tr("Connecting...")
+                text: root.failed ? root.failure : Tr.tr("Connecting...")
                 color: root.failed ? Colours.palette.error : Colours.palette.onSurfaceVariant
                 font: Tokens.font.body.builders.small.weight(Font.Normal).build()
                 wrapMode: Text.WordWrap
@@ -145,7 +146,7 @@ ColumnLayout {
                     }
 
                     if (event.text.length > 0)
-                        root.failed = false;
+                        root.failure = "";
 
                     if (event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
                         root.join();

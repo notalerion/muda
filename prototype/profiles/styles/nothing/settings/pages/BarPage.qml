@@ -238,6 +238,14 @@ Column {
             title: root.tr("Running programs")
             sub: root.tr("Point at one to see its windows")
         }
+        Toggle {
+            kit: root.kit
+            visible: Boolean(root.options?.get("programs"))
+            title: root.tr("Only this desktop")
+            sub: root.tr("Leave out programs whose windows are on another one")
+            on: root.services?.multitasking?.get("taskbarWindows") === "current"
+            onMoved: on => root.services.multitasking.set("taskbarWindows", on ? "current" : "all")
+        }
         Switch {
             key: "seconds"
             title: root.tr("Seconds")

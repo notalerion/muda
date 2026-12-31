@@ -17,13 +17,6 @@ QtObject {
         },
 
         // Connectivity
-        // TODO
-        // {
-        //     label: Tr.tr("Display"),
-        //     icon: "monitor",
-        //     description: Tr.tr("Output configuration"),
-        //     category: "connectivity"
-        // },
         {
             label: Tr.tr("Network"),
             icon: "wifi",
@@ -125,7 +118,7 @@ QtObject {
             label: Tr.tr("Devices & storage"),
             icon: "hard_drive",
             description: Tr.tr("Drives, printers, mouse, touchpad, storage"),
-            words: Tr.tr("keyboard pointer cursor lights fans special keys disks usb"),
+            words: `${Tr.tr("keyboard pointer cursor lights fans special keys disks usb")} game controllers gamepads joysticks`,
             category: "system"
         },
 
@@ -206,6 +199,14 @@ QtObject {
             label: Tr.tr("Swipes & hot corners"),
             icon: "swipe",
             description: Tr.tr("Three and four fingers, corners of the screen"),
+            category: "system"
+        },
+
+        {
+            id: "display",
+            label: Tr.tr("Display"),
+            icon: "monitor",
+            description: Tr.tr("Places, size, resolution, brightness"),
             category: "system"
         }
     ]

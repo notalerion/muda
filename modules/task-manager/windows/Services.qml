@@ -12,11 +12,11 @@ Table {
         { title: monitor.tr("Status"), width: 100 },
         { title: monitor.tr("Group"), width: 90 }
     ] : []
-    rows: (monitor?.services ?? []).filter(s => `${s.name} ${s.about}`.toLowerCase().includes(monitor.filter.toLowerCase())).map(s => ({
-                key: `${s.user ? "user" : "system"}|${s.name}`,
-                cells: [s.name.replace(/\.service$/, ""), s.about, s.state === "failed" ? monitor.tr("Failed") : s.sub === "running" ? monitor.tr("Running") : s.state === "active" ? monitor.tr("Done") : monitor.tr("Stopped"), s.user ? monitor.tr("You") : monitor.tr("System")]
+    rows: (monitor?.shownServices ?? []).map(s => ({
+                key: monitor.serviceKey(s),
+                cells: [monitor.shortName(s), s.about, monitor.serviceWord(s), s.user ? monitor.tr("You") : monitor.tr("System")]
             }))
     selected: monitor?.selectedService ?? ""
-    empty: monitor?.tr("There are no services to show.") ?? ""
+    empty: monitor?.nothingListed ?? ""
     onPicked: key => monitor.selectedService = key
 }

@@ -4,7 +4,6 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 Singleton {
     id: root
@@ -23,46 +22,36 @@ Singleton {
     }
 
     function ask(verb: string, what: var, done: var): void {
-        const call = caller.createObject(root, { verb, what: Object.assign({ files: root.files }, what), done });
-        call.running = true;
+        root.hand(asker, verb, what, done);
+    }
+
+    function hand(helper: Helper, verb: string, what: var, done: var): void {
+        helper.call([verb], answer => {
+            root.error = answer.error ?? "";
+            done?.(answer);
+        }, null, JSON.stringify(Object.assign({ files: root.files }, what)) + "\n");
     }
 
     // Hands the work over and goes
     function work(verb: string, what: var): void {
         root.error = "";
-        root.ask(verb, what, answer => {
+        root.hand(worker, verb, what, answer => {
             if (answer.ok)
                 Qt.quit();
         });
     }
 
-    Component {
-        id: caller
+    Helper {
+        id: asker
 
-        Process {
-            id: call
+        script: Qt.resolvedUrl("../filetools.py")
+        python: ["python3", "-B"]
+    }
 
-            property string verb
-            property var what
-            property var done
-            property bool answered: false
+    Helper {
+        id: worker
 
-            command: ["python3", "-B", Quickshell.shellPath("filetools.py"), verb]
-            stdinEnabled: true
-            onStarted: write(JSON.stringify(what) + "\n")
-            stdout: SplitParser {
-                onRead: line => {
-                    call.answered = true;
-                    const answer = JSON.parse(line);
-                    root.error = answer.error ?? "";
-                    call.done?.(answer);
-                }
-            }
-            onExited: { // qmllint disable signal-handler-parameters
-                if (!call.answered)
-                    root.error = root.tr("That did not work");
-                call.destroy();
-            }
-        }
+        script: Qt.resolvedUrl("../filetools.py")
+        python: ["python3", "-B"]
     }
 }

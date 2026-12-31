@@ -46,6 +46,6 @@ Column {
         ];
         const find = t => known.find(k => k[0].test(t.toLowerCase()));
         const kind = find(text) ?? find(other);
-        return kind ? root.kit?.devicePicture(kind[1]) || (root.sys?.icon(kind[2]) ?? "") : "";
+        return kind ? root.kit.devicePicture(kind[1]) || (root.sys?.icon(kind[2]) ?? "") : "";
     }
 }

@@ -5,7 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.services
 import qs.utils
 
 Scope {
@@ -18,7 +18,7 @@ Scope {
     property var pointers: []
     property bool pointerChanged: false
     property string style: ""
-    readonly property bool pointerBusy: pointer.running
+    readonly property bool pointerBusy: pointer.busy
     readonly property string pointerFolder: `${Paths.modules}/pointer`
     readonly property string pointerPicker: `file://${root.pointerFolder}/PointerPicker.qml`
     // The program that draws the on-screen keyboard, "" when there is none
@@ -33,9 +33,18 @@ Scope {
     signal fontsEdited
 
     function load(): void {
-        reader.running = true;
+        reader.call(["-c", `g() { gsettings get org.gnome.desktop.interface "$1" 2>/dev/null | tr -d "'"; }
+            echo "$(g text-scaling-factor)"; echo "$(g font-name)"; echo "$(g monospace-font-name)"
+            for k in wvkbd-mobintl squeekboard; do command -v $k >/dev/null && { echo $k; break; }; done || true`], said => {
+            const lines = said.text.split("\n");
+            root.textScale = Number(lines[0]) || 1;
+            const [font, size] = root.splitFont(lines[1] ?? "");
+            const [mono, monoSize] = root.splitFont(lines[2] ?? "");
+            root.fonts = { font: font, font_size: size, mono_font: mono, mono_font_size: monoSize };
+            root.keyboard = lines[3] ?? "";
+        }, null);
         // A change that still waits answers with the list too
-        if (!pointer.next)
+        if (pointer.queue.length === 0)
             root.point(["list", root.style]);
     }
 
@@ -50,9 +59,14 @@ Scope {
     }
 
     function point(words: var): void {
-        pointer.next = words;
-        if (!pointer.running)
-            pointer.go();
+        pointer.call([...words, ...root.stylePointers], now => {
+            if (now.style !== root.style)
+                return;
+            root.pointers = now.all;
+            root.pointerTheme = now.theme;
+            root.pointerSize = now.size;
+            root.pointerChanged = now.changed;
+        }, null);
     }
 
     function setTextScale(value: real): void {
@@ -89,7 +103,7 @@ Scope {
     }
 
     function toggleKeyboard(): void {
-        Quickshell.execDetached(["hyprctl", "eval", 'require("hyprland.tools").screen_keyboard()']);
+        Hypr.extras.message('eval require("hyprland.tools").screen_keyboard()');
     }
 
     // Not at every step of the slider
@@ -100,52 +114,18 @@ Scope {
         onTriggered: Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", String(root.textScale)])
     }
 
-    Process {
+    HelperProcess {
         id: reader
 
-        command: ["sh", "-c", 'g() { gsettings get org.gnome.desktop.interface "$1" 2>/dev/null | tr -d "\'"; }; echo "$(g text-scaling-factor)"; echo "$(g font-name)"; echo "$(g monospace-font-name)"; for k in wvkbd-mobintl squeekboard; do command -v $k >/dev/null && { echo $k; break; }; done || true']
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const lines = text.split("\n");
-                root.textScale = Number(lines[0]) || 1;
-                const [font, size] = root.splitFont(lines[1] ?? "");
-                const [mono, monoSize] = root.splitFont(lines[2] ?? "");
-                root.fonts = { font: font, font_size: size, mono_font: mono, mono_font_size: monoSize };
-                root.keyboard = lines[3] ?? "";
-            }
-        }
+        script: "sh"
+        text: true
     }
 
-    Process {
+    HelperProcess {
         id: pointer
 
-        property var next: null
-
-        function go(): void {
-            pointer.command = ["python3", "-B", `${root.pointerFolder}/pointers.py`, ...pointer.next, ...root.stylePointers];
-            pointer.next = null;
-            pointer.running = true;
-        }
-
-        onExited: if (pointer.next)
-            pointer.go()
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (text.trim() === "")
-                    return;
-                const now = JSON.parse(text);
-                if (now.style !== root.style)
-                    return;
-                root.pointers = now.all;
-                root.pointerTheme = now.theme;
-                root.pointerSize = now.size;
-                root.pointerChanged = now.changed;
-            }
-        }
-        stderr: StdioCollector {
-            onStreamFinished: if (text.trim() !== "")
-                console.warn(`[pointer] ${text.trim().split("\n").pop()}`)
-        }
+        script: `file://${root.pointerFolder}/pointers.py`
+        latest: true
     }
 
     Kept {

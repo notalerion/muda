@@ -18,11 +18,7 @@ ScrollBar {
         opacity: root.policy === ScrollBar.AlwaysOn || (root.active && root.size < 1.0) ? 0.5 : 0
 
         Behavior on opacity {
-            NumberAnimation {
-                duration: 120
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            Fade {}
         }
     }
 }

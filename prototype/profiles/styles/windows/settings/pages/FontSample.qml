@@ -13,7 +13,7 @@ Text {
     readonly property bool known: root.page?.services?.fonts?.loaded.includes(root.family) ?? true
 
     font.family: !root.known && fresh.status === FontLoader.Ready ? fresh.name : root.family
-    color: root.page?.kit?.fg ?? "#ffffff"
+    color: root.page.kit.fg
     textFormat: Text.PlainText
     wrapMode: Text.Wrap
     elide: Text.ElideRight

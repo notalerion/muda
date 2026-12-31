@@ -64,7 +64,7 @@ Scope {
 
     // What the calculator is asked for these words, "" when they are no sum and no unit to turn into another
     function asSum(words: string): string {
-        const text = words.trim().toLowerCase();
+        const text = words.trim().toLowerCase().replace(/%\s*(?:of|de|von)\s+/g, "% * ");
         const turn = root.turnLike.exec(text);
         if (!turn && (!root.sumLike.test(text) || root.dateLike.test(text)))
             return "";

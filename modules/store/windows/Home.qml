@@ -81,13 +81,13 @@ Flickable {
 
                     Behavior on x {
                         NumberAnimation {
-                            duration: 333
+                            duration: root.ui.time(333)
                             easing.type: Easing.OutCubic
                         }
                     }
                     Behavior on width {
                         NumberAnimation {
-                            duration: 333
+                            duration: root.ui.time(333)
                             easing.type: Easing.OutCubic
                         }
                     }

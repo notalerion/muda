@@ -28,7 +28,7 @@ Item {
 
         Behavior on width {
             NumberAnimation {
-                duration: 200
+                duration: root.ui.time(200)
             }
         }
     }

@@ -23,23 +23,21 @@ Menu {
     clip: true
 
     enter: Transition {
-        NumberAnimation {
+        Move {
             property: "sourceEdgeMargin"
             from: -root.implicitHeight
             to: root.margins
             duration: Motion.menuIn
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Motion.enter
+            curve: Motion.enter
         }
     }
     exit: Transition {
-        NumberAnimation {
+        Move {
             property: "sourceEdgeMargin"
             from: root.margins
             to: -root.implicitHeight
             duration: Motion.menuOut
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Motion.exit
+            curve: Motion.exit
         }
     }
 

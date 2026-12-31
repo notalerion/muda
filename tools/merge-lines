@@ -1,0 +1,31 @@
+#!/usr/bin/python3 -I
+"""merge-lines BASE OURS THEIRS: git's merge for lists where everybody adds and takes away lines (.gitattributes, tools/tree sets it up).
+What either side took away is gone, what either side added is there; the result goes into OURS. Never a conflict.
+New: git's own union brings back every line that only one side deleted, https://git-scm.com/docs/gitattributes#_built_in_merge_drivers"""
+import sys
+
+NEAR = 3
+
+
+def lines(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read().splitlines()
+
+
+def merged(base, ours, theirs):
+    gone = {l for l in base if l.strip()} - set(theirs)
+    out = [l for l in ours if l not in gone]
+    have = set(out)
+    for at, line in enumerate(theirs):
+        if not line.strip() or line in have or line in base:
+            continue
+        before = next((l for l in reversed(theirs[max(0, at - NEAR):at]) if l.strip() and l in have), None)
+        out.insert(len(out) - out[::-1].index(before) if before else len(out), line)
+        have.add(line)
+    return out
+
+
+if __name__ == "__main__":
+    base, ours, theirs = map(lines, sys.argv[1:4])
+    with open(sys.argv[2], "w", encoding="utf-8") as f:
+        f.write("\n".join(merged(base, ours, theirs)) + "\n")

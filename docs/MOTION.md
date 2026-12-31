@@ -1,5 +1,5 @@
 # Motion: times and curves
-One place per style: `styles/<style>/Motion.qml` (numbers) and `PanelMotion.qml` (these numbers for `shell/pieces/PanelWay.qml`, the way of a panel in and out). Parts hold no numbers for opening and closing. `default` keeps Caelestia's own. Windows of programs: `hypr/profiles/windows.lua` and `nothing.lua`, `default` in `hypr/hyprland/animations.lua`.
+One place per style: `styles/<style>/Motion.qml` (numbers) and `PanelMotion.qml` (these numbers for `shell/pieces/PanelWay.qml`, the way of a panel in and out). Parts hold no numbers for opening and closing. A part writes no curve: in `windows` it takes `Move { ms: 250; curve: Motion.enter }`, `Fade {}` or `ColorFade {}`, in `nothing` `Slide {}` or `glyph/Glide {}`; they follow the speed by themselves. `default` keeps Caelestia's own. Windows of programs: `hypr/profiles/windows.lua` and `nothing.lua`, `default` in `hypr/hyprland/animations.lua`.
 
 ## Measured on Windows 11
 Two recordings at 60 fps, 1080p (YouTube, channel Tech Based: `N6gCCnpkfeQ`, 25H2, July 2026; `XfZn52GV3Q8`, 26H2, October 2026). Every frame compared with the picture before or after the movement; numbers are the upper edge of the panel in pixels. It rests at 72 and is away at 1032. The recorder drops or repeats single frames, so times are good to about one frame. Only the numbers are kept here, no pictures.

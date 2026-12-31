@@ -1,10 +1,12 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- Windows that are black for the others while the screen is shared (Settings > Security, modules/security/security.py option sharing).
+-- Black for the others while the screen is shared: windows (Settings > Security, modules/security/security.py option sharing)
+-- and our notifications (the choices of recording, shell/profiles/services/capture.qml).
 -- New: looked at input_kept.lua and touch.lua; read here when Hyprland loads, so a reload never leaves a moment without them.
 local files = require("utils.files")
 local M = {}
 
 local rules = {}
+local cover = nil
 
 local function chosen()
     local sharing, set = files.read(files.config("muda/security.json")).sharing, {}
@@ -25,6 +27,17 @@ function M.apply()
     end
     for class, rule in pairs(rules) do
         rule:set_enabled(set[class] == true)
+    end
+
+    local covered = files.read(files.state("caelestia/record.json")).hideNotifications == true
+    if covered and not cover then
+        cover = hl.layer_rule({
+            name            = "muda-cover-notifications",
+            match           = { namespace = "^muda-((proto-)?notifications.*|fallback-notifs)$" },
+            no_screen_share = true,
+        })
+    elseif cover then
+        cover:set_enabled(covered)
     end
 end
 

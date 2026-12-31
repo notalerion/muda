@@ -4,24 +4,7 @@
 #   open [WHAT]    home, search:WORDS, library, downloads, mine, the id of a program,
 #                   or remove:ENTRY, which asks before it removes the program of that entry of the menu
 set -euo pipefail
-here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
-what=${1:-}
-class=muda-store
-address=$(hyprctl -j clients 2>/dev/null | python3 -c 'import json, sys
-print(next((w["address"] for w in json.load(sys.stdin) if w["class"] == sys.argv[1]), ""))' "$class" 2>/dev/null || true)
-if [[ $address ]]; then
-    # It may be minimized; then it is on the hidden workspace of hyprland.minimize
-    hyprctl eval "local ok, m = pcall(require, 'hyprland.minimize')
-        if ok and type(m.restore) == 'function' then pcall(m.restore, '$address') end
-        hl.dispatch(hl.dsp.focus({ window = 'address:$address' }))" >/dev/null
-    [[ ! $what ]] || qs -p "$here" ipc call store visit "$what" >/dev/null
-    exit 0
-fi
-# The owner's own Windows font for the icons of that style, if it was imported (modules/windows-icons)
-if [[ ! ${MUDA_ICON_FONT:-} ]]; then
-    MUDA_ICON_FONT=$(find -L "${XDG_DATA_HOME:-$HOME/.local/share}/muda/private" -name SegoeIcons.ttf -print -quit 2>/dev/null || true)
-    export MUDA_ICON_FONT
-fi
-export MUDA_STORE_SHOW=$what QT_QUICK_CONTROLS_STYLE=Basic
-export QML_IMPORT_PATH=$here/../../build/prefix/lib/qt6/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
-exec setsid -f qs --no-duplicate -p "$here" >/dev/null 2>&1
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+. "$here/../twins/kit/launch.sh"
+export MUDA_STORE_SHOW=${1:-}
+one_window muda-store "$here" store visit "$MUDA_STORE_SHOW"

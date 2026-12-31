@@ -5,6 +5,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.profiles.services
+import qs.utils
 
 // Settings > Shared desk: what is on, who is there, and the ways to change it. Every style's page
 // shows this. The program behind it is a module of the role "shared-desk"; one at a time is on.
@@ -25,6 +27,7 @@ Singleton {
     property bool built: true
     property bool old: false
     property bool access: true
+    property bool given: false // its helper has that right, also while the desk is off
     property string wall: ""
     readonly property bool canOpenWall: wall === "shut"
     readonly property string wallText: ({
@@ -52,13 +55,13 @@ Singleton {
     // and where the pointer goes over: [{ id, side, at, from, to, open }]; not open: that computer is not there now
     property var computers: []
     property var ways: []
-    readonly property bool arranging: cmdQueue.some(job => job.kind === "move") || activeKind === "move"
+    readonly property bool arranging: moves > 0
     property string statusMessage: ""
-    readonly property bool busy: cliProc.running && !["list", "status"].includes(activeKind)
+    readonly property bool busy: changes > 0
 
     property int holders: 0
-    property var cmdQueue: []
-    property string activeKind: ""
+    property int changes: 0
+    property int moves: 0
 
     // Call hold(true) while a page shows this
     function hold(on: bool): void {
@@ -97,14 +100,14 @@ Singleton {
     }
 
     function setSetting(key: string, value: var): void {
-        runEngine("set-setting", ["set-setting", module, key, JSON.stringify(value), "--json"]);
+        change(engine, ["set-setting", module, key, JSON.stringify(value), "--json"]);
     }
 
     function setDeskEnabled(wantOn: bool): void {
         if (wantOn)
-            runEngine("enable", ["enable", module, "--consent", "--json"]);
+            change(engine, ["enable", module, "--consent", "--json"], root.fitWall);
         else
-            runEngine("disable", ["disable", module, "--json"]);
+            change(engine, ["disable", module, "--json"], root.fitWall);
     }
 
     // Downloads and compiles TwinDesk, then switches it on
@@ -130,12 +133,17 @@ Singleton {
         const by = { x: Math.round(x) - it.x, y: Math.round(y) - it.y };
         computers = computers.map(c => c === it ? Object.assign({}, c, { x: c.x + by.x, y: c.y + by.y, screens: c.screens.map(s => Object.assign({}, s, { x: s.x + by.x, y: s.y + by.y })) }) : c);
         ways = [];
-        runCli("move", twin ? ["move", id, String(it.x + by.x), String(it.y + by.y)] : ["peer", "move", id, sideOf(it.x + by.x, it.y + by.y)]);
+        const asked = module;
+        moves++;
+        change(program(), twin ? ["move", id, String(it.x + by.x), String(it.y + by.y)] : ["peer", "move", id, sideOf(it.x + by.x, it.y + by.y)], said => {
+            if (said.computers && asked === root.module)
+                root.readStatus(said);
+        }, () => moves--);
     }
 
     function removeComputer(id: string): void {
         if (twin)
-            runCli("remove", ["remove", id]);
+            change(program(), ["remove", id]);
     }
 
     // lan-mouse knows only sides: every computer is drawn as one usual screen around this one
@@ -166,63 +174,57 @@ Singleton {
     // TwinDesk's own window: pairing has no way in from outside
     function openWindow(): void {
         if (twin)
-            runCli("window", ["window"]);
+            change(program(), ["window"]);
     }
 
     function giveAccess(): void {
         if (twin)
-            runCli("access", ["access"]);
+            change(program(), ["access"]);
+    }
+
+    function takeAccess(): void {
+        if (twin)
+            change(program(), ["noaccess"]);
     }
 
     function fitWall(): void {
-        enqueueProc("wall", ["python3", `${modulesRoot()}/security/security.py`, "ports"]);
+        change([`${Paths.modules}/security/security.py`], ["ports"]);
     }
 
     function refreshStatus(): void {
-        runEngine("list", ["list", "--json"]);
-        runCli("status", ["status"]);
-    }
-
-    function resolveCliPath(): string {
-        return `${modulesRoot()}/${programs.find(p => p.module === module).script}`;
-    }
-
-    function modulesRoot(): string {
-        const envDir = String(Quickshell.env("MUDA_MODULES_ROOT") || "").trim();
-        return envDir !== "" ? envDir.replace(/\/+$/, "") : Quickshell.shellPath("../modules");
-    }
-
-    function resolveEnginePath(): string {
-        const envPath = String(Quickshell.env("MUDA_MODULES_ENGINE") || "").trim();
-        return envPath !== "" ? envPath : Quickshell.shellPath("profiles/modules_engine.py");
-    }
-
-    function runCli(kind: string, args: var): void {
-        enqueueProc(kind, ["python3", "-I", resolveCliPath()].concat(args));
-    }
-
-    function runEngine(kind: string, args: var): void {
-        enqueueProc(kind, ["python3", resolveEnginePath()].concat(args));
+        runner.call([...engine, "list", "--json"], said => {
+            if (Array.isArray(said.modules))
+                root.readList(said.modules);
+        });
+        askStatus();
     }
 
     // Each answer belongs to the program it was asked of
-    function enqueueProc(kind: string, command: var): void {
-        cmdQueue = [...cmdQueue, { kind: kind, command: command, module: module }];
-        startNextCli();
+    function askStatus(): void {
+        const asked = module;
+        runner.call([...program(), "status"], said => {
+            if (asked === root.module)
+                root.readStatus(said);
+        });
     }
 
-    function startNextCli(): void {
-        if (cliProc.running || cmdQueue.length === 0)
-            return;
-        const job = cmdQueue[0];
-        cmdQueue = cmdQueue.slice(1);
-        activeKind = job.kind;
-        cliProc.module = job.module;
-        cliProc.outBuf = "";
-        cliProc.errBuf = "";
-        cliProc.command = job.command;
-        cliProc.running = true;
+    function change(program: var, args: var, done: var, after: var): void {
+        changes++;
+        runner.call([...program, ...args], said => {
+            changes--;
+            after?.();
+            if (said.ok)
+                done?.(said);
+            root.statusMessage = said.ok ? "" : String(said.error || said.message || root.statusMessage);
+            root.refreshStatus();
+        });
     }
+
+    function program(): var {
+        return ["-I", `${Paths.modules}/${programs.find(p => p.module === module).script}`];
+    }
+
+    readonly property var engine: [String(Quickshell.env("MUDA_MODULES_ENGINE") || "").trim() || Quickshell.shellPath("profiles/modules_engine.py")]
 
     function readList(modules: var): void {
         const desks = modules.filter(m => m && programs.some(p => p.module === m.name));
@@ -237,7 +239,7 @@ Singleton {
             module = desks[0].name;
         if (module !== before) {
             peers = [];
-            runCli("status", ["status"]);
+            askStatus();
         }
         const mod = desks.find(m => m.name === module);
         if (!mod)
@@ -262,6 +264,7 @@ Singleton {
             built = Boolean(status.built);
             old = Boolean(status.old);
             access = status.access ?? true;
+            given = Boolean(status.given);
             wall = status.wall ?? "";
             list = (status.devices ?? []).map(d => ({ fingerprint: d.id, label: d.name, connected: d.connected, phone: d.phone }));
             if (!built)
@@ -318,51 +321,11 @@ Singleton {
         }
     }
 
-    Process {
-        id: cliProc
+    HelperProcess {
+        id: runner
 
-        property string module: ""
-        property string outBuf: ""
-        property string errBuf: ""
-
-        stdout: SplitParser {
-            splitMarker: ""
-            onRead: data => cliProc.outBuf += data
-        }
-
-        stderr: SplitParser {
-            splitMarker: ""
-            onRead: data => cliProc.errBuf += data
-        }
-
-        onExited: code => { // qmllint disable signal-handler-parameters
-            const kind = root.activeKind;
-            root.activeKind = "";
-            let parsed = null;
-            try {
-                parsed = JSON.parse(cliProc.outBuf.trim() || "{}");
-            } catch (e) {}
-
-            if (kind === "list" && Array.isArray(parsed?.modules)) {
-                root.readList(parsed.modules);
-            } else if (kind === "status" && parsed) {
-                if (cliProc.module === root.module)
-                    root.readStatus(parsed);
-            } else if (parsed && kind !== "status") {
-                if (kind === "move" && parsed.ok && parsed.computers && cliProc.module === root.module)
-                    root.readStatus(parsed);
-                if (parsed.ok === false && (parsed.error || parsed.message))
-                    root.statusMessage = String(parsed.error || parsed.message);
-                else if (parsed.ok === true)
-                    root.statusMessage = "";
-                if (parsed.ok === true && ["enable", "disable"].includes(kind))
-                    root.fitWall();
-                root.refreshStatus();
-            } else if (code !== 0) {
-                root.statusMessage = cliProc.errBuf.trim() || Tr.tr("Command failed");
-            }
-            root.startNextCli();
-        }
+        script: "python3"
+        repeats: true
     }
 
     // Devices connect and pair in TwinDesk's own window, so look again while a page is open
@@ -371,8 +334,8 @@ Singleton {
         repeat: true
         running: root.twin && root.deskEnabled && root.holders > 0
         onTriggered: {
-            if (!cliProc.running)
-                root.runCli("status", ["status"]);
+            if (!runner.busy)
+                root.askStatus();
         }
     }
 }

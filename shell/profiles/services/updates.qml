@@ -9,6 +9,7 @@ import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
 import qs.utils
+import "updates.js" as Sums
 
 Scope {
     id: root
@@ -42,7 +43,7 @@ Scope {
     property var unanswered: []
     readonly property bool working: root.running || helper.busy || slow.busy
     readonly property bool busy: root.working || root.looking
-    readonly property bool buildsMuda: slow.running === "muda" || root.running && run.step === "muda"
+    readonly property bool buildsMuda: root.running && run.step === "muda"
     property int buildMinutes: 0
     readonly property string buildTime: root.buildMinutes > 0 ? Tr.tr("%1 min so far").arg(root.buildMinutes) : ""
     property string error: ""
@@ -63,11 +64,13 @@ Scope {
     readonly property bool looked: (found.at ?? 0) > 0
     readonly property bool mudaWaits: root.newMuda !== null && root.newMuda.signed !== "no"
     readonly property int packages: system.length + (settings.aur ? aur.length : 0) + (settings.flatpak ? flatpak.length : 0)
+    readonly property bool onlyApps: Boolean(root.settings.flatpak) && root.flatpak.length > 0 && root.system.length === 0 && !found.errors?.system && !(settings.aur && root.aur.length > 0) && !root.mudaWaits
+    readonly property bool newsHolds: root.warnings.length > 0 && root.packages > 0 && !root.onlyApps
     readonly property int count: root.packages + (root.mudaWaits ? 1 : 0)
     // Of Muda and the system, who gave no answer at the last look
     readonly property var silent: [found.errors?.system ? Tr.tr("System") : "", muda.release && found.errors?.muda ? "Muda" : ""].filter(Boolean)
     readonly property real size: system.reduce((sum, p) => sum + p.size, 0)
-    readonly property bool canInstall: root.count > 0 && !root.working && (root.packages === 0 || root.warnings.length === 0) && !state.low
+    readonly property bool canInstall: root.count > 0 && !root.working && !root.newsHolds && !state.low
     readonly property bool paused: (settings.pausedUntil ?? 0) * 1000 > Date.now()
 
     // Groups with something in them: [{ key, title, items: [{ name, from, to, size, kind }] }]
@@ -77,17 +80,31 @@ Scope {
         { key: "flatpak", title: Tr.tr("Flatpak"), items: root.flatpak }
     ].filter(g => g.items.length > 0)
 
-    // One of: working, building, broken, failed, restart, session, warning, waiting, partly, fine, unknown, none
-    readonly property string level: !root.available || root.ready && !tools.pacman ? "none" : root.running ? "working" : root.buildsMuda ? "building" : (root.broken ?? []).length > 0 ? "broken"
-        : run.state === "failed" && !root.seen ? "failed" : restart.need === "restart" && !root.mudaWaits ? "restart" : root.warnings.length > 0 && root.packages > 0 ? "warning"
+    // One of: working, broken, failed, restart, session, warning, waiting, partly, fine, unknown, none
+    readonly property string level: !root.available || root.ready && !tools.pacman ? "none" : root.running ? "working" : (root.broken ?? []).length > 0 ? "broken"
+        : run.state === "failed" && !root.seen ? "failed" : restart.need === "restart" && !root.mudaWaits ? "restart" : root.newsHolds ? "warning"
         : root.count > 0 ? "waiting" : restart.need === "session" ? "session" : root.silent.length > 0 || root.newMuda ? "partly" : root.looked ? "fine" : "unknown"
     // The failure was read
-    property bool seen: false
+    readonly property bool seen: root.seenNow || root.run.id > 0 && readRun.values.run === root.run.id
+    property bool seenNow: false
+
+    Kept {
+        id: readRun
+
+        name: "updates-read"
+        folder: Paths.state
+        standards: ({ run: 0 })
+    }
+
+    function haveSeen(): void {
+        root.seenNow = true;
+        if (root.run.id > 0)
+            readRun.change({ run: root.run.id });
+    }
 
     readonly property string headline: ({
             none: Tr.tr("Updates come with your system"),
-            working: ({ undo: Tr.tr("Going back"), back: Tr.tr("Going back"), point: Tr.tr("Making a restore point"), rest: Tr.tr("Installing the rest") })[run.kind] ?? Tr.tr("Updating"),
-            building: Tr.tr("Updating Muda"),
+            working: ({ muda: Tr.tr("Updating Muda"), undo: Tr.tr("Going back"), back: Tr.tr("Going back"), point: Tr.tr("Making a restore point"), rest: Tr.tr("Installing the rest") })[run.kind] ?? Tr.tr("Updating"),
             broken: Tr.tr("Something of the desktop does not load"),
             failed: Tr.tr("That did not work"),
             restart: Tr.tr("Restart needed"),
@@ -99,14 +116,14 @@ Scope {
             unknown: Tr.tr("Check for the latest updates")
         })[root.level]
 
+    // `error` stands in a line of its own, which has the button already
+    readonly property bool needsRootCopy: AppRun.needsRootCopy(root.sentence) && !AppRun.needsRootCopy(root.error)
     readonly property string sentence: {
         if (root.looking && !root.running)
             return [root.mudaWaits ? root.mudaText : "", root.waitsText].filter(Boolean).join(" · ");
         switch (root.level) {
         case "working":
             return [root.stepText, root.buildsMuda ? root.buildTime : "", root.amountText, root.run.name ?? ""].filter(Boolean).join(" · ");
-        case "building":
-            return [Tr.tr("Building and checking the new version. This takes some minutes"), root.buildTime].filter(Boolean).join(" · ");
         case "broken":
             return root.broken.map(b => root.brokenText(b)).slice(0, 4).join(" ");
         case "failed":
@@ -138,36 +155,11 @@ Scope {
     readonly property bool inBytes: run.phase === "download" && run.total > 100000
     readonly property string amountText: !(run.total > 0) ? "" : root.inBytes ? [Tr.tr("%1 of %2").arg(root.sizeText(run.done) || "0 MB").arg(root.sizeText(run.total)), root.leftText].filter(Boolean).join(" · ")
         : Tr.tr("%1 of %2").arg(Math.min(run.done, run.total)).arg(run.total)
-    // The parts of the run in their order. weight: about how much of the time it takes
-    readonly property var stages: {
-        const install = [["point", 4], ["lists", 3], ["download", 40], ["install", 30], ["finish", 6]];
-        const system = { install, muda: [["parts", 1]], rest: install, undo: [["install", 30], ["finish", 6]], point: [["point", 1]], back: [["back", 1]] }[run.kind] ?? [];
-        const weights = { muda: 60, aur: 12, flatpak: 6, fit: 20, check: 3 };
-        const list = [];
-        if (run.mended)
-            system.unshift(["mend", 8]);
-        for (const step of run.steps ?? []) {
-            const now = step.name === run.step && root.running;
-            const parts = step.name === "system" ? system.filter(p => p[0] !== "point" || run.kind === "point" || root.settings.point !== false && root.hasPoints) : [[step.name, weights[step.name] ?? 3]];
-            const phase = run.phase === "keys" ? "lists" : run.phase;
-            const at = step.name === "system" ? parts.findIndex(p => p[0] === phase) : 0;
-            parts.forEach((p, i) => list.push({
-                    key: p[0],
-                    weight: p[1],
-                    state: step.state === "done" ? "done" : step.state === "failed" ? (i < at ? "done" : i === Math.max(0, at) ? "failed" : "waiting") : !now || i > at ? "waiting" : i < at ? "done" : "now"
-                }));
-        }
-        return list;
-    }
+    readonly property var stages: Sums.stages(root.run, root.settings.point !== false && root.hasPoints)
     // Of all of it, 0 to 1. A step that turns up in the middle or begins anew never takes it back
     property real progress: 0
     property var progressOf: null
-    readonly property real counted: {
-        if (!root.running)
-            return 0;
-        const all = root.stages.reduce((sum, s) => sum + s.weight, 0);
-        return all > 0 ? root.stages.reduce((sum, s) => sum + (s.state === "done" ? s.weight : s.state === "now" ? s.weight * Math.max(0, root.stepProgress) : 0), 0) / all : 0;
-    }
+    readonly property real counted: root.running ? Sums.share(root.stages, root.stepProgress) : 0
     onCountedChanged: Qt.callLater(root.keepProgress)
     // Later, when run and stages belong together: a new run beside the done stages of the last one counted as all of it
     function keepProgress(): void {
@@ -251,7 +243,7 @@ Scope {
     readonly property string mudaText: {
         if (!muda.release)
             return Tr.tr("Runs from its source here, so it does not update itself");
-        if (helper.running === "muda" || slow.running === "muda")
+        if (root.buildsMuda)
             return Tr.tr("Building and checking the new version. This takes some minutes");
         if (root.newMuda)
             return [Tr.tr("Version %1 is there").arg(root.newMuda.to), root.newMuda.signed === "yes" ? Tr.tr("signed") : root.newMuda.signed === "no" ? Tr.tr("the signature is wrong, it is not installed") : Tr.tr("not signed, checked by its checksums")].join(" · ");
@@ -320,17 +312,21 @@ Scope {
             })[word] ?? (detail || word || "");
     }
 
+    function heard(said: var): void {
+        root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
+    }
+
     // --- Wishes ---
     function ask(args: var, then: var): void {
         root.error = "";
         helper.call(args, said => {
-            root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
+            root.heard(said);
             root.load();
             then?.(said);
         }, null);
     }
 
-    function load(): void {
+    function load(then = null): void {
         helper.call(["status"], said => {
             root.available = said.ok || said.error !== "No answer";
             if (!said.ok)
@@ -342,6 +338,7 @@ Scope {
             if (said.stale)
                 Quickshell.execDetached(["python3", root.program, "follow"]);
             root.plan();
+            then?.();
         }, null);
     }
 
@@ -351,7 +348,7 @@ Scope {
     }
 
     function look(): void {
-        root.seen = true;
+        root.haveSeen();
         root.error = "";
         root.lookNow(() => root.load());
     }
@@ -362,7 +359,7 @@ Scope {
         root.unanswered = [];
         looker.call(["look"], said => {
             root.unanswered = [];
-            root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
+            root.heard(said);
             then();
         }, said => {
             const muda = root.unanswered.includes("muda") && !said.waits?.includes("muda");
@@ -384,14 +381,17 @@ Scope {
 
     function start(args: var): void {
         // The run tells of itself a moment later: a second click would wait and then do it all again
-        if (root.running || starter.running)
+        if (root.running || starter.busy)
             return;
         root.error = "";
-        root.seen = false;
+        root.seenNow = false;
         root.broken = null;
-        root.showing = true;
-        starter.command = ["setsid", "--fork", "--wait", "python3", root.program, "run", ...args];
-        starter.running = true;
+        root.showing = args[1] !== "alone";
+        starter.call(["--fork", "--wait", "python3", root.program, "run", ...args], said => {
+            root.heard(said);
+            progressFile.reload();
+            root.load();
+        }, null);
     }
 
     function install(): void {
@@ -455,12 +455,10 @@ Scope {
         root.askSlow(["muda-back"]);
     }
 
-    function askSlow(args: var, then: var): void {
+    function askSlow(args: var): void {
         root.error = "";
         slow.call(args, said => {
-            root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
-            if (said.ok)
-                then?.();
+            root.heard(said);
             root.load();
         }, null);
     }
@@ -484,7 +482,7 @@ Scope {
     }
 
     function dismiss(): void {
-        root.seen = true;
+        root.haveSeen();
         root.broken = null;
     }
 
@@ -510,43 +508,28 @@ Scope {
         if (now.state === "waiting" && root.showing && before === "working")
             root.showing = false;
         if (now.state === "working")
-            notice.tell(Tr.tr("Installing the rest"), Tr.tr("Programs and drivers that had to wait for the internet. You can go on working."), Tr.tr("Show"), "rest");
+            root.say(Tr.tr("Installing the rest"), Tr.tr("Programs and drivers that had to wait for the internet. You can go on working."), Tr.tr("Show"), "rest");
         else if (now.state === "failed")
-            notice.tell(Tr.tr("The rest could not be installed"), root.explain(now.error, now.detail), Tr.tr("Try again"), "again");
+            root.say(Tr.tr("The rest could not be installed"), root.explain(now.error, now.detail), Tr.tr("Try again"), "again");
         else if (now.state === "done" && (before || now.restart))
-            notice.tell(Tr.tr("Everything is installed"), [...root.leftovers, now.restart ? Tr.tr("Restart to use all of it.") : ""].filter(Boolean).join(" "), now.restart ? Tr.tr("Restart now") : Tr.tr("Show"), now.restart ? "restart" : "rest");
+            root.say(Tr.tr("Everything is installed"), [...root.leftovers, now.restart ? Tr.tr("Restart to use all of it.") : ""].filter(Boolean).join(" "), now.restart ? Tr.tr("Restart now") : Tr.tr("Show"), now.restart ? "restart" : "rest");
     }
 
     // --- By itself ---
 
-    // In the waiting hours nobody looks, tells or builds
-    function quietUntil(now: date): real {
-        const s = root.settings;
-        let until = Math.max(0, (s.pausedUntil ?? 0) * 1000);
-        if (!s.quiet || s.quietFrom === s.quietTo)
-            return until;
-        const hour = now.getHours();
-        const inside = s.quietFrom < s.quietTo ? hour >= s.quietFrom && hour < s.quietTo : hour >= s.quietFrom || hour < s.quietTo;
-        if (inside) {
-            const end = new Date(now);
-            end.setHours(s.quietTo, 0, 0, 0);
-            if (end <= now)
-                end.setDate(end.getDate() + 1);
-            until = Math.max(until, end.getTime());
-        }
-        return until;
-    }
-
     // Days between two looks. Muda that keeps itself new needs one a day, also when nobody wants to hear of the rest
     readonly property real every: root.settings.every > 0 ? root.settings.every : root.settings.autoMuda && root.muda.release ? 1 : 0
+
+    function nextLook(now: date): real {
+        return Math.max(((root.found.at ?? 0) + root.every * 86400) * 1000, root.triedAt + 3600000, Sums.quietUntil(root.settings, now));
+    }
 
     function plan(): void {
         next.stop();
         if (!(root.every > 0))
             return;
-        const due = Math.max(((root.found.at ?? 0) + root.every * 86400) * 1000, root.triedAt + 3600000, root.quietUntil(new Date()));
         // Five minutes after the start at the soonest; a timer cannot wait longer than 24 days
-        next.interval = Math.min(Math.max(due - Date.now(), 300000), 86400000);
+        next.interval = Math.min(Math.max(root.nextLook(new Date()) - Date.now(), 300000), 86400000);
         next.start();
     }
 
@@ -561,26 +544,20 @@ Scope {
         if (root.waits)
             return;
         const now = new Date();
-        const due = ((root.found.at ?? 0) + root.every * 86400) * 1000;
-        if (root.busy || due > now.getTime() || root.quietUntil(now) > now.getTime()) {
+        if (root.busy || root.nextLook(now) > now.getTime()) {
             root.plan();
             return;
         }
         root.triedAt = now.getTime();
         const count = () => root.packages + (root.mudaWaits && !root.settings.autoMuda ? 1 : 0);
         const before = count();
-        root.lookNow(() => {
-            helper.call(["status"], said => {
-                if (!said.ok)
-                    return;
-                root.state = said;
-                root.plan();
-                if (root.settings.every > 0 && count() > 0 && count() !== before || root.warnings.length > 0)
-                    notice.tell(root.headline, root.sentence, Tr.tr("Show"), "show");
-                if (root.settings.autoMuda && root.newMuda && root.newMuda.signed !== "no" && !said.low)
-                    root.askSlow(["muda"], () => notice.tellNewMuda());
-            }, null);
-        });
+        root.lookNow(() => root.load(() => {
+                if (root.settings.every > 0 && count() > 0 && count() !== before || root.newsHolds)
+                    root.say(root.headline, root.sentence, Tr.tr("Show"), "show");
+                const unread = root.run.state === "failed" && !root.run.alone && !root.seen;
+                if (root.settings.autoMuda && root.mudaWaits && !root.state.low && !unread)
+                    root.start(["muda", "alone"]);
+            }));
     }
 
     Timer {
@@ -594,7 +571,7 @@ Scope {
         repeat: true
         running: root.buildsMuda
         onRunningChanged: {
-            since = root.running && root.run.at > 0 ? root.run.at * 1000 : Date.now();
+            since = root.run.at > 0 ? root.run.at * 1000 : Date.now();
             count();
         }
         onTriggered: count()
@@ -613,7 +590,7 @@ Scope {
         onTriggered: helper.call(["checked"], said => {
             root.broken = said.broken ?? [];
             if (root.broken.length > 0)
-                notice.tell(Tr.tr("Something of the desktop does not load"), root.broken.map(b => root.brokenText(b)).slice(0, 3).join(" "), Tr.tr("Go back"), "show");
+                root.say(Tr.tr("Something of the desktop does not load"), root.broken.map(b => root.brokenText(b)).slice(0, 3).join(" "), Tr.tr("Go back"), "show");
         }, null)
     }
 
@@ -641,7 +618,7 @@ Scope {
         interval: 60000
         onTriggered: {
             waiting.told = true;
-            notice.tell(Tr.tr("Something is still missing"), [root.rest.drivers ? Tr.tr("The driver of the graphics card comes with the first internet connection.") : "", (root.rest.choices ?? []).length > 0 || !root.rest.drivers ? Tr.tr("Your programs come with the first internet connection.") : ""].filter(Boolean).join(" "), "", "");
+            root.say(Tr.tr("Something is still missing"), [root.rest.drivers ? Tr.tr("The driver of the graphics card comes by itself as soon as it can be fetched.") : "", (root.rest.choices ?? []).length > 0 || !root.rest.drivers ? Tr.tr("Your programs come by themselves as soon as they can be fetched.") : ""].filter(Boolean).join(" "), "", "");
         }
     }
 
@@ -661,14 +638,14 @@ Scope {
         else if (!root.loadedFrom)
             root.loadedFrom = [Date.now(), root.run.done];
         // The desktop started again in the middle of it
-        if (working && root.stateBefore === "")
+        if (working && root.stateBefore === "" && !root.run.alone)
             root.showing = true;
         const ended = root.stateBefore === "working" && root.run.state && !working;
         const newMuda = root.run.state === "done" && (root.run.steps ?? []).some(s => s.name === "muda" && s.state === "done");
         if (ended && newMuda)
-            notice.tellNewMuda();
-        else if (ended && !root.showing)
-            notice.tell(root.run.state === "done" ? Tr.tr("The update is done") : Tr.tr("That did not work"), "", Tr.tr("Show"), "show");
+            root.sayNewMuda();
+        else if (ended && !root.showing && !root.run.alone)
+            root.say(root.run.state === "done" ? Tr.tr("The update is done") : Tr.tr("That did not work"), "", Tr.tr("Show"), "show");
         if (root.run.state)
             root.stateBefore = root.run.state;
         if (root.run.state === "done" && root.run.broken?.length > 0 && !root.seen)
@@ -699,21 +676,10 @@ Scope {
     }
 
     // In a session of its own (setsid), so that it goes on without the desktop
-    Process {
+    HelperProcess {
         id: starter
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const said = JSON.parse(text.trim().split("\n").pop());
-                    root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
-                } catch (e) {}
-            }
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            progressFile.reload();
-            root.load();
-        }
+        script: "setsid"
     }
 
     FileView {
@@ -730,25 +696,21 @@ Scope {
         }
     }
 
-    Process {
-        id: notice
+    Notices {
+        id: notices
 
-        function tell(title: string, text: string, action: string, name: string): void {
-            // It runs as long as its message lies in the centre: the new one takes its place
-            running = false;
-            command = ["notify-send", "-a", Tr.tr("Updates"), "-i", "system-software-update", ...(action ? ["-A", `${name}=${action}`] : []), "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")];
-            running = true;
-        }
+        app: Tr.tr("Updates")
+    }
 
-        function tellNewMuda(): void {
-            tell(Tr.tr("Muda was updated"), Tr.tr("The new version is used after the next sign in. You can go back to the one before."), Tr.tr("Show"), "show");
-        }
-
-        stdout: StdioCollector {
-            onStreamFinished: {
+    // The new one takes the place of the one before
+    function say(title: string, text: string, action: string, name: string): void {
+        notices.takeBack("updates");
+        notices.tell(title, text, "system-software-update", {
+            about: "updates",
+            buttons: action ? [[name, action]] : [],
+            pressed: chosen => {
                 if (root.locked)
                     return;
-                const chosen = text.trim();
                 if (chosen === "show")
                     root.opener?.();
                 else if (chosen === "rest")
@@ -758,7 +720,11 @@ Scope {
                 else if (chosen === "again")
                     root.tryRest();
             }
-        }
+        });
+    }
+
+    function sayNewMuda(): void {
+        root.say(Tr.tr("Muda was updated"), Tr.tr("The new version is used after the next sign in. You can go back to the one before."), Tr.tr("Show"), "show");
     }
 
     Component.onCompleted: root.load()

@@ -120,10 +120,10 @@ AcrylicButton {
             border.color: root.plateColor("#18FFFFFF", "#0F000000")
 
             Behavior on color {
-                animation: Looks.transition.color.createObject(this)
+                ColorFade {}
             }
             Behavior on opacity {
-                animation: Looks.transition.opacity.createObject(this)
+                Fade {}
             }
         }
     }

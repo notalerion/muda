@@ -5,7 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Io
+import qs.services
 
 Scope {
     id: root
@@ -23,7 +23,7 @@ Scope {
     // Keyboards with a layout of their own (deviceKeys): theirs is not the one of the system
     property var apart: []
 
-    onApartChanged: devices.running = true
+    onApartChanged: root.read()
 
     function step(by: int): void {
         if (root.list.length > 1)
@@ -34,12 +34,15 @@ Scope {
         if (index < 0 || index >= root.list.length)
             return;
         root.current = index;
-        Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(index)]);
+        Hypr.extras.message(`switchxkblayout all ${index}`);
     }
 
     function load(): void {
-        if (root.all.length === 0 && !lister.running)
-            lister.running = true;
+        if (root.all.length === 0 && !lister.busy)
+            lister.call(["list"], said => {
+                root.error = said.ok ? root.error : said.error;
+                root.all = said.all ?? [];
+            });
     }
 
     function add(layout: string, variant: string): void {
@@ -58,10 +61,12 @@ Scope {
     }
 
     function save(next: var): void {
-        if (saver.running)
+        if (saver.busy)
             return;
-        saver.command = ["python3", root.script, "set", ...next.map(c => `${c.layout}:${c.variant}`)];
-        saver.running = true;
+        saver.call(["set", ...next.map(c => `${c.layout}:${c.variant}`)], said => {
+            root.error = said.error ?? "";
+            root.read();
+        });
     }
 
     // Three letters of the language's own name, as Windows writes them: ENG, ESP, POR
@@ -86,58 +91,36 @@ Scope {
     onAllChanged: root.build()
     onChosenChanged: root.build()
 
-    readonly property string script: Qt.resolvedUrl("layouts.py").toString().replace(/^file:\/\//, "")
-
-    Process {
-        id: devices
-
-        running: true
-        command: ["hyprctl", "-j", "devices"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const every = JSON.parse(text).keyboards;
-                    const usual = every.filter(k => !root.apart.includes(k.name));
-                    const boards = usual.length > 0 ? usual : every;
-                    const board = boards.find(k => k.main) ?? boards[0];
-                    if (!board)
-                        return;
-                    const variants = String(board.variant ?? "").split(",");
-                    const next = String(board.layout ?? "").split(",").filter(Boolean).map((l, i) => ({ layout: l.trim(), variant: (variants[i] ?? "").trim() }));
-                    if (JSON.stringify(next) !== JSON.stringify(root.chosen))
-                        root.chosen = next;
-                    root.current = Math.max(0, Number(board.active_layout_index ?? 0));
-                    if (next.length > 1)
-                        root.load();
-                } catch (e) {}
-            }
-        }
+    function read(): void {
+        Hypr.extras.batchRequest(["j/devices"], said => {
+            const every = said.keyboards ?? [];
+            const usual = every.filter(k => !root.apart.includes(k.name));
+            const boards = usual.length > 0 ? usual : every;
+            const board = boards.find(k => k.main) ?? boards[0];
+            if (!board)
+                return;
+            const variants = String(board.variant ?? "").split(",");
+            const next = String(board.layout ?? "").split(",").filter(Boolean).map((l, i) => ({ layout: l.trim(), variant: (variants[i] ?? "").trim() }));
+            if (JSON.stringify(next) !== JSON.stringify(root.chosen))
+                root.chosen = next;
+            root.current = Math.max(0, Number(board.active_layout_index ?? 0));
+            if (next.length > 1)
+                root.load();
+        });
     }
 
-    Process {
+    Component.onCompleted: root.read()
+
+    HelperProcess {
         id: lister
 
-        command: ["python3", root.script, "list"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.all = JSON.parse(text).all ?? [];
-                } catch (e) {}
-            }
-        }
+        script: "layouts.py"
     }
 
-    Process {
+    HelperProcess {
         id: saver
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.error = JSON.parse(text).error ?? "";
-                } catch (e) {}
-                devices.running = true;
-            }
-        }
+        script: "layouts.py"
     }
 
     Connections {
@@ -154,6 +137,6 @@ Scope {
         id: soon
 
         interval: 60
-        onTriggered: devices.running = true
+        onTriggered: root.read()
     }
 }

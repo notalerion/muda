@@ -5,7 +5,6 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
-import qs.components
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -27,13 +26,8 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        StyledText {
-            Layout.fillWidth: true
-            Layout.leftMargin: Tokens.padding.small
+        Lead {
             text: root.file?.path.split("/").pop() ?? ""
-            textFormat: Text.PlainText
-            font: Tokens.font.title.medium
-            elide: Text.ElideMiddle
         }
 
         NoteText {
@@ -50,55 +44,37 @@ PageBase {
             text: root.care?.error ?? ""
         }
 
-        Repeater {
-            model: root.file?.versions ?? []
+        Group {
+            visible: (root.file?.versions?.length ?? 0) > 0
 
-            ColumnLayout {
-                id: version
+            Repeater {
+                model: root.file?.versions ?? []
 
-                required property var modelData
-                required property int index
-                readonly property bool open: root.opened === version.modelData.copy
+                FoldRow {
+                    id: version
 
-                Layout.fillWidth: true
-                spacing: Tokens.spacing.extraSmall / 2
+                    required property var modelData
+                    readonly property bool off: Boolean(root.care?.searching)
 
-                RowButton {
-                    first: version.index === 0
-                    last: version.index === root.file.versions.length - 1 && !version.open
+                    function bring(way: string): void {
+                        root.care.restore(version.modelData.copy, root.file.path, way);
+                    }
+
                     icon: root.file.folder ? "folder" : "history"
                     text: root.care.when(version.modelData.time)
                     subtext: [version.modelData.size >= 0 ? root.care.size(version.modelData.size) : "", version.modelData.same ? Tr.tr("as it is now") : ""].filter(Boolean).join(" · ")
-                    trailingIcon: version.open ? "expand_less" : "expand_more"
+                    open: root.opened === version.modelData.copy
+                    actions: [
+                        { icon: "visibility", text: Tr.tr("Open"), off: version.off, run: () => version.bring("look") },
+                        { icon: "file_copy", text: Tr.tr("Copy beside"), off: version.off, run: () => version.bring("beside") },
+                        { icon: "settings_backup_restore", text: Tr.tr("Bring back"), off: version.off, run: () => version.bring("here") }
+                    ]
                     onClicked: root.opened = version.open ? "" : version.modelData.copy
                 }
+            }
 
-                RowButton {
-                    visible: version.open
-                    icon: "visibility"
-                    text: Tr.tr("Open")
-                    subtext: Tr.tr("Only to look at; nothing changes")
-                    disabled: Boolean(root.care?.searching)
-                    onClicked: root.care.restore(version.modelData.copy, root.file.path, "look")
-                }
-
-                RowButton {
-                    visible: version.open
-                    icon: "settings_backup_restore"
-                    text: Tr.tr("Bring it back")
-                    subtext: root.file.now ? Tr.tr("The one of now stays too, with \"before\" and the date in its name") : Tr.tr("To where it was")
-                    disabled: Boolean(root.care?.searching)
-                    onClicked: root.care.restore(version.modelData.copy, root.file.path, "here")
-                }
-
-                RowButton {
-                    visible: version.open
-                    last: version.index === root.file.versions.length - 1
-                    icon: "file_copy"
-                    text: Tr.tr("Put a copy beside it")
-                    disabled: Boolean(root.care?.searching)
-                    onClicked: root.care.restore(version.modelData.copy, root.file.path, "beside")
-                }
+            NoteText {
+                text: Tr.tr("Nothing is overwritten: the one of now stays, with \"before\" and the date in its name.")
             }
         }
     }

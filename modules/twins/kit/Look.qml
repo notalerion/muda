@@ -39,6 +39,14 @@ Item {
     readonly property string icons: String(root.values.icons ?? "")
     readonly property var shape: root.values.shape ?? {}
 
+    // The speed of animations chosen in Settings (shell/daemons/Animations.qml): 0 none, 1 usual, more is calmer
+    property string pacePath: `${Quickshell.env("XDG_STATE_HOME") || `${Quickshell.env("HOME")}/.local/state`}/caelestia/pace.json`
+    property real pace: 1
+
+    function time(ms: real): int {
+        return Math.round(ms * root.pace);
+    }
+
     readonly property bool fromScheme: String(root.values.colours?.base?.[2] ?? "").startsWith("scheme.")
     readonly property bool dark: root.fromScheme && root.wallpaper ? root.wallpaperDark : root.mode !== "light"
 
@@ -209,6 +217,18 @@ Item {
             try {
                 root.state = JSON.parse(text()) ?? {};
             } catch (e) {}
+        }
+    }
+
+    FileView {
+        path: root.pacePath
+        blockLoading: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            const said = parseFloat(text());
+            root.pace = said >= 0 ? said : 1;
         }
     }
 

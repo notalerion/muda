@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import "../kit"
+import "Places.js" as Places
 
 Item {
     id: root
@@ -20,17 +21,7 @@ Item {
     property bool adding: false
     property string menuOf: "" // room for a menu under the last card
 
-    // { key: { x, y } } and the height of all: each goes to the shortest column
-    readonly property var plan: {
-        const tops = Array(root.columns).fill(0);
-        const at = {};
-        for (const key of root.engine.boardKeys) {
-            const column = tops.indexOf(Math.min(...tops));
-            at[key] = Qt.point(column * (root.look.cardWidth + root.look.gap), tops[column]);
-            tops[column] += root.look.heightOf(root.engine.item(key)?.size) + root.look.gap;
-        }
-        return { at, height: Math.max(0, Math.max(...tops) - root.look.gap) };
-    }
+    readonly property var plan: Places.columns(root.engine.boardKeys.map(key => ({ key, height: root.look.heightOf(root.engine.item(key)?.size) })), root.columns, root.look.cardWidth, root.look.gap)
 
     readonly property int cardsWidth: root.columns * root.look.cardWidth + (root.columns - 1) * root.look.gap
     implicitWidth: root.cardsWidth
@@ -67,9 +58,8 @@ Item {
                 sub: true
                 font.capitalization: root.look.capitals ? Font.AllUppercase : Font.MixedCase
                 text: {
-                    const locale = Qt.locale(root.engine.services?.i18n?.locale || "en_US");
-                    const now = root.engine.services?.clock?.date?.getTime() > 0 ? root.engine.services.clock.date : new Date();
-                    return locale.toString(now, locale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM");
+                    const now = root.engine.services?.clock?.date;
+                    return root.engine.longDate(now?.getTime() > 0 ? now : new Date());
                 }
             }
 
@@ -129,7 +119,7 @@ Item {
                 id: card
 
                 required property string modelData
-                readonly property point spot: root.plan.at[card.modelData] ?? Qt.point(0, 0)
+                readonly property var spot: root.plan.boxes[card.modelData] ?? ({ x: 0, y: 0 })
                 readonly property bool held: root.taken === card.modelData
                 property point from
 
@@ -186,10 +176,7 @@ Item {
                         card.x += dx;
                         card.y += dy;
                         const mx = card.x + card.width / 2, my = card.y + Math.min(card.height, root.look.unit) / 2;
-                        const over = root.engine.boardKeys.find(k => {
-                            const p = root.plan.at[k];
-                            return k !== card.modelData && mx > p.x && mx < p.x + root.look.cardWidth && my > p.y && my < p.y + root.look.heightOf(root.engine.item(k)?.size);
-                        });
+                        const over = root.engine.boardKeys.find(k => k !== card.modelData && Places.holds(root.plan.boxes[k], mx, my));
                         if (over && !settle.running) {
                             settle.start();
                             root.engine.move(card.modelData, over);

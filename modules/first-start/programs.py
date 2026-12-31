@@ -17,6 +17,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
+
 HERE = pathlib.Path(__file__).resolve().parent
 TABLE = HERE / "programs.json"
 FAILED = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda/first-start-failed.json"
@@ -46,10 +49,7 @@ def cause_of(text):
 def keep_failure(step, cause):
     """For modules/diagnostics: two words of fixed lists, never which program"""
     try:
-        FAILED.parent.mkdir(parents=True, exist_ok=True)
-        new = FAILED.with_name(f".{FAILED.name}.new")
-        new.write_text(json.dumps({"t": int(time.time()), "step": step, "cause": cause}))
-        new.replace(FAILED)
+        hooks.write_json(FAILED, {"t": int(time.time()), "step": step, "cause": cause})
     except OSError as problem:
         print(f"not written down: {problem.strerror}", file=sys.stderr)
 

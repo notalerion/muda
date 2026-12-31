@@ -6,7 +6,7 @@ Label {
 
     signal clicked
 
-    color: root.page?.kit?.accent ?? "#4cc2ff"
+    color: root.page.kit.accent
     opacity: area.containsMouse ? 0.8 : 1
 
     Tap {

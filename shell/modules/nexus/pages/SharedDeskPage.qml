@@ -174,6 +174,18 @@ PageBase {
         }
 
         RowButton {
+            visible: root.twin && !root.desk.deskEnabled && root.desk.built && root.desk.given
+            first: true
+            last: true
+            Layout.topMargin: Tokens.spacing.small
+            icon: "keyboard"
+            text: Tr.tr("Take back mouse and keyboard")
+            subtext: Tr.tr("The helper of TwinDesk may still read all keys, though the shared desk is off. Asks for your password")
+            disabled: root.desk.busy
+            onClicked: root.desk.takeAccess()
+        }
+
+        RowButton {
             visible: root.twin && root.desk.deskEnabled && root.desk.canOpenWall
             first: true
             last: true
@@ -258,7 +270,7 @@ PageBase {
             visible: root.twin
             last: true
             text: Tr.tr("Phone")
-            subtext: Tr.tr("Lets a phone with the TwinDesk app join, also over Bluetooth")
+            subtext: Tr.tr("Lets a phone with the TwinDesk app join, also over Bluetooth. Computers you paired can then see and use a phone that is connected here")
             checked: root.desk.phoneEnabled
             onToggled: root.desk.setSetting("phone", checked)
         }

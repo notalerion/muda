@@ -248,6 +248,10 @@ def do_table(disk, step, at):
 COPY = "Make a copy of your files first. If the power goes off during this step, {} can be damaged"
 
 
+def once_done(text):
+    return text.partition(" " + COPY.partition(".")[0])[0].rstrip(".") + "."
+
+
 def do_resize(disk, step, at, fresh):
     part, size = find_part(step["part"], disk, at), whole_mib(step["size"], at)
     if part["cannot"]["resize"]:
@@ -729,7 +733,7 @@ class Custom(base.Install):
                 self.edit(disk, "--delete", disk["path"], re.search(r"\d+$", entry["node"])[0], change=lambda parts: [p for p in parts if p.get("uuid") != name])
             self.added.pop()
         self.finished = [s["text"] for s in steps[:count] if not ours(s)]
-        self.touched = [f"{text}." for text in self.finished] + begun
+        self.touched = [once_done(text) for text in self.finished] + begun
 
     def prepare(self):
         job = self.job
@@ -739,7 +743,7 @@ class Custom(base.Install):
             note(f"-- {step['text']}")
             self.now = step["text"]
             getattr(self, "step_" + step["do"])(step)
-            self.touched = [f"{text}." for text in [*self.finished, self.now]]
+            self.touched = [once_done(text) for text in [*self.finished, self.now]]
             self.finished.append(step["text"])
             self.guard.look()
         def device(at):

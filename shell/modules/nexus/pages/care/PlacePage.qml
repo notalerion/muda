@@ -5,8 +5,6 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
-import qs.components
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -17,23 +15,26 @@ PageBase {
     readonly property var care: SettingsKit.services?.care ?? null
     property string kind: "disk"
     property string disk: ""
-    readonly property bool complete: password.field.text.length >= 8 && password.field.text === twice.field.text && (root.kind === "disk" ? root.disk !== "" : root.kind === "folder" ? path.field.text.startsWith("/") : host.field.text !== "" && (root.kind !== "share" || share.field.text !== ""))
+    readonly property bool far: root.kind === "server" || root.kind === "share"
+    readonly property bool complete: password.text.length >= 8 && password.text === twice.text && (root.kind === "disk" ? root.disk !== "" : root.kind === "folder" ? path.text.startsWith("/") : host.text !== "" && (root.kind !== "share" || share.text !== ""))
 
     title: Tr.tr("Place of the backup")
     isSubPage: true
     Component.onCompleted: root.care?.loadBackup()
 
     function send(): void {
+        if (!root.complete || root.care.connecting)
+            return;
         const disk = root.care.backup.disks.find(d => d.uuid === root.disk);
         root.care.connect({
             kind: root.kind,
             uuid: root.disk,
             name: disk?.name ?? "",
-            path: root.kind === "server" || root.kind === "share" ? folder.field.text : path.field.text,
-            user: user.field.text,
-            host: host.field.text,
-            share: share.field.text
-        }, password.field.text, secret.field.text, () => {
+            path: root.far ? folder.text : path.text,
+            user: user.text,
+            host: host.text,
+            share: share.text
+        }, password.text, secret.text, () => {
             password.clear();
             twice.clear();
             secret.clear();
@@ -48,144 +49,127 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        SectionHeader {
+        Group {
             first: true
-            text: Tr.tr("Where to")
-        }
+            title: Tr.tr("Where to")
 
-        Repeater {
-            model: root.care?.kinds ?? []
+            Repeater {
+                model: root.care?.kinds ?? []
 
-            RowButton {
-                required property var modelData
-                required property int index
+                RowButton {
+                    required property var modelData
 
-                first: index === 0
-                last: index === root.care.kinds.length - 1
-                icon: modelData.icon
-                text: modelData.text
-                subtext: modelData.sub
-                trailingIcon: root.kind === modelData.value ? "check_circle" : ""
-                onClicked: root.kind = modelData.value
+                    icon: modelData.icon
+                    text: modelData.text
+                    subtext: modelData.sub
+                    trailingIcon: root.kind === modelData.value ? "check_circle" : ""
+                    onClicked: root.kind = modelData.value
+                }
             }
         }
 
-        SectionHeader {
-            text: root.care?.kinds.find(k => k.value === root.kind)?.text ?? ""
-        }
+        Group {
+            title: root.care?.kinds.find(k => k.value === root.kind)?.text ?? ""
 
-        InfoRow {
-            visible: root.kind === "disk" && (root.care?.backup.disks ?? []).length === 0
-            first: true
-            last: true
-            label: Tr.tr("No other disk is there")
-            subtext: Tr.tr("Plug one in, then press Look again")
-            value: ""
-        }
+            InfoRow {
+                visible: root.kind === "disk" && (root.care?.backup.disks ?? []).length === 0
+                label: Tr.tr("No other disk is there")
+                subtext: Tr.tr("Plug one in, then press Look again")
+            }
 
-        Repeater {
-            model: root.kind === "disk" ? root.care?.backup.disks ?? [] : []
+            Repeater {
+                model: root.kind === "disk" ? root.care?.backup.disks ?? [] : []
+
+                RowButton {
+                    required property var modelData
+
+                    icon: modelData.removable ? "usb" : "hard_drive"
+                    text: modelData.name
+                    subtext: modelData.mount ? Tr.tr("%1 free of %2").arg(root.care.size(modelData.free)).arg(root.care.size(modelData.size)) : root.care.size(modelData.size)
+                    trailingIcon: root.disk === modelData.uuid ? "check_circle" : ""
+                    onClicked: root.disk = modelData.uuid
+                }
+            }
 
             RowButton {
-                required property var modelData
-                required property int index
+                visible: root.kind === "disk"
+                icon: "refresh"
+                text: Tr.tr("Look again")
+                onClicked: root.care.loadBackup()
+            }
 
-                first: index === 0
-                icon: modelData.removable ? "usb" : "hard_drive"
-                text: modelData.name
-                subtext: modelData.mount ? Tr.tr("%1 free of %2").arg(root.care.size(modelData.free)).arg(root.care.size(modelData.size)) : root.care.size(modelData.size)
-                trailingIcon: root.disk === modelData.uuid ? "check_circle" : ""
-                onClicked: root.disk = modelData.uuid
+            TextFieldRow {
+                id: path
+
+                visible: root.kind === "folder"
+                label: Tr.tr("Folder")
+                subtext: Tr.tr("Not on the disk that holds your files: it would be lost with them")
+                placeholderText: "/mnt/backup"
+            }
+
+            TextFieldRow {
+                id: host
+
+                visible: root.far
+                label: Tr.tr("Name or address of the computer")
+                placeholderText: "nas.local"
+            }
+
+            TextFieldRow {
+                id: share
+
+                visible: root.kind === "share"
+                label: Tr.tr("Name of the shared folder")
+                placeholderText: "backup"
+            }
+
+            TextFieldRow {
+                id: user
+
+                visible: root.far
+                label: Tr.tr("User there")
+            }
+
+            TextFieldRow {
+                id: secret
+
+                visible: root.kind === "share"
+                label: Tr.tr("Password of that user")
+                secret: true
+            }
+
+            TextFieldRow {
+                id: folder
+
+                visible: root.far
+                label: Tr.tr("Folder there")
+                subtext: Tr.tr("Empty: a new one is made")
             }
         }
 
-        RowButton {
-            visible: root.kind === "disk"
-            last: true
-            icon: "refresh"
-            text: Tr.tr("Look again")
-            onClicked: root.care.loadBackup()
-        }
+        Group {
+            title: Tr.tr("Password of the backup")
 
-        TextFieldRow {
-            id: path
+            NoteText {
+                text: root.care?.passwordNote ?? ""
+            }
 
-            visible: root.kind === "folder"
-            first: true
-            last: true
-            label: Tr.tr("Folder")
-            subtext: Tr.tr("Not on the disk that holds your files: it would be lost with them")
-            placeholderText: "/mnt/backup"
-        }
+            TextFieldRow {
+                id: password
 
-        TextFieldRow {
-            id: host
+                label: Tr.tr("Password")
+                subtext: Tr.tr("At least 8 characters. If there are copies at that place already: theirs")
+                secret: true
+                onAccepted: twice.takeKeys()
+            }
 
-            visible: root.kind === "server" || root.kind === "share"
-            first: true
-            label: Tr.tr("Name or address of the computer")
-            placeholderText: "nas.local"
-        }
+            TextFieldRow {
+                id: twice
 
-        TextFieldRow {
-            id: share
-
-            visible: root.kind === "share"
-            label: Tr.tr("Name of the shared folder")
-            placeholderText: "backup"
-        }
-
-        TextFieldRow {
-            id: user
-
-            visible: host.visible
-            label: Tr.tr("User there")
-        }
-
-        TextFieldRow {
-            id: secret
-
-            visible: root.kind === "share"
-            label: Tr.tr("Password of that user")
-            field.echoMode: TextInput.Password
-        }
-
-        TextFieldRow {
-            id: folder
-
-            visible: host.visible
-            last: true
-            label: Tr.tr("Folder there")
-            subtext: Tr.tr("Empty: a new one is made")
-        }
-
-        SectionHeader {
-            text: Tr.tr("Password of the backup")
-        }
-
-        NoteText {
-            text: root.care?.passwordNote ?? ""
-        }
-
-        TextFieldRow {
-            id: password
-
-            first: true
-            label: Tr.tr("Password")
-            subtext: Tr.tr("At least 8 characters. If there are copies at that place already: theirs")
-            field.echoMode: TextInput.Password
-        }
-
-        TextFieldRow {
-            id: twice
-
-            last: true
-            label: Tr.tr("Once more")
-            subtext: field.text !== "" && field.text !== password.field.text ? Tr.tr("They are not the same") : ""
-            field.echoMode: TextInput.Password
-            field.onAccepted: {
-                if (root.complete)
-                    root.send();
+                label: Tr.tr("Once more")
+                subtext: twice.text !== "" && twice.text !== password.text ? Tr.tr("They are not the same") : ""
+                secret: true
+                onAccepted: root.send()
             }
         }
 

@@ -17,7 +17,7 @@ WBorderlessButton {
     colForeground: root.hovered && !root.pressed ? Looks.colors.fg : Looks.colors.fg1
 
     Behavior on colForeground {
-        animation: Looks.transition.color.createObject(root)
+        ColorFade {}
     }
 
     contentItem: Item {

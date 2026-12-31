@@ -7,9 +7,8 @@ import qs.services
 QtObject {
     id: root
 
-    // hardware.qml. A computer with fan modes of its own is set there, both at once
     property var fans: null
-    readonly property bool ownModes: root.fans?.fans.own === true
+    onFansChanged: Power.hardware = root.fans
 
     readonly property bool hasBattery: Power.hasBattery
     readonly property int batteryPercent: Power.percent
@@ -20,25 +19,9 @@ QtObject {
     readonly property var reserve: root.hasBattery ? Reserve : null
 
     // Power mode
-    readonly property bool hasProfiles: Power.hasProfiles || root.ownModes
-    readonly property bool hasPerformanceProfile: (Power.hasProfiles && PowerProfiles.hasPerformanceProfile) || (root.ownModes && root.fans.fans.modes.includes("performance"))
-    readonly property string profile: {
-        // Without the daemon PowerProfiles reads as power saver
-        if (!root.hasProfiles)
-            return "balanced";
-        if (root.ownModes && root.fans.fans.mode !== "")
-            return root.fans.fans.mode === "quiet" ? "power-saver" : root.fans.fans.mode;
-        if (!Power.hasProfiles)
-            return "balanced";
-        switch (PowerProfiles.profile) {
-        case PowerProfile.PowerSaver:
-            return "power-saver";
-        case PowerProfile.Performance:
-            return "performance";
-        default:
-            return "balanced";
-        }
-    }
+    readonly property bool hasProfiles: Power.hasModes
+    readonly property bool hasPerformanceProfile: Power.canPerform
+    readonly property string profile: Power.mode
     // Energy saver (services/Saver.qml): more than the power mode. Below this many percent by itself; 0 never, 100 without the charger
     readonly property bool hasSaver: Saver.available
     readonly property bool saver: Saver.on
@@ -92,18 +75,7 @@ QtObject {
     }
 
     function setProfile(nextProfile) {
-        if (root.ownModes) {
-            root.fans.setFanMode(({ "power-saver": "quiet", performance: "performance" })[nextProfile] ?? "balanced");
-            return;
-        }
-        if (!Power.hasProfiles)
-            return;
-        if (nextProfile === "power-saver")
-            PowerProfiles.profile = PowerProfile.PowerSaver;
-        else if (nextProfile === "performance")
-            PowerProfiles.profile = PowerProfile.Performance;
-        else
-            PowerProfiles.profile = PowerProfile.Balanced;
+        Power.setMode(nextProfile);
     }
 
     function setSaver(on) {

@@ -11,7 +11,7 @@ local LIST_MS   = 120
 local EXCLUSIVE = 1
 
 local M = {}
-local steps, waiting
+local steps
 local listed = false
 
 local function tell(topic)
@@ -43,19 +43,13 @@ local function layer_holds_keyboard()
     return false
 end
 
-local function stop_waiting()
-    if waiting then waiting:set_enabled(false) end
-    waiting = nil
-end
-
 local function step_in_list(by)
     listed = true
     tell(by > 0 and "next" or "prev")
 end
 
 local function open_list()
-    stop_waiting()
-    for _, by in ipairs(steps or {}) do step_in_list(by) end
+    for _, by in ipairs(steps) do step_in_list(by) end
     steps = nil
 end
 
@@ -65,8 +59,11 @@ function M.step(by)
     elseif listed or layer_holds_keyboard() then
         step_in_list(by)
     else
-        steps = { by }
-        waiting = hl.timer(open_list, { timeout = LIST_MS, type = "oneshot" })
+        local these = { by }
+        steps = these
+        hl.timer(function()
+            if steps == these then open_list() end
+        end, { timeout = LIST_MS, type = "oneshot" })
     end
 end
 
@@ -75,7 +72,6 @@ function M.escape()
         listed = false
         tell("cancel")
     elseif steps then
-        stop_waiting()
         steps = nil
     else
         hl.dispatch(hl.dsp.window.cycle_next())
@@ -88,7 +84,6 @@ function M.release()
         tell("commit")
         return
     end
-    stop_waiting()
     local sum = 0
     for _, by in ipairs(steps) do sum = sum + by end
     steps = nil

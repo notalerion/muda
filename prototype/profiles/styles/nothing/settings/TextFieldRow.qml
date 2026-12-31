@@ -5,6 +5,7 @@ FieldPill {
     id: root
 
     readonly property string currentText: root.input.text
+    readonly property bool secret: Boolean(root.control?.secret)
     readonly property string errText: String(root.control?.errorText ?? "")
 
     function clear(): void {
@@ -23,6 +24,8 @@ FieldPill {
     usable: root.control?.enabled ?? true
 
     input.text: String(root.control?.value ?? "")
+    input.echoMode: root.secret ? TextInput.Password : TextInput.Normal
+    input.inputMethodHints: root.secret ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
     input.maximumLength: Number(root.control?.maximumLength ?? 32767)
     input.validator: root.control?.validator ?? null
     input.onTextEdited: {

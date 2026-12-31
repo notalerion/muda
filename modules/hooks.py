@@ -9,7 +9,11 @@ does not lie beside this file, the engine names the folder in PYTHONPATH. The co
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import errno
 import fcntl
+import glob
+import itertools
 import json
 import os
 import re
@@ -19,6 +23,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -101,13 +106,13 @@ def read(path: Path) -> str:
         return ""
 
 
-def write(path: Path, content: str | bytes, *, executable: bool = False) -> None:
-    """Whole or not at all, with the mode the file had. Takes the place of a link; for the file behind it give path.resolve()"""
+def write(path: Path, content: str | bytes, *, executable: bool = False, private: bool = False) -> None:
+    """Whole or not at all, with the mode the file had; `private` is for the user alone. Takes the place of a link; for the file behind it give path.resolve()"""
     data = content if isinstance(content, bytes) else content.encode("utf-8", "surrogateescape")
     path.parent.mkdir(parents=True, exist_ok=True)
     ours = path.is_file() and not path.is_symlink()
     had = stat.S_IMODE(path.stat().st_mode) if ours else 0o644
-    mode = had | 0o111 if executable else had
+    mode = 0o600 if private else had | 0o111 if executable else had
     if ours and mode == had and path.read_bytes() == data:
         os.utime(path)
         return
@@ -125,8 +130,107 @@ def write(path: Path, content: str | bytes, *, executable: bool = False) -> None
         raise
 
 
+TARS = (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.lz4", ".tar.lzma")
+
+
+def ending(name: str) -> str:
+    """The ending with its dot; .tar.gz counts as one"""
+    low = name.lower()
+    tar = next((t for t in TARS if low.endswith(t) and len(low) > len(t)), "")
+    return name[-len(tar):] if tar else os.path.splitext(name)[1]
+
+
+def move(old: str | Path, new: str | Path) -> None:
+    """Renames, but never over something that is there"""
+    taken = FileExistsError(errno.EEXIST, "A file or folder with that name already exists", str(new))
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(-100, os.fsencode(old), -100, os.fsencode(new), 1) == 0:  # AT_FDCWD, RENAME_NOREPLACE
+        return
+    code = ctypes.get_errno()
+    if code == errno.EEXIST:
+        raise taken
+    if code not in (errno.EINVAL, errno.ENOSYS):  # a file system that cannot promise it (some network ones)
+        raise OSError(code, os.strerror(code), str(new))
+    if os.path.lexists(new):
+        raise taken
+    os.rename(old, new)
+
+
+def first_free(path: Path, make: Callable[[Path], Any], *, copy: bool = False, folder: bool = False) -> Path:
+    """make(name) under the first name nobody has: "name", "name (2)", for a copy "name - Copy", "name - Copy (2)".
+    `make` refuses a taken name with FileExistsError, so what is there is never written over, also with two at once"""
+    end = "" if folder else ending(path.name)
+    stem = path.name.removesuffix(end)
+    word = " - Copy" if copy else ""
+    for mark in itertools.chain(dict.fromkeys(("", word)), (f"{word} ({n})" for n in range(2, 10000))):
+        free = path.with_name(f"{stem}{mark}{end}")
+        if not os.path.lexists(free):
+            with contextlib.suppress(FileExistsError):
+                make(free)
+                return free
+    raise FileExistsError(errno.EEXIST, "No free name", str(path))
+
+
+def reserve(path: Path) -> Path:
+    """An empty file of that name, or the next free one"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return first_free(path, lambda free: free.open("xb").close())
+
+
 def write_json(path: Path, content: dict[str, Any]) -> None:
     write(path, json.dumps(content, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+
+
+class Newer(OSError):
+    """The file is from a newer Muda and stays as it is"""
+
+
+@dataclass(frozen=True)
+class Kept:
+    """One file of choices as JSON, with the promise of shell/utils/Kept.qml: written whole, the last good one beside it in good/.
+    That one counts for a file that is damaged or from a newer Muda; a damaged one is copied before it is written over"""
+
+    path: Path
+    version: int = 1
+    kind: type = dict
+    private: bool = False
+
+    @property
+    def good(self) -> Path:
+        return self.path.parent / "good" / (f"{self.path.stem}.{self.version}{self.path.suffix}" if self.version > 1 else self.path.name)
+
+    def parsed(self, path: Path) -> Any:
+        try:
+            found = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return found if isinstance(found, self.kind) else None
+
+    def is_newer(self, found: Any) -> bool:
+        named = [found.get(key) for key in ("version", "format")] if isinstance(found, dict) else []
+        return any(isinstance(each, int) and each > self.version for each in named)
+
+    def read(self) -> Any:
+        """Empty where there is no file"""
+        found = self.parsed(self.path)
+        if found is not None and not self.is_newer(found):
+            return found
+        return (self.parsed(self.good) if self.path.exists() else None) or self.kind()
+
+    def write(self, values: Any) -> None:
+        found = self.parsed(self.path)
+        if self.is_newer(found):
+            raise Newer(errno.EPERM, "It is from a newer Muda", str(self.path))
+        if found is None and self.path.exists():
+            shutil.copy2(self.path, self.path.with_name(f"{self.path.name}.damaged-{datetime.now():%Y%m%d-%H%M%S}"))
+        text = json.dumps(values, indent=2, ensure_ascii=False) + "\n"
+        write(self.path, text, private=self.private)
+        write(self.good, text, private=self.private)
+
+    def forget(self) -> None:
+        """The file, the last good one and the copies of damaged ones"""
+        for path in (self.good, *self.path.parent.glob(f"{glob.escape(self.path.name)}.damaged-*"), self.path):
+            path.unlink(missing_ok=True)
 
 
 def link(target: str, path: Path) -> None:

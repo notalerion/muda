@@ -10,10 +10,15 @@ PanelSurface {
     required property Component content
     property var choice: null
 
-    function fileUrl(path: string): string {
-        if (path === "")
-            return "";
-        return (path.startsWith("file://") || path.startsWith("image://")) ? path : `file://${path}`;
+    property int cols: 4
+
+    function small(path: string): string {
+        const file = root.services.wallpaper.thumbOf(path);
+        return file === "" || /^(file|image):/.test(file) ? file : `file://${file}`;
+    }
+
+    function typed(event: var, field: Item): void {
+        event.accepted = root.choice.press(event.key, root.cols, field.cursorPosition === 0, field.cursorPosition === field.text.length);
     }
 
     slot: "wallpaper"

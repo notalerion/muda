@@ -6,6 +6,7 @@ import Quickshell
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.modules.nexus
+import qs.services
 
 // Colours, letters and shapes of the style in use, for windows that are the same in every style but
 // for their look (first start, games). Colours come from the settings kit of the style, its shapes from the key "look" of its profile.
@@ -63,5 +64,9 @@ Singleton {
     readonly property int small: root.values.shape?.small ?? 14
     readonly property int buttonRadius: Math.min(18, root.values.shape?.button ?? 18)
     readonly property int buttonHeight: root.windows ? 32 : 36
-    readonly property int quick: root.nothing ? 120 : root.windows ? 167 : 200
+    readonly property int quick: root.time(root.nothing ? 120 : root.windows ? 167 : 200)
+
+    function time(ms: real): int {
+        return Math.round(ms * Saver.motion);
+    }
 }

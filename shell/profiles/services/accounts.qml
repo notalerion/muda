@@ -2,7 +2,6 @@
 // The accounts of this computer (accounts.py). Asks only when a page calls refresh().
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia.I18n
 
 Scope {
@@ -29,7 +28,7 @@ Scope {
     property var fingers: null
     property int touches: 0
     readonly property bool learning: helper.running === "finger"
-    readonly property bool busy: helper.busy && helper.running !== "list" || secretProc.running
+    readonly property bool busy: helper.busy && helper.running !== "list" || secrets.busy
     property string error: ""
 
     // Opens the file dialog of the shell, which answers with chosen(path)
@@ -192,62 +191,47 @@ Scope {
         root.tell(["password"], { old: old, new: next, disk: disk }, done);
     }
 
+    // left: the account is made, this is what did not go with it
     function add(name: string, fullName: string, password: string, admin: bool, done: var): void {
-        root.tell(["add"], { name: name, fullName: fullName, password: password, admin: admin }, done);
+        root.error = "";
+        root.tell(["add"], { name: name, fullName: fullName, password: password, admin: admin }, said => {
+            root.error = said.left ?? "";
+            done(said);
+        });
     }
 
     function tell(what: var, data: var, done: var): void {
-        if (secretProc.running)
+        if (secrets.busy)
             return;
-        secretProc.done = done;
-        secretProc.words = JSON.stringify(data) + "\n";
-        secretProc.command = ["python3", Qt.resolvedUrl("accounts.py").toString().replace(/^file:\/\//, ""), ...what];
-        secretProc.running = true;
-    }
-
-    Process {
-        id: secretProc
-
-        property string words: ""
-        property var done: null
-
-        stdinEnabled: true
-        onStarted: {
-            write(words);
-            words = "";
-        }
-        stdout: StdioCollector {
-            id: answer
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            words = "";
-            let said = { ok: false, error: "No answer" };
-            try {
-                said = JSON.parse(answer.text);
-            } catch (e) {}
+        secrets.call(what, said => {
             root.refresh();
             done?.(said);
-            done = null;
-        }
+        }, null, JSON.stringify(data) + "\n");
+    }
+
+    HelperProcess {
+        id: secrets
+
+        script: helper.script
     }
 
     // The wallet has another password than the sign-in: said once, with the way to change it
     Timer {
         interval: 20000
         running: Quickshell.env("PAM_KWALLET5_LOGIN") !== ""
-        onTriggered: helper.call(["wallet"], said => notice.running = said.ok && said.locked, null)
+        onTriggered: helper.call(["wallet"], said => {
+            if (said.ok && said.locked)
+                notices.tell(Tr.tr("Your saved passwords stayed locked"), Tr.tr("They still have another password than your sign-in. Type that one once more and give them the new one."), "dialog-password", {
+                    buttons: [["default", Tr.tr("Change it")]],
+                    pressed: () => Quickshell.execDetached(["busctl", "--user", "call", "org.kde.kwalletd6", "/modules/kwalletd6", "org.kde.KWallet", "changePassword", "sxs", "kdewallet", "0", "Muda"])
+                });
+        }, null)
     }
-    Process {
-        id: notice
 
-        command: ["notify-send", "-a", Tr.tr("Accounts"), "-i", "dialog-password", "-A", `default=${Tr.tr("Change it")}`, "--", Tr.tr("Your saved passwords stayed locked"), Tr.tr("They still have another password than your sign-in. Type that one once more and give them the new one.")]
-        stdout: StdioCollector {
-            id: pressed
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            if (pressed.text.trim() === "default")
-                Quickshell.execDetached(["busctl", "--user", "call", "org.kde.kwalletd6", "/modules/kwalletd6", "org.kde.KWallet", "changePassword", "sxs", "kdewallet", "0", "Muda"]);
-        }
+    Notices {
+        id: notices
+
+        app: Tr.tr("Accounts")
     }
 
     HelperProcess {

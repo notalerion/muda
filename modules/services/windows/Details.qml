@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import QtQuick.Controls.Basic
 import "../kit" as Kit
 
@@ -14,7 +15,7 @@ Rectangle {
     readonly property var model: ui.model
     readonly property var s: ui.service
     readonly property var p: ui.port
-    readonly property var owner: p ? model.serviceById[p.service] ?? null : null
+    readonly property var facts: model.facts(ui.chosen, s ? ["state", "since", "restarts", "cpu", "memory", "program", "pid", "scope", "kind", "vital"] : ["reach", "address", "service", "program", "pid"])
     signal closed
 
     color: ui.content
@@ -200,7 +201,7 @@ Rectangle {
                         width: parent.width
                         ui: root.ui
                         wrapMode: Text.Wrap
-                        text: root.s?.state === "looping" ? root.model.tr("It starts and ends again and again. The log says why.") : root.model.tr("It ended with an error. The log says why.")
+                        text: root.model.troubleText(root.s)
                     }
 
                     Kit.Words {
@@ -235,58 +236,21 @@ Rectangle {
                 bottomPadding: 6
                 spacing: 8
 
-                PushButton {
-                    visible: root.s !== null
-                    enabled: root.s !== null && !root.model.busy[root.s.id]
-                    ui: root.ui
-                    accent: root.s !== null && !root.ui.runs(root.s)
-                    text: root.s && root.ui.runs(root.s) ? root.model.tr("Stop") : root.model.tr("Start")
-                    onClicked: root.model.act(root.s.id, root.ui.runs(root.s) ? "stop" : "start")
-                }
+                Repeater {
+                    model: ScriptModel {
+                        values: root.model.buttons(root.ui.chosen).filter(what => !["clear", "boot", "pin", "folder"].includes(what))
+                    }
 
-                PushButton {
-                    visible: root.s !== null && root.ui.runs(root.s)
-                    enabled: root.s !== null && !root.model.busy[root.s.id]
-                    ui: root.ui
-                    text: root.model.tr("Restart")
-                    onClicked: root.model.act(root.s.id, "restart")
-                }
+                    PushButton {
+                        required property string modelData
+                        readonly property var deed: root.model.deed(root.ui.chosen, modelData)
 
-                PushButton {
-                    visible: root.s !== null
-                    ui: root.ui
-                    text: root.model.tr("Open log")
-                    onClicked: root.model.openLog(root.s.id)
-                }
-
-                PushButton {
-                    visible: root.p?.web ?? false
-                    ui: root.ui
-                    accent: true
-                    text: root.model.tr("Open in browser")
-                    onClicked: root.model.openWeb(root.p.id)
-                }
-
-                PushButton {
-                    visible: root.p !== null
-                    ui: root.ui
-                    text: root.model.tr("Copy address")
-                    onClicked: root.model.copyAddress(root.p.id)
-                }
-
-                PushButton {
-                    visible: root.owner !== null
-                    ui: root.ui
-                    text: root.model.tr("Go to service")
-                    onClicked: root.model.goToService(root.owner.id)
-                }
-
-                PushButton {
-                    visible: root.p?.mine ?? false
-                    enabled: root.p !== null && !root.model.busy[root.p.id]
-                    ui: root.ui
-                    text: root.model.tr("End program")
-                    onClicked: root.model.end(root.p.id)
+                        ui: root.ui
+                        enabled: !deed.off
+                        accent: ["start", "web"].includes(modelData)
+                        text: deed.says
+                        onClicked: deed.run()
+                    }
                 }
             }
 
@@ -357,59 +321,16 @@ Rectangle {
                 text: root.model.tr("Details")
             }
 
-            Fact {
-                label: root.model.tr("Status")
-                value: root.s ? root.model.stateText(root.s) : ""
-                ink: root.s?.state === "failed" ? root.ui.bad : root.ui.text
-            }
-            Fact {
-                label: root.s && root.ui.runs(root.s) ? root.model.tr("Running for") : root.model.tr("Failed")
-                value: !root.s?.since ? "" : root.ui.runs(root.s) ? root.model.since(root.s.since) : root.model.tr("%1 ago").arg(root.model.since(root.s.since))
-            }
-            Fact {
-                label: root.model.tr("Restarts")
-                value: root.s && root.s.restarts > 0 ? String(root.s.restarts) : ""
-                ink: root.s?.state === "looping" ? root.ui.warn : root.ui.text
-            }
-            Fact {
-                label: root.model.tr("CPU")
-                value: root.s && root.ui.runs(root.s) ? root.model.percent(root.s.cpu) : ""
-            }
-            Fact {
-                label: root.model.tr("Memory")
-                value: root.s ? root.model.size(root.s.memory) : ""
-            }
-            Fact {
-                label: root.model.tr("Reachable by")
-                value: root.p ? root.model.reachText(root.p) : ""
-            }
-            Fact {
-                label: root.model.tr("Address")
-                value: root.p ? root.model.addressText(root.p) : ""
-            }
-            Fact {
-                label: root.model.tr("Service")
-                value: root.owner?.name ?? ""
-            }
-            Fact {
-                label: root.model.tr("Program")
-                value: root.s?.program ?? root.p?.program ?? ""
-            }
-            Fact {
-                label: root.model.tr("PID")
-                value: String(root.s?.pid || root.p?.pid || "")
-            }
-            Fact {
-                label: root.model.tr("Belongs to")
-                value: root.s ? root.s.scope === "user" ? root.model.tr("You") : root.model.tr("System") : ""
-            }
-            Fact {
-                label: root.model.tr("Group")
-                value: root.s ? root.model.kindNames[root.s.kind] ?? "" : ""
-            }
-            Fact {
-                label: root.model.tr("If it stops")
-                value: root.s?.vital ?? ""
+            Repeater {
+                model: root.facts.length
+
+                Fact {
+                    required property int index
+
+                    label: root.facts[index]?.[0] ?? ""
+                    value: root.facts[index]?.[1] ?? ""
+                    ink: label !== root.model.tr("Status") ? root.ui.text : root.s?.state === "failed" ? root.ui.bad : root.s?.state === "looping" ? root.ui.warn : root.ui.text
+                }
             }
 
             // --- Its ports ---
@@ -421,7 +342,7 @@ Rectangle {
             Repeater {
                 model: root.s?.ports ?? []
 
-                Rectangle {
+                CardButton {
                     id: door
 
                     required property string modelData
@@ -429,16 +350,9 @@ Rectangle {
 
                     width: column.width
                     height: 44
-                    radius: 4
-                    color: doorMouse.pressed ? root.ui.pressed : doorMouse.containsMouse ? root.ui.controlHover : root.ui.card
-                    border.width: activeFocus ? 2 : 1
-                    border.color: activeFocus ? root.ui.text : root.ui.cardStroke
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: port ? `${port.port} ${port.name}, ${root.model.reachText(port)}` : ""
-                    Accessible.onPressAction: root.model.goToPort(modelData)
-                    Keys.onReturnPressed: root.model.goToPort(modelData)
-                    Keys.onSpacePressed: root.model.goToPort(modelData)
+                    ui: root.ui
+                    says: port ? `${port.port} ${port.name}, ${root.model.reachText(port)}` : ""
+                    onClicked: root.model.goToPort(modelData)
 
                     Kit.Words {
                         x: 12
@@ -477,14 +391,6 @@ Rectangle {
                         size: 11
                         name: "chevron-right"
                         color: root.ui.dim
-                    }
-
-                    MouseArea {
-                        id: doorMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: root.model.goToPort(door.modelData)
                     }
                 }
             }

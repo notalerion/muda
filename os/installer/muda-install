@@ -1069,6 +1069,10 @@ class Install:
             else:
                 continue
             links.append(f"/home/{user}/{name}")
+        if not kept:  # else the first sign-in makes a second one, in the language of the system
+            folders = home / ".config/user-dirs.dirs"
+            folders.parent.mkdir(exist_ok=True)
+            folders.write_text('XDG_PROJECTS_DIR="$HOME/Projects"\n')
         first = home / ".local/state/muda/first-start.json"
         if not kept and first.is_file():
             if not self.later["packages"] and not self.later["choices"]:

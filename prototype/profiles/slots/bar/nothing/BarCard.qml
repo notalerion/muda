@@ -47,7 +47,7 @@ PopupWindow {
     Timer { id: soon; interval: root.delay; onTriggered: root.open = true }
     Timer { id: late; interval: 300; onTriggered: root.open = false }
 
-    Behavior on t { enabled: Theme.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+    Behavior on t { enabled: Theme.moving; Glide {} }
     visible: t > 0
     onVisibleChanged: {
         if (!visible)

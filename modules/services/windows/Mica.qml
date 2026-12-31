@@ -53,7 +53,7 @@ Rectangle {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: 167
+                duration: root.ui.time(167)
             }
         }
     }

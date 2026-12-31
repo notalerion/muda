@@ -11,14 +11,14 @@ Rectangle {
     property var tokens: ({})
     property bool drawCard: false
 
-    readonly property color cardBg: root.kit?.cardColor ?? "#2b2b2b"
-    readonly property color cardHover: root.kit?.cardHover ?? "#323232"
-    readonly property color rowHover: root.kit?.rowHover ?? "#08ffffff"
-    readonly property color cardPressed: root.kit?.cardPressed ?? "#262626"
-    readonly property color cardBorder: root.kit?.cardBorderColor ?? "#353535"
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c8c8c8"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property color cardBg: root.kit.cardColor
+    readonly property color cardHover: root.kit.cardHover
+    readonly property color rowHover: root.kit.rowHover
+    readonly property color cardPressed: root.kit.cardPressed
+    readonly property color cardBorder: root.kit.cardBorderColor
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property string fontFamily: root.kit.fontFamily
 
     readonly property bool isDisabled: Boolean(root.control?.disabled ?? false)
     readonly property string titleText: String(root.control?.text ?? "")
@@ -47,8 +47,8 @@ Rectangle {
             return root.drawCard ? root.cardHover : root.rowHover;
         return root.drawCard ? root.cardBg : "transparent";
     }
-    radius: root.kit?.cardRadius ?? 4
-    border.width: root.drawCard ? (root.kit?.cardBorderWidth ?? 1) : 0
+    radius: root.kit.cardRadius
+    border.width: root.drawCard ? root.kit.cardBorderWidth : 0
     border.color: root.drawCard ? root.cardBorder : "transparent"
 
     implicitWidth: 360

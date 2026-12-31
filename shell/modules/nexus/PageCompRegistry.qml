@@ -32,9 +32,9 @@ QtObject {
             StackPage {
                 pageUrls: [
                     Qt.resolvedUrl("pages/NetworkPage.qml"),
-                    Qt.resolvedUrl("pages/network/EthernetDetailPage.qml"),
+                    Qt.resolvedUrl("pages/network/ConnectionPage.qml"),
                     Qt.resolvedUrl("pages/network/AddNetworkPage.qml"),
-                    Qt.resolvedUrl("pages/network/NetworkDetailPage.qml"),
+                    Qt.resolvedUrl("pages/network/DialUpPage.qml"),
                     Qt.resolvedUrl("pages/network/AddVpnPage.qml"),
                     Qt.resolvedUrl("pages/network/AllNetworksPage.qml"),
                     Qt.resolvedUrl("pages/network/SavedNetworksPage.qml")
@@ -45,8 +45,7 @@ QtObject {
             StackPage {
                 pageUrls: [
                     Qt.resolvedUrl("pages/BluetoothPage.qml"),
-                    Qt.resolvedUrl("pages/bluetooth/BtDeviceInfo.qml"),
-                    Qt.resolvedUrl("pages/bluetooth/BluetoothPairing.qml")
+                    Qt.resolvedUrl("pages/bluetooth/BtDeviceInfo.qml")
                 ]
             }
         },
@@ -262,6 +261,13 @@ QtObject {
             StackPage {
                 pageUrls: [
                     Qt.resolvedUrl("pages/TouchPage.qml")
+                ]
+            }
+        },
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/DisplayPage.qml")
                 ]
             }
         }

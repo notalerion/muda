@@ -57,11 +57,7 @@ Rectangle {
         color: Theme.fg
 
         Behavior on x {
-            NumberAnimation {
-                duration: Theme.t
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Theme.glide
-            }
+            Glide {}
         }
     }
     Repeater {

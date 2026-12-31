@@ -10,7 +10,7 @@ notification that shows how far it is: pictures, pdf, media, unpack, pack, one.
 The original files are never changed (except by rename, which can be undone) and nothing is ever overwritten.
 Passwords arrive on stdin and leave through a pipe; they are never on a command line, in a file or in a message.
 """
-import ctypes
+import contextlib
 import json
 import os
 import re
@@ -32,7 +32,6 @@ import hooks  # noqa: E402
 UNDO = hooks.state_dir() / "rename-undo.json"
 CORES = os.cpu_count() or 2
 PICTURES = ("jpg", "png", "webp", "avif", "heic")
-TARS = (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.lz4", ".tar.lzma")
 
 
 class Wrong(Exception):
@@ -41,40 +40,9 @@ class Wrong(Exception):
 
 # --- Files ---
 
-def move(old, new):
-    """Renames, but never over something that is there"""
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.renameat2(-100, os.fsencode(old), -100, os.fsencode(new), 1) == 0:  # AT_FDCWD, RENAME_NOREPLACE
-        return
-    code = ctypes.get_errno()
-    if code != 22:  # EINVAL: a file system that cannot promise it (some network ones)
-        raise OSError(code, os.strerror(code), str(new))
-    if os.path.lexists(new):
-        raise FileExistsError(17, "File exists", str(new))
-    os.rename(old, new)
-
-
-def ending(name):
-    """The ending with its dot; .tar.gz counts as one"""
-    low = name.lower()
-    for tar in TARS:
-        if low.endswith(tar) and len(low) > len(tar):
-            return name[-len(tar):]
-    return os.path.splitext(name)[1]
-
-
 def place(made, folder, name):
     """Puts something we made beside the original, under a name that is free"""
-    end = "" if os.path.isdir(made) else ending(name)
-    stem = name[:len(name) - len(end)] if end else name
-    for n in range(1, 10000):
-        target = Path(folder) / (name if n == 1 else f"{stem} ({n}){end}")
-        try:
-            move(made, target)
-            return target
-        except FileExistsError:
-            continue
-    raise Wrong("No free name")
+    return hooks.first_free(Path(folder) / name, lambda free: hooks.move(made, free), folder=os.path.isdir(made))
 
 
 class Bench:
@@ -95,7 +63,7 @@ class Bench:
         shutil.rmtree(self.path, ignore_errors=True)
 
     def link(self, file, name="in"):
-        path = self.path / f"{name}{ending(Path(file).name).lower()}"
+        path = self.path / f"{name}{hooks.ending(Path(file).name).lower()}"
         path.symlink_to(Path(file).absolute())
         return path
 
@@ -104,7 +72,7 @@ def remade(file, name, make):
     """make(bench, source, out) writes `out`, which gets `name` beside the file"""
     folder = Path(file).parent
     with Bench(folder) as bench:
-        out = bench.path / f"out{ending(name)}"
+        out = bench.path / f"out{hooks.ending(name)}"
         make(bench, bench.link(file), out)
         return place(out, folder, name)
 
@@ -164,7 +132,7 @@ class Job:
         self.notice = Notice(title, icon)
         self.running, self.stopped = set(), False
         self.made, self.problems = [], []
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
 
     def stop(self):
         self.stopped = True
@@ -183,6 +151,8 @@ class Job:
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=cwd, preexec_fn=cage)
         with self.lock:
             self.running.add(process)
+        if self.stopped:
+            process.terminate()
         try:
             # Twice: packing asks to repeat it. Always something, or the program would wait for ever
             process.stdin.write(f"{secret or ''}\n".encode() * 2)
@@ -305,7 +275,7 @@ def background(ask, title, icon, done, work):
 
 def new_name(name, folder, n, count, rule, when):
     """What a file is called after the rule. rule: { way: "replace" | "pattern", find, put, regex, exact, start, caps, part }"""
-    end = "" if folder else ending(name)
+    end = "" if folder else hooks.ending(name)
     stem = name[:len(name) - len(end)] if end else name
     part = rule.get("part", "name")
     text = {"name": stem, "ending": end[1:], "both": name}[part]
@@ -347,9 +317,11 @@ def preview(ask):
         except OSError:
             items.append({"from": str(path), "name": path.name, "to": path.name, "problem": "It is gone"})
             continue
-        to = new_name(path.name, stat.S_ISDIR(info.st_mode), n, len(paths), rule, info.st_mtime)
+        folder = stat.S_ISDIR(info.st_mode)
+        to = new_name(path.name, folder, n, len(paths), rule, info.st_mtime)
+        only_ending = not folder and to != path.name and to == hooks.ending(path.name)
         wrong = ""
-        if to in ("", ".", "..") or "/" in to or "\0" in to:
+        if only_ending or to in ("", ".", "..") or "/" in to or "\0" in to:
             wrong = "Not a name"
         elif len(os.fsencode(to)) > 255:
             wrong = "Too long"
@@ -378,13 +350,13 @@ def carry_out(pairs):
     done = []
     try:
         for old, new in steps:
-            move(old, new)
+            hooks.move(old, new)
             done.append((old, new))
     except OSError as e:
         left = 0
         for old, new in reversed(done):
             try:
-                move(new, old)
+                hooks.move(new, old)
             except OSError:
                 left += 1
         raise Wrong(f"{Path(e.filename or old).name}: {e.strerror}. " + ("Nothing was renamed." if not left else f"{left} files keep a new name.")) from None
@@ -464,7 +436,7 @@ def by_magick(job, source, out, o, _share):
 
 
 def picture(job, file, share, o):
-    kind = o["format"] or ending(file).lower().lstrip(".").replace("jpeg", "jpg").replace("heif", "heic")
+    kind = o["format"] or hooks.ending(file).lower().lstrip(".").replace("jpeg", "jpg").replace("heif", "heic")
     by = by_vips if shutil.which("vips") else by_magick if shutil.which("magick") else None
     if not by:
         raise Wrong("libvips or ImageMagick is missing")
@@ -558,7 +530,7 @@ def media(job, ask):
     def work(file, share):
         facts = probe(file)
         same = not ask["format"] and not ask["exact"]
-        to = ask["format"] or ending(file).lstrip(".").lower()
+        to = ask["format"] or hooks.ending(file).lstrip(".").lower()
         if not same and to not in FILMS | SOUNDS:
             to = "mp4"
         how = ["-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero"] if same else coded(to, facts)
@@ -580,7 +552,7 @@ def media(job, ask):
 # --- Archives ---
 
 def is_tar(path):
-    return str(path).lower().endswith(TARS)
+    return str(path).lower().endswith(hooks.TARS)
 
 
 def seven(verb, path, *more):
@@ -662,7 +634,7 @@ def unpack_into(job, file, made, secret, share, only=None):
         raise Wrong("It has a password")
     safe(items, made.parent)
     with tempfile.TemporaryDirectory(prefix="muda-") as folder:
-        link = Path(folder) / f"archive{ending(Path(file).name).lower()}"
+        link = Path(folder) / f"archive{hooks.ending(Path(file).name).lower()}"
         link.symlink_to(Path(file).absolute())
         if is_tar(file):
             chosen = ["--", re.sub(r"([*?\[\]\\])", r"\\\1", only)] if only else []
@@ -679,7 +651,7 @@ def unpack(job, ask):
 
     def work(file, share):
         name = Path(file).name
-        stem = name[:len(name) - len(ending(name))] or name
+        stem = name[:len(name) - len(hooks.ending(name))] or name
         target = Path(file).parent
         with Bench(target) as bench:
             made = bench.path / "out"
@@ -696,22 +668,25 @@ def unpack(job, ask):
 
 def one(job, ask):
     """Opens one file out of an archive, as a copy that can only be read"""
-    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
-    cutoff = time.time() - 86400
-    for old in runtime.glob("muda-look-*"):
-        try:
-            if old.stat().st_mtime < cutoff:
+    secret = ask.get("password", "")
+    memory = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "muda-look"
+    disk = hooks.xdg("CACHE") / "muda" / "filetools" / "look"
+    for old in (*memory.glob(".muda-*"), *disk.glob(".muda-*")):
+        with contextlib.suppress(OSError):
+            if old.stat().st_mtime < time.time() - 86400:
                 shutil.rmtree(old, ignore_errors=True)
-        except OSError:
-            pass
-    folder = Path(tempfile.mkdtemp(prefix="muda-look-", dir=runtime))
-    unpack_into(job, ask["files"][0], folder, ask.get("password", ""), lambda _share: None, only=ask["item"])
-    path = folder / ask["item"]
-    if not path.is_file():
-        raise Wrong("It is not in the archive")
-    path.chmod(0o400)
-    subprocess.Popen(["gio", "open", str(path)], start_new_session=True)
-    os._exit(0)
+    out_of_a_locked_one = Path(ask["files"][0]).resolve().is_relative_to(memory.resolve())
+    place_for_it = memory if secret or out_of_a_locked_one else disk
+    place_for_it.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with Bench(place_for_it) as bench:
+        unpack_into(job, ask["files"][0], bench.path, secret, lambda _share: None, only=ask["item"])
+        path = bench.path / ask["item"]
+        if not path.is_file():
+            raise Wrong("It is not in the archive")
+        path.chmod(0o400)
+        subprocess.Popen(["gio", "open", str(path)], start_new_session=True)
+        job.notice.monitor.kill()
+        os._exit(0)
 
 
 def pack(job, ask):
@@ -822,7 +797,7 @@ def pages(file):
 def facts(ask):
     """Pages of a PDF, length and kind of a film or sound; of the first 30, each one starts a program"""
     def of(file):
-        by, tell = (pages, "qpdf") if ending(file).lower() == ".pdf" else (probe, "ffprobe")
+        by, tell = (pages, "qpdf") if hooks.ending(file).lower() == ".pdf" else (probe, "ffprobe")
         return {"path": file, **(by(file) if shutil.which(tell) else {})}
     with ThreadPoolExecutor(min(CORES, 8)) as pool:
         return {"ok": True, "items": list(pool.map(of, ask["files"][:30]))}

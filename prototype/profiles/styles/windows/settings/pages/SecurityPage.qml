@@ -443,6 +443,7 @@ Page {
             word.text = again.text = "";
         }
         onRefused: word.text = again.text = ""
+        onOpened: word.input.forceActiveFocus()
 
         Field {
             id: word
@@ -451,6 +452,7 @@ Page {
             width: parent.width
             secret: true
             label: root.tr("Password")
+            onAccepted: again.visible ? again.input.forceActiveFocus() : vault.agree()
         }
         Field {
             id: again
@@ -460,6 +462,7 @@ Page {
             visible: root.security?.vault === "none"
             secret: true
             label: root.tr("Once more")
+            onAccepted: vault.agree()
         }
         Label {
             page: root

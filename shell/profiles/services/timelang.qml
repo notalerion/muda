@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Clock, time zone and languages of the system for the settings pages: read when a page asks (load()).
-// "Set the time zone by itself" is off until the user switches it on: then a new network asks ip-api.com
+// "Set the time zone by itself" is off until the user switches it on: then a new network asks ipwho.is
 // where it is (the service the weather uses), nothing else is sent.
 pragma ComponentBehavior: Bound
 
@@ -50,14 +50,17 @@ Scope {
         }, null);
         if (root.zones.length === 0)
             helper.call(["zones"], said => {
+                root.error = said.ok ? root.error : root.explain(said.error);
                 root.zones = (said.zones ?? []).map(z => ({ id: z.id, offset: z.offset, text: `(${root.offsetText(z.offset)}) ${root.zoneName(z.id)}` }));
             }, null);
     }
 
     function loadLanguages(): void {
         helper.call(["locale"], said => {
-            if (!said.ok)
+            if (!said.ok) {
+                root.error = root.explain(said.error);
                 return;
+            }
             root.locale = said.set;
             root.installed = said.installed;
             root.available = said.available;
@@ -147,7 +150,7 @@ Scope {
                 return;
             let zone = "";
             try {
-                zone = String(JSON.parse(request.responseText).timezone ?? "");
+                zone = String(JSON.parse(request.responseText).timezone?.id ?? "");
             } catch (e) {}
             if (!/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+$/.test(zone)) {
                 root.error = Tr.tr("The place could not be found.");
@@ -158,7 +161,7 @@ Scope {
                     root.setZone(zone);
             }, null);
         };
-        request.open("GET", "http://ip-api.com/json?fields=timezone");
+        request.open("GET", "https://ipwho.is/?fields=timezone.id");
         request.send();
     }
 

@@ -121,10 +121,9 @@ Scope {
 
     onProgramPathChanged: {
         root.program = {};
-        programReader.running = false;
-        // Set here: a bound command may still name the program before
+        programReader.stop();
         if (root.programPath !== "")
-            programReader.exec(["python3", "-I", Qt.resolvedUrl("polkit_app.py").toString().replace(/^file:\/\//, ""), root.programPath, Qt.locale().name]);
+            programReader.call([root.programPath, Qt.locale().name], said => root.program = said, null);
     }
 
     // What one of our own programs wants, in words, and the whole command. pkexec's message leaves out the middle of it, so
@@ -138,27 +137,23 @@ Scope {
     onFlowChanged: {
         root.found = {};
         oursReader.ask += 1;
-        oursReader.running = false;
+        oursReader.stop();
         if (root.flow && String(root.flow.actionId) === "org.freedesktop.policykit.exec") {
-            oursReader.exec(["python3", "-I", Qt.resolvedUrl("polkit_ours.py").toString().replace(/^file:\/\//, ""), String(root.flow.message), String(oursReader.ask)]);
+            oursReader.call([String(root.flow.message), String(oursReader.ask)], said => {
+                if (root.flow && said.ask === String(oursReader.ask))
+                    root.found = said;
+            }, null);
         }
     }
 
-    Process {
+    HelperProcess {
         id: oursReader
 
         // The answer to an earlier question must never dress up this one
         property int ask: 0
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const said = JSON.parse(text);
-                    if (root.flow && said.ask === String(oursReader.ask))
-                        root.found = said;
-                } catch (e) {}
-            }
-        }
+        script: "polkit_ours.py"
+        python: ["python3", "-I"]
     }
 
     function sentence(said: var): string {
@@ -214,16 +209,11 @@ Scope {
         return "";
     }
 
-    Process {
+    HelperProcess {
         id: programReader
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.program = JSON.parse(text);
-                } catch (e) {}
-            }
-        }
+        script: "polkit_app.py"
+        python: ["python3", "-I"]
     }
 
     // What the system tells besides the question, as that the account is locked and for how many minutes: that comes in two lines

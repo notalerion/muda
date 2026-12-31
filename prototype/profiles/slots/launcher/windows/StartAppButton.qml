@@ -10,17 +10,12 @@ WButton {
     id: root
 
     required property var appEntry
-    required property var services
-    required property var bus
-    required property string screenName
     required property StartPins pins
-    // A line of the list: picture and name side by side
     property bool inRow: false
 
-    readonly property string appId: String(root.appEntry?.id ?? "")
-    readonly property string appName: String(root.appEntry?.displayName ?? Looks.appName(root.appId, String(root.appEntry?.name ?? "")))
-    readonly property string appIcon: String(root.appEntry?.iconSource ?? (root.services.apps.iconFor(root.appId) || root.appEntry?.icon || root.appId))
-    readonly property bool menuOpen: Boolean((menuLoader.item as WMenu)?.visible)
+    readonly property string appId: root.appEntry.id
+
+    signal leave
 
     Keys.onMenuPressed: root.altAction()
 
@@ -29,57 +24,24 @@ WButton {
     horizontalPadding: root.inRow ? 10 : 4
     verticalPadding: 4
 
-    onAppIdChanged: {
-        if (menuLoader.active)
-            (menuLoader.item as WMenu)?.close();
-    }
-
+    onAppIdChanged: menu.close()
     onClicked: {
-        root.services.apps.launch(root.appId);
-        root.bus.close("launcher", root.screenName);
+        root.pins.services.apps.launch(root.appId);
+        root.leave();
     }
-
-    altAction: () => {
-        menuLoader.active = true;
-        (menuLoader.item as WMenu)?.popup();
-    }
+    altAction: () => menu.popup()
 
     contentItem: GridLayout {
         columns: root.inRow ? 2 : 1
         rowSpacing: 5
         columnSpacing: 16
 
-        Item {
+        WAppIcon {
             Layout.topMargin: root.inRow ? 0 : 6
             Layout.alignment: root.inRow ? Qt.AlignVCenter : Qt.AlignHCenter
-            implicitWidth: root.inRow ? 24 : 32
-            implicitHeight: implicitWidth
-
-            WAppIcon {
-                id: tileIcon
-
-                anchors.centerIn: parent
-                iconName: root.appIcon
-                implicitSize: parent.implicitWidth
-                tryCustomIcon: false
-            }
-
-            Loader {
-                anchors.fill: parent
-                active: tileIcon.source.toString() === ""
-
-                sourceComponent: Rectangle {
-                    radius: Looks.radius.medium
-                    color: Looks.colors.bg2
-
-                    FluentIcon {
-                        anchors.centerIn: parent
-                        icon: WIcons.guessIconForName(root.appName)
-                        implicitSize: 20
-                        color: Looks.colors.accent
-                    }
-                }
-            }
+            iconName: root.pins.services.apps.iconFor(root.appId)
+            implicitSize: root.inRow ? 24 : 32
+            tryCustomIcon: false
         }
 
         WText {
@@ -87,7 +49,7 @@ WButton {
             Layout.fillWidth: true
             Layout.leftMargin: 4
             Layout.rightMargin: 4
-            text: root.appName
+            text: root.appEntry.name
             wrapMode: Text.Wrap
             elide: Text.ElideRight
             maximumLineCount: root.inRow ? 1 : 2
@@ -99,25 +61,18 @@ WButton {
     }
 
     Loader {
-        active: root.shouldShowTooltip && !root.menuOpen
+        active: root.shouldShowTooltip && !menu.shown
 
         sourceComponent: WToolTip {
-            text: root.appName
-            extraVisibleCondition: root.shouldShowTooltip && !root.menuOpen
+            text: root.appEntry.name
+            extraVisibleCondition: root.shouldShowTooltip && !menu.shown
         }
     }
 
-    Loader {
-        id: menuLoader
+    WMenuLoader {
+        id: menu
 
-        active: false
-
-        sourceComponent: AppMenu {
-            appId: root.appId
-            services: root.services
-            pins: root.pins
-            onClosed: Qt.callLater(() => menuLoader.active = false)
-            onLeft: root.bus.close("launcher", root.screenName)
-        }
+        rows: () => root.pins.menu(root.appId)
+        onLeave: root.leave()
     }
 }

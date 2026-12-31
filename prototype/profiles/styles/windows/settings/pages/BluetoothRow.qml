@@ -23,16 +23,16 @@ Rectangle {
 
     width: root.page?.width ?? 0
     height: 68 + (root.open ? body.height + 16 : 0)
-    radius: root.page?.kit?.cardRadius ?? 4
-    color: root.page?.kit?.cardColor ?? "#2b2b2b"
+    radius: root.page.kit.cardRadius
+    color: root.page.kit.cardColor
     border.width: 1
-    border.color: root.page?.kit?.cardBorderColor ?? "#353535"
+    border.color: root.page.kit.cardBorderColor
 
     Rectangle {
         width: parent.width
         height: 68
         radius: root.radius
-        color: area.containsMouse ? (root.page?.kit?.rowHover ?? "#08ffffff") : "transparent"
+        color: area.containsMouse ? root.page.kit.rowHover : "transparent"
     }
     DeviceMark {
         x: 14
@@ -62,7 +62,7 @@ Rectangle {
                 width: 6
                 height: 6
                 radius: 3
-                color: root.page?.kit?.dark ? "#6ccb5f" : "#0f7b0f" // WinUI SystemFillColorSuccess
+                color: root.page.kit.dark ? "#6ccb5f" : "#0f7b0f" // WinUI SystemFillColorSuccess
             }
             Label {
                 page: root.page
@@ -92,13 +92,13 @@ Rectangle {
             visible: root.battery >= 0 && root.connected
             size: 20
             name: "battery"
-            color: root.page?.kit?.subfg ?? "#c5c5c5"
+            color: root.page.kit.subfg
         }
         SettingsIcon {
             anchors.verticalCenter: parent.verticalCenter
             size: 12
             name: root.open ? "chevron_up" : "chevron_down"
-            color: root.page?.kit?.subfg ?? "#c5c5c5"
+            color: root.page.kit.subfg
         }
     }
     Tap {

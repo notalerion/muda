@@ -207,13 +207,21 @@ PageBase {
             onToggled: Colours.setMode(checked ? ColoursImpl.Dark : ColoursImpl.Light)
         }
 
-        NavRow {
-            first: true
-            last: true
-            icon: "text_fields"
-            text: Tr.tr("Fonts")
-            subtext: Tr.tr("See, install and remove them")
-            onClicked: root.nState.openSubPage(4)
+        Group {
+            NavRow {
+                icon: "text_fields"
+                text: Tr.tr("Fonts")
+                subtext: Tr.tr("See, install and remove them")
+                onClicked: root.nState.openSubPage(4)
+            }
+
+            NavRow {
+                visible: SettingsKit.pageIndex("accessibility") < 0
+                icon: "format_size"
+                text: Tr.tr("Text and pointer")
+                subtext: Tr.tr("Size of text, letters of programs, mouse pointer")
+                onClicked: root.nState.openSubPage("wallandstyle/TextPage.qml")
+            }
         }
     }
 }

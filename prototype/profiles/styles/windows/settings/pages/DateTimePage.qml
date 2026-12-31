@@ -33,7 +33,7 @@ Page {
         enabled: root.clock.ok !== false
         icon: "router"
         title: root.tr("Set time zone automatically")
-        sub: root.tr("Asks ip-api.com where the network is, when you come to a new one")
+        sub: root.tr("Asks ipwho.is where the network is, when you come to a new one")
         on: Boolean(root.lang?.autoZone)
         onMoved: v => root.lang.setAutoZone(v)
     }

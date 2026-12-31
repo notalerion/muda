@@ -13,36 +13,16 @@ import "../../../styles/nothing/glyph"
 Item {
     id: wsCard
 
-    required property var services
+    required property OverviewDesktop desk
+    readonly property OverviewContent view: wsCard.desk.view
+    readonly property var services: wsCard.view.services
     required property GlyphTheme theme
-    required property int workspace
-    property int number: 0
-    property string name: ""
-    property string screenLabel: "" // when desktops of several screens are shown
-    property bool canClose: false
-    property bool editing: false
-    property bool panelVisible: true
-    property bool isActiveWorkspace: false
-    property bool newWorkspace: false
-    property bool droppable: false
-    property real screenWidth: 1920
-    property real screenHeight: 1080
-    property var workspaceToplevels: []
     property real cardWidth: 200
     property real cardHeight: 136
 
     signal clicked()
-    signal closeRequested()
-    signal renamed(name: string)
 
-    function edit(): void {
-        nameEdit.text = wsCard.name;
-        wsCard.editing = true;
-        nameEdit.selectAll();
-        nameEdit.forceActiveFocus();
-    }
-
-    readonly property bool lit: wsCard.isActiveWorkspace && !wsCard.newWorkspace && !wsCard.droppable
+    readonly property bool lit: wsCard.desk.shown && !wsCard.desk.newWorkspace && !wsCard.desk.droppable
 
     function tr(text: string): string {
         return wsCard.services?.i18n ? wsCard.services.i18n.tr(text) : text;
@@ -57,7 +37,7 @@ Item {
 
     Behavior on scale {
         NumberAnimation {
-            duration: 160
+            duration: Motion.time(160)
             easing.type: Easing.OutCubic
         }
     }
@@ -65,8 +45,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Theme.corner(28)
-        color: wsCard.lit ? Theme.fg : wsCard.droppable || wsMouse.containsMouse ? Theme.s3 : Theme.tile("panels")
-        border { width: wsCard.droppable ? 2 : 0; color: Theme.accent }
+        color: wsCard.lit ? Theme.fg : wsCard.desk.droppable || wsMouse.containsMouse ? Theme.s3 : Theme.tile("panels")
+        border { width: wsCard.desk.droppable ? 2 : 0; color: Theme.accent }
 
         ColumnLayout {
             anchors {
@@ -83,19 +63,19 @@ Item {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
                     elide: Text.ElideRight
-                    text: wsCard.newWorkspace
+                    text: wsCard.desk.newWorkspace
                         ? wsCard.tr("new workspace")
-                        : (wsCard.name || `${wsCard.tr("ws")} ${String(wsCard.number).padStart(2, "0")}`) + (wsCard.screenLabel ? ` · ${wsCard.screenLabel}` : "")
+                        : (wsCard.desk.name || `${wsCard.tr("ws")} ${String(wsCard.desk.number).padStart(2, "0")}`) + (wsCard.desk.screenLabel ? ` · ${wsCard.desk.screenLabel}` : "")
                     px: 10
                     Layout.leftMargin: 6
                     color: wsCard.lit ? Theme.ink : Theme.fg
                 }
 
                 GlyphLabel {
-                    visible: !wsCard.newWorkspace && !(wsMouse.containsMouse && wsCard.canClose)
+                    visible: !wsCard.desk.newWorkspace && !(wsMouse.containsMouse && wsCard.desk.canClose)
                     Layout.alignment: Qt.AlignVCenter
                     Layout.rightMargin: 6
-                    text: String(wsCard.workspaceToplevels.length)
+                    text: String(wsCard.desk.windows.length)
                     px: 10
                     color: wsCard.lit ? Theme.ink : Theme.grey
                 }
@@ -112,13 +92,13 @@ Item {
 
                 Loader {
                     anchors.fill: parent
-                    active: !wsCard.newWorkspace
+                    active: !wsCard.desk.newWorkspace
 
                     sourceComponent: Item {
                         Repeater {
                             model: ScriptModel {
                                 objectProp: "address"
-                                values: wsCard.workspaceToplevels
+                                values: wsCard.desk.windows
                             }
 
                             delegate: WindowOnDesktop {
@@ -128,9 +108,9 @@ Item {
 
                                 window: miniWin.modelData
                                 stage: miniStage
-                                usualScreen: Qt.size(wsCard.screenWidth, wsCard.screenHeight)
+                                usualScreen: Qt.size(wsCard.view.screenWidth, wsCard.view.screenHeight)
                                 smallest: Qt.size(14, 10)
-                                shown: wsCard.panelVisible
+                                shown: wsCard.view.panelVisible
                                 live: Boolean(wsCard.services?.wm?.liveWindows)
 
                                 Rectangle {
@@ -150,7 +130,7 @@ Item {
 
                 GlyphNum {
                     anchors.centerIn: parent
-                    visible: wsCard.newWorkspace
+                    visible: wsCard.desk.newWorkspace
                     text: "+"
                     px: 30
                     color: wsMouse.containsMouse ? wsCard.theme.fg : wsCard.theme.grey
@@ -158,7 +138,7 @@ Item {
 
                 Rectangle {
                     z: 2
-                    visible: wsCard.droppable && !wsCard.newWorkspace
+                    visible: wsCard.desk.droppable && !wsCard.desk.newWorkspace
                     anchors.fill: parent
                     color: wsCard.theme.fade(wsCard.theme.accent, 0.16)
                 }
@@ -174,14 +154,14 @@ Item {
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton
             onClicked: event => {
                 if (event.button === Qt.MiddleButton) {
-                    if (wsCard.canClose && !wsCard.newWorkspace)
-                        wsCard.closeRequested();
-                } else if (event.y < 32 && !wsCard.newWorkspace) {
+                    if (wsCard.desk.canClose)
+                        wsCard.desk.close();
+                } else if (event.y < 32 && !wsCard.desk.newWorkspace) {
                     // On the name row: the cross closes, the name is written anew
-                    if (wsCard.canClose && event.x > width - 34)
-                        wsCard.closeRequested();
+                    if (wsCard.desk.canClose && event.x > width - 34)
+                        wsCard.desk.close();
                     else
-                        wsCard.edit();
+                        nameEdit.edit(wsCard.desk.name);
                 } else {
                     wsCard.clicked();
                 }
@@ -194,7 +174,7 @@ Item {
                     top: parent.top
                     topMargin: 9
                 }
-                visible: wsMouse.containsMouse && wsCard.canClose && !wsCard.newWorkspace
+                visible: wsMouse.containsMouse && wsCard.desk.canClose
                 text: "×"
                 px: 14
                 color: wsCard.lit ? Theme.ink : Theme.fg
@@ -208,12 +188,12 @@ Item {
                 top: parent.top
                 margins: 6
             }
-            visible: wsCard.editing
+            visible: nameEdit.editing
             height: 24
             radius: 8
             color: wsCard.theme.s2
 
-            TextInput {
+            NameEdit {
                 id: nameEdit
 
                 anchors {
@@ -221,23 +201,11 @@ Item {
                     leftMargin: 8
                     rightMargin: 8
                 }
-                clip: true
-                maximumLength: 50
                 verticalAlignment: TextInput.AlignVCenter
                 color: wsCard.theme.fg
                 selectionColor: wsCard.theme.accent
                 font.pixelSize: 11
-                Keys.onEscapePressed: wsCard.editing = false
-                onAccepted: {
-                    wsCard.renamed(text);
-                    wsCard.editing = false;
-                }
-                onActiveFocusChanged: {
-                    if (!activeFocus && wsCard.editing) {
-                        wsCard.renamed(text);
-                        wsCard.editing = false;
-                    }
-                }
+                onRenamed: name => wsCard.desk.rename(name)
             }
         }
     }

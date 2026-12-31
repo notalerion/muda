@@ -11,23 +11,16 @@ Dot.Plate {
     readonly property color ink: root.w.look.fg
     readonly property var media: root.w.services.media
     readonly property bool there: Boolean(root.media?.title)
-    readonly property real length: root.there ? root.media.length ?? 0 : 0
     readonly property int pieces: 24
-    property real at: 0
-
-    function look(): void {
-        root.at = root.length > 0 ? root.media.position() / root.length : 0;
-    }
 
     span: 2
-    onLengthChanged: root.look()
 
-    Timer {
-        running: root.w.live && root.length > 0 && root.media.playing
-        triggeredOnStart: true
-        repeat: true
-        interval: Math.max(1000, Math.min(10000, root.length * 1000 / root.pieces / 2))
-        onTriggered: root.look()
+    Played {
+        id: played
+
+        media: root.media
+        live: root.w.live
+        interval: Math.max(1000, Math.min(10000, played.length * 1000 / root.pieces / 2))
     }
 
     component Key: Item {
@@ -108,7 +101,7 @@ Dot.Plate {
             width: parent.width
             height: 6
             n: root.pieces
-            f: root.at
+            f: played.part
         }
         Item {
             width: 1

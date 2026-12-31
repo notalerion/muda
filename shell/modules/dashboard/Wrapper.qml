@@ -8,6 +8,7 @@ import Caelestia.I18n
 import Caelestia.Models
 import qs.components
 import qs.components.filedialog
+import qs.profiles.services
 import qs.services
 import qs.utils
 
@@ -22,12 +23,18 @@ Item {
             if (CUtils.copyFile(Qt.resolvedUrl(path), Qt.resolvedUrl(`${Paths.home}/.face`))) {
                 UserPicture.choose(path);
                 // TRANSLATORS: %1 = a file path
-                Quickshell.execDetached(["notify-send", "-a", "Muda", "-i", "user-identity", "-u", "low", "-h", `STRING:image-path:${path}`, Tr.tr("Profile picture changed"), Tr.tr("Profile picture changed to %1").arg(Paths.shortenHome(path))]);
+                notices.tell(Tr.tr("Profile picture changed"), Tr.tr("Profile picture changed to %1").arg(Paths.shortenHome(path)), "user-identity", { options: ["-u", "low", "-h", `STRING:image-path:${path}`] });
             } else {
                 // TRANSLATORS: %1 = a file path
-                Quickshell.execDetached(["notify-send", "-a", "Muda", "-i", "dialog-error", "-u", "critical", Tr.tr("Unable to change profile picture"), Tr.tr("Failed to change profile picture to %1").arg(Paths.shortenHome(path))]);
+                notices.tell(Tr.tr("Unable to change profile picture"), Tr.tr("Failed to change profile picture to %1").arg(Paths.shortenHome(path)), "dialog-error", { options: ["-u", "critical"] });
             }
         }
+    }
+
+    Notices {
+        id: notices
+
+        app: "Muda"
     }
 
     readonly property real nonAnimHeight: (content.item as Content)?.nonAnimHeight ?? 0

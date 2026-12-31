@@ -73,7 +73,7 @@ Page {
                 source: picture
                 brightness: 1
                 colorization: 1
-                colorizationColor: root.kit?.fg ?? "#ffffff"
+                colorizationColor: root.kit.fg
             }
         }
 

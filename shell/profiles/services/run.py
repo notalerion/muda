@@ -19,23 +19,19 @@ import shutil
 import subprocess
 import sys
 
-FILE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state") / "muda" / "run-history.json"
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(pathlib.Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
+
+FILE = hooks.Kept(pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local" / "state") / "muda" / "run-history.json", kind=list, private=True)
 KEEP = 26 # as many as Windows
 
 
 def history():
-    try:
-        return [str(line) for line in json.loads(FILE.read_text())][:KEEP]
-    except (OSError, ValueError, TypeError):
-        return []
+    return [str(line) for line in FILE.read()][:KEEP]
 
 
 def remember(text):
-    FILE.parent.mkdir(parents=True, exist_ok=True)
-    new = FILE.with_name(FILE.name + ".new")
-    new.touch(mode=0o600)
-    new.write_text(json.dumps([text] + [line for line in history() if line != text][:KEEP - 1]))
-    new.replace(FILE)
+    FILE.write([text] + [line for line in history() if line != text][:KEEP - 1])
 
 
 def opener():

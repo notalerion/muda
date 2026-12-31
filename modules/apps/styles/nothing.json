@@ -121,7 +121,7 @@
       "name": "Disks",
       "icon": "partitionmanager",
       "desktopIds": ["org.kde.partitionmanager", "org.gnome.DiskUtility"],
-      "wmClasses": ["partitionmanager", "org.kde.partitionmanager", "gnome-disks"]
+      "wmClasses": ["muda-disk-management", "partitionmanager", "org.kde.partitionmanager", "gnome-disks"]
     },
     "store": {
       "name": "Store",
@@ -153,6 +153,18 @@
       "icon": "preferences-desktop-feedback",
       "desktopIds": ["muda-feedback"],
       "wmClasses": ["muda-feedback"]
+    },
+    "system-properties": {
+      "name": "System Properties",
+      "icon": "computer",
+      "desktopIds": ["muda-system"],
+      "wmClasses": ["muda-system"]
+    },
+    "properties": {
+      "name": "Properties",
+      "icon": "document-properties",
+      "desktopIds": ["muda-properties"],
+      "wmClasses": ["muda-properties"]
     },
     "shared-mouse": {
       "name": "",

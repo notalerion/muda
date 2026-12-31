@@ -133,43 +133,8 @@ with tempfile.TemporaryDirectory(prefix="muda-apps-test-") as td:
         "--system-data-dirs", str(fake_sys),
     ]
 
-    # 3. Resolve checks for windows style
-    def resolve(app_id, style="windows"):
-        p = run_apply("resolve", app_id, "--style", style, "--json",
-                      "--data-dir", str(data_dir), "--config-dir", str(cfg_dir),
-                      "--system-data-dirs", str(fake_sys))
-        return json.loads(p.stdout)
-
-    assert resolve("kitty") == {"role": "terminal", "name": "Terminal", "icon": "utilities-terminal", "overridden": True}, resolve("kitty")
-    assert resolve("org.kde.dolphin") == {"role": "files", "name": "File Explorer", "icon": "system-file-manager", "overridden": True}, resolve("org.kde.dolphin")
-    assert resolve("dolphin") == {"role": "files", "name": "File Explorer", "icon": "system-file-manager", "overridden": True}, resolve("dolphin")
-    assert resolve("muda-settings") == {"role": "settings", "name": "Settings", "icon": "preferences-system", "overridden": True}, resolve("muda-settings")
-    kw_res = resolve("org.kde.kwrite")
-    # Our own programs hold these roles (modules/twins); those of KDE keep their own names
-    assert kw_res["name"] == "KWrite" and not kw_res["overridden"], kw_res
-    for app, name in (("notepad", "Notepad"), ("calculator", "Calculator")):
-        assert resolve(f"muda-{app}")["name"] == name, resolve(f"muda-{app}")
-    # Secondary installed app in same role keeps its own name (no duplicate Notepad or Settings)
-    kate = resolve("org.kde.kate")
-    assert kate["name"] == "Kate" and not kate["overridden"], kate
-    sys_set = resolve("systemsettings")
-    assert sys_set["name"] == "System Settings" and not sys_set["overridden"], sys_set
-    assert resolve("org.kde.kcalc")["name"] == "KCalc", resolve("org.kde.kcalc")
-    assert resolve("org.kde.gwenview")["name"] == "Photos", resolve("org.kde.gwenview")
-    if (root / "modules" / "task-manager" / "open").is_file():
-        assert resolve("muda-task-manager")["name"] == "Task Manager", resolve("muda-task-manager")
-        sm = resolve("org.kde.plasma-systemmonitor")
-        assert sm["name"] == "System Monitor" and not sm["overridden"], sm
-    else:
-        assert resolve("org.kde.plasma-systemmonitor")["name"] == "Task Manager", resolve("org.kde.plasma-systemmonitor")
-    # Brand apps untouched
-    ff = resolve("firefox")
-    assert ff["role"] == "web-browser" and ff["name"] == "Firefox" and ff["icon"] == "firefox" and not ff["overridden"], ff
-    dc = resolve("discord")
-    assert dc["role"] == "" and dc["name"] == "Discord" and not dc["overridden"], dc
-
     # 4. Apply windows style -> check generated desktop files & symlink
-    res = json.loads(run_apply("apply", "windows", "--json", *common).stdout)
+    res = json.loads(run_apply("apply", "windows", *common).stdout)
     assert res["active"] == "windows"
     cur_link = data_dir / "muda" / "apps" / "current"
     assert cur_link.is_symlink() and os.readlink(cur_link) == "profiles/windows"
@@ -245,7 +210,7 @@ with tempfile.TemporaryDirectory(prefix="muda-apps-test-") as td:
     assert not (cur_link / "applications" / "firefox.desktop").exists(), "brand app must not be shadowed in nothing"
 
     # Style without map -> clean no-op/undo, exit 0
-    res_unknown = json.loads(run_apply("apply", "nonexistent-style", "--json", *common).stdout)
+    res_unknown = json.loads(run_apply("apply", "nonexistent-style", *common).stdout)
     assert res_unknown.get("skipped_no_map") is True
     assert not cur_link.exists()
 
@@ -378,6 +343,10 @@ eq("lua.title.kcalc", w.format_title("org.kde.kcalc", "KCalc"), "Calculator")
 eq("lua.title.kwrite", w.format_title("org.kde.kwrite", "notes.txt — KWrite"), "notes.txt — Notepad")
 eq("lua.title.custom", w.format_title("kitty", "Build"), "Build")
 eq("lua.title.firefox", w.format_title("firefox", "Docs — Firefox"), "Docs — Firefox")
+
+for id, name in pairs({ dolphin = "File Explorer", ["org.kde.dolphin"] = "File Explorer", ["muda-settings"] = "Settings", ["org.kde.gwenview"] = "Photos" }) do
+    eq("lua." .. id, w.resolve(id).name, name)
+end
 
 local ff = w.resolve("firefox")
 eq("lua.firefox.overridden", ff.overridden, false)

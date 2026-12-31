@@ -11,7 +11,6 @@ import qs.modules.nexus
 Scope {
     id: root
 
-    property bool launcherInterrupted
     // Over a game or a film no panel opens; a window of our own (Settings as large as the screen) is neither
     readonly property bool hasFullscreen: Hypr.hasFullscreenWindow(Hypr.focusedMonitor) && !root.ownFullscreen
     readonly property bool ownFullscreen: Hypr.toplevels.values.some(t => {
@@ -19,56 +18,45 @@ Scope {
         return w?.fullscreen > 1 && w.class === "org.quickshell" && t.workspace === Hypr.focusedMonitor?.activeWorkspace;
     })
 
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "nexus"
-        description: "Open nexus"
-        onPressed: WindowFactory.open()
+    readonly property var pressed: ({
+            nexus: () => WindowFactory.open(),
+            session: () => root.toggle("session"),
+            sidebar: () => root.toggle("sidebar"),
+            showall: () => root.toggleAll(["launcher", "dashboard", "osd", "utilities"]),
+            clearNotifs: () => Notifs.clear(),
+            brightnessUp: () => Brightness.increaseBrightness(),
+            brightnessDown: () => Brightness.decreaseBrightness(),
+            mediaToggle: () => Players.tell("togglePlaying"),
+            mediaPrev: () => Players.tell("previous"),
+            mediaNext: () => Players.tell("next"),
+            mediaStop: () => Players.active?.stop()
+        })
+
+    function toggleAll(drawers: var): void {
+        const screenState = root.hasFullscreen ? null : ShellState.forActive();
+        if (!screenState)
+            return;
+        const open = !drawers.some(drawer => screenState[drawer]);
+        for (const drawer of drawers)
+            screenState[drawer] = open;
     }
 
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "showall"
-        description: "Toggle launcher, dashboard and osd"
-        onPressed: {
-            if (root.hasFullscreen)
-                return;
-            const v = ShellState.forActive();
-            if (!v)
-                return;
-            v.launcher = v.dashboard = v.osd = v.utilities = !(v.launcher || v.dashboard || v.osd || v.utilities);
-        }
+    function toggle(drawer: string): void {
+        const screen = ShellState.forActive()?.modelData.name;
+        if (drawer !== "sidebar" || screen && Config.forScreen(screen).sidebar.enabled)
+            root.toggleAll([drawer]);
     }
 
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "dashboard"
-        description: "Toggle dashboard"
-        onPressed: {
-            if (root.hasFullscreen)
-                return;
-            const screenState = ShellState.forActive();
-            if (!screenState)
-                return;
-            screenState.dashboard = !screenState.dashboard;
-        }
-    }
+    Variants {
+        model: Object.keys(root.pressed)
 
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "session"
-        description: "Toggle session menu"
-        onPressed: {
-            if (root.hasFullscreen)
-                return;
-            const screenState = ShellState.forActive();
-            if (!screenState)
-                return;
-            screenState.session = !screenState.session;
+        // qmllint disable unresolved-type
+        CustomShortcut {
+            // qmllint enable unresolved-type
+            required property string modelData
+
+            name: modelData
+            onPressed: root.pressed[modelData]()
         }
     }
 
@@ -76,54 +64,7 @@ Scope {
     CustomShortcut {
         // qmllint enable unresolved-type
         name: "launcher"
-        description: "Toggle launcher"
-        onPressed: root.launcherInterrupted = false
-        onReleased: {
-            if (!root.launcherInterrupted && !root.hasFullscreen) {
-                const screenState = ShellState.forActive();
-                if (screenState)
-                    screenState.launcher = !screenState.launcher;
-            }
-            root.launcherInterrupted = false;
-        }
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "launcherInterrupt"
-        description: "Interrupt launcher keybind"
-        onPressed: root.launcherInterrupted = true
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "sidebar"
-        description: "Toggle sidebar"
-        onPressed: {
-            if (root.hasFullscreen)
-                return;
-            const screenState = ShellState.forActive();
-            if (!screenState || !Config.forScreen(screenState.modelData.name).sidebar.enabled)
-                return;
-            screenState.sidebar = !screenState.sidebar;
-        }
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "utilities"
-        description: "Toggle utilities"
-        onPressed: {
-            if (root.hasFullscreen)
-                return;
-            const screenState = ShellState.forActive();
-            if (!screenState)
-                return;
-            screenState.utilities = !screenState.utilities;
-        }
+        onReleased: root.toggle("launcher")
     }
 
     InternalIpc.Handler {

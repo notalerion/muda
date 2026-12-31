@@ -10,6 +10,7 @@ QtObject {
 
     readonly property bool playing: root.active ? Boolean(Players.active?.isPlaying) : false
     readonly property string title: root.active ? (Players.active?.trackTitle ?? "") : ""
+    readonly property bool there: root.playing || root.title !== ""
     readonly property string artist: root.active ? (Players.active?.trackArtist ?? "") : ""
     readonly property string artUrl: root.active ? Players.getArtUrl(Players.active) : ""
     readonly property string identity: root.active && Players.active ? Players.getIdentity(Players.active) : ""

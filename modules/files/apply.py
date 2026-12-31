@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -44,9 +45,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import hooks  # noqa: E402
-
-SECTION_RE = re.compile(r"^\s*\[(.+)\]\s*$")
-KV_RE = re.compile(r"^(\s*)([^#;=\s][^=]*?)(\s*=\s*)(.*)$")
+import ini  # noqa: E402
 
 MODULE_ROOT = Path(__file__).resolve().parent
 # Beside this file in a copy of the modules alone, else where plugins/explorer/build.sh puts it
@@ -65,6 +64,7 @@ STATE_FILENAME = "files-state.json"
 MANIFEST_FILENAME = "files-manifest.json"
 MIME_BACKUP_FILENAME = "files-mime-backup.json"
 MIME_REL = "mimeapps.list"
+FOLDERS = ("Default Applications", "inode/directory")
 USER_NOTE_FILENAME = "files-user-note.json"
 # Dolphin reads these two only from the user's own data folder
 PLACES_REL = "user-places.xbel"
@@ -135,70 +135,6 @@ def find_symlink_in_relpath(base: Path, rel: str) -> Path | None:
         if cur.is_symlink():
             return cur
     return None
-
-
-def count_ini_section(text: str, section_name: str) -> int:
-    count = 0
-    for line in text.splitlines():
-        m = SECTION_RE.match(line)
-        if m and m.group(1) == section_name:
-            count += 1
-    return count
-
-
-def read_ini_keys(text: str) -> dict[str, dict[str, str]]:
-    result: dict[str, dict[str, str]] = {}
-    cur_sec: str | None = None
-    for line in text.splitlines():
-        m = SECTION_RE.match(line)
-        if m:
-            cur_sec = m.group(1)
-            result.setdefault(cur_sec, {})
-            continue
-        if cur_sec is not None:
-            kv = KV_RE.match(line)
-            if kv:
-                _, raw_k, _, val = kv.groups()
-                result[cur_sec][raw_k.strip()] = val
-    return result
-
-
-def _patch_ini_section(lines: list[str], section: str, keys: dict[str, str | None], end: str) -> list[str]:
-    heads = [(i, m[1]) for i, m in enumerate(map(SECTION_RE.match, lines)) if m]
-    wanted = {k: v for k, v in keys.items() if v is not None}
-    start = next((i for i, name in heads if name == section), None)
-    if start is None:
-        blank = [end] if lines else []
-        return lines + [*blank, f"[{section}]{end}", *(f"{k}={v}{end}" for k, v in wanted.items())] if wanted else lines
-    stop = next((i for i, _ in heads if i > start), len(lines))
-    body: list[str] = []
-    for line in lines[start + 1 : stop]:
-        bare = line.rstrip("\r\n")
-        kv = KV_RE.match(bare)
-        key = kv[2].strip() if kv else None
-        if kv and key in wanted:
-            body.append(f"{kv[1]}{key}{kv[3]}{wanted.pop(key)}{line[len(bare):]}")
-        elif key not in keys or keys[key] is not None:
-            body.append(line)
-    filled = max((i + 1 for i, line in enumerate(body) if line.strip()), default=0)
-    body[filled:filled] = [f"{k}={v}{end}" for k, v in wanted.items()]
-    if None in keys.values() and not any(line.strip() for line in body):
-        above = start - 1 if stop == len(lines) and start and not lines[start - 1].strip() else start
-        return lines[:above] + lines[stop:]
-    return lines[: start + 1] + body + lines[stop:]
-
-
-def patch_ini_text(text: str, changes: dict[str, dict[str, str | None]]) -> str:
-    """Sets keys, takes away those that are None. Every other line stays as it is, with its line end, also a last one without"""
-    lines = text.splitlines(keepends=True)
-    end = "\r\n" if "\r\n" in text else "\n"
-    open_end = bool(lines) and not lines[-1].endswith(("\n", "\r"))
-    if open_end:
-        lines[-1] += end
-    for section, keys in changes.items():
-        lines = _patch_ini_section(lines, section, keys, end)
-    patched = "".join(lines)
-    return patched.removesuffix(end) if open_end else patched
 
 
 def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -432,7 +368,7 @@ def build_dolphinrc(style: str, settings: dict[str, Any], icon_theme: str = "") 
             "DetailsMode": {"IconSize": row_icon, "PreviewSize": row_icon, "LeftPadding": "8"},
             "MainWindow][Toolbar commandBar": {"IconSize": "16", "ToolButtonStyle": "TextBesideIcon"},
         }
-    return patch_ini_text((MODULE_ROOT / "styles" / "dolphinrc").read_text(encoding="utf-8"), changes)
+    return ini.patched((MODULE_ROOT / "styles" / "dolphinrc").read_text(encoding="utf-8"), ini.flat(changes))
 
 
 def build_view_properties(style: str, settings: dict[str, Any]) -> str:
@@ -458,7 +394,7 @@ def build_view_properties(style: str, settings: dict[str, Any]) -> str:
     )
 
 
-def write_black_folders(data_out: Path, mode: str, written_files: set[Path]) -> str:
+def write_black_folders(data_out: Path, mode: str, laid: Laid) -> str:
     """The folders of Monotile, until modules/icons has built its theme or where it is off; without them Breeze"""
     light = mode == "light"
     breeze = "breeze" if light else "breeze-dark"
@@ -481,8 +417,7 @@ def write_black_folders(data_out: Path, mode: str, written_files: set[Path]) -> 
         theme / "index.theme": index,
         **{theme / "scalable/places" / f"{icon}.svg": src.read_bytes() for icon, src in icons.items() if src.is_file()},
     }.items():
-        hooks.write(path, content)
-        written_files.add(path)
+        laid.write(path, content)
     return name
 
 
@@ -501,14 +436,7 @@ def has_icon_theme(name: str, data_dir: Path) -> bool:
     return False
 
 
-def choose_icon_theme(
-    style: str,
-    mode: str,
-    data_dir: Path,
-    data_out: Path,
-    written_files: set[Path],
-    written_links: set[Path],
-) -> str:
+def choose_icon_theme(style: str, mode: str, data_dir: Path, data_out: Path, laid: Laid) -> str:
     if style == "windows":
         candidates = (
             ("Muda-Windows-Private-dark", "Muda-Windows-Private", "Win11-dark", "Qogir-Dark", "breeze-dark")
@@ -525,11 +453,9 @@ def choose_icon_theme(
         direct_muda = data_dir / "muda" / "icons" / preferred
         exported_xdg = data_dir / "icons" / preferred
         if (direct_muda / "index.theme").is_file() and not (exported_xdg / "index.theme").is_file():
-            link_path = data_out / "icons" / preferred
-            hooks.link(str(direct_muda), link_path)
-            written_links.add(link_path)
+            laid.link(str(direct_muda), data_out / "icons" / preferred)
         return preferred
-    return write_black_folders(data_out, mode, written_files)
+    return write_black_folders(data_out, mode, laid)
 
 
 def choose_qt_style() -> str:
@@ -567,22 +493,14 @@ def load_color_scheme_text(style: str, mode: str) -> str:
     return ""
 
 
-def write_overlay_kdeglobals_and_qtengine(
-    *,
-    style: str,
-    mode: str,
-    icon_theme: str,
-    qt_style: str,
-    cfg_out: Path,
-    written_files: set[Path],
-) -> None:
+def write_overlay_kdeglobals_and_qtengine(*, style: str, mode: str, icon_theme: str, qt_style: str, cfg_out: Path, laid: Laid) -> None:
     """Write XDG_CONFIG_DIRS fallback kdeglobals/qtengine files inside our overlay dir.
 
     Copies the color scheme into cfg_out/qtengine/muda-dolphin.colors so no release/repo
     path is ever written into config files.
     """
     cs_text = load_color_scheme_text(style, mode)
-    cs_sections = read_ini_keys(cs_text) if cs_text else {}
+    cs_sections = ini.read(cs_text)
 
     # Letters of the style: its profile file, the same that themes/apply.py gives to the other programs
     look = ((hooks.read_json(THEMES_PROFILES_DIR / f"{style}.json") or {}).get("modes") or {}).get(mode) or {}
@@ -604,16 +522,13 @@ def write_overlay_kdeglobals_and_qtengine(
     if style == "windows" and "Colors:Selection" in changes:  # Explorer marks in grey, so the text keeps its colour
         changes["Colors:Selection"].update({k: v for k, v in cs_sections.get("Colors:View", {}).items() if k.startswith("Foreground")})
 
-    kde_path = cfg_out / "kdeglobals"
     # [$i]: these colours, font and icons win over the user's kdeglobals, for this program only
-    hooks.write(kde_path, re.sub(r"(?m)^([^\[#=\n][^=\n]*)=", r"\1[$i]=", patch_ini_text("", changes)))
-    written_files.add(kde_path)
+    laid.write(cfg_out / "kdeglobals", re.sub(r"(?m)^([^\[#=\n][^=\n]*)=", r"\1[$i]=", ini.patched("", ini.flat(changes))))
 
     qt_out_dir = cfg_out / "qtengine"
     local_colors_path = qt_out_dir / "muda-dolphin.colors"
     if cs_text:
-        hooks.write(local_colors_path, cs_text)
-        written_files.add(local_colors_path)
+        laid.write(local_colors_path, cs_text)
 
     qt_cfg: dict[str, Any] = {
         "theme": {
@@ -624,9 +539,7 @@ def write_overlay_kdeglobals_and_qtengine(
     }
     if cs_text:
         qt_cfg["theme"]["colorScheme"] = str(local_colors_path)
-    qt_path = qt_out_dir / "config.json"
-    hooks.write_json(qt_path, qt_cfg)
-    written_files.add(qt_path)
+    laid.write(qt_out_dir / "config.json", json.dumps(qt_cfg, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
 
 
 NEW_WINDOW_SCRIPT = """#!/usr/bin/env bash
@@ -660,117 +573,48 @@ def build_desktop_entry(style: str, name: str, icon: str, launch_path: Path) -> 
     )
 
 
-def _prune_empty_parents(path: Path, stop_at: Path) -> None:
-    """Remove empty parent directories strictly inside stop_at (never deleting non-empty dirs)."""
-    try:
-        stop_res = stop_at.resolve()
-    except OSError:
-        return
-    cur = path.parent
-    while True:
-        try:
-            cur_res = cur.resolve()
-        except OSError:
-            break
-        if cur_res == stop_res or stop_res not in cur_res.parents:
-            # Also try removing stop_at itself if completely empty
-            if cur_res == stop_res:
-                with contextlib.suppress(OSError):
-                    cur.rmdir()
-            break
-        try:
-            cur.rmdir()
-        except OSError:
-            break
-        cur = cur.parent
+@dataclass
+class Laid:
+    """What we have written into our two folders, by name"""
+
+    files: set[Path] = field(default_factory=set)
+    links: set[Path] = field(default_factory=set)
+
+    def write(self, path: Path, content: str | bytes, *, executable: bool = False) -> None:
+        hooks.write(path, content, executable=executable)
+        self.files.add(path)
+
+    def link(self, target: str, path: Path) -> None:
+        hooks.link(target, path)
+        self.links.add(path)
+
+    @staticmethod
+    def noted(state_dir: Path) -> Laid:
+        data = hooks.read_json(state_dir / "muda" / MANIFEST_FILENAME) or {}
+        named = data if data.get("version") == 1 else {}
+        return Laid(*({Path(p) for p in named.get(kind) or [] if isinstance(p, str)} for kind in ("files", "links")))
+
+    def note(self, state_dir: Path) -> None:
+        path = state_dir / "muda" / MANIFEST_FILENAME
+        if self.files or self.links:
+            hooks.write_json(path, {"version": 1, "files": sorted(map(str, self.files)), "links": sorted(map(str, self.links))})
+        else:
+            path.unlink(missing_ok=True)
 
 
-def _load_manifest(state_dir: Path) -> tuple[set[Path], set[Path]]:
-    data = hooks.read_json(state_dir / "muda" / MANIFEST_FILENAME)
-    if not data or data.get("version") != 1:
-        return set(), set()
-    files = {Path(p) for p in (data.get("files") or []) if isinstance(p, str)}
-    links = {Path(p) for p in (data.get("links") or []) if isinstance(p, str)}
-    return files, links
-
-
-def _save_manifest(state_dir: Path, files: set[Path], links: set[Path]) -> None:
-    manifest_path = state_dir / "muda" / MANIFEST_FILENAME
-    if not files and not links:
-        manifest_path.unlink(missing_ok=True)
-        return
-    hooks.write_json(
-        manifest_path,
-        {
-            "version": 1,
-            "files": sorted(str(p) for p in files),
-            "links": sorted(str(p) for p in links),
-        },
-    )
-
-
-def _is_within_owned_roots(path: Path, roots: tuple[Path, ...]) -> bool:
-    for r in roots:
-        try:
-            rr = r.resolve()
-            pr = path.parent.resolve()
-            if pr == rr or rr in pr.parents:
-                return True
-        except OSError:
-            continue
-    return False
-
-
-def remove_managed_files_only(
-    *,
-    config_dir: Path,
-    data_dir: Path,
-    state_dir: Path,
-    keep_files: set[Path] | None = None,
-    keep_links: set[Path] | None = None,
-) -> bool:
-    """Unlink ONLY files/symlinks we previously wrote by exact path; never rmtree directories.
-
-    Any foreign file inside our directories is preserved untouched.
-    """
-    cfg_root = hooks.owned(config_dir, "muda", "files")
-    data_root = hooks.owned(data_dir, "muda", "files")
-    owned_roots = (cfg_root, data_root)
-    keep_f = keep_files or set()
-    keep_l = keep_links or set()
-
-    prev_files, prev_links = _load_manifest(state_dir)
-    # Include fixed known top-level files when doing full cleanup (keep sets empty)
-    if not keep_f and not keep_l:
-        prev_links.update({cfg_root / "current", data_root / "current"})
-        prev_files.update({cfg_root / "launch", cfg_root / MARKER_FILENAME, data_root / MARKER_FILENAME})
-
-    removed = False
-    for lp in sorted(prev_links - keep_l):
-        if not _is_within_owned_roots(lp, owned_roots):
-            continue
-        if lp.is_symlink():
-            lp.unlink()
-            removed = True
-            for r in owned_roots:
-                _prune_empty_parents(lp, r)
-
-    for fp in sorted(prev_files - keep_f):
-        if not _is_within_owned_roots(fp, owned_roots):
-            continue
-        if fp.is_file() and not fp.is_symlink():
-            fp.unlink()
-            removed = True
-            for r in owned_roots:
-                _prune_empty_parents(fp, r)
-
-    if not keep_f and not keep_l:
-        for r in owned_roots:
-            with contextlib.suppress(OSError):
-                r.rmdir()
-        _save_manifest(state_dir, set(), set())
-
-    return removed
+def take_ours_away(roots: tuple[Path, Path], state_dir: Path, keep: Laid) -> bool:
+    """What an earlier run wrote and this one did not; a file of somebody else in our folders stays. What cannot go stays noted"""
+    before = Laid.noted(state_dir)
+    if not keep.files:
+        before.links |= {root / "current" for root in roots}
+        before.files |= {roots[0] / "launch", *(root / MARKER_FILENAME for root in roots)}
+    gone = {p for p in before.links - keep.links if p.is_symlink()} | {p for p in before.files - keep.files if p.is_file() and not p.is_symlink()}
+    for root in roots:
+        real = {p.parent.resolve() / p.name for p in gone}
+        hooks.take_away(root, [str(p.relative_to(root.resolve())) for p in real if p.is_relative_to(root.resolve())])
+    left = {p for p in gone if os.path.lexists(p)}
+    Laid(keep.files | left & before.files, keep.links | left & before.links).note(state_dir)
+    return gone != left
 
 
 def _give_back(base: Path, rel: str, warnings: list[str], without_ours: Callable[[str], str | None]) -> bool | None:
@@ -793,10 +637,10 @@ def _give_back(base: Path, rel: str, warnings: list[str], without_ours: Callable
 
 
 def _folder_handler(text: str, warnings: list[str]) -> str | None:
-    if count_ini_section(text, "Default Applications") > 1:
+    if sum(name == FOLDERS[0] for name, _ in ini.groups_of(text)) > 1:
         warnings.append(f"skipping {MIME_REL}: duplicate [Default Applications] section")
         raise ValueError(MIME_REL)
-    return read_ini_keys(text).get("Default Applications", {}).get("inode/directory")
+    return ini.read(text).get(FOLDERS[0], {}).get(FOLDERS[1])
 
 
 def apply_mime_default(config_dir: Path, state_dir: Path, *, wanted: bool) -> tuple[bool, list[str]]:
@@ -826,7 +670,7 @@ def apply_mime_default(config_dir: Path, state_dir: Path, *, wanted: bool) -> tu
         warnings.append(f"{MIME_REL}: user changed inode/directory out of band; leaving user choice untouched")
         return False, warnings
     if handler != ours:
-        hooks.write(config_dir / MIME_REL, patch_ini_text(now or "", {"Default Applications": {"inode/directory": ours}}))
+        hooks.write(config_dir / MIME_REL, ini.patched(now or "", {FOLDERS: ours}))
     return True, warnings
 
 
@@ -842,7 +686,7 @@ def revert_mime_default(config_dir: Path, state_dir: Path, warnings: list[str]) 
     def without_ours(text: str) -> str | None:
         if _folder_handler(text, warnings) not in (note.get("ours") or [f"{DESKTOP_ID};", DESKTOP_ID]):
             return text
-        left = patch_ini_text(text, {"Default Applications": {"inode/directory": note.get("old")}})
+        left = ini.patched(text, {FOLDERS: note.get("old")})
         return left if left.strip() or note.get("existed") else None
 
     given = _give_back(config_dir, MIME_REL, warnings, without_ours)
@@ -1058,8 +902,7 @@ def apply_style(
     sdir = state_dir or hooks.xdg("STATE")
     eff_settings = normalize_settings(settings)
 
-    cfg_root = hooks.owned(cdir, "muda", "files")
-    data_root = hooks.owned(ddir, "muda", "files")
+    roots = cfg_root, data_root = hooks.owned(cdir, "muda", "files"), hooks.owned(ddir, "muda", "files")
     eff_style = resolve_effective_style(style, fallback)
 
     with hooks.locked(sdir / "muda" / LOCK_FILENAME):
@@ -1072,7 +915,7 @@ def apply_style(
             if pinned:
                 home = resolve_user_home(cdir)
                 warnings += pin_places(ddir, sdir, build_user_places_xbel(cdir, home), home, second_disk())
-            remove_managed_files_only(config_dir=cdir, data_dir=ddir, state_dir=sdir)
+            take_ours_away(roots, sdir, Laid())
             (sdir / "muda" / STATE_FILENAME).unlink(missing_ok=True)
             return {
                 "active": style,
@@ -1082,8 +925,7 @@ def apply_style(
             }
 
         home = resolve_user_home(cdir)
-        written_files: set[Path] = set()
-        written_links: set[Path] = set()
+        laid = Laid()
 
         cfg_profile = cfg_root / "profiles" / eff_style
         data_profile = data_root / "profiles" / eff_style
@@ -1092,15 +934,13 @@ def apply_style(
 
         # Markers
         for marker in (cfg_root / MARKER_FILENAME, data_root / MARKER_FILENAME):
-            hooks.write(marker, "muda-files\n")
-            written_files.add(marker)
+            laid.write(marker, "muda-files\n")
 
-        icon_theme = choose_icon_theme(eff_style, mode, ddir, data_out, written_files, written_links)
+        icon_theme = choose_icon_theme(eff_style, mode, ddir, data_out, laid)
         # 1. Overlay dolphinrc (XDG_CONFIG_DIRS)
         drc_path = cfg_out / "dolphinrc"
         # [$i]: Dolphin of this style neither reads nor writes the dolphinrc of the user's own Dolphin
-        hooks.write(drc_path, "[$i]\n" + build_dolphinrc(eff_style, eff_settings, icon_theme))
-        written_files.add(drc_path)
+        laid.write(drc_path, "[$i]\n" + build_dolphinrc(eff_style, eff_settings, icon_theme))
 
         # 2. Toolbars. Apart from data/, because `launch` offers them only to users without their own
         style_src = MODULE_ROOT / "styles" / eff_style
@@ -1108,23 +948,19 @@ def apply_style(
             (style_src / "dolphinui.rc", cfg_profile / "ui" / "kxmlgui5" / "dolphin" / "dolphinui.rc"),
             (style_src / "dolphin.qss", cfg_profile / "dolphin.qss"),
         ):
-            hooks.write(dst, src.read_text(encoding="utf-8"))
-            written_files.add(dst)
+            laid.write(dst, src.read_text(encoding="utf-8"))
         for src in sorted((style_src / "icons").glob("*.svg")):
             dst = data_out / "icons" / "hicolor" / "scalable" / "actions" / src.name
-            hooks.write(dst, src.read_text(encoding="utf-8"))
-            written_files.add(dst)
+            laid.write(dst, src.read_text(encoding="utf-8"))
         for src in sorted((style_src / "places").glob("*.svg")):
             for theme in ("Win11", "Win11-dark"):
                 for size in (f"{at}/{px}" for at in ("places", "places@2x") for px in SMALL_SIZES):
                     for name in (src.stem, *SMALL_PLACES[src.stem]):
                         dst = data_out / "icons" / theme / size / f"{name}.svg"
-                        hooks.write(dst, src.read_text(encoding="utf-8"))
-                        written_files.add(dst)
+                        laid.write(dst, src.read_text(encoding="utf-8"))
         # First view of folders; `launch` puts it where Dolphin of this style keeps its views
         dst = cfg_profile / "view.directory"
-        hooks.write(dst, build_view_properties(eff_style, eff_settings))
-        written_files.add(dst)
+        laid.write(dst, build_view_properties(eff_style, eff_settings))
         # The Explorer look, when it is built (plugins/explorer); without it Breeze and the qss stay
         if EXPLORER_PLUGIN.is_file():
             dst = cfg_profile / "qt" / "styles" / "muda-explorer.so"
@@ -1132,58 +968,35 @@ def apply_style(
             tmp = dst.with_name(f".{dst.name}.{os.getpid()}")
             shutil.copyfile(EXPLORER_PLUGIN, tmp)
             os.replace(tmp, dst)  # an open Dolphin keeps the file it has
-            written_files.add(dst)
+            laid.files.add(dst)
         shim = cfg_profile / "bin" / "dolphin"
-        hooks.write(shim, NEW_WINDOW_SCRIPT, executable=True)
-        written_files.add(shim)
+        laid.write(shim, NEW_WINDOW_SCRIPT, executable=True)
         # Properties of modules/twins; plugins/explorer looks for this command
         if eff_style == "windows" and TWIN.is_file():
             shim = cfg_profile / "bin" / "muda-properties"
-            hooks.write(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(TWIN))} properties "$@"\n', executable=True)
-            written_files.add(shim)
+            laid.write(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(TWIN))} properties "$@"\n', executable=True)
         if PREVIEW.is_file():
             shim = cfg_profile / "bin" / "muda-preview"
-            hooks.write(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(PREVIEW))}\n', executable=True)
-            written_files.add(shim)
+            laid.write(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(PREVIEW))}\n', executable=True)
 
         qt_style = choose_qt_style()
-        write_overlay_kdeglobals_and_qtengine(
-            style=eff_style,
-            mode=mode,
-            icon_theme=icon_theme,
-            qt_style=qt_style,
-            cfg_out=cfg_out,
-            written_files=written_files,
-        )
+        write_overlay_kdeglobals_and_qtengine(style=eff_style, mode=mode, icon_theme=icon_theme, qt_style=qt_style, cfg_out=cfg_out, laid=laid)
 
         # 6. Launcher wrapper at fixed user path ($XDG_CONFIG_HOME/muda/files/launch)
         launch_path = cfg_root / "launch"
-        hooks.write(launch_path, (MODULE_ROOT / "launch").read_bytes(), executable=True)
-        written_files.add(launch_path)
+        laid.write(launch_path, (MODULE_ROOT / "launch").read_bytes(), executable=True)
 
         # 7. Desktop entry using name & icon from @apps-
         app_name, app_icon = resolve_apps_identity(eff_style, cdir, apps_styles_dir=apps_styles_dir)
         de_path = data_profile / "applications" / DESKTOP_ID
-        hooks.write(de_path, build_desktop_entry(eff_style, app_name, app_icon, launch_path))
-        written_files.add(de_path)
+        laid.write(de_path, build_desktop_entry(eff_style, app_name, app_icon, launch_path))
 
         # 8. Update atomic current symlinks
         cfg_cur = cfg_root / "current"
         data_cur = data_root / "current"
-        hooks.link(f"profiles/{eff_style}", cfg_cur)
-        hooks.link(f"profiles/{eff_style}", data_cur)
-        written_links.add(cfg_cur)
-        written_links.add(data_cur)
-
-        # 9. Remove only stale managed files from previous styles/modes (NEVER rmtree foreign files!)
-        remove_managed_files_only(
-            config_dir=cdir,
-            data_dir=ddir,
-            state_dir=sdir,
-            keep_files=written_files,
-            keep_links=written_links,
-        )
-        _save_manifest(sdir, written_files, written_links)
+        laid.link(f"profiles/{eff_style}", cfg_cur)
+        laid.link(f"profiles/{eff_style}", data_cur)
+        take_ours_away(roots, sdir, laid)
 
         # 10. Optional default folder handler (inode/directory) ONLY with explicit consent
         mime_applied, warnings = apply_mime_default(
@@ -1239,7 +1052,7 @@ def undo_style(
     with hooks.locked(sdir / "muda" / LOCK_FILENAME):
         mime_restored = revert_mime_default(cdir, sdir, warnings)
         revert_user_data(ddir, sdir, warnings)
-        removed = remove_managed_files_only(config_dir=cdir, data_dir=ddir, state_dir=sdir)
+        removed = take_ours_away((hooks.owned(cdir, "muda", "files"), hooks.owned(ddir, "muda", "files")), sdir, Laid())
         state_file = sdir / "muda" / STATE_FILENAME
         if state_file.is_file():
             state_file.unlink()
@@ -1275,15 +1088,13 @@ def show_in_folder_with(launch: Path | None) -> None:
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
 
 
-def check_module() -> tuple[bool, str]:
+def hook_check(_asked: dict[str, Any]) -> None:
     missing = [cmd for cmd in ("dolphin", "python3") if shutil.which(cmd) is None]
     if missing:
-        return False, f"missing required commands: {', '.join(missing)}"
-    for st in SUPPORTED_STYLES:
-        ui = MODULE_ROOT / "styles" / st / "dolphinui.rc"
-        if not ui.is_file():
-            return False, f"missing style resource: {ui}"
-    return True, "ok"
+        raise ValueError(f"missing required commands: {', '.join(missing)}")
+    for style in SUPPORTED_STYLES:
+        if not (MODULE_ROOT / "styles" / style / "dolphinui.rc").is_file():
+            raise ValueError(f"missing style resource: {style}/dolphinui.rc")
 
 
 def expand_consent_path(raw: str, config_dir: Path, data_dir: Path) -> Path:
@@ -1309,143 +1120,55 @@ def has_consent(payload: dict[str, Any], target: Path, config_dir: Path, data_di
     return bool(payload.get("consentGranted", False))
 
 
-def handle_module_hook(action: str) -> int:
-    payload = hooks.asked_on_stdin()
-
+def folders_of(asked: dict[str, Any]) -> dict[str, Path]:
     def around(given: str | None, kind: str) -> Path:
         folder = Path(given) if given else hooks.xdg(kind) / "muda"
         return folder.parent if folder.name == "muda" else folder
 
-    cdir, sdir = around(payload.get("configDir"), "CONFIG"), around(payload.get("stateDir"), "STATE")
-    ddir = hooks.xdg("DATA")
-
-    if action == "hook-check":
-        ok, msg = check_module()
-        if not ok:
-            print(msg, file=sys.stderr)
-            return 1
-        print(msg)
-        return 0
-
-    if action == "hook-undo":
-        res = undo_style(config_dir=cdir, data_dir=ddir, state_dir=sdir)
-        show_in_folder_with(None)
-        print(json.dumps(res))
-        return 0
-
-    if action == "hook-apply":
-        profile = str(payload.get("profile") or "default").strip() or "default"
-        mode = str(payload.get("mode") or "dark").strip().lower()
-        if mode not in VALID_MODES:
-            mode = "dark"
-        fallback = str(payload.get("fallback") or "").strip() or None
-        settings = payload.get("settings") if isinstance(payload.get("settings"), dict) else None
-        res = apply_style(
-            profile,
-            mode=mode,
-            fallback=fallback,
-            config_dir=cdir,
-            data_dir=ddir,
-            state_dir=sdir,
-            settings=settings,
-            consent_granted=has_consent(payload, cdir / "mimeapps.list", cdir, ddir),
-            user_data_consent={rel for rel in (PLACES_REL, VIEW_REL) if has_consent(payload, ddir / rel, cdir, ddir)},
-        )
-        show_in_folder_with(Path(res["launch"]) if res.get("launch") else None)
-        print(json.dumps(res))
-        return 0
-
-    return 2
+    return {"config_dir": around(asked.get("configDir"), "CONFIG"), "data_dir": hooks.xdg("DATA"), "state_dir": around(asked.get("stateDir"), "STATE")}
 
 
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="muda Dolphin file manager style module (role: files)")
-    sub = p.add_subparsers(dest="cmd", required=True)
-
-    pa = sub.add_parser("apply", help="apply Dolphin layout for a style (windows, nothing, default)")
-    pa.add_argument("style")
-    pa.add_argument("--mode", choices=VALID_MODES, default="dark")
-    pa.add_argument("--fallback", default="")
-    pa.add_argument("--config-dir", type=Path, default=None)
-    pa.add_argument("--data-dir", type=Path, default=None)
-    pa.add_argument("--state-dir", type=Path, default=None)
-    pa.add_argument("--set-default", action="store_true", help="set inode/directory in mimeapps.list (requires --consent)")
-    pa.add_argument("--consent", action="store_true", help="explicit user consent for the userFiles of module.json")
-    pa.add_argument("--json", action="store_true")
-
-    for name in ("undo", "reset"):
-        pu = sub.add_parser(name, help="remove muda Dolphin overlays and restore mimeapps.list")
-        pu.add_argument("--config-dir", type=Path, default=None)
-        pu.add_argument("--data-dir", type=Path, default=None)
-        pu.add_argument("--state-dir", type=Path, default=None)
-        pu.add_argument("--json", action="store_true")
-
-    ps = sub.add_parser("status", help="print active files module state")
-    ps.add_argument("--state-dir", type=Path, default=None)
-    ps.add_argument("--json", action="store_true")
-
-    pe = sub.add_parser("env", help="print XDG_DATA_DIRS with muda files current overlay first")
-    pe.add_argument("--config-dir", type=Path, default=None)
-    pe.add_argument("--data-dir", type=Path, default=None)
-
-    for hook in ("hook-apply", "hook-undo", "hook-check"):
-        sub.add_parser(hook, help=f"docs/MODULES.md {hook} entrypoint")
-
-    return p
+def hook_undo(asked: dict[str, Any]) -> None:
+    said = undo_style(**folders_of(asked))
+    show_in_folder_with(None)
+    print(json.dumps(said))
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
+def hook_apply(asked: dict[str, Any]) -> None:
+    where = folders_of(asked)
+    cdir, ddir = where["config_dir"], where["data_dir"]
+    said = apply_style(
+        str(asked.get("profile") or "default").strip() or "default",
+        mode=str(asked.get("mode") or "dark").strip().lower(),
+        fallback=str(asked.get("fallback") or "").strip() or None,
+        settings=hooks.settings_of(asked),
+        consent_granted=has_consent(asked, cdir / MIME_REL, cdir, ddir),
+        user_data_consent={rel for rel in (PLACES_REL, VIEW_REL) if has_consent(asked, ddir / rel, cdir, ddir)},
+        **where,
+    )
+    show_in_folder_with(Path(said["launch"]) if said.get("launch") else None)
+    print(json.dumps(said))
+
+
+def by_hand(words: list[str]) -> None:
+    """`apply STYLE` and `undo` for modules/files/open and the tests; no file of the user is touched"""
+    parser = argparse.ArgumentParser(description="The look of Dolphin for a style")
+    commands = parser.add_subparsers(dest="command", required=True)
+    apply, undo = commands.add_parser("apply"), commands.add_parser("undo")
+    apply.add_argument("style")
+    apply.add_argument("--mode", choices=VALID_MODES, default="dark")
+    for each in (apply, undo):
+        for folder in ("config", "data", "state"):
+            each.add_argument(f"--{folder}-dir", type=Path)
+    asked = vars(parser.parse_args(words))
     try:
-        if args.cmd in ("hook-apply", "hook-undo", "hook-check"):
-            return handle_module_hook(args.cmd)
-
-        if args.cmd == "apply":
-            cli_settings = dict(DEFAULT_SETTINGS)
-            cli_settings["set_default_for_folders"] = bool(args.set_default)
-            res = apply_style(
-                args.style,
-                mode=args.mode,
-                fallback=args.fallback or None,
-                config_dir=args.config_dir,
-                data_dir=args.data_dir,
-                state_dir=args.state_dir,
-                settings=cli_settings,
-                consent_granted=bool(args.consent),
-                user_data_consent={PLACES_REL, VIEW_REL} if args.consent else set(),
-            )
-            if args.json:
-                print(json.dumps(res, indent=2, ensure_ascii=False))
-            else:
-                print(f"files: style={res.get('active')} applied={res.get('applied', True)}")
-            return 0
-
-        if args.cmd in ("undo", "reset"):
-            res = undo_style(config_dir=args.config_dir, data_dir=args.data_dir, state_dir=args.state_dir)
-            if args.json:
-                print(json.dumps(res, indent=2, ensure_ascii=False))
-            else:
-                print("files: undo complete")
-            return 0
-
-        if args.cmd == "status":
-            sdir = args.state_dir or hooks.xdg("STATE")
-            st = hooks.read_json(sdir / "muda" / STATE_FILENAME) or {"active": "", "applied": False}
-            if args.json:
-                print(json.dumps(st, indent=2, ensure_ascii=False))
-            else:
-                print(f"active={st.get('active') or 'none'} mode={st.get('mode') or '-'}")
-            return 0
-
-        if args.cmd == "env":
-            print(hooks.data_dirs_with((args.data_dir or hooks.xdg("DATA")) / "muda" / "files" / "current"))
-            return 0
-    except Exception as exc:
-        print(f"files: error: {exc}", file=sys.stderr)
-        return 1
-    return 0
+        {"apply": apply_style, "undo": undo_style}[asked.pop("command")](**asked)
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"files: {error}") from None
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.argv[1:2] and sys.argv[1].startswith("hook-"):
+        hooks.run("files", **{"hook-apply": hook_apply, "hook-undo": hook_undo, "hook-check": hook_check})
+    else:
+        by_hand(sys.argv[1:])

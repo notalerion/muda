@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Windows 11 Personalization -> Background picker surface:
-// uses shared styles/windows controls (GPL-3.0) and strict Windows 11 metrics (docs/tasks/46-strict.md):
-// 8 px window radius, 46x32 flush rectangular caption close button (#C42B1C hover, 10 px 1 px-line glyph),
-// 16 px FluentIcon glyphs, 4 px control radius, and 12/16 caption, 14/20 body, 20/28 subtitle typography.
+// The Background page of Windows 11 as a window of its own, metrics: docs/tasks/46-strict.md
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import qs.pieces as Pieces
 import "../../../styles/windows"
 
@@ -15,14 +11,10 @@ Pieces.WallpaperSurface {
 
     readonly property int winWidth: Math.max(340, Math.min(Number(root.tokens?.width ?? 760), Math.max(340, root.width - 32)))
     readonly property int winHeight: Math.max(360, Math.min(Number(root.tokens?.height ?? 560), Math.max(360, root.height - 84)))
-    readonly property int cols: Math.max(2, Math.min(4, Math.floor((root.winWidth - 52) / 168)))
+    cols: Math.max(2, Math.min(4, Math.floor((root.winWidth - 52) / 168)))
 
     function syncTheme(): void {
         Looks.sync(root.tokens, root.services, root.bus);
-    }
-
-    function still(path: string): string {
-        return root.fileUrl(root.services?.wallpaper?.thumbOf?.(path) ?? path);
     }
 
     style: "windows"
@@ -41,15 +33,6 @@ Pieces.WallpaperSurface {
     content: FocusScope {
         focus: root.alive
 
-        Connections {
-            target: root.choice
-
-            function onStepped(): void {
-                photoRowsList.positionViewAtIndex(Math.floor(root.choice.index / root.cols), ListView.Contain);
-            }
-        }
-
-        // Click-outside dismiss plane
         MouseArea {
             anchors.fill: parent
             onClicked: root.choice.back()
@@ -60,7 +43,6 @@ Pieces.WallpaperSurface {
             target: winFrame
         }
 
-        // Windows 11 8 px rounded Mica/Acrylic dialog frame
         Rectangle {
             id: winFrame
 
@@ -79,100 +61,35 @@ Pieces.WallpaperSurface {
                 anchors.fill: parent
             }
 
-            // Strict 32 px Windows 11 title bar with 16 px app icon, 12/16 caption, and flush 46x32 close button
             Item {
                 id: titleBar
 
-                anchors {
-                    top: parent.top
-                    left: parent.left
-                    right: parent.right
-                }
+                width: parent.width
                 height: 32
 
-                Row {
-                    anchors {
-                        left: parent.left
-                        leftMargin: 12
-                        verticalCenter: parent.verticalCenter
-                    }
-                    spacing: 8
-
-                    FluentIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        icon: "image"
-                        implicitSize: 16
-                        color: Looks.colors.fg
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        textFormat: Text.PlainText
-                        text: root.tr("Settings — Personalization > Background")
-                        font {
-                            family: Looks.font.family.ui
-                            pixelSize: 12
-                        }
-                        lineHeight: 16
-                        lineHeightMode: Text.FixedHeight
-                        color: Looks.colors.subfg
-                    }
+                FluentIcon {
+                    x: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: "image"
+                    implicitSize: 16
                 }
 
-                // Strict Windows 11 46x32 caption close button: flush top-right, 8 px top-right radius, #C42B1C hover, 10 px 1 px-line X
-                Rectangle {
-                    id: captionCloseBtn
+                WText {
+                    x: 36
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.tr("Settings — Personalization > Background")
+                    color: Looks.colors.subfg
+                }
 
-                    anchors {
-                        top: parent.top
-                        right: parent.right
-                    }
-                    width: 46
-                    height: 32
-                    topRightRadius: 8
-                    topLeftRadius: 0
-                    bottomLeftRadius: 0
-                    bottomRightRadius: 0
-                    color: closeMouse.pressed
-                        ? "#B22719"
-                        : (closeMouse.containsMouse ? "#C42B1C" : "transparent")
-
-                    // 10x10 1 px-stroke diagonal cross glyph
-                    Item {
-                        anchors.centerIn: parent
-                        width: 10
-                        height: 10
-
-                        readonly property color strokeCol: closeMouse.containsMouse ? "#FFFFFF" : Looks.colors.fg
-
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 13
-                            height: 1
-                            rotation: 45
-                            color: parent.strokeCol
-                        }
-
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 13
-                            height: 1
-                            rotation: -45
-                            color: parent.strokeCol
-                        }
-                    }
-
-                    MouseArea {
-                        id: closeMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: root.choice.back()
-                    }
+                CloseButton {
+                    anchors.right: parent.right
+                    implicitWidth: 46
+                    topRightRadius: Looks.radius.large
+                    focusPolicy: Qt.NoFocus
+                    onClicked: root.choice.back()
                 }
             }
 
-            // Main Personalization -> Background body
             Column {
                 id: bodyCol
 
@@ -188,7 +105,6 @@ Pieces.WallpaperSurface {
                 }
                 spacing: 12
 
-                // Subtitle 20/28 + Hero preview card
                 Row {
                     id: heroRow
 
@@ -196,7 +112,6 @@ Pieces.WallpaperSurface {
                     height: 84
                     spacing: 16
 
-                    // Monitor preview frame (4 px inner screen, 8 px bezel)
                     Rectangle {
                         width: root.choice.upright ? 56 : 132
                         height: 80
@@ -214,9 +129,7 @@ Pieces.WallpaperSurface {
                                 fill: parent
                                 margins: 2
                             }
-                            source: (root.alive && root.choice.current)
-                                ? root.still(root.choice.current.path)
-                                : (root.alive ? root.still(root.choice.live) : "")
+                            source: root.alive ? root.small(root.choice.current?.path ?? root.choice.live) : ""
                             sourceSize: Qt.size(132, 80)
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
@@ -229,152 +142,64 @@ Pieces.WallpaperSurface {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 4
 
-                        Text {
-                            textFormat: Text.PlainText
+                        WText {
                             text: root.tr("Background")
-                            font {
-                                family: Looks.font.family.ui
-                                pixelSize: 20
-                                weight: Font.DemiBold
-                            }
-                            lineHeight: 28
-                            lineHeightMode: Text.FixedHeight
-                            color: Looks.colors.fg
+                            font.pixelSize: 20
+                            font.weight: Looks.font.weight.strong
                         }
 
-                        Text {
+                        WText {
                             width: parent.width
-                            textFormat: Text.PlainText
                             elide: Text.ElideRight
-                            text: root.choice.current
-                                ? `${root.choice.current.baseName} (${root.choice.current.orientation})`
-                                : root.tr("Choose a photo for your desktop")
-                            font {
-                                family: Looks.font.family.ui
-                                pixelSize: 14
-                            }
-                            lineHeight: 20
-                            lineHeightMode: Text.FixedHeight
+                            text: root.choice.current ? `${root.choice.current.baseName} (${root.choice.current.orientation})` : root.tr("Choose a photo for your desktop")
+                            font.pixelSize: Looks.font.pixelSize.large
                             color: Looks.colors.fg1
                         }
 
-                        Text {
+                        WText {
                             width: parent.width
-                            textFormat: Text.PlainText
                             elide: Text.ElideRight
-                            text: root.choice.onlyHere
-                                ? `${root.tr("Target")}: ${root.screenName}${root.choice.upright ? " · " + root.tr("Rotated portrait") : ""}`
-                                : root.tr("Target: All monitors")
-                            font {
-                                family: Looks.font.family.ui
-                                pixelSize: 12
-                            }
-                            lineHeight: 16
-                            lineHeightMode: Text.FixedHeight
+                            text: root.choice.onlyHere ? `${root.tr("Target")}: ${root.screenName}${root.choice.upright ? " · " + root.tr("Rotated portrait") : ""}` : root.tr("Target: All monitors")
                             color: Looks.colors.subfg
                         }
                     }
                 }
 
-                // WinUI3 Search box + Shuffle button (4 px control radius, 16 px FluentIcon, 14/20 body)
                 Row {
                     width: parent.width
-                    height: 34
                     spacing: 8
 
-                    Rectangle {
-                        width: parent.width - shuffleBtn.width - 8
-                        height: 34
-                        radius: 4
-                        color: Looks.colors.inputBg
-                        border {
-                            width: 1
-                            color: winSearchInput.activeFocus ? Looks.colors.accent : Looks.colors.bg2Border
-                        }
+                    WTextField {
+                        id: search
 
-                        // Bottom 2 px accent underline when focused (WinUI3 TextBox)
-                        Rectangle {
-                            visible: winSearchInput.activeFocus
-                            anchors {
-                                left: parent.left
-                                right: parent.right
-                                bottom: parent.bottom
-                            }
-                            height: 2
-                            radius: 1
-                            color: Looks.colors.accent
-                        }
+                        width: parent.width - shuffle.width - 8
+                        height: 34
+                        leftPadding: 34
+                        font.pixelSize: Looks.font.pixelSize.large
+                        placeholderText: root.tr("Find a photo")
+                        Component.onCompleted: forceActiveFocus()
+                        onTextChanged: root.choice.query = text
+                        Keys.onPressed: event => root.typed(event, search)
 
                         FluentIcon {
-                            id: searchGlyph
-
                             x: 10
                             anchors.verticalCenter: parent.verticalCenter
                             icon: "search"
                             implicitSize: 16
                             color: Looks.colors.subfg
                         }
-
-                        TextInput {
-                            id: winSearchInput
-
-                            anchors {
-                                left: searchGlyph.right
-                                leftMargin: 8
-                                right: parent.right
-                                rightMargin: 10
-                                top: parent.top
-                                bottom: parent.bottom
-                            }
-                            verticalAlignment: TextInput.AlignVCenter
-                            clip: true
-                            color: Looks.colors.fg
-                            selectionColor: Looks.colors.selection
-                            selectedTextColor: Looks.colors.selectionFg
-                            font {
-                                family: Looks.font.family.ui
-                                pixelSize: 14
-                            }
-                            Component.onCompleted: {
-                                if (root.alive)
-                                    forceActiveFocus();
-                            }
-                            onTextChanged: root.choice.query = winSearchInput.text
-
-                            Text {
-                                visible: winSearchInput.text.length === 0
-                                anchors.verticalCenter: parent.verticalCenter
-                                textFormat: Text.PlainText
-                                text: root.tr("Find a photo")
-                                font {
-                                    family: Looks.font.family.ui
-                                    pixelSize: 14
-                                }
-                                lineHeight: 20
-                                lineHeightMode: Text.FixedHeight
-                                color: Looks.colors.subfg
-                            }
-
-                            Keys.onPressed: event => event.accepted = root.choice.press(event.key, root.cols, winSearchInput.cursorPosition === 0, winSearchInput.cursorPosition === winSearchInput.text.length)
-
-                            HoverHandler {
-                                cursorShape: Qt.IBeamCursor
-                            }
-                        }
                     }
 
-                    WinControlButton {
-                        id: shuffleBtn
+                    DialogButton {
+                        id: shuffle
 
                         height: 34
-                        iconName: "arrow-sync"
-                        labelText: root.tr("Random photo")
-                        primary: false
+                        icon.name: "arrow-sync"
+                        text: root.tr("Random photo")
                         onClicked: root.choice.random()
                     }
                 }
 
-                // Monitor scope & orientation filter toolbar (4 px WinUI3 pills)
                 Row {
                     width: parent.width
                     height: 30
@@ -414,26 +239,19 @@ Pieces.WallpaperSurface {
                         color: Looks.colors.bgPanelSeparator
                     }
 
-                    WinFilterTab {
-                        labelText: root.tr("All ratios")
-                        selected: root.choice.shape === ""
-                        onClicked: root.choice.shape = ""
-                    }
+                    Repeater {
+                        model: [["", root.tr("All ratios")], ["portrait", root.tr("Portrait")], ["landscape", root.tr("Landscape")]]
 
-                    WinFilterTab {
-                        labelText: root.tr("Portrait")
-                        selected: root.choice.shape === "portrait"
-                        onClicked: root.choice.shape = "portrait"
-                    }
+                        WinFilterTab {
+                            required property var modelData
 
-                    WinFilterTab {
-                        labelText: root.tr("Landscape")
-                        selected: root.choice.shape === "landscape"
-                        onClicked: root.choice.shape = "landscape"
+                            labelText: modelData[1]
+                            selected: root.choice.shape === modelData[0]
+                            onClicked: root.choice.shape = modelData[0]
+                        }
                     }
                 }
 
-                // Subfolder tabs when available
                 ListView {
                     visible: root.choice.groups.length > 0
                     width: parent.width
@@ -453,146 +271,64 @@ Pieces.WallpaperSurface {
                     }
                 }
 
-                // Recent photos grid (4 px corner radius thumbnails, 2 px accent selection border)
-                ListView {
-                    id: photoRowsList
+                Pieces.WallpaperGrid {
+                    id: grid
 
                     width: parent.width
                     height: Math.max(100, parent.height - y)
-                    clip: true
                     spacing: 8
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: ScriptModel {
-                        objectProp: "id"
-                        values: root.choice.rows(root.cols)
-                    }
+                    panel: root
+                    tile: Pieces.WallpaperTile {
+                        id: tile
 
-                    delegate: Row {
-                        id: winGridRow
-
-                        required property var modelData
-
-                        readonly property int cellW: Math.floor((photoRowsList.width - (root.cols - 1) * 8) / root.cols)
-
-                        width: photoRowsList.width
+                        width: grid.tileWidth
                         height: 112
-                        spacing: 8
+                        radius: Looks.radius.medium
+                        panel: root
+                        color: tile.hovered ? Looks.colors.bg2Hover : Looks.colors.bg1Base
+                        border.color: tile.chosen ? Looks.colors.accent : Looks.colors.bg1Border
 
-                        Repeater {
-                            model: ScriptModel {
-                                objectProp: "id"
-                                values: winGridRow.modelData.items
+                        Rectangle {
+                            visible: tile.worn
+                            anchors {
+                                top: parent.top
+                                right: parent.right
+                                margins: 6
                             }
+                            width: 20
+                            height: 20
+                            radius: Looks.radius.medium
+                            color: Looks.colors.accent
 
-                            Rectangle {
-                                id: winThumb
+                            FluentIcon {
+                                anchors.centerIn: parent
+                                icon: "checkmark"
+                                implicitSize: 16
+                                color: Looks.colors.accentFg
+                            }
+                        }
 
-                                required property var modelData
+                        Rectangle {
+                            anchors {
+                                left: parent.left
+                                right: parent.right
+                                bottom: parent.bottom
+                            }
+                            height: tile.foot
+                            color: Looks.colors.bg1Base
 
-                                readonly property int flatIdx: Number(winThumb.modelData.flatIdx ?? 0)
-                                readonly property bool selected: root.choice.index === flatIdx
-                                readonly property bool committedHere: winThumb.modelData.path === root.choice.live
-
-                                width: winGridRow.cellW
-                                height: 112
-                                radius: 4
-                                color: thumbHover.containsMouse ? Looks.colors.bg2Hover : Looks.colors.bg1Base
-                                clip: true
-                                border {
-                                    width: winThumb.selected ? 2 : 1
-                                    color: winThumb.selected ? Looks.colors.accent : Looks.colors.bg1Border
-                                }
-
-                                Image {
-                                    anchors {
-                                        top: parent.top
-                                        left: parent.left
-                                        right: parent.right
-                                        bottom: winThumbFooter.top
-                                        margins: 2
-                                    }
-                                    source: root.alive ? root.still(String(winThumb.modelData.path)) : ""
-                                    sourceSize: Qt.size(winGridRow.cellW, 84)
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    cache: false
-
-                                    Loader {
-                                        anchors.fill: parent
-                                        active: thumbHover.containsMouse && Boolean(root.services?.wallpaper?.isFilm?.(winThumb.modelData.path))
-                                        sourceComponent: root.services?.wallpaper?.film ?? null
-                                        onLoaded: item.source = winThumb.modelData.path
-                                    }
-                                }
-
-                                // Active checkmark badge (4 px square corner badge, 16 px box)
-                                Rectangle {
-                                    visible: winThumb.committedHere
-                                    anchors {
-                                        top: parent.top
-                                        right: parent.right
-                                        margins: 6
-                                    }
-                                    width: 20
-                                    height: 20
-                                    radius: 4
-                                    color: Looks.colors.accent
-
-                                    FluentIcon {
-                                        anchors.centerIn: parent
-                                        icon: "checkmark"
-                                        implicitSize: 16
-                                        color: Looks.colors.accentFg
-                                    }
-                                }
-
-                                Rectangle {
-                                    id: winThumbFooter
-
-                                    anchors {
-                                        left: parent.left
-                                        right: parent.right
-                                        bottom: parent.bottom
-                                    }
-                                    height: 24
-                                    color: Looks.colors.bg1Base
-
-                                    Text {
-                                        anchors {
-                                            left: parent.left
-                                            right: parent.right
-                                            leftMargin: 8
-                                            rightMargin: 8
-                                            verticalCenter: parent.verticalCenter
-                                        }
-                                        textFormat: Text.PlainText
-                                        elide: Text.ElideRight
-                                        text: root.services?.wallpaper?.coming?.includes(winThumb.modelData.path) ? root.tr("Downloading…")
-                                            : `${winThumb.modelData.offered ? "↓ " : ""}${winThumb.modelData.baseName ?? ""}`
-                                        font {
-                                            family: Looks.font.family.ui
-                                            pixelSize: 12
-                                        }
-                                        lineHeight: 16
-                                        lineHeightMode: Text.FixedHeight
-                                        color: Looks.colors.fg
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: thumbHover
-
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: root.choice.click(winThumb.flatIdx)
-                                }
+                            WText {
+                                x: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 16
+                                elide: Text.ElideRight
+                                text: tile.label
                             }
                         }
                     }
                 }
             }
 
-            // Bottom dialog action bar (47 px Win11 footer with 4 px radius Apply & Cancel buttons)
             Rectangle {
                 id: footerBar
 
@@ -626,19 +362,14 @@ Pieces.WallpaperSurface {
                     }
                     spacing: 8
 
-                    WinControlButton {
-                        height: 32
-                        iconName: ""
-                        labelText: root.tr("Choose picture")
-                        primary: true
+                    DialogButton {
+                        checked: true
+                        text: root.tr("Choose picture")
                         onClicked: root.choice.take()
                     }
 
-                    WinControlButton {
-                        height: 32
-                        iconName: ""
-                        labelText: root.tr("Cancel")
-                        primary: false
+                    DialogButton {
+                        text: root.tr("Cancel")
                         onClicked: root.choice.back()
                     }
                 }
@@ -646,64 +377,15 @@ Pieces.WallpaperSurface {
         }
     }
 
-    // Strict WinUI3 4 px rounded button (14/20 body text, 16 px FluentIcon when set)
-    component WinControlButton: Rectangle {
-        id: ctrlBtn
-
-        property string iconName: ""
-        property string labelText: ""
-        property bool primary: false
-
-        signal clicked
-
-        width: Math.max(88, btnRow.implicitWidth + 24)
-        radius: 4
-        color: ctrlBtn.primary
-            ? (btnMouse.pressed ? Looks.colors.accentActive : (btnMouse.containsMouse ? Looks.colors.accentHover : Looks.colors.accent))
-            : (btnMouse.pressed ? Looks.colors.bg2Active : (btnMouse.containsMouse ? Looks.colors.bg2Hover : Looks.colors.bg2Base))
-        border {
-            width: 1
-            color: ctrlBtn.primary ? Looks.colors.accent : Looks.colors.bg2Border
-        }
-
-        Row {
-            id: btnRow
-
-            anchors.centerIn: parent
-            spacing: 6
-
-            FluentIcon {
-                visible: ctrlBtn.iconName !== ""
-                anchors.verticalCenter: parent.verticalCenter
-                icon: ctrlBtn.iconName
-                implicitSize: 16
-                color: ctrlBtn.primary ? Looks.colors.accentFg : Looks.colors.fg
-            }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                textFormat: Text.PlainText
-                text: ctrlBtn.labelText
-                font {
-                    family: Looks.font.family.ui
-                    pixelSize: 14
-                }
-                lineHeight: 20
-                lineHeightMode: Text.FixedHeight
-                color: ctrlBtn.primary ? Looks.colors.accentFg : Looks.colors.fg
-            }
-        }
-
-        MouseArea {
-            id: btnMouse
-
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: ctrlBtn.clicked()
-        }
+    component DialogButton: WBorderedButton {
+        implicitWidth: Math.max(88, contentItem.implicitWidth + 24)
+        implicitHeight: 32
+        horizontalPadding: 12
+        buttonSpacing: 6
+        horizontalAlignment: Text.AlignHCenter
+        focusPolicy: Qt.NoFocus
     }
 
-    // Strict WinUI3 4 px selector chip (12/16 caption text + 2 px bottom accent indicator when selected)
     component WinFilterTab: Rectangle {
         id: filterTab
 
@@ -723,20 +405,12 @@ Pieces.WallpaperSurface {
             color: filterTab.selected ? Looks.colors.accent : Looks.colors.bg1Border
         }
 
-        Text {
+        WText {
             id: tabLabel
 
             anchors.centerIn: parent
-            textFormat: Text.PlainText
             text: filterTab.labelText
-            font {
-                family: Looks.font.family.ui
-                pixelSize: 12
-                weight: filterTab.selected ? Font.DemiBold : Font.Normal
-            }
-            lineHeight: 16
-            lineHeightMode: Text.FixedHeight
-            color: Looks.colors.fg
+            font.weight: filterTab.selected ? Looks.font.weight.strong : Looks.font.weight.regular
         }
 
         Rectangle {

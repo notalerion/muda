@@ -13,35 +13,15 @@ Item {
     property var ui: null
     readonly property var look: ui?.look ?? null
     readonly property var monitor: ui?.monitor ?? null
-    readonly property bool startup: monitor?.page === "startup"
-    readonly property string selected: (startup ? monitor?.selectedStartup : monitor?.selectedService) ?? ""
-    readonly property var rows: {
-        if (!monitor)
-            return [];
-        const wanted = monitor.filter.toLowerCase();
-        if (startup)
-            return monitor.startup.filter(s => s.name.toLowerCase().includes(wanted)).map(s => ({
-                        key: s.id, name: s.name, about: s.comment || s.command, on: s.on, alarm: false, state: s.on ? monitor.tr("Enabled") : monitor.tr("Disabled"),
-                        icon: monitor.styled(monitor.pictureOf(s.icon))
-                    }));
-        return monitor.services.filter(s => `${s.name} ${s.about}`.toLowerCase().includes(wanted)).map(s => ({
-                    key: `${s.user ? "user" : "system"}|${s.name}`, name: s.name.replace(/\.service$/, ""), about: s.about, on: s.state === "active", alarm: s.state === "failed", icon: "",
-                    state: s.state === "failed" ? monitor.tr("Failed") : s.sub === "running" ? monitor.tr("Running") : s.state === "active" ? monitor.tr("Done") : monitor.tr("Stopped")
-                }));
-    }
-
-    function choose(key: string): void {
-        if (root.startup)
-            root.monitor.selectedStartup = key;
-        else
-            root.monitor.selectedService = key;
-    }
+    readonly property bool startup: monitor?.listsStartup ?? false
+    readonly property string selected: monitor?.listed ?? ""
+    readonly property var rows: monitor?.list ?? []
 
     function move(by: int): void {
         const at = Math.max(0, Math.min(root.rows.length - 1, root.rows.findIndex(r => r.key === root.selected) + by));
         if (!root.rows[at])
             return;
-        root.choose(root.rows[at].key);
+        root.monitor.choose(root.rows[at].key);
         list.positionViewAtIndex(at, ListView.Contain);
     }
 
@@ -142,7 +122,7 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
                     root.ui.takeKeys();
-                    root.choose(row.item.key);
+                    root.monitor.choose(row.item.key);
                 }
             }
         }
@@ -153,6 +133,6 @@ Item {
         visible: root.rows.length === 0
         look: root.look
         color: root.look?.dim ?? "white"
-        text: root.startup ? root.monitor?.tr("There are no startup apps to show.") ?? "" : root.monitor?.tr("There are no services to show.") ?? ""
+        text: root.monitor?.nothingListed ?? ""
     }
 }

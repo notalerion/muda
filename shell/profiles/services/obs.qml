@@ -131,36 +131,22 @@ Scope {
     function writeTheme(): void {
         if (!root.themed || !root.look || !root.installed)
             return;
-        writer.exec(["sh", "-c", 'printf %s "$3" | python3 "$1" theme "$2"', "sh", Qt.resolvedUrl("obs.py").toString().replace(/^file:\/\//, ""), root.themeFile, JSON.stringify(root.look)]);
+        themes.call(["theme", root.themeFile], null, null, JSON.stringify(root.look));
     }
 
     onThemedChanged: root.writeTheme()
     onLookChanged: root.writeTheme()
     onInstalledChanged: root.writeTheme()
 
-    Process {
-        id: writer
-    }
-
     // Only on the user's yes
     function chooseTheme(): void {
         root.themed = true;
-        chooser.running = true;
+        themes.call(["theme-use"], said => root.themeChosen(said.ok, said.error ?? ""), null);
     }
 
-    Process {
-        id: chooser
+    HelperProcess {
+        id: themes
 
-        command: ["python3", Qt.resolvedUrl("obs.py").toString().replace(/^file:\/\//, ""), "theme-use"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const said = JSON.parse(text);
-                    root.themeChosen(said.ok, said.error ?? "");
-                } catch (e) {
-                    root.themeChosen(false, "failed");
-                }
-            }
-        }
+        script: "obs.py"
     }
 }

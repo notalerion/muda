@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Known screens, places and devices, in Caelestia's own look
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
-import qs.components
-import qs.components.controls
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -15,16 +12,29 @@ PageBase {
     id: root
 
     readonly property var known: SettingsKit.services?.known ?? null
-    readonly property var place: root.known?.place ?? null
-    property string opened: ""
+    readonly property var inputs: SettingsKit.services?.inputs?.values ?? ({})
+    readonly property var layouts: (SettingsKit.services?.layouts?.list ?? []).map(l => ({ text: l.name, value: l.layout }))
+    property string opened
+    property string naming
+
+    function turn(id: string): void {
+        root.naming = "";
+        root.opened = root.opened === id ? "" : id;
+    }
+
+    function rename(name: string, take: var): void {
+        root.naming = "";
+        if (name.trim() !== "")
+            take(name.trim());
+    }
 
     title: Tr.tr("Known screens and places")
     isSubPage: true
-
     Component.onCompleted: {
         root.known?.readDevices();
         root.known?.findFiles();
         SettingsKit.services?.printers?.refresh();
+        root.opened = root.known?.placeId ?? "";
     }
 
     ColumnLayout {
@@ -33,146 +43,233 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        SectionHeader {
+        Group {
             first: true
-            text: root.place ? Tr.tr("You are here: %1").arg(root.place.name) : Tr.tr("Places")
-        }
+            title: Tr.tr("Places")
 
-        // Not known yet: one press gives it a name
-        Repeater {
-            model: root.known?.canAddPlace ? [[Tr.tr("Home"), "home"], [Tr.tr("School"), "school"], [Tr.tr("Work"), "work"], [Tr.tr("Another place"), "other"]] : []
+            InfoRow {
+                visible: !root.known?.place
+                label: Tr.tr("This place is not known")
+                subtext: root.known?.canAddPlace ? Tr.tr("Known again by its displays, dock or network") : Tr.tr("Connect a display, a dock or a network to know a place again")
+                actions: root.known?.canAddPlace ? root.known.placeKinds.map(k => ({ text: k.text, run: () => root.known.addPlace(k.text, k.value) })) : []
+            }
 
-            RowButton {
-                required property var modelData
-                required property int index
+            Repeater {
+                model: root.known?.places ?? []
 
-                first: index === 0
-                icon: modelData[1] === "other" ? "location_on" : modelData[1]
-                text: modelData[0]
-                subtext: Tr.tr("Remember this place by its displays, dock or network")
-                onClicked: root.known.addPlace(modelData[0], modelData[1])
+                FoldRow {
+                    id: place
+
+                    required property var modelData
+                    readonly property string placeId: place.modelData.id
+                    readonly property bool here: place.placeId === root.known.placeId
+
+                    icon: ["home", "school", "work"].includes(place.modelData.kind) ? place.modelData.kind : "location_on"
+                    text: place.modelData.name
+                    subtext: root.known.marks(place.modelData)
+                    value: place.here ? Tr.tr("You are here") : ""
+                    open: root.opened === place.placeId
+                    onClicked: root.turn(place.placeId)
+
+                    Group {
+                        first: true
+
+                        Repeater {
+                            model: root.known.placeParts
+
+                            ToggleRow {
+                                id: part
+
+                                required property var modelData
+                                readonly property bool kept: part.modelData.key in (place.modelData.set ?? {})
+
+                                disabled: !place.here && !part.kept
+                                text: part.modelData.title
+                                subtext: root.known.valueText(part.modelData.key, part.kept ? place.modelData.set[part.modelData.key] : place.here ? root.known.now[part.modelData.key] : "")
+                                checked: part.kept
+                                onToggled: root.known.setPart(place.placeId, part.modelData.key, checked)
+                            }
+                        }
+
+                        TextFieldRow {
+                            visible: root.naming === place.placeId
+                            label: Tr.tr("Name")
+                            value: place.modelData.name
+                            onAccepted: name => root.rename(name, title => root.known.changePlace(place.placeId, { name: title }))
+                        }
+
+                        InfoRow {
+                            actions: [
+                                { text: Tr.tr("I am here now"), off: place.here, run: () => root.known.hereIs(place.placeId) },
+                                { text: Tr.tr("Rename"), run: () => root.naming = place.placeId },
+                                { text: Tr.tr("Forget"), run: () => root.known.forgetPlace(place.placeId) }
+                            ]
+                        }
+                    }
+                }
             }
         }
-        Repeater {
-            model: root.place ? root.known.placeParts : []
 
-            ToggleRow {
-                required property var modelData
-                required property int index
+        Group {
+            visible: (root.known?.screens.length ?? 0) > 0
+            title: Tr.tr("Displays")
 
-                first: index === 0
-                text: modelData.title
-                subtext: root.known.valueText(modelData.key, root.known.now[modelData.key])
-                checked: modelData.key in (root.place?.set ?? {})
-                onToggled: root.known.setPart(root.place.id, modelData.key, checked)
-            }
-        }
-        Repeater {
-            model: root.known?.places ?? []
+            Repeater {
+                model: root.known?.screens ?? []
 
-            RowButton {
-                required property var modelData
+                FoldRow {
+                    id: display
 
-                icon: "delete"
-                text: Tr.tr("Forget %1").arg(modelData.name)
-                subtext: root.known.marks(modelData)
-                onClicked: root.known.forgetPlace(modelData.id)
-            }
-        }
+                    required property var modelData
+                    readonly property string key: display.modelData.key
 
-        SectionHeader {
-            text: Tr.tr("Displays")
-        }
-        Repeater {
-            model: root.known?.screens ?? []
-
-            ColumnLayout {
-                id: display
-
-                required property var modelData
-                required property int index
-                readonly property string key: display.modelData.key
-
-                Layout.fillWidth: true
-                spacing: Tokens.spacing.extraSmall / 2
-
-                RowButton {
-                    first: display.index === 0
-                    icon: display.modelData.kind === "tv" ? "tv" : display.modelData.kind === "panel" ? "laptop" : "monitor"
+                    icon: ({ tv: "tv", panel: "laptop" })[display.modelData.kind] ?? "monitor"
                     text: display.modelData.name
-                    subtext: [display.modelData.here ? Tr.tr("Connected") : "", ...display.modelData.facts].filter(Boolean).join(", ")
-                    trailingIcon: root.opened === display.key ? "expand_less" : "expand_more"
-                    onClicked: root.opened = root.opened === display.key ? "" : display.key
-                }
-                RowButton {
-                    visible: root.opened === display.key
-                    icon: "delete"
-                    text: Tr.tr("Forget")
-                    onClicked: root.known.forgetScreen(display.key)
+                    subtext: display.modelData.facts.join("  ·  ")
+                    value: display.modelData.here ? Tr.tr("Connected") : ""
+                    open: root.opened === display.key
+                    onClicked: root.turn(display.key)
+
+                    Group {
+                        first: true
+
+                        ChoiceRow {
+                            visible: display.modelData.kind !== "panel"
+                            label: Tr.tr("When it is connected")
+                            fallbackText: Tr.tr("Ask me")
+                            choices: root.known?.screenModes ?? []
+                            value: display.modelData.mode
+                            onPicked: value => root.known.setMode(display.key, value)
+                        }
+
+                        TextFieldRow {
+                            visible: root.naming === display.key
+                            label: Tr.tr("Name")
+                            value: display.modelData.name
+                            onAccepted: name => root.rename(name, title => root.known.renameScreen(display.key, title))
+                        }
+
+                        InfoRow {
+                            actions: [
+                                { text: Tr.tr("Rename"), run: () => root.naming = display.key },
+                                { text: Tr.tr("Forget"), run: () => root.known.forgetScreen(display.key) }
+                            ]
+                        }
+                    }
                 }
             }
         }
 
-        SectionHeader {
+        Group {
             visible: (root.known?.sounds.length ?? 0) > 0
-            text: Tr.tr("Sound: use when connected")
+            title: Tr.tr("Sound devices")
+
+            Repeater {
+                model: root.known?.sounds ?? []
+
+                ToggleRow {
+                    required property var modelData
+
+                    text: modelData.title
+                    subtext: [Tr.tr("Use when connected"), modelData.volume >= 0 ? Tr.tr("Volume %1%").arg(Math.round(modelData.volume * 100)) : ""].filter(Boolean).join("  ·  ")
+                    checked: modelData.use
+                    onToggled: root.known.setUse(modelData.id, checked)
+                }
+            }
         }
-        Repeater {
-            model: root.known?.sounds ?? []
+
+        Group {
+            visible: (root.known?.devices.length ?? 0) > 0 || Boolean(root.known?.padOff)
+            title: Tr.tr("Mouse & keyboard")
 
             ToggleRow {
-                required property var modelData
-                required property int index
+                visible: Boolean(root.known?.padOff) || Boolean(root.known?.devices.some(d => d.kind === "touchpad"))
+                text: Tr.tr("Turn the touchpad off while a mouse is connected")
+                checked: Boolean(root.known?.padOff)
+                onToggled: root.known.setPadOff(checked)
+            }
 
-                first: index === 0
-                text: modelData.title
-                subtext: modelData.volume >= 0 ? Tr.tr("Volume %1%").arg(Math.round(modelData.volume * 100)) : ""
-                checked: modelData.use
-                onToggled: root.known.setUse(modelData.id, checked)
+            Repeater {
+                model: root.known?.devices ?? []
+
+                FoldRow {
+                    id: device
+
+                    required property var modelData
+                    readonly property string name: device.modelData.name
+                    readonly property var own: root.known.inputOf(device.name)
+                    readonly property bool differs: Object.keys(device.own).length > 0
+                    readonly property bool pointer: device.modelData.kind !== "keyboard"
+                    readonly property real speed: device.own.speed ?? root.inputs.speed ?? 0
+
+                    icon: device.pointer ? "mouse" : "keyboard"
+                    text: device.modelData.title
+                    subtext: device.differs ? Tr.tr("Has its own settings") : Tr.tr("Like all others")
+                    actions: device.differs ? [{ icon: "undo", text: Tr.tr("Like all others"), run: () => root.known.forgetInput(device.name) }] : []
+                    open: root.opened === device.name
+                    onClicked: root.turn(device.name)
+
+                    Group {
+                        first: true
+
+                        SliderRow {
+                            visible: device.pointer
+                            icon: "speed"
+                            label: Tr.tr("Pointer speed")
+                            valueLabel: String(Math.round(device.speed * 10))
+                            value: (device.speed + 1) / 2
+                            onMoved: value => root.known.setInput(device.name, { speed: Math.round(value * 20 - 10) / 10 })
+                        }
+
+                        ToggleRow {
+                            visible: device.pointer
+                            text: Tr.tr("Natural scrolling")
+                            checked: device.own.natural ?? Boolean(root.inputs[device.modelData.kind === "touchpad" ? "touchpadNatural" : "naturalScroll"])
+                            onToggled: root.known.setInput(device.name, { natural: checked })
+                        }
+
+                        ChoiceRow {
+                            visible: !device.pointer
+                            label: Tr.tr("Keyboard layout")
+                            fallbackText: Tr.tr("Like all others")
+                            choices: root.layouts
+                            value: device.own.layout ?? null
+                            onPicked: value => root.known.setInput(device.name, { layout: value })
+                        }
+                    }
+                }
             }
         }
 
-        SectionHeader {
-            visible: pad.visible
-            text: Tr.tr("Mouse and touchpad")
-        }
-        ToggleRow {
-            id: pad
+        Group {
+            title: Tr.tr("For another computer")
 
-            first: true
-            last: true
-            visible: Boolean(root.known?.padOff) || Boolean(root.known?.devices.some(d => d.kind === "touchpad"))
-            text: Tr.tr("Turn the touchpad off while a mouse is connected")
-            checked: Boolean(root.known?.padOff)
-            onToggled: root.known.setPadOff(checked)
-        }
+            InfoRow {
+                label: Tr.tr("Save to a file")
+                subtext: root.known?.failed ? "" : root.known?.message || Tr.tr("Displays, places and devices, as a file in Documents")
+                actions: [
+                    { text: Tr.tr("Without serials"), run: () => root.known.exportFile(true) },
+                    { text: Tr.tr("Everything"), run: () => root.known.exportFile(false) }
+                ]
+            }
 
-        SectionHeader {
-            text: Tr.tr("For another computer")
-        }
-        RowButton {
-            first: true
-            icon: "save"
-            text: Tr.tr("Save to a file, without serial numbers")
-            subtext: root.known?.message || Tr.tr("In Documents")
-            onClicked: root.known?.exportFile(true)
-        }
-        RowButton {
-            last: (root.known?.files.length ?? 0) === 0
-            icon: "save"
-            text: Tr.tr("Save everything to a file")
-            onClicked: root.known?.exportFile(false)
-        }
-        Repeater {
-            model: root.known?.files ?? []
+            NoteText {
+                bad: true
+                text: root.known?.failed ? root.known.message : ""
+            }
 
-            RowButton {
-                required property var modelData
+            Repeater {
+                model: root.known?.files ?? []
 
-                icon: "upload_file"
-                text: Tr.tr("Add what is in %1").arg(modelData.name)
-                subtext: modelData.path
-                onClicked: root.known.importFile(modelData.path)
+                InfoRow {
+                    id: file
+
+                    required property var modelData
+
+                    label: file.modelData.name
+                    subtext: file.modelData.path
+                    actions: [{ text: Tr.tr("Add what is in it"), run: () => root.known.importFile(file.modelData.path) }]
+                }
             }
         }
     }

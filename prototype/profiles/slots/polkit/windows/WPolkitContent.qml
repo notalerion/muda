@@ -46,10 +46,9 @@ Pieces.PasswordContent {
                 }
             }
             Behavior on scale {
-                NumberAnimation {
+                Move {
                     duration: Motion.menuIn
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: [0.1, 0.9, 0.2, 1, 1, 1]
+                    curve: Motion.settle
                 }
             }
             radius: Looks.radius.large

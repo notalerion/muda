@@ -7,8 +7,8 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia.Scheme
+import qs.profiles.services
 import qs.services
 
 Singleton {
@@ -56,17 +56,17 @@ Singleton {
         const files = root.chosen.map(p => root.pattern.exec(p)).reduce((all, m) => all.concat(["day", "dusk", "night", "special", "day-tall", "dusk-tall", "night-tall", "special-tall"].map(k => `${m[1]}-${k}${m[4]}`)), []);
         if (!files.length)
             return;
-        finder.exec(["find", ...files, "-maxdepth", "0", "-print0"]);
+        finder.call([...files, "-maxdepth", "0", "-print0"], said => root.there = said.text.split("\0").filter(f => f));
     }
 
     onChosenChanged: look()
     Component.onCompleted: look()
 
-    Process {
+    HelperProcess {
         id: finder
 
-        stdout: StdioCollector {
-            onStreamFinished: root.there = text.split("\0").filter(f => f)
-        }
+        script: "find"
+        text: true
+        latest: true
     }
 }

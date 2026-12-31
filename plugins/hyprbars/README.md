@@ -70,7 +70,8 @@ All of it off unless the profile asks; only `windows` does.
 - `move_cursor = "left_ptr"`: the pointer while a window is moved, for every way of moving it.
 - `own_frames = true`: a client that asks to draw its own frame is told that it does. Hyprland tells
   everybody "server side", and one that believes it (Zed) hides its buttons where we draw no bar.
-  It also hears that minimize exists, when the plugin `minimize-request` is loaded.
+  Every window without our bar also hears that minimize exists, when the plugin `minimize-request` is loaded (GTK 4
+  draws the button dead otherwise).
   Off again, those clients hear "server side" as before.
 - `hl.plugin.hyprbars.set_own_buttons(window, height)`: for a client that draws the three buttons
   itself and is not told of the pointer (kitty): the plugin lights them and keeps the arrow.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // New: looked at shell/modules/utilities/cards/Toggles.qml of Caelestia, which is one with its look
-// The switches of quick settings without a look: `all[id]` has `there`, `on` and `press`. A style gives name and picture
+// The switches of quick settings without a look: `all[id]` has `there`, `on` and `press`, and `busy` while a press has not come through. A style gives name and picture
 import QtQuick
 import Quickshell
 
@@ -30,10 +30,10 @@ Scope {
 
     readonly property var all: ({
             network: { there: root.wifiThere, on: root.wifiThere && Boolean(root.net?.wifiEnabled), press: root.wifiThere ? () => root.net.toggleWifi() : null },
-            bluetooth: { there: root.bluetoothThere, on: root.bluetoothThere && root.bt.enabled, press: root.bluetoothThere ? () => root.bt.toggle() : null },
+            bluetooth: { there: root.bluetoothThere, on: root.bluetoothThere && root.bt.enabled, press: root.bluetoothThere ? () => root.bt.toggle() : null, busy: Boolean(root.bt?.busy) },
             airplane: { there: root.wifiThere || root.bluetoothThere, on: Boolean(root.net?.airplane), press: () => root.net.setAirplane(!root.net.airplane) },
-            vpn: { there: true, on: root.vpnInUse !== null, press: root.vpnMeant ? () => root.net.toggleVpn(root.vpnMeant.index) : null },
-            hotspot: { there: Boolean(root.hotspot?.available && root.hotspot.radio), on: Boolean(root.hotspot?.on), press: root.hotspot?.leaves ? null : () => root.hotspot.setOn(!root.hotspot.on) },
+            vpn: { there: true, on: root.vpnInUse !== null, press: root.vpnMeant ? () => root.net.toggleVpn(root.vpnMeant.index) : null, busy: root.vpns.some(v => v.busy) },
+            hotspot: { there: Boolean(root.hotspot?.available && root.hotspot.radio), on: Boolean(root.hotspot?.on), press: root.hotspot?.leaves ? null : () => root.hotspot.setOn(!root.hotspot.on), busy: Boolean(root.hotspot?.busy) },
             near: { there: root.near !== null && !root.near.shut, on: (root.near?.visible ?? "nobody") !== "nobody", press: () => root.near.setVisible(root.near.visible === "nobody" ? "all" : "nobody") },
             security: { there: Boolean(root.security?.mode), on: !["none", "open"].includes(root.security?.level ?? "none"), press: null },
             accessibility: { there: true, on: Boolean(root.system?.magnifier || root.system?.colorFilter), press: null },
@@ -55,8 +55,8 @@ Scope {
     signal leaving()
 
     function press(id: string): bool {
-        const act = root.all[id].press;
-        if (act)
+        const { press: act, busy } = root.all[id];
+        if (act && !busy)
             act();
         return Boolean(act);
     }

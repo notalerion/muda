@@ -25,11 +25,21 @@ if MOD_DIR not in sys.path:
 if PROFILES_DIR not in sys.path:
     sys.path.insert(0, PROFILES_DIR)
 
+import alive  # noqa: E402
+import announce  # noqa: E402
+import channel  # noqa: E402
+import clip  # noqa: E402
 import companion  # noqa: E402
-import modules_engine  # noqa: E402
+import compositor  # noqa: E402
+import config  # noqa: E402
+import held  # noqa: E402
+import pairing  # noqa: E402
 import shared_input  # noqa: E402
+import units  # noqa: E402
+import wire  # noqa: E402
+import modules_engine  # noqa: E402
 
-if companion.HAVE_CRYPTO:
+if wire.HAVE_CRYPTO:
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec, ed25519
@@ -70,7 +80,7 @@ def generate_lan_mouse_pem(path, cn="muda-test"):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
         f.write(cert_pem + key_pem)
-    return shared_input.fingerprint(path)
+    return config.fingerprint(path)
 
 
 def allocate_loopback_udp_ports(count):
@@ -134,7 +144,7 @@ class TestConfigAndWriter(TempEnvTestCase):
         example_path = os.path.join(MOD_DIR, "config.example.toml")
         with open(example_path, "rb") as f:
             raw = tomllib.load(f)
-        cfg = shared_input.validate(raw)
+        cfg = config.validate(raw)
         self.assertFalse(cfg["enabled"], "module must be disabled by default in config.example.toml")
         self.assertTrue(cfg["peers"], "config.example.toml must demonstrate at least one pinned peer")
         for peer in cfg["peers"]:
@@ -156,11 +166,11 @@ class TestConfigAndWriter(TempEnvTestCase):
             {"position": "right", "ips": ["0.0.0.0"], "fingerprint": FP_A, "confirmed": True},
             {"position": "right", "ips": ["224.0.0.1"], "fingerprint": FP_A, "confirmed": True},
         ):
-            with self.assertRaises(shared_input.Invalid):
-                shared_input.validate({"enabled": True, "peers": [bad_peer]})
+            with self.assertRaises(config.Invalid):
+                config.validate({"enabled": True, "peers": [bad_peer]})
 
-        with self.assertRaises(shared_input.Invalid):
-            shared_input.peer_add("workstation.local", fp=FP_A, discovered=[])
+        with self.assertRaises(config.Invalid):
+            pairing.peer_add("workstation.local", fp=FP_A, discovered=[])
 
     def test_requires_confirmed_fingerprints_and_checks_discovery_mismatch(self):
         for bad_peer in (
@@ -169,29 +179,29 @@ class TestConfigAndWriter(TempEnvTestCase):
             {"position": "right", "ips": ["192.0.2.10"], "fingerprint": FP_A, "confirmed": False},
             {"position": "right", "ips": ["192.0.2.10"], "fingerprint": FP_A},
         ):
-            with self.assertRaises(shared_input.Invalid):
-                shared_input.validate({"enabled": True, "peers": [bad_peer]})
+            with self.assertRaises(config.Invalid):
+                config.validate({"enabled": True, "peers": [bad_peer]})
 
-        with self.assertRaises(shared_input.Invalid):
-            shared_input.peer_add("192.0.2.10", fp=None, discovered=[])
+        with self.assertRaises(config.Invalid):
+            pairing.peer_add("192.0.2.10", fp=None, discovered=[])
 
         # Spoofed mDNS announcement claiming a different fingerprint on the same IP must be rejected.
         spoofed = [{"label": "peer-spoof", "ips": ["192.0.2.10"], "port": 4242, "fingerprint": FP_B}]
-        with self.assertRaises(shared_input.Invalid):
-            shared_input.peer_add("192.0.2.10", fp=FP_A, discovered=spoofed)
+        with self.assertRaises(config.Invalid):
+            pairing.peer_add("192.0.2.10", fp=FP_A, discovered=spoofed)
 
-        res, rc = shared_input.peer_add("192.0.2.10,2001:db8::10", fp=FP_A, side="left", label="peer-a", discovered=[])
+        res, rc = pairing.peer_add("192.0.2.10,2001:db8::10", fp=FP_A, side="left", label="peer-a", discovered=[])
         self.assertEqual(rc, 0)
         self.assertTrue(res["ok"])
-        loaded = shared_input.load_settings()
+        loaded = config.load_settings()
         self.assertEqual(len(loaded["peers"]), 1)
         self.assertEqual(loaded["peers"][0]["ips"], ["192.0.2.10", "2001:db8::10"])
         self.assertTrue(loaded["peers"][0]["confirmed"])
 
-        res_rm, rc_rm = shared_input.peer_remove("192.0.2.10")
+        res_rm, rc_rm = pairing.peer_remove("192.0.2.10")
         self.assertEqual(rc_rm, 0)
         self.assertTrue(res_rm["ok"])
-        self.assertEqual(shared_input.load_settings()["peers"], [])
+        self.assertEqual(config.load_settings()["peers"], [])
 
     def test_lan_mouse_render_roles_and_enabled_gate(self):
         base = {
@@ -211,7 +221,7 @@ class TestConfigAndWriter(TempEnvTestCase):
             ],
         }
 
-        parsed_both = tomllib.loads(shared_input.render_lan_mouse_config(base))
+        parsed_both = tomllib.loads(config.render_lan_mouse_config(base))
         self.assertEqual(parsed_both["capture_backend"], "input-capture-portal")
         self.assertEqual(parsed_both["authorized_fingerprints"], {FP_A: "peer-a"})
         self.assertEqual(len(parsed_both["clients"]), 1)
@@ -220,26 +230,26 @@ class TestConfigAndWriter(TempEnvTestCase):
         self.assertEqual(parsed_both["clients"][0]["port"], 4243)
 
         # Give-only authorizes nobody incoming.
-        parsed_give = tomllib.loads(shared_input.render_lan_mouse_config(dict(base, role="give")))
+        parsed_give = tomllib.loads(config.render_lan_mouse_config(dict(base, role="give")))
         self.assertEqual(parsed_give["authorized_fingerprints"], {})
         self.assertEqual(len(parsed_give["clients"]), 1)
 
         # Receive-only creates no outgoing [[clients]].
-        parsed_recv = tomllib.loads(shared_input.render_lan_mouse_config(dict(base, role="receive")))
+        parsed_recv = tomllib.loads(config.render_lan_mouse_config(dict(base, role="receive")))
         self.assertEqual(parsed_recv["authorized_fingerprints"], {FP_A: "peer-a"})
         self.assertNotIn("clients", parsed_recv)
 
         # Auto resolves from battery presence.
         os.environ["SHARED_INPUT_HAS_BATTERY"] = "1"
-        self.assertEqual(shared_input.effective_role("auto"), "give")
+        self.assertEqual(config.effective_role("auto"), "give")
         os.environ["SHARED_INPUT_HAS_BATTERY"] = "0"
-        self.assertEqual(shared_input.effective_role("auto"), "receive")
+        self.assertEqual(config.effective_role("auto"), "receive")
 
         # Disabled module emits neither authorized fingerprints nor clients, and is-enabled exits 1.
         disabled_cfg = dict(base, enabled=False)
-        shared_input.do_set(disabled_cfg, restart=False)
+        units.do_set(disabled_cfg, restart=False)
         self.assertEqual(shared_input.main(["is-enabled"]), 1)
-        parsed_off = shared_input.read_lan_mouse_config()
+        parsed_off = config.read_lan_mouse_config()
         self.assertEqual(parsed_off.get("authorized_fingerprints"), {})
         self.assertNotIn("clients", parsed_off)
 
@@ -249,45 +259,45 @@ class TestConfigAndWriter(TempEnvTestCase):
             "role": "both",
             "peers": [{"position": "left", "ips": ["192.0.2.11"], "fingerprint": FP_A, "confirmed": True}],
         }
-        shared_input.write_atomic(shared_input.module_config_path(), shared_input.render_module_config(cfg))
+        config.write_atomic(config.module_config_path(), config.render_module_config(cfg))
 
         # Hand-written config without muda header is left untouched by sync.
         hand_written = 'port = 9999\n[authorized_fingerprints]\n'
-        shared_input.write_atomic(shared_input.lan_mouse_config_path(), hand_written)
-        res, _ = shared_input.do_sync()
+        config.write_atomic(config.lan_mouse_config_path(), hand_written)
+        res, _ = units.do_sync()
         self.assertFalse(res["changed"])
-        with open(shared_input.lan_mouse_config_path(), "r", encoding="utf-8") as f:
+        with open(config.lan_mouse_config_path(), "r", encoding="utf-8") as f:
             self.assertEqual(f.read(), hand_written)
 
         # Managed config with release_bind preserves release_bind across sync.
-        managed = shared_input.GENERATED_HEADER + '\nport = 4242\nrelease_bind = ["KeyLeftCtrl", "KeyEscape"]\n[authorized_fingerprints]\n'
-        shared_input.write_atomic(shared_input.lan_mouse_config_path(), managed)
-        res2, _ = shared_input.do_sync()
+        managed = config.GENERATED_HEADER + '\nport = 4242\nrelease_bind = ["KeyLeftCtrl", "KeyEscape"]\n[authorized_fingerprints]\n'
+        config.write_atomic(config.lan_mouse_config_path(), managed)
+        res2, _ = units.do_sync()
         self.assertTrue(res2["changed"])
-        parsed = shared_input.read_lan_mouse_config()
+        parsed = config.read_lan_mouse_config()
         self.assertEqual(parsed["release_bind"], ["KeyLeftCtrl", "KeyEscape"])
         self.assertEqual(parsed["authorized_fingerprints"], {FP_A: ""})
 
     def test_item3_refuses_overwriting_unmanaged_lan_mouse_config(self):
         hand_written = 'port = 9999\n[[clients]]\nhostname = "manual-peer"\nposition = "left"\n'
-        shared_input.write_atomic(shared_input.lan_mouse_config_path(), hand_written)
+        config.write_atomic(config.lan_mouse_config_path(), hand_written)
         valid_settings = {
             "enabled": True,
             "role": "both",
             "peers": [{"position": "right", "ips": ["192.0.2.10"], "fingerprint": FP_A, "confirmed": True}],
         }
-        shared_input.write_atomic(shared_input.module_config_path(), shared_input.render_module_config(valid_settings))
+        config.write_atomic(config.module_config_path(), config.render_module_config(valid_settings))
 
         # apply, set, peer add, and on must all refuse to clobber the unmanaged lan-mouse/config.toml.
-        res_apply, rc_apply = shared_input.do_apply(restart=False)
+        res_apply, rc_apply = units.do_apply(restart=False)
         self.assertFalse(res_apply["ok"])
         self.assertNotEqual(rc_apply, 0)
 
-        res_set, rc_set = shared_input.do_set(valid_settings, restart=False)
+        res_set, rc_set = units.do_set(valid_settings, restart=False)
         self.assertFalse(res_set["ok"])
         self.assertNotEqual(rc_set, 0)
 
-        res_add, rc_add = shared_input.peer_add("192.0.2.20", fp=FP_B, discovered=[])
+        res_add, rc_add = pairing.peer_add("192.0.2.20", fp=FP_B, discovered=[])
         self.assertFalse(res_add["ok"])
         self.assertNotEqual(rc_add, 0)
 
@@ -297,17 +307,17 @@ class TestConfigAndWriter(TempEnvTestCase):
             with open(p, "w", encoding="utf-8") as f:
                 f.write("#!/bin/sh\nexit 0\n")
             os.chmod(p, 0o755)
-        res_on, rc_on = shared_input.do_on()
+        res_on, rc_on = units.do_on()
         self.assertFalse(res_on["ok"])
         self.assertNotEqual(rc_on, 0)
 
-        with open(shared_input.lan_mouse_config_path(), "r", encoding="utf-8") as f:
+        with open(config.lan_mouse_config_path(), "r", encoding="utf-8") as f:
             self.assertEqual(f.read(), hand_written)
 
     def test_item4_off_always_stops_unit_when_config_invalid_without_rewriting(self):
         bad_toml = 'enabled = true\nbogus_unknown_key = 123\n'
-        mpath = shared_input.module_config_path()
-        shared_input.write_atomic(mpath, bad_toml)
+        mpath = config.module_config_path()
+        config.write_atomic(mpath, bad_toml)
 
         log_file = os.path.join(self.root, "systemctl.log")
         sc_bin = os.path.join(os.environ["PATH"], "systemctl")
@@ -315,7 +325,7 @@ class TestConfigAndWriter(TempEnvTestCase):
             f.write('#!/bin/sh\nprintf "%s\\n" "$*" >> "' + log_file + '"\nexit 0\n')
         os.chmod(sc_bin, 0o755)
 
-        res, rc = shared_input.do_off()
+        res, rc = units.do_off()
         self.assertEqual(rc, 0)
         self.assertTrue(res["ok"])
         self.assertIn("configError", res)
@@ -329,25 +339,25 @@ class TestConfigAndWriter(TempEnvTestCase):
     def test_item5_sync_exits_nonzero_when_write_fails_while_enabled(self):
         peer = {"position": "right", "ips": ["192.0.2.10"], "fingerprint": FP_A, "confirmed": True}
         # Start with role = "both" written to lan-mouse/config.toml.
-        shared_input.do_set({"enabled": True, "role": "both", "peers": [peer]}, restart=False)
+        units.do_set({"enabled": True, "role": "both", "peers": [peer]}, restart=False)
         # Change shared-input.toml to role = "give" while lan-mouse directory becomes read-only.
-        shared_input.write_atomic(
-            shared_input.module_config_path(),
-            shared_input.render_module_config({"enabled": True, "role": "give", "peers": [peer]}),
+        config.write_atomic(
+            config.module_config_path(),
+            config.render_module_config({"enabled": True, "role": "give", "peers": [peer]}),
         )
         if os.geteuid() != 0:
-            lm_dir = shared_input.lan_mouse_dir()
+            lm_dir = config.lan_mouse_dir()
             os.chmod(lm_dir, 0o500)
             try:
-                res, rc = shared_input.do_sync()
+                res, rc = units.do_sync()
                 self.assertFalse(res["ok"])
                 self.assertNotEqual(rc, 0, "ExecStartPre sync must exit non-zero when write fails while enabled")
             finally:
                 os.chmod(lm_dir, 0o700)
 
         # Invalid shared-input.toml must also make sync exit non-zero.
-        shared_input.write_atomic(shared_input.module_config_path(), "enabled = true\nbad_key = 1\n")
-        res_bad, rc_bad = shared_input.do_sync()
+        config.write_atomic(config.module_config_path(), "enabled = true\nbad_key = 1\n")
+        res_bad, rc_bad = units.do_sync()
         self.assertFalse(res_bad["ok"])
         self.assertNotEqual(rc_bad, 0)
 
@@ -361,7 +371,7 @@ class TestConfigAndWriter(TempEnvTestCase):
                 "=;lo;IPv4;muda-loop;_muda-input._udp;local;localhost;127.0.0.1;4242;\"fp=" + FP_B + "\" \"v=1\"",
             ]
         )
-        peers = shared_input.parse_browse(sample, own_fp=None)
+        peers = pairing.parse_browse(sample, own_fp=None)
         self.assertEqual(len(peers), 1)
         self.assertEqual(peers[0]["ips"], ["192.0.2.25"])
         self.assertEqual(peers[0]["fingerprint"], FP_A)
@@ -369,7 +379,7 @@ class TestConfigAndWriter(TempEnvTestCase):
         self.assertNotIn("hostname", peers[0])
 
 
-@unittest.skipUnless(companion.HAVE_CRYPTO, "python-cryptography is required")
+@unittest.skipUnless(wire.HAVE_CRYPTO, "python-cryptography is required")
 class TestClipboardProtocol(TempEnvTestCase):
     def setUp(self):
         super().setUp()
@@ -379,35 +389,35 @@ class TestClipboardProtocol(TempEnvTestCase):
         self.fp_a = generate_lan_mouse_pem(self.pem_a, "node-a")
         self.fp_b = generate_lan_mouse_pem(self.pem_b, "node-b")
         self.fp_u = generate_lan_mouse_pem(self.pem_u, "node-u")
-        self.id_a = companion.Identity.load(self.pem_a)
-        self.id_b = companion.Identity.load(self.pem_b)
-        self.id_u = companion.Identity.load(self.pem_u)
+        self.id_a = wire.Identity.load(self.pem_a)
+        self.id_b = wire.Identity.load(self.pem_b)
+        self.id_u = wire.Identity.load(self.pem_u)
         self.assertEqual(self.id_a.fp, self.fp_a)
         self.assertEqual(self.id_b.fp, self.fp_b)
 
     def test_handshake_chunked_transfer_and_packet_loss_recovery(self):
-        wire = []
+        on_the_way = []
         got_a, got_b = [], []
         addr_a = ("127.0.0.1", 47011)
         addr_b = ("127.0.0.1", 47012)
 
-        eng_a = companion.Engine(
+        eng_a = wire.Engine(
             self.id_a,
             {self.fp_b: "b"},
-            lambda pkt, dst: wire.append(("a", pkt, addr_a, dst)),
-            lambda fp, blob: got_a.append((fp, companion.unpack_message(blob))),
+            lambda pkt, dst: on_the_way.append(("a", pkt, addr_a, dst)),
+            lambda fp, blob: got_a.append((fp, clip.unpack_message(blob))),
         )
-        eng_b = companion.Engine(
+        eng_b = wire.Engine(
             self.id_b,
             {self.fp_a: "a"},
-            lambda pkt, dst: wire.append(("b", pkt, addr_b, dst)),
-            lambda fp, blob: got_b.append((fp, companion.unpack_message(blob))),
+            lambda pkt, dst: on_the_way.append(("b", pkt, addr_b, dst)),
+            lambda fp, blob: got_b.append((fp, clip.unpack_message(blob))),
         )
 
         def pump(now, drop_once=None):
             dropped = False
-            while wire:
-                _sender, pkt, src, dst = wire.pop(0)
+            while on_the_way:
+                _sender, pkt, src, dst = on_the_way.pop(0)
                 if drop_once is not None and not dropped and drop_once(pkt):
                     dropped = True
                     continue
@@ -415,113 +425,113 @@ class TestClipboardProtocol(TempEnvTestCase):
                 target.datagram(pkt, src, now)
 
         now = 10.0
-        wire.append(("a", eng_a.probe_packet(), addr_a, addr_b))
+        on_the_way.append(("a", eng_a.probe_packet(), addr_a, addr_b))
         pump(now)
         self.assertIn(self.fp_b, eng_a.sessions)
         self.assertIn(self.fp_a, eng_b.sessions)
 
         # Multi-chunk image transfer (~45 KiB > 40 chunks) with one dropped DATA packet recovered by RTO + SACK.
         payload = os.urandom(45000)
-        eng_a.broadcast(companion.pack_message("image/png", payload), now)
-        pump(now, drop_once=lambda p: p[0] == companion.DATA and len(p) > 200)
+        eng_a.broadcast(clip.pack_message("image/png", payload), now)
+        pump(now, drop_once=lambda p: p[0] == wire.DATA and len(p) > 200)
         self.assertEqual(got_b, [])
-        now += companion.RTO + 0.1
+        now += wire.RTO + 0.1
         eng_a.tick(now)
         pump(now)
         self.assertEqual(len(got_b), 1)
         self.assertEqual(got_b[0], (self.fp_a, ("image/png", payload)))
 
     def test_large_10mib_sack_transfer_is_linear_time(self):
-        wire = []
+        on_the_way = []
         got_b = []
         addr_a = ("127.0.0.1", 47031)
         addr_b = ("127.0.0.1", 47032)
 
-        eng_a = companion.Engine(
+        eng_a = wire.Engine(
             self.id_a,
             {self.fp_b: "b"},
-            lambda pkt, dst: wire.append(("a", pkt, addr_a, dst)),
+            lambda pkt, dst: on_the_way.append(("a", pkt, addr_a, dst)),
             lambda *_a: None,
         )
-        eng_b = companion.Engine(
+        eng_b = wire.Engine(
             self.id_b,
             {self.fp_a: "a"},
-            lambda pkt, dst: wire.append(("b", pkt, addr_b, dst)),
-            lambda fp, blob: got_b.append((fp, companion.unpack_message(blob))),
+            lambda pkt, dst: on_the_way.append(("b", pkt, addr_b, dst)),
+            lambda fp, blob: got_b.append((fp, clip.unpack_message(blob))),
         )
 
         def pump(now):
-            while wire:
-                _s, pkt, src, dst = wire.pop(0)
+            while on_the_way:
+                _s, pkt, src, dst = on_the_way.pop(0)
                 (eng_b if dst == addr_b else eng_a).datagram(pkt, src, now)
 
         now = 1.0
-        wire.append(("a", eng_a.probe_packet(), addr_a, addr_b))
+        on_the_way.append(("a", eng_a.probe_packet(), addr_a, addr_b))
         pump(now)
 
-        big = b"x" * companion.MAX_BYTES
+        big = b"x" * wire.MAX_BYTES
         t0 = time.monotonic()
-        eng_a.broadcast(companion.pack_message("image/png", big), now)
+        eng_a.broadcast(clip.pack_message("image/png", big), now)
         while not got_b:
             pump(now)
             if not got_b:
-                now += companion.RTO
+                now += wire.RTO
                 eng_a.tick(now)
         elapsed = time.monotonic() - t0
         self.assertEqual(len(got_b), 1)
-        self.assertEqual(len(got_b[0][1][1]), companion.MAX_BYTES)
+        self.assertEqual(len(got_b[0][1][1]), wire.MAX_BYTES)
         self.assertLess(elapsed, 4.0, "10 MiB transfer took %.2f s (expected O(N) SACK tracking)" % elapsed)
 
     def test_untrusted_peer_tampering_and_replay_rejected(self):
-        wire = []
+        on_the_way = []
         got_b = []
         addr_a = ("127.0.0.1", 47021)
         addr_b = ("127.0.0.1", 47022)
         addr_u = ("127.0.0.1", 47023)
 
-        eng_u = companion.Engine(
+        eng_u = wire.Engine(
             self.id_u,
             {self.fp_b: "b"},
-            lambda pkt, dst: wire.append((pkt, addr_u, dst)),
+            lambda pkt, dst: on_the_way.append((pkt, addr_u, dst)),
             lambda *_a: None,
         )
-        eng_b = companion.Engine(
+        eng_b = wire.Engine(
             self.id_b,
             {self.fp_a: "a"},
-            lambda pkt, dst: wire.append((pkt, addr_b, dst)),
+            lambda pkt, dst: on_the_way.append((pkt, addr_b, dst)),
             lambda fp, blob: got_b.append((fp, blob)),
         )
 
         # Untrusted probe and M1 must produce zero outgoing packets from eng_b.
         eng_b.datagram(eng_u.probe_packet(), addr_u, 1.0)
         eng_u.start_handshake(self.fp_b, addr_b, 1.0)
-        m1_u, _, _ = wire.pop(0)
+        m1_u, _, _ = on_the_way.pop(0)
         eng_b.datagram(m1_u, addr_u, 1.0)
-        self.assertEqual(wire, [])
+        self.assertEqual(on_the_way, [])
         self.assertEqual(eng_b.sessions, {})
 
         # Public global IP datagrams are ignored even if carrying a trusted fingerprint.
-        eng_b.datagram(bytes([companion.PROBE]) + companion.fp_bytes(self.fp_a), ("8.8.8.8", 47001), 2.0)
-        self.assertEqual(wire, [])
+        eng_b.datagram(bytes([wire.PROBE]) + wire.fp_bytes(self.fp_a), ("8.8.8.8", 47001), 2.0)
+        self.assertEqual(on_the_way, [])
 
         # Establish valid session between A and B, then test AEAD tampering and replay rejection.
         sent_a = []
-        eng_a = companion.Engine(
+        eng_a = wire.Engine(
             self.id_a,
             {self.fp_b: "b"},
             lambda pkt, dst: sent_a.append((pkt, dst)),
             lambda *_a: None,
         )
         eng_b.datagram(eng_a.probe_packet(), addr_a, 3.0)
-        while wire or sent_a:
-            while wire:
-                pkt, src, _dst = wire.pop(0)
+        while on_the_way or sent_a:
+            while on_the_way:
+                pkt, src, _dst = on_the_way.pop(0)
                 eng_a.datagram(pkt, src, 3.0)
             while sent_a:
                 pkt, _dst = sent_a.pop(0)
                 eng_b.datagram(pkt, addr_a, 3.0)
 
-        eng_a.broadcast(companion.pack_message("text/plain", b"secret"), 4.0)
+        eng_a.broadcast(clip.pack_message("text/plain", b"secret"), 4.0)
         data_pkt, _ = sent_a.pop(0)
 
         # Tampered ciphertext byte must fail ChaCha20-Poly1305 authentication.
@@ -539,7 +549,7 @@ class TestClipboardProtocol(TempEnvTestCase):
         sess = eng_b.sessions[self.fp_a]
         sess.high = 5000
         old_ctr = struct.pack(">Q", 100)
-        fake_old = bytes([companion.DATA]) + sess.sid + old_ctr + b"\x00" * 20
+        fake_old = bytes([wire.DATA]) + sess.sid + old_ctr + b"\x00" * 20
         self.assertFalse(sess.receive(fake_old, 5.0))
 
     def test_password_manager_clipboard_types_never_sent_and_echo_guard(self):
@@ -549,15 +559,15 @@ class TestClipboardProtocol(TempEnvTestCase):
             ["sensitive", "text/plain"],
             ["application/x-passwordmanager-item", "text/plain"],
         ):
-            self.assertEqual(companion.classify(types), "skip")
+            self.assertEqual(clip.classify(types), "skip")
 
-        self.assertEqual(companion.classify(["TIMESTAMP", "text/plain;charset=utf-8"]), ("text", "text/plain;charset=utf-8"))
-        self.assertEqual(companion.classify(["TARGETS", "image/png"]), ("image", "image/png"))
-        self.assertIsNone(companion.classify(["application/pdf"]))
+        self.assertEqual(clip.classify(["TIMESTAMP", "text/plain;charset=utf-8"]), ("text", "text/plain;charset=utf-8"))
+        self.assertEqual(clip.classify(["TARGETS", "image/png"]), ("image", "image/png"))
+        self.assertIsNone(clip.classify(["application/pdf"]))
 
-        echo = companion.Echo()
-        h1 = companion.content_hash("text/plain", b"alpha")
-        h2 = companion.content_hash("text/plain", b"beta")
+        echo = clip.Echo()
+        h1 = clip.content_hash("text/plain", b"alpha")
+        h2 = clip.content_hash("text/plain", b"beta")
         echo.was_set(h1)
         self.assertFalse(echo.should_send(h1))
         self.assertTrue(echo.should_send(h2))
@@ -566,7 +576,7 @@ class TestClipboardProtocol(TempEnvTestCase):
         self.assertTrue(echo.should_send(h1))
 
 
-@unittest.skipUnless(companion.HAVE_CRYPTO, "python-cryptography is required")
+@unittest.skipUnless(wire.HAVE_CRYPTO, "python-cryptography is required")
 class TestCompanionLoopback(TempEnvTestCase):
     def setUp(self):
         super().setUp()
@@ -582,7 +592,7 @@ class TestCompanionLoopback(TempEnvTestCase):
         self.cfg_b = os.path.join(self.root, "node_b", "shared-input.toml")
 
     def _write_cfg(self, path, settings):
-        shared_input.write_atomic(path, shared_input.render_module_config(settings))
+        config.write_atomic(path, config.render_module_config(settings))
 
     def test_bind_only_when_enabled_and_idle_wakeups(self):
         port_a, port_b = allocate_loopback_udp_ports(2)
@@ -609,7 +619,7 @@ class TestCompanionLoopback(TempEnvTestCase):
         )
         comp.setup()
         try:
-            self.assertIsNone(comp.sock)
+            self.assertIsNone(comp.channel.sock)
             self.assertIsNone(comp.next_timeout(100.0))
 
             # 2. Module enabled, clipboard disabled: still no UDP socket bound, zero periodic timers while idle.
@@ -618,7 +628,7 @@ class TestCompanionLoopback(TempEnvTestCase):
                 {"enabled": True, "clipboard": False, "clipboard_port": port_a, "guard": True, "peers": [peer_entry]},
             )
             comp.reload_config()
-            self.assertIsNone(comp.sock)
+            self.assertIsNone(comp.channel.sock)
             self.assertIsNone(comp.next_timeout(100.0))
 
             # 3. Clipboard enabled with loopback peer: binds 127.0.0.1 (not 0.0.0.0) and uses exponential backoff offline.
@@ -627,17 +637,17 @@ class TestCompanionLoopback(TempEnvTestCase):
                 {"enabled": True, "clipboard": True, "clipboard_port": port_a, "guard": True, "peers": [peer_entry]},
             )
             comp.reload_config(now=100.0)
-            self.assertIsNotNone(comp.sock)
-            self.assertEqual(comp.bound_addr, ("127.0.0.1", port_a))
+            self.assertIsNotNone(comp.channel.sock)
+            self.assertEqual(comp.channel.bound, ("127.0.0.1", port_a))
 
             d1 = comp.next_timeout(100.0)
-            self.assertAlmostEqual(d1, companion.PROBE_INITIAL, places=2)
-            comp._probe_unconnected(100.0 + d1)
+            self.assertAlmostEqual(d1, config.PROBE_INITIAL, places=2)
+            comp.channel.probe(100.0 + d1)
             d2 = comp.next_timeout(100.0 + d1)
-            self.assertAlmostEqual(d2, companion.PROBE_INITIAL * 2.0, places=2)
-            comp._probe_unconnected(100.0 + d1 + d2)
+            self.assertAlmostEqual(d2, config.PROBE_INITIAL * 2.0, places=2)
+            comp.channel.probe(100.0 + d1 + d2)
             d3 = comp.next_timeout(100.0 + d1 + d2)
-            self.assertAlmostEqual(d3, companion.PROBE_INITIAL * 4.0, places=2)
+            self.assertAlmostEqual(d3, config.PROBE_INITIAL * 4.0, places=2)
 
             # 4. Reload back to clipboard = false unbinds the socket immediately.
             self._write_cfg(
@@ -645,7 +655,7 @@ class TestCompanionLoopback(TempEnvTestCase):
                 {"enabled": True, "clipboard": False, "clipboard_port": port_a, "guard": True, "peers": [peer_entry]},
             )
             comp.reload_config(now=200.0)
-            self.assertIsNone(comp.sock)
+            self.assertIsNone(comp.channel.sock)
             self.assertIsNone(comp.next_timeout(200.0))
         finally:
             comp.shutdown()
@@ -725,26 +735,26 @@ class TestCompanionLoopback(TempEnvTestCase):
             for _ in range(12):
                 comp_a.step(max_wait=0.005)
                 comp_b.step(max_wait=0.005)
-                if self.fp_b in comp_a.engine.sessions and self.fp_a in comp_b.engine.sessions:
-                    if comp_a.engine.sessions[self.fp_b].confirmed and comp_b.engine.sessions[self.fp_a].confirmed:
+                if self.fp_b in comp_a.channel.engine.sessions and self.fp_a in comp_b.channel.engine.sessions:
+                    if comp_a.channel.engine.sessions[self.fp_b].confirmed and comp_b.channel.engine.sessions[self.fp_a].confirmed:
                         break
 
-            self.assertIn(self.fp_b, comp_a.engine.sessions)
-            self.assertIn(self.fp_a, comp_b.engine.sessions)
-            sid_before = comp_a.engine.sessions[self.fp_b].sid
+            self.assertIn(self.fp_b, comp_a.channel.engine.sessions)
+            self.assertIn(self.fp_a, comp_b.channel.engine.sessions)
+            sid_before = comp_a.channel.engine.sessions[self.fp_b].sid
 
             # A (give) -> B (receive) succeeds over loopback UDP.
             clip_a[0] = ("text/plain", b"from-giver")
-            self.assertTrue(comp_a.notify_local_copy())
+            self.assertTrue(comp_a.channel.copied(time.monotonic()))
             for _ in range(6):
                 comp_b.step(max_wait=0.005)
                 comp_a.step(max_wait=0.005)
             self.assertEqual(pasted_b, [("text/plain", b"from-giver")])
 
             # Item 6: B (role = "receive") must NOT send local clipboard contents at all.
-            self.assertIsNone(comp_b.watch)
+            self.assertIsNone(comp_b.channel.watch)
             clip_b[0] = ("text/plain", b"secret-on-receiver")
-            self.assertFalse(comp_b.notify_local_copy(), "receive-only role must not broadcast local clipboard")
+            self.assertFalse(comp_b.channel.copied(time.monotonic()), "receive-only role must not broadcast local clipboard")
             for _ in range(4):
                 comp_a.step(max_wait=0.005)
                 comp_b.step(max_wait=0.005)
@@ -752,27 +762,27 @@ class TestCompanionLoopback(TempEnvTestCase):
 
             # Reload B to role = "both" so B transmits over UDP, while A is still role = "give":
             # A (give) MUST refuse incoming clipboard packets on arrival.
-            cfg_b_both = shared_input.load_settings(self.cfg_b)
+            cfg_b_both = config.load_settings(self.cfg_b)
             cfg_b_both["role"] = "both"
             self._write_cfg(self.cfg_b, cfg_b_both)
             self.assertTrue(comp_b.reload_config())
 
             clip_b[0] = ("text/plain", b"injected-while-a-is-give")
-            self.assertTrue(comp_b.notify_local_copy())
+            self.assertTrue(comp_b.channel.copied(time.monotonic()))
             for _ in range(6):
                 comp_a.step(max_wait=0.005)
                 comp_b.step(max_wait=0.005)
             self.assertEqual(pasted_a, [], "give-only machine must refuse incoming clipboard data")
 
             # Reload A in-place to role = "both": session stays alive (same sid) and B -> A now works.
-            cfg_a_both = shared_input.load_settings(self.cfg_a)
+            cfg_a_both = config.load_settings(self.cfg_a)
             cfg_a_both["role"] = "both"
             self._write_cfg(self.cfg_a, cfg_a_both)
             self.assertTrue(comp_a.reload_config())
-            self.assertEqual(comp_a.engine.sessions[self.fp_b].sid, sid_before)
+            self.assertEqual(comp_a.channel.engine.sessions[self.fp_b].sid, sid_before)
 
             clip_b[0] = ("text/plain", b"allowed-after-reload")
-            self.assertTrue(comp_b.notify_local_copy())
+            self.assertTrue(comp_b.channel.copied(time.monotonic()))
             for _ in range(6):
                 comp_a.step(max_wait=0.005)
                 comp_b.step(max_wait=0.005)
@@ -822,7 +832,7 @@ class TestCompanionLoopback(TempEnvTestCase):
         with open(mode_file, "w", encoding="utf-8") as f:
             f.write("hang")
         t0 = time.monotonic()
-        self.assertIsNone(comp._read_local_clipboard())
+        self.assertIsNone(channel.read_clipboard(comp.cfg, comp.channel.env))
         self.assertLess(time.monotonic() - t0, 1.5)
 
         # 1b. Clipboard changing to a password manager entry between first --list-types and completion is dropped.
@@ -830,14 +840,14 @@ class TestCompanionLoopback(TempEnvTestCase):
             os.unlink(count_file)
         with open(mode_file, "w", encoding="utf-8") as f:
             f.write("flip")
-        self.assertIsNone(comp._read_local_clipboard())
+        self.assertIsNone(channel.read_clipboard(comp.cfg, comp.channel.env))
 
         # 1c. Stable non-sensitive clipboard succeeds.
         if os.path.exists(count_file):
             os.unlink(count_file)
         with open(mode_file, "w", encoding="utf-8") as f:
             f.write("ok")
-        self.assertEqual(comp._read_local_clipboard(), ("text/plain", b"clipboard-payload"))
+        self.assertEqual(channel.read_clipboard(comp.cfg, comp.channel.env), ("text/plain", b"clipboard-payload"))
 
     def test_item2_clipboard_failure_keeps_guard_and_revive_up_and_retries(self):
         port_a, port_b = allocate_loopback_udp_ports(2)
@@ -864,9 +874,9 @@ class TestCompanionLoopback(TempEnvTestCase):
         )
         comp_missing.setup()
         try:
-            self.assertIsNone(comp_missing.sock)
-            self.assertIsNotNone(comp_missing.clip_retry_at)
-            comp_missing.feed_journal_lines(["lan_mouse::service] entering client 0 ..."])
+            self.assertIsNone(comp_missing.channel.sock)
+            self.assertIsNotNone(comp_missing.channel.again.due)
+            comp_missing.feed_journal_lines(["lan_mouse::service] entering client 0 ..."], time.monotonic())
             self.assertTrue(comp_missing.guard.captured)
         finally:
             comp_missing.shutdown()
@@ -886,16 +896,16 @@ class TestCompanionLoopback(TempEnvTestCase):
         )
         try:
             comp_busy.setup()
-            self.assertIsNone(comp_busy.sock)
-            self.assertIsNotNone(comp_busy.clip_retry_at)
-            comp_busy.feed_journal_lines(["lan_mouse::service] entering client 0 ..."])
+            self.assertIsNone(comp_busy.channel.sock)
+            self.assertIsNotNone(comp_busy.channel.again.due)
+            comp_busy.feed_journal_lines(["lan_mouse::service] entering client 0 ..."], time.monotonic())
             self.assertTrue(comp_busy.guard.captured)
 
             blocker.close()
             blocker = None
-            comp_busy._sync_subsystems(comp_busy.clip_retry_at + 0.01)
-            self.assertIsNotNone(comp_busy.sock)
-            self.assertEqual(comp_busy.bound_addr, ("127.0.0.1", port_a))
+            comp_busy.sync(comp_busy.channel.again.due + 0.01)
+            self.assertIsNotNone(comp_busy.channel.sock)
+            self.assertEqual(comp_busy.channel.bound, ("127.0.0.1", port_a))
         finally:
             if blocker is not None:
                 blocker.close()
@@ -933,20 +943,20 @@ class TestCompanionLoopback(TempEnvTestCase):
         try:
             with redirect_stderr(err_buf):
                 comp.setup()
-                self.assertIsNone(comp.ident)
-                self.assertIsNone(comp.sock)
-                self.assertIsNotNone(comp.ident_retry_at)
+                self.assertIsNone(comp.key.ident)
+                self.assertIsNone(comp.channel.sock)
+                self.assertIsNotNone(comp.key.again.due)
 
                 # Guard continues working while lan-mouse.pem is damaged.
-                comp.feed_journal_lines(["lan_mouse::service] entering client 0 ..."])
+                comp.feed_journal_lines(["lan_mouse::service] entering client 0 ..."], time.monotonic())
                 self.assertTrue(comp.guard.captured)
 
                 # Second retry with the same damaged PEM backs off further without repeating the log line.
-                t1 = comp.ident_retry_at + 0.01
-                comp._sync_subsystems(t1)
+                t1 = comp.key.again.due + 0.01
+                comp.sync(t1)
                 pem_logs = [ln for ln in err_buf.getvalue().splitlines() if "cannot load lan-mouse.pem" in ln]
                 self.assertEqual(len(pem_logs), 1)
-                self.assertGreater(comp.ident_retry_at - t1, companion.PROBE_INITIAL)
+                self.assertGreater(comp.key.again.due - t1, config.PROBE_INITIAL)
 
                 # Replace with an unsupported (Ed25519) key: caught as UnsupportedAlgorithm, guard stays up.
                 ed_key = ed25519.Ed25519PrivateKey.generate()
@@ -957,34 +967,34 @@ class TestCompanionLoopback(TempEnvTestCase):
                 )
                 with open(bad_pem, "wb") as f:
                     f.write(ed_pem)
-                t2 = comp.ident_retry_at + 0.01
-                comp._sync_subsystems(t2)
-                self.assertIsNone(comp.ident)
-                self.assertIsNone(comp.sock)
+                t2 = comp.key.again.due + 0.01
+                comp.sync(t2)
+                self.assertIsNone(comp.key.ident)
+                self.assertIsNone(comp.channel.sock)
                 self.assertTrue(comp.guard.captured)
                 pem_logs_after_ed = [ln for ln in err_buf.getvalue().splitlines() if "cannot load lan-mouse.pem" in ln]
                 self.assertEqual(len(pem_logs_after_ed), 2)
 
                 # Replace with a valid ECDSA P-256 lan-mouse.pem -> recovers and binds UDP on next backoff tick.
                 valid_fp = generate_lan_mouse_pem(bad_pem, "recovered")
-                t3 = comp.ident_retry_at + 0.01
-                comp._sync_subsystems(t3)
-                self.assertIsNotNone(comp.ident)
-                self.assertEqual(comp.ident.fp, valid_fp)
-                self.assertIsNotNone(comp.sock)
-                self.assertIsNone(comp.ident_retry_at)
+                t3 = comp.key.again.due + 0.01
+                comp.sync(t3)
+                self.assertIsNotNone(comp.key.ident)
+                self.assertEqual(comp.key.ident.fp, valid_fp)
+                self.assertIsNotNone(comp.channel.sock)
+                self.assertIsNone(comp.key.again.due)
         finally:
             comp.shutdown()
 
 
 class TestGuardAndRevive(TempEnvTestCase):
     def test_eviocgkey_bitmap_decoder_excludes_mouse_buttons(self):
-        size = companion.KEY_MAX // 8 + 1
+        size = held.KEY_MAX // 8 + 1
         buf = bytearray(size)
         # Set KEY_LEFTCTRL (29), KEY_LEFTSHIFT (42), KEY_LEFTMETA (125), and BTN_LEFT (0x110 = 272).
         for code in (29, 42, 125, 0x110):
             buf[code // 8] |= 1 << (code % 8)
-        self.assertEqual(companion.codes_in_bitmap(buf), [29, 42, 125])
+        self.assertEqual(held.codes_in_bitmap(buf), [29, 42, 125])
 
     def test_guard_releases_held_keys_manages_submap_nudges_barrier_and_idles(self):
         held_file = os.path.join(self.root, "held.txt")
@@ -1025,7 +1035,7 @@ class TestGuardAndRevive(TempEnvTestCase):
             return 1, ""
 
         state_file = os.path.join(self.root, "guard.json")
-        guard = companion.Guard(dry=False, sh_fn=fake_sh, boot_ahead_fn=lambda: 0.0, state_file=state_file)
+        guard = held.Guard(dry=False, sh_fn=fake_sh, boot_ahead_fn=lambda: 0.0, state_file=state_file)
 
         # Idle before capture: zero scheduled wakeups.
         self.assertIsNone(guard.next_deadline(10.0))
@@ -1051,7 +1061,7 @@ class TestGuardAndRevive(TempEnvTestCase):
         self.assertEqual(state["submap"], "custom_mode")
         self.assertIsNotNone(guard.next_deadline(11.0))
 
-        guard.tick(11.0 + companion.NUDGE_DELAY + 0.01)
+        guard.tick(11.0 + held.NUDGE_DELAY + 0.01)
         self.assertIn("hl.dsp.cursor.move({ x = 1896, y = 540 })", dispatched)
         # Back to completely idle: next_deadline is None.
         self.assertIsNone(guard.next_deadline(12.0))
@@ -1084,7 +1094,7 @@ class TestGuardAndRevive(TempEnvTestCase):
                 return 0, ""
             return 1, ""
 
-        rev = companion.Reviver(
+        rev = alive.Reviver(
             now=0.0,
             settle=20.0,
             backoff=5.0,
@@ -1144,12 +1154,12 @@ class TestGuardAndRevive(TempEnvTestCase):
         t = threading.Thread(target=serve_once, daemon=True)
         t.start()
         try:
-            self.assertEqual(companion.disabled_parts(sock_path=sock_path, wait=1.0), {"capture"})
+            self.assertEqual(alive.disabled_parts(sock_path=sock_path, wait=1.0), {"capture"})
             t.join(timeout=1.0)
         finally:
             srv.close()
         # Closed / missing socket returns empty set cleanly without raising.
-        self.assertEqual(companion.disabled_parts(sock_path=sock_path + ".missing", wait=0.1), set())
+        self.assertEqual(alive.disabled_parts(sock_path=sock_path + ".missing", wait=0.1), set())
 
     def test_announcer_uses_neutral_fp_label_and_exponential_backoff_without_polling(self):
         spawned = []
@@ -1176,7 +1186,7 @@ class TestGuardAndRevive(TempEnvTestCase):
             spawned.append(p)
             return p
 
-        ann = companion.Announcer(popen_fn=fake_popen, have_fn=lambda name: name == "avahi-publish")
+        ann = announce.Announcer(popen_fn=fake_popen, have_fn=lambda name: name == "avahi-publish")
         self.assertEqual(ann.label_for(FP_A), "muda-11111111")
 
         # Disabled -> spawns nothing, deadline is None.
@@ -1197,8 +1207,8 @@ class TestGuardAndRevive(TempEnvTestCase):
         spawned[0].dead = True
         ann.sync(True, 4242, FP_A, now=10.0)
         self.assertEqual(len(spawned), 1)
-        self.assertAlmostEqual(ann.next_deadline(10.0), companion.ANNOUNCE_BACKOFF_INITIAL)
-        ann.sync(True, 4242, FP_A, now=10.0 + companion.ANNOUNCE_BACKOFF_INITIAL)
+        self.assertAlmostEqual(ann.next_deadline(10.0), announce.ANNOUNCE_BACKOFF_INITIAL)
+        ann.sync(True, 4242, FP_A, now=10.0 + announce.ANNOUNCE_BACKOFF_INITIAL)
         self.assertEqual(len(spawned), 2)
         self.assertIsNone(ann.next_deadline(16.0))
         ann.stop()
@@ -1219,7 +1229,7 @@ class TestGuardAndRevive(TempEnvTestCase):
             return 1, ""
 
         def make_rev(t):
-            return companion.Reviver(
+            return alive.Reviver(
                 now=t,
                 settle=20.0,
                 backoff=5.0,
@@ -1285,7 +1295,7 @@ class TestGuardAndRevive(TempEnvTestCase):
             spawned.append(p)
             return p
 
-        ann = companion.Announcer(
+        ann = announce.Announcer(
             popen_fn=fake_popen,
             have_fn=lambda name: name == "avahi-publish",
             stable_s=60.0,
@@ -1301,13 +1311,13 @@ class TestGuardAndRevive(TempEnvTestCase):
             t += dl if dl is not None and dl > 0 else 1.0
 
         self.assertLessEqual(len(spawned), 8, "immediate exit must back off exponentially, got %d spawns" % len(spawned))
-        self.assertEqual(ann.backoff, companion.ANNOUNCE_BACKOFF_MAX)
+        self.assertEqual(ann.again.delay, announce.ANNOUNCE_BACKOFF_MAX)
 
         # Once avahi-publish stays alive past stable_s (60 s), backoff resets to initial (5 s).
         stay_alive[0] = True
         ann.sync(True, 4242, FP_A, now=1000.0)
         ann.sync(True, 4242, FP_A, now=1065.0)
-        self.assertEqual(ann.backoff, companion.ANNOUNCE_BACKOFF_INITIAL)
+        self.assertEqual(ann.again.delay, announce.ANNOUNCE_BACKOFF_INITIAL)
         ann.stop()
 
     def test_item9_journal_eof_resets_captured_guard_and_reopens_with_backoff(self):
@@ -1337,9 +1347,9 @@ class TestGuardAndRevive(TempEnvTestCase):
         rt_dir = os.path.join(self.root, "jrun")
         os.makedirs(rt_dir, exist_ok=True)
         peer = {"position": "right", "ips": ["127.0.0.1"], "fingerprint": FP_A, "confirmed": True}
-        shared_input.write_atomic(
+        config.write_atomic(
             cfg_path,
-            shared_input.render_module_config({"enabled": True, "clipboard": False, "guard": True, "peers": [peer]}),
+            config.render_module_config({"enabled": True, "clipboard": False, "guard": True, "peers": [peer]}),
         )
 
         submap = ["default"]
@@ -1369,20 +1379,20 @@ class TestGuardAndRevive(TempEnvTestCase):
             guard_sh_fn=fake_guard_sh,
             guard_held_fn=lambda: [],
         )
-        comp.journal_backoff = 0.05
+        comp.journal.again.delay = 0.05
         comp.setup()
         try:
             # Drain run #1 output (entering client 0) and subsequent EOF.
             for _ in range(25):
                 comp.step(max_wait=0.1)
-                if comp.journal_proc is None:
+                if comp.journal.proc is None:
                     break
 
-            self.assertIsNone(comp.journal_proc)
+            self.assertIsNone(comp.journal.proc)
             self.assertEqual(submap_history, ["sharedinput", "reset"])
             self.assertFalse(comp.guard.captured, "guard must reset capture when journal stream ends")
             self.assertEqual(submap[0], "default", "sharedinput submap must be left on journal EOF")
-            self.assertIsNotNone(comp.journal_retry_at)
+            self.assertIsNotNone(comp.journal.again.due)
 
             with open(os.path.join(rt_dir, "muda-shared-input.json"), "r", encoding="utf-8") as f:
                 st_down = json.load(f)
@@ -1391,7 +1401,7 @@ class TestGuardAndRevive(TempEnvTestCase):
             # Wait past the short backoff so step() reopens journalctl (run #2 stays alive).
             time.sleep(0.08)
             comp.step(max_wait=0.05)
-            self.assertIsNotNone(comp.journal_proc)
+            self.assertIsNotNone(comp.journal.proc)
             with open(os.path.join(rt_dir, "muda-shared-input.json"), "r", encoding="utf-8") as f:
                 st_up = json.load(f)
             self.assertTrue(st_up["guardActive"])
@@ -1622,14 +1632,14 @@ class TestModuleLifecycleWithStandInSystemctl(TempEnvTestCase):
             "fingerprint": FP_A,
             "confirmed": True,
         }
-        shared_input.do_set({"enabled": False, "role": "both", "peers": [peer]}, restart=False)
+        units.do_set({"enabled": False, "role": "both", "peers": [peer]}, restart=False)
         res_en = modules_engine.cmd_enable("shared-input", False, "windows", "dark", {})
         self.assertTrue(res_en["ok"], res_en)
-        self.assertTrue(shared_input.units_installed())
+        self.assertTrue(units.units_installed())
         self.assertTrue(self._read_sc()["active"].get("muda-lan-mouse.service"))
         self.assertTrue(self._read_sc()["active"].get("muda-shared-input.service"))
         self.assertEqual(self._module_entry(run_checks=True)["state"], "on")
-        s_on = shared_input.load_settings()
+        s_on = config.load_settings()
         self.assertTrue(s_on["enabled"])
         self.assertEqual(len(s_on["peers"]), 1)
         self.assertEqual(s_on["peers"][0]["fingerprint"], FP_A)
@@ -1645,12 +1655,12 @@ class TestModuleLifecycleWithStandInSystemctl(TempEnvTestCase):
         self.assertTrue(res_clip["ok"], res_clip)
 
         self.assertGreater(self._read_sc().get("restarts", 0), restarts_before)
-        s_recv = shared_input.load_settings()
+        s_recv = config.load_settings()
         self.assertEqual(s_recv["role"], "receive")
         self.assertEqual(s_recv["port"], 4255)
         self.assertFalse(s_recv["clipboard"])
         self.assertEqual(len(s_recv["peers"]), 1)
-        lm_recv = shared_input.read_lan_mouse_config()
+        lm_recv = config.read_lan_mouse_config()
         self.assertEqual(lm_recv["port"], 4255)
         self.assertEqual(lm_recv["authorized_fingerprints"], {FP_A: "desk"})
         self.assertNotIn("clients", lm_recv, "Receive only in Settings must remove outgoing [[clients]]")
@@ -1681,8 +1691,8 @@ class TestModuleLifecycleWithStandInSystemctl(TempEnvTestCase):
         sc_after = self._read_sc()
         self.assertFalse(sc_after["active"].get("muda-lan-mouse.service", False))
         self.assertFalse(sc_after["active"].get("muda-shared-input.service", False))
-        self.assertFalse(shared_input.units_installed())
-        s_off = shared_input.load_settings()
+        self.assertFalse(units.units_installed())
+        s_off = config.load_settings()
         self.assertFalse(s_off["enabled"])
         self.assertEqual(len(s_off["peers"]), 1)
         self.assertEqual(self._module_entry(run_checks=True)["state"], "off")
@@ -1704,19 +1714,19 @@ class TestCompositorSocketAndX11Recovery(TempEnvTestCase):
             "fingerprint": FP_A,
             "confirmed": True,
         }
-        shared_input.write_atomic(
-            shared_input.module_config_path(),
-            shared_input.render_module_config({"enabled": False, "clipboard": False, "guard": False, "peers": [peer]}),
+        config.write_atomic(
+            config.module_config_path(),
+            config.render_module_config({"enabled": False, "clipboard": False, "guard": False, "peers": [peer]}),
         )
 
     def test_refuses_start_until_current_session_compositor_socket_answers(self):
         os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = "sig_boot"
 
         # 1. Missing socket -> check-compositor and do_on both refuse.
-        st_missing, rc_missing = shared_input.do_check_compositor()
+        st_missing, rc_missing = compositor.do_check_compositor()
         self.assertEqual(rc_missing, 1)
         self.assertFalse(st_missing["ok"])
-        res_on1, rc_on1 = shared_input.do_on(verify_active=True)
+        res_on1, rc_on1 = units.do_on(verify_active=True)
         self.assertEqual(rc_on1, 1)
         self.assertFalse(res_on1["ok"])
 
@@ -1724,14 +1734,14 @@ class TestCompositorSocketAndX11Recovery(TempEnvTestCase):
         comp = FakeHyprCompositor(os.environ["XDG_RUNTIME_DIR"], "sig_boot").start()
         comp.stop(leave_stale_file=True)
         self.assertTrue(os.path.exists(comp.sock_path))
-        res_on2, rc_on2 = shared_input.do_on(verify_active=True)
+        res_on2, rc_on2 = units.do_on(verify_active=True)
         self.assertEqual(rc_on2, 1)
         self.assertFalse(res_on2["ok"])
 
         # 3. Hung compositor accepting connection without replying -> still refused.
         hung = FakeHyprCompositor(os.environ["XDG_RUNTIME_DIR"], "sig_boot", mode="hang").start()
         try:
-            res_on3, rc_on3 = shared_input.do_on(verify_active=True)
+            res_on3, rc_on3 = units.do_on(verify_active=True)
             self.assertEqual(rc_on3, 1)
             self.assertFalse(res_on3["ok"])
         finally:
@@ -1740,11 +1750,11 @@ class TestCompositorSocketAndX11Recovery(TempEnvTestCase):
         # 4. Answering compositor socket -> check-compositor and do_on succeed.
         live = FakeHyprCompositor(os.environ["XDG_RUNTIME_DIR"], "sig_boot", mode="answer").start()
         try:
-            st_ok, rc_ok = shared_input.do_check_compositor()
+            st_ok, rc_ok = compositor.do_check_compositor()
             self.assertEqual(rc_ok, 0)
             self.assertTrue(st_ok["ok"])
             self.assertEqual(st_ok["signature"], "sig_boot")
-            res_on4, rc_on4 = shared_input.do_on(verify_active=True)
+            res_on4, rc_on4 = units.do_on(verify_active=True)
             self.assertEqual(rc_on4, 0, res_on4)
             self.assertTrue(res_on4["ok"])
         finally:
@@ -1756,9 +1766,9 @@ class TestCompositorSocketAndX11Recovery(TempEnvTestCase):
         os.environ["SHARED_INPUT_REVIVE_BACKOFF_MAX"] = "0.2"
 
         # Enable config while compositor is not answering yet (simulating post-crash boot race).
-        cfg = shared_input.load_settings()
+        cfg = config.load_settings()
         cfg["enabled"] = True
-        shared_input.write_atomic(shared_input.module_config_path(), shared_input.render_module_config(cfg))
+        config.write_atomic(config.module_config_path(), config.render_module_config(cfg))
 
         # Fake journal emits lan-mouse falling back to the X11 emulation backend.
         fake_log = os.path.join(self.root, "fake_x11_journal.py")
@@ -1798,7 +1808,7 @@ class TestCompositorSocketAndX11Recovery(TempEnvTestCase):
             return 0, ""
 
         comp = companion.Companion(
-            cfg_path=shared_input.module_config_path(),
+            cfg_path=config.module_config_path(),
             runtime_dir=os.environ["XDG_RUNTIME_DIR"],
             dry_guard=True,
             journal_cmd=[sys.executable, fake_log],
@@ -1844,9 +1854,9 @@ class TestCompositorSocketAndX11Recovery(TempEnvTestCase):
         os.environ["SHARED_INPUT_REVIVE_BACKOFF"] = "0.05"
         os.environ["SHARED_INPUT_REVIVE_BACKOFF_MAX"] = "0.2"
 
-        cfg = shared_input.load_settings()
+        cfg = config.load_settings()
         cfg["enabled"] = True
-        shared_input.write_atomic(shared_input.module_config_path(), shared_input.render_module_config(cfg))
+        config.write_atomic(config.module_config_path(), config.render_module_config(cfg))
 
         hypr_old = FakeHyprCompositor(os.environ["XDG_RUNTIME_DIR"], "sig_old").start()
         restarts = []
@@ -1858,7 +1868,7 @@ class TestCompositorSocketAndX11Recovery(TempEnvTestCase):
             return 0, ""
 
         comp = companion.Companion(
-            cfg_path=shared_input.module_config_path(),
+            cfg_path=config.module_config_path(),
             runtime_dir=os.environ["XDG_RUNTIME_DIR"],
             dry_guard=True,
             journal_cmd=None,
@@ -1868,7 +1878,7 @@ class TestCompositorSocketAndX11Recovery(TempEnvTestCase):
         comp.setup()
         hypr_new = None
         try:
-            self.assertEqual(comp.session_signature, "sig_old")
+            self.assertEqual(comp.reviver.session_signature, "sig_old")
             # Steady-state idle must have zero polling timers even while watching for signature changes.
             self.assertIsNone(comp.next_timeout(time.monotonic()))
 
@@ -1883,8 +1893,8 @@ class TestCompositorSocketAndX11Recovery(TempEnvTestCase):
                     break
 
             self.assertEqual(len(restarts), 1, "expected automatic restart when HYPRLAND_INSTANCE_SIGNATURE changed")
-            self.assertEqual(comp.session_signature, "sig_new")
-            self.assertEqual(comp.env.get("HYPRLAND_INSTANCE_SIGNATURE"), "sig_new")
+            self.assertEqual(comp.reviver.session_signature, "sig_new")
+            self.assertEqual(comp.channel.env.get("HYPRLAND_INSTANCE_SIGNATURE"), "sig_new")
             self.assertIsNone(comp.next_timeout(time.monotonic()))
         finally:
             comp.shutdown()

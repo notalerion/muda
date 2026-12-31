@@ -14,18 +14,19 @@ BOARD is "all", a USB number (0b05:19b6) or "name:...". CODE is a key name (XF86
 kernel's code + 8; both mean the same key. The choices are in STATE/muda/device-keys.json, what keys there
 are in the device.json files of modules/devices. keys.lua makes the binds. Nothing here reads a keyboard.
 """
-import contextlib
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
-import tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda"
-KEPT = STATE / "device-keys.json"
+KEPT = hooks.Kept(STATE / "device-keys.json", private=True)
 BINDS = STATE / "device-keys.binds.json"
 XKB = pathlib.Path("/usr/share/X11/xkb")
 
@@ -48,19 +49,6 @@ def read(path, usual):
         return data if isinstance(data, type(usual)) else usual
     except (OSError, ValueError):
         return usual
-
-
-def write(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
 
 
 def names():
@@ -191,9 +179,7 @@ def table():
 
 
 def look():
-    kept = {"format": 1, "presets": True, "jobs": {}, "boards": {}, "layouts": {}, **read(KEPT, {})}
-    if kept["format"] != 1:
-        raise ValueError("device-keys.json is from a newer version")
+    kept = {"format": 1, "presets": True, "jobs": {}, "boards": {}, "layouts": {}, **KEPT.read()}
     now = plugged()
     boards = {**{b: {**v, "away": True} for b, v in kept["boards"].items()}, **now}
     known = table()
@@ -263,7 +249,7 @@ def look():
 def done():
     _, _, state, binds = look()
     if read(BINDS, {}) != binds:
-        write(BINDS, binds)
+        hooks.write(BINDS, json.dumps(binds, ensure_ascii=False), private=True)
         hypr("eval", "if MUDA_KEYS then MUDA_KEYS.read() end")
     return state
 
@@ -277,7 +263,7 @@ def keep(change, board):
     # The names are needed when it is plugged in later
     used = {*kept["jobs"], *kept["layouts"]} - {"all"}
     kept["boards"] = {b: {k: boards[b].get(k) for k in ("name", "internal", "names")} for b in used if b in boards}
-    write(KEPT, kept)
+    KEPT.write(kept)
 
 
 def own_key(board, code, name):

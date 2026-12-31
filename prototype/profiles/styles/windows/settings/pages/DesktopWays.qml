@@ -4,15 +4,16 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Flow {
     id: root
 
     property var kit: null
     property string value: "separate"
-    readonly property color fg: root.kit?.fg ?? "#f2f2f2"
-    readonly property color subfg: root.kit?.subfg ?? "#9a9a9a"
-    readonly property color accent: root.kit?.accent ?? "#4cc2ff"
+    readonly property color fg: root.kit.fg
+    readonly property color subfg: root.kit.subfg
+    readonly property color accent: root.kit.accent
     readonly property int columns: root.width < 560 ? 1 : 2
 
     // left, right: the desktops of two screens, the first of each is the one shown
@@ -26,7 +27,7 @@ Flow {
     signal picked(value: string)
 
     function tr(text: string): string {
-        return root.kit?.tr?.(text) ?? text;
+        return root.kit.tr(text);
     }
 
     component Screen: Rectangle {
@@ -64,9 +65,9 @@ Flow {
                     Text {
                         anchors.centerIn: parent
                         text: desk.modelData
-                        color: desk.index > 0 ? root.fg : Qt.colorEqual(root.accent, "#d71921") ? "#ffffff" : root.accent.hslLightness > 0.5 ? "#000000" : "#ffffff"
+                        color: desk.index > 0 ? root.fg : Tint.textOn(root.accent)
                         font.pixelSize: 11
-                        font.family: root.kit?.fontFamily ?? "Noto Sans"
+                        font.family: root.kit.fontFamily
                     }
                 }
             }
@@ -119,10 +120,10 @@ Flow {
                 border.color: root.fg
             }
 
-            radius: root.kit?.cardRadius ?? 6
-            color: area.containsMouse ? (root.kit?.cardHover ?? "#22ffffff") : "transparent"
+            radius: root.kit.cardRadius
+            color: area.containsMouse ? root.kit.cardHover : "transparent"
             border.width: card.chosen ? 2 : 1
-            border.color: card.chosen ? root.accent : (root.kit?.cardBorderColor ?? "#40808080")
+            border.color: card.chosen ? root.accent : root.kit.cardBorderColor
 
             Item {
                 id: picture
@@ -168,7 +169,7 @@ Flow {
                     elide: Text.ElideRight
                     color: root.fg
                     font.pixelSize: 14
-                    font.family: root.kit?.fontFamily ?? "Noto Sans"
+                    font.family: root.kit.fontFamily
                 }
                 Text {
                     width: parent.width
@@ -178,7 +179,7 @@ Flow {
                     elide: Text.ElideRight
                     color: root.subfg
                     font.pixelSize: 12
-                    font.family: root.kit?.fontFamily ?? "Noto Sans"
+                    font.family: root.kit.fontFamily
                 }
             }
 

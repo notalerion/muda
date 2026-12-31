@@ -10,7 +10,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.State
-import qs.components.misc
+import qs.profiles.services
 import qs.services
 import qs.utils
 
@@ -22,11 +22,7 @@ Singleton {
     readonly property alias groups: store.groups
 
     function hasFullscreen(): bool {
-        for (const monitor of Hypr.monitors.values) {
-            if (monitor?.activeWorkspace?.toplevels.values.some(t => Hypr.ipc(t)?.fullscreen > 1))
-                return true;
-        }
-        return false;
+        return Hypr.monitors.values.some(m => Hypr.hasFullscreenWindowOnWs(m?.activeWorkspace ?? null));
     }
 
     property var quietReasons: []
@@ -35,6 +31,10 @@ Singleton {
     property int missed: 0
     readonly property bool held: root.quietReasons.length > 0 && !root.quietLifted
     readonly property bool quiet: PersistentState.doNotDisturb || root.held
+
+    function clear(): void {
+        store.clear();
+    }
 
     function setQuiet(on: bool): void {
         const byItself = root.quietReasons.length > 0;
@@ -83,18 +83,17 @@ Singleton {
                 share: count === 1 ? Tr.tr("1 notice while you were sharing") : Tr.tr("%1 notices while you were sharing").arg(count),
                 game: count === 1 ? Tr.tr("1 notice while you were playing") : Tr.tr("%1 notices while you were playing").arg(count)
             })[reason];
-        missedNotice.exec(["notify-send", "-a", Tr.tr("Notifications"), "-i", "preferences-desktop-notification", "-e", "-A", `default=${Tr.tr("Open")}`, "--", words]);
+        missedNotices.tell(words, "", "preferences-desktop-notification", {
+            options: ["-e"],
+            buttons: [["default", Tr.tr("Open")]],
+            pressed: () => ShellState.forActive().sidebar = true
+        });
     }
 
-    Process {
-        id: missedNotice
+    Notices {
+        id: missedNotices
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (text.trim() === "default")
-                    ShellState.forActive().sidebar = true;
-            }
-        }
+        app: Tr.tr("Notifications")
     }
 
     // --- Every notice gets a name people know and an icon that exists, here for all styles ---
@@ -189,6 +188,10 @@ Singleton {
     readonly property int sameFor: 10
     property var lately: ({})
 
+    function sameKey(kind: string, notice: var): string {
+        return kind === "memory" ? kind : JSON.stringify([notice.appName, notice.summary, notice.body]);
+    }
+
     // Quiet ones: who plays a sound of their own, the unimportant, progress and what replaces itself
     function sounds(notif: Notification): bool {
         const hints = notif.hints;
@@ -215,7 +218,7 @@ Singleton {
         }
         // Progress and messages that replace each other look after themselves
         const counts = !notif["transient"] && clean.hints["value"] === undefined && clean.hints["x-canonical-private-synchronous"] === undefined;
-        const key = clean.kind === "memory" ? "memory" : JSON.stringify([clean.appName, clean.summary, clean.body]);
+        const key = root.sameKey(clean.kind, clean);
         const before = counts ? next[key] : undefined;
         const old = before ? [...store.notifs].find(n => n.id === before.id) : null;
         if (old) {
@@ -235,13 +238,12 @@ Singleton {
 
     // Eight times the same from before this was so: the newest stays
     Component.onCompleted: {
-        const seen = [];
+        const seen = new Set();
         for (const n of [...store.notifs]) {
-            const key = root.known(n.appName, n.appIcon, n.summary, n.body, null).kind === "memory" ? "memory" : JSON.stringify([n.appName, n.summary, n.body]);
-            if (seen.includes(key))
+            const key = root.sameKey(root.known(n.appName, n.appIcon, n.summary, n.body, null).kind, n);
+            if (seen.has(key))
                 n.dismiss();
-            else
-                seen.push(key);
+            seen.add(key);
         }
     }
 
@@ -270,7 +272,7 @@ Singleton {
         readonly property string text: Tr.tr("Open Task Manager")
 
         function invoke(): void {
-            Quickshell.execDetached([`${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/task-manager/open`]);
+            Quickshell.execDetached([`${Paths.modules}/task-manager/open`]);
         }
     }
 
@@ -337,6 +339,12 @@ Singleton {
                 clean.summary = clean.times > 1 && said.kind !== "memory" ? `${title} (${clean.times})` : title;
             }
 
+            readonly property var said: {
+                const n = clean.notif;
+                return n ? [n.summary, n.body, n.appName, n.appIcon, n.image, n.hints, n.expireTimeout, n.urgency, n.actions] : null;
+            }
+
+            onSaidChanged: clean.take()
             Component.onCompleted: clean.take()
             onTrackedChanged: {
                 if (clean.notif)
@@ -350,33 +358,6 @@ Singleton {
                     clean.notif = null;
                     clean.closed();
                     clean.destroy();
-                }
-                function onSummaryChanged(): void {
-                    clean.take();
-                }
-                function onBodyChanged(): void {
-                    clean.take();
-                }
-                function onAppNameChanged(): void {
-                    clean.take();
-                }
-                function onAppIconChanged(): void {
-                    clean.take();
-                }
-                function onImageChanged(): void {
-                    clean.take();
-                }
-                function onHintsChanged(): void {
-                    clean.take();
-                }
-                function onExpireTimeoutChanged(): void {
-                    clean.take();
-                }
-                function onUrgencyChanged(): void {
-                    clean.take();
-                }
-                function onActionsChanged(): void {
-                    clean.take();
                 }
             }
         }
@@ -414,25 +395,9 @@ Singleton {
         onNotification: notif => root.receive(notif)
     }
 
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "clearNotifs"
-        description: "Clear all notifications"
-        onPressed: store.clear()
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "toggleDnd"
-        description: "Toggle do not disturb"
-        onPressed: root.setQuiet(!root.quiet)
-    }
-
     InternalIpc.Handler {
         function clear(): void {
-            store.clear();
+            root.clear();
         }
 
         function isDndEnabled(): bool {

@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.Scheme
@@ -100,68 +99,12 @@ Scope {
     readonly property alias touch: touchService
     readonly property alias games: gamesService
 
-    // Persistent storage for bar/tray pins and the taskbar options. Without a profile too: the clipboard button is one of them.
-    FileView {
-        id: pinsFile
+    Kept {
+        id: pinsKept
 
-        path: `${Paths.state}/profile-pins.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const parsed = JSON.parse(text() || "{}");
-                if (Array.isArray(parsed.pinnedBar))
-                    appsService.pinnedBar = parsed.pinnedBar.map(String);
-                if (Array.isArray(parsed.pinnedTray))
-                    trayService.pinnedIds = parsed.pinnedTray.map(String);
-                root.oldTaskbar = parsed.taskbar;
-                root.takeOverTaskbar();
-                displaysService.formerMain = String(parsed.taskbar?.mainScreen ?? "");
-            } catch (e) {}
-        }
-    }
-
-    function savePins() {
-        pinsFile.setText(JSON.stringify({
-            pinnedBar: appsService.pinnedBar,
-            pinnedTray: trayService.pinnedIds,
-            taskbar: root.oldTaskbar // the options until 2026, as they were: the backup of taskbar.json
-        }));
-    }
-
-    property var oldTaskbar
-    property bool noTaskbarFile: false
-
-    // First start with taskbar.json: the options come from the old place
-    function takeOverTaskbar(): void {
-        if (!root.noTaskbarFile || !root.oldTaskbar)
-            return;
-        root.noTaskbarFile = false;
-        taskbarService.restore(root.oldTaskbar);
-        root.saveTaskbar();
-    }
-
-    function saveTaskbar(): void {
-        taskbarFile.setText(JSON.stringify(Object.assign({ version: 1 }, taskbarService.stored), null, 2));
-    }
-
-    FileView {
-        id: taskbarFile
-
-        path: `${Paths.state}/taskbar.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                taskbarService.restore(JSON.parse(text() || "{}"));
-            } catch (e) {}
-        }
-        onLoadFailed: error => {
-            if (error !== FileViewError.FileNotFound)
-                return;
-            root.noTaskbarFile = true;
-            root.takeOverTaskbar();
-        }
+        name: "profile-pins"
+        folder: Paths.state
+        standards: ({ pinnedBar: appsService.firstPins, pinnedTray: [] })
     }
 
     ProfileService {
@@ -208,7 +151,7 @@ Scope {
         mode: profileService.mode
         active: root.active
         sessionHost: sessionService
-        onPinsChanged: root.savePins()
+        pins: pinsKept
     }
 
     SessionService {
@@ -232,8 +175,9 @@ Scope {
     DisplaysService {
         id: displaysService
 
-        slowed: Live.Saver.before?.rate ?? null
+        slowed: Live.Saver.slowed
         styleHolds: root.tokens?.holdWindows ?? true
+        formerMain: String(pinsKept.stored?.taskbar?.mainScreen ?? "")
     }
 
     // Every style, also without a profile
@@ -270,9 +214,6 @@ Scope {
 
     GamesService {
         id: gamesService
-
-        system: systemService
-        power: powerService
     }
 
     StylesBridge {
@@ -281,14 +222,10 @@ Scope {
 
     NetworkService {
         id: networkService
-
-        active: root.active || firstStartService.open
     }
 
     BluetoothService {
         id: bluetoothService
-
-        active: root.active
     }
 
     PowerService {
@@ -342,7 +279,7 @@ Scope {
         id: trayService
 
         active: root.active
-        onPinsChanged: root.savePins()
+        pins: pinsKept
     }
 
     TaskbarService {
@@ -354,7 +291,10 @@ Scope {
         wm: wmService
         wallpaper: wallpaperService
         apps: appsService
-        onChanged: root.saveTaskbar()
+        multitasking: multitaskingService
+        notifications: notificationsService
+        files: filesService
+        former: pinsKept
     }
 
     PolkitService {

@@ -22,7 +22,7 @@ signals:
     void beat(float bpm);
 
 protected:
-    void process() override;
+    [[nodiscard]] bool process() override;
 
 private:
     aubio_tempo_t* m_tempo;

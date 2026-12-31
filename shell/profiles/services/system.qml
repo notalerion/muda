@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import Caelestia.Config
 import Caelestia.Services
@@ -118,6 +117,7 @@ Scope {
     readonly property string user: root.active ? SysInfo.user : ""
     readonly property string displayName: root.active ? (root.gecosName || SysInfo.user) : ""
     readonly property string avatar: root.active ? UserPicture.source : ""
+    readonly property int uptimeSeconds: root.active ? SysInfo.uptimeSeconds : 0
     readonly property string uptime: root.active ? SysInfo.uptimeShort : ""
     readonly property real cpuPercent: (root.active && statsHolders > 0) ? Cpu.percentage : 0
     readonly property real cpuTemp: (root.active && statsHolders > 0) ? Cpu.temperature : 0
@@ -179,17 +179,29 @@ Scope {
         onRead: root.nightLight = root.hasNightLight && nightLightFile.stored === true
     }
 
-    // Accessibility: both belong to the compositor, which forgets them when it reads its configuration again
-    property bool magnifier: false
+    // Accessibility: both belong to the compositor
+    property real zoom: 1
+    readonly property bool magnifier: root.zoom > 1
     property bool colorFilter: false
 
     function setMagnifier(on) {
-        root.magnifier = Boolean(on);
-        Hypr.extras.message(`eval hl.config({ cursor = { zoom_factor = ${root.magnifier ? 2 : 1} } })`);
+        root.zoom = on ? 2 : 1;
+        root.sendZoom();
     }
+
+    function sendZoom() {
+        Hypr.extras.message(`eval hl.config({ cursor = { zoom_factor = ${root.zoom} } })`);
+    }
+
+    onZoomChanged: Sent.hold("zoom", root.magnifier ? root.sendZoom : null)
 
     function setColorFilter(on) {
         root.colorFilter = Boolean(on);
+        root.sendColorFilter();
+        Sent.hold("colorFilter", root.colorFilter ? root.sendColorFilter : null);
+    }
+
+    function sendColorFilter() {
         const file = root.colorFilter ? Quickshell.shellPath("assets/shaders/grayscale.frag") : "";
         Hypr.extras.message(`eval hl.config({ decoration = { screen_shader = ${Hypr.luaString(file)} } })`);
     }
@@ -202,16 +214,6 @@ Scope {
 
     function setDisplayMode(mode) {
         root.screens?.project(mode);
-    }
-
-    Connections {
-        target: root.active ? Hypr : null
-
-        function onConfigReloaded(): void {
-            root.magnifier = false;
-            if (root.colorFilter)
-                root.setColorFilter(true);
-        }
     }
 
     // Segoe Fluent Icons of the owner's own Windows files, "" without them. Never shipped

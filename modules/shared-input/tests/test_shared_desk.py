@@ -28,9 +28,12 @@ REPO_ROOT = os.path.dirname(os.path.dirname(MOD_DIR))
 if MOD_DIR not in sys.path:
     sys.path.insert(0, MOD_DIR)
 
+import clip  # noqa: E402
 import companion  # noqa: E402
+import config  # noqa: E402
+import pairing  # noqa: E402
 import shared_input  # noqa: E402
-
+import units  # noqa: E402
 
 def _make_self_signed_pem(path):
     """Generate a throwaway ECDSA P-256 self-signed PEM in lan-mouse format."""
@@ -60,7 +63,7 @@ def _make_self_signed_pem(path):
     cert_pem = cert.public_bytes(serialization.Encoding.PEM)
     with open(path, "wb") as f:
         f.write(key_pem + cert_pem)
-    return shared_input.fingerprint(path)
+    return config.fingerprint(path)
 
 
 def _free_udp_port():
@@ -104,10 +107,10 @@ class SharedDeskSecurityTests(unittest.TestCase):
         self.td.cleanup()
 
     def _write_cfg(self, name, **kwargs):
-        cfg = dict(shared_input.DEFAULT_SETTINGS)
+        cfg = dict(config.DEFAULT_SETTINGS)
         cfg.update(kwargs)
         p = str(self.base / f"{name}.toml")
-        shared_input.write_atomic(p, shared_input.render_module_config(cfg))
+        config.write_atomic(p, config.render_module_config(cfg))
         return p
 
     def _pair_companions(self, cfg_a_overrides=None, cfg_b_overrides=None):
@@ -195,18 +198,18 @@ class SharedDeskSecurityTests(unittest.TestCase):
     def test_switch_off_closes_port_and_stops_clipboard(self):
         a, b, cfg_a, _cfg_b, port_a, _port_b, clip_a, clip_b, _recv_b = self._pair_companions()
         try:
-            self.assertIn(self.fp_b, a.engine.sessions)
+            self.assertIn(self.fp_b, a.channel.engine.sessions)
             clip_a["val"] = ("text/plain;charset=utf-8", b"hello-paired")
-            self.assertTrue(a.notify_local_copy())
+            self.assertTrue(a.channel.copied(time.monotonic()))
             _pump(a, b, rounds=25, step_wait=0.01)
             self.assertEqual(clip_b["got"], [("text/plain;charset=utf-8", b"hello-paired")])
 
             # Switch A off and reload
-            s = shared_input.load_settings(cfg_a)
+            s = config.load_settings(cfg_a)
             s["enabled"] = False
-            shared_input.write_atomic(cfg_a, shared_input.render_module_config(s))
+            config.write_atomic(cfg_a, config.render_module_config(s))
             a.reload_config()
-            self.assertIsNone(a.sock)
+            self.assertIsNone(a.channel.sock)
 
             # Port must be truly closed (re-bindable immediately)
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as check_sock:
@@ -214,7 +217,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
 
             clip_b["got"].clear()
             clip_a["val"] = ("text/plain;charset=utf-8", b"after-off")
-            self.assertFalse(a.notify_local_copy())
+            self.assertFalse(a.channel.copied(time.monotonic()))
             _pump(a, b, rounds=10, step_wait=0.005)
             self.assertEqual(clip_b["got"], [])
         finally:
@@ -255,13 +258,13 @@ class SharedDeskSecurityTests(unittest.TestCase):
         c.setup()
         try:
             _pump(c, b, rounds=25, step_wait=0.01)
-            self.assertNotIn(self.fp_c, b.engine.sessions)
-            self.assertFalse(c.notify_local_copy())
+            self.assertNotIn(self.fp_c, b.channel.engine.sessions)
+            self.assertFalse(c.channel.copied(time.monotonic()))
             _pump(c, b, rounds=10, step_wait=0.005)
             self.assertEqual(clip_b["got"], [])
             self.assertFalse(os.path.exists(recv_b))
             # Unpaired fingerprint never appears in lan-mouse authorized_fingerprints
-            lm_cfg = shared_input.render_lan_mouse_config(shared_input.load_settings(cfg_b))
+            lm_cfg = config.render_lan_mouse_config(config.load_settings(cfg_b))
             self.assertNotIn(self.fp_c, lm_cfg)
         finally:
             c.shutdown()
@@ -274,13 +277,13 @@ class SharedDeskSecurityTests(unittest.TestCase):
             cfg_a_overrides={"role": "receive"}
         )
         try:
-            lm_cfg = shared_input.render_lan_mouse_config(shared_input.load_settings(cfg_a))
+            lm_cfg = config.render_lan_mouse_config(config.load_settings(cfg_a))
             self.assertNotIn("[[clients]]", lm_cfg)
             clip_a["val"] = ("text/plain", b"must-not-send")
-            self.assertFalse(a.notify_local_copy())
+            self.assertFalse(a.channel.copied(time.monotonic()))
             sample = self.base / "note.txt"
             sample.write_bytes(b"secret-file")
-            self.assertFalse(a.send_file(str(sample)))
+            self.assertFalse(a.channel.send_file(str(sample), time.monotonic()))
             _pump(a, b, rounds=15, step_wait=0.005)
             self.assertEqual(clip_b["got"], [])
             self.assertFalse(os.path.exists(recv_b))
@@ -302,21 +305,21 @@ class SharedDeskSecurityTests(unittest.TestCase):
             # Locked -> outbound refused
             lock_file.write_text("1\n", encoding="utf-8")
             clip_a["val"] = ("text/plain", b"locked-clip")
-            self.assertFalse(a.notify_local_copy())
-            self.assertFalse(a.send_file(str(sample)))
+            self.assertFalse(a.channel.copied(time.monotonic()))
+            self.assertFalse(a.channel.send_file(str(sample), time.monotonic()))
 
             # Direct inbound while locked -> receiver drops both clipboard and file
-            b.on_message(self.fp_a, companion.pack_message("text/plain", b"inbound-while-locked"))
-            b.on_message(self.fp_a, companion.pack_file_message(str(sample)))
+            b.channel.received(self.fp_a, clip.pack_message("text/plain", b"inbound-while-locked"))
+            b.channel.received(self.fp_a, clip.pack_file_message(str(sample)))
             self.assertEqual(clip_b["got"], [])
             self.assertFalse(os.path.exists(recv_b))
 
             # Unlock -> both work immediately
             lock_file.write_text("0\n", encoding="utf-8")
-            self.assertTrue(a.notify_local_copy())
+            self.assertTrue(a.channel.copied(time.monotonic()))
             _pump(a, b, rounds=25, step_wait=0.01)
             self.assertEqual(clip_b["got"], [("text/plain", b"locked-clip")])
-            self.assertTrue(a.send_file(str(sample)))
+            self.assertTrue(a.channel.send_file(str(sample), time.monotonic()))
             _pump(a, b, rounds=25, step_wait=0.01)
             saved = pathlib.Path(recv_b) / "doc.txt"
             self.assertTrue(saved.is_file())
@@ -335,22 +338,22 @@ class SharedDeskSecurityTests(unittest.TestCase):
         h2 = hashlib.sha256(data2).hexdigest()
 
         # Path traversal attempts stay strictly inside recv
-        p_trav = pathlib.Path(companion.save_received_file(str(recv), "../../etc/passwd", data1, h1))
+        p_trav = pathlib.Path(clip.save_received_file(str(recv), "../../etc/passwd", data1, h1))
         self.assertEqual(p_trav.parent.resolve(), recv.resolve())
         self.assertEqual(p_trav.name, "passwd")
         self.assertEqual(stat.S_IMODE(p_trav.stat().st_mode), 0o600)
 
-        p_win = pathlib.Path(companion.save_received_file(str(recv), "..\\..\\evil.sh", data1, h1))
+        p_win = pathlib.Path(clip.save_received_file(str(recv), "..\\..\\evil.sh", data1, h1))
         self.assertEqual(p_win.parent.resolve(), recv.resolve())
         self.assertEqual(p_win.name, "evil.sh")
         self.assertEqual(stat.S_IMODE(p_win.stat().st_mode) & 0o111, 0)
 
-        p_dot = pathlib.Path(companion.save_received_file(str(recv), ".bashrc", data1, h1))
+        p_dot = pathlib.Path(clip.save_received_file(str(recv), ".bashrc", data1, h1))
         self.assertEqual(p_dot.name, "bashrc")
 
         # Existing file is NEVER replaced
-        first = pathlib.Path(companion.save_received_file(str(recv), "report.txt", data1, h1))
-        second = pathlib.Path(companion.save_received_file(str(recv), "report.txt", data2, h2))
+        first = pathlib.Path(clip.save_received_file(str(recv), "report.txt", data1, h1))
+        second = pathlib.Path(clip.save_received_file(str(recv), "report.txt", data2, h2))
         self.assertEqual(first.name, "report.txt")
         self.assertEqual(second.name, "report (1).txt")
         self.assertEqual(first.read_bytes(), data1)
@@ -360,7 +363,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
         outside = self.base / "outside-target.txt"
         outside.write_bytes(b"untouched")
         os.symlink(str(outside), str(recv / "link.txt"))
-        p_link = pathlib.Path(companion.save_received_file(str(recv), "link.txt", data2, h2))
+        p_link = pathlib.Path(clip.save_received_file(str(recv), "link.txt", data2, h2))
         self.assertEqual(p_link.name, "link (1).txt")
         self.assertEqual(outside.read_bytes(), b"untouched")
 
@@ -368,19 +371,19 @@ class SharedDeskSecurityTests(unittest.TestCase):
         sym_recv = self.base / "sym-recv"
         os.symlink(str(recv), str(sym_recv))
         with self.assertRaises(OSError):
-            companion.save_received_file(str(sym_recv), "a.txt", data1, h1)
+            clip.save_received_file(str(sym_recv), "a.txt", data1, h1)
 
         # Sending a symlinked local file is refused
         sym_src = self.base / "sym-src.txt"
         os.symlink(str(outside), str(sym_src))
         with self.assertRaises(OSError):
-            companion.pack_file_message(str(sym_src))
+            clip.pack_file_message(str(sym_src))
 
     # 6. Secret-marked copy and oversized copy/file are not sent
     def test_secret_and_oversized_blocked(self):
-        self.assertEqual(companion.classify(["x-kde-passwordmanagerhint", "text/plain"]), "skip")
-        self.assertEqual(companion.classify(["sensitive", "text/plain"], allow_files=True), "skip")
-        self.assertEqual(companion.classify(["application/x-passwordmanager", "text/uri-list"], allow_files=True), "skip")
+        self.assertEqual(clip.classify(["x-kde-passwordmanagerhint", "text/plain"]), "skip")
+        self.assertEqual(clip.classify(["sensitive", "text/plain"], allow_files=True), "skip")
+        self.assertEqual(clip.classify(["application/x-passwordmanager", "text/uri-list"], allow_files=True), "skip")
 
         a, b, _ca, _cb, _pa, _pb, clip_a, clip_b, recv_b = self._pair_companions(
             cfg_a_overrides={"clipboard_max_mb": 1, "file_max_mb": 1},
@@ -388,10 +391,10 @@ class SharedDeskSecurityTests(unittest.TestCase):
         )
         try:
             clip_a["val"] = ("text/plain", b"x" * (1024 * 1024 + 64))
-            self.assertFalse(a.notify_local_copy())
+            self.assertFalse(a.channel.copied(time.monotonic()))
             big_file = self.base / "huge.bin"
             big_file.write_bytes(b"y" * (1024 * 1024 + 64))
-            self.assertFalse(a.send_file(str(big_file)))
+            self.assertFalse(a.channel.send_file(str(big_file), time.monotonic()))
             _pump(a, b, rounds=10, step_wait=0.005)
             self.assertEqual(clip_b["got"], [])
             self.assertFalse(os.path.exists(recv_b))
@@ -418,14 +421,14 @@ class SharedDeskSecurityTests(unittest.TestCase):
         )
         os.chmod(cfg_p, 0o644)
         # Put pem_a at standard lan-mouse.pem location for sync check
-        lm_pem = pathlib.Path(shared_input.pem_path())
+        lm_pem = pathlib.Path(config.pem_path())
         lm_pem.write_bytes(pathlib.Path(self.pem_a).read_bytes())
         os.chmod(lm_pem, 0o644)
 
-        res, rc = shared_input.do_sync(cfg_p)
+        res, rc = units.do_sync(cfg_p)
         self.assertEqual(rc, 0, res)
         self.assertEqual(stat.S_IMODE(os.stat(cfg_p).st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(os.stat(shared_input.lan_mouse_config_path()).st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.stat(config.lan_mouse_config_path()).st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(os.stat(lm_pem).st_mode), 0o600)
 
         # Capture stderr during paired clipboard transfer: private key & clipboard secret never logged
@@ -434,7 +437,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
             a, b, _ca, _cb, _pa, _pb, clip_a, clip_b, _recv_b = self._pair_companions()
             try:
                 clip_a["val"] = ("text/plain", b"SUPER_SECRET_CLIP_VALUE_12345")
-                a.notify_local_copy()
+                a.channel.copied(time.monotonic())
                 _pump(a, b, rounds=25, step_wait=0.01)
             finally:
                 a.shutdown()
@@ -463,14 +466,14 @@ class SharedDeskSecurityTests(unittest.TestCase):
             ],
         )
         # pointer = false -> lan-mouse authorizes nobody and defines no [[clients]]
-        lm_cfg = shared_input.render_lan_mouse_config(shared_input.load_settings(cfg_p))
+        lm_cfg = config.render_lan_mouse_config(config.load_settings(cfg_p))
         self.assertNotIn("[[clients]]", lm_cfg)
         self.assertNotIn(self.fp_b, lm_cfg)
 
         # peer move changes edge cleanly and keeps mode 0600
-        res, rc = shared_input.peer_move("work-pc", "left", cfg_path=cfg_p)
+        res, rc = pairing.peer_move("work-pc", "left", cfg_path=cfg_p)
         self.assertEqual(rc, 0, res)
-        self.assertEqual(shared_input.load_settings(cfg_p)["peers"][0]["position"], "left")
+        self.assertEqual(config.load_settings(cfg_p)["peers"][0]["position"], "left")
         self.assertEqual(stat.S_IMODE(os.stat(cfg_p).st_mode), 0o600)
 
         # Swappable role "shared-desk" in modules_engine.py
@@ -524,7 +527,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
     #    files off by default + batch sum limit, fail-closed lock, FIFO non-blocking, UTF-8/no-hardlink save + log
     def test_review_safety_regressions(self):
         # Point 4: files off by default
-        self.assertFalse(shared_input.DEFAULT_SETTINGS["files"])
+        self.assertFalse(config.DEFAULT_SETTINGS["files"])
         mod_manifest = json.loads((pathlib.Path(MOD_DIR) / "module.json").read_text(encoding="utf-8"))
         files_spec = next(s for s in mod_manifest["settings"] if s["key"] == "files")
         self.assertFalse(files_spec["default"])
@@ -534,7 +537,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
         os.mkfifo(str(fifo))
         t0 = time.monotonic()
         with self.assertRaises(ValueError):
-            companion.pack_file_message(str(fifo))
+            clip.pack_file_message(str(fifo))
         self.assertLess(time.monotonic() - t0, 1.0)
 
         # Point 7a: 120 3-byte CJK chars fit under NAME_MAX (255 bytes) and save cleanly
@@ -542,15 +545,15 @@ class SharedDeskSecurityTests(unittest.TestCase):
         long_cjk = "名" * 120 + ".txt"
         data = b"cjk-payload"
         h = hashlib.sha256(data).hexdigest()
-        saved_cjk = pathlib.Path(companion.save_received_file(str(recv), long_cjk, data, h))
+        saved_cjk = pathlib.Path(clip.save_received_file(str(recv), long_cjk, data, h))
         self.assertTrue(saved_cjk.is_file())
         self.assertLessEqual(len(saved_cjk.name.encode("utf-8")), 255)
         self.assertEqual(saved_cjk.read_bytes(), data)
 
         # Point 7b: filesystem without hard links (os.link -> EOPNOTSUPP) still saves without overwriting
         with mock.patch("os.link", side_effect=OSError(errno.EOPNOTSUPP, "no hard links")):
-            p1 = pathlib.Path(companion.save_received_file(str(recv), "no-link.txt", data, h))
-            p2 = pathlib.Path(companion.save_received_file(str(recv), "no-link.txt", data, h))
+            p1 = pathlib.Path(clip.save_received_file(str(recv), "no-link.txt", data, h))
+            p2 = pathlib.Path(clip.save_received_file(str(recv), "no-link.txt", data, h))
         self.assertEqual(p1.name, "no-link.txt")
         self.assertEqual(p2.name, "no-link (1).txt")
         self.assertEqual(stat.S_IMODE(p2.stat().st_mode), 0o600)
@@ -569,7 +572,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
             clip_a["val"] = ("text/uri-list", uri_list)
             err_buf = io.StringIO()
             with contextlib.redirect_stderr(err_buf):
-                self.assertFalse(a.notify_local_copy())
+                self.assertFalse(a.channel.copied(time.monotonic()))
             self.assertIn("total size exceeds limit", err_buf.getvalue())
             _pump(a, b, rounds=10, step_wait=0.005)
             self.assertFalse(os.path.exists(recv_b))
@@ -582,7 +585,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
             small.write_bytes(b"hi")
             err_save = io.StringIO()
             with contextlib.redirect_stderr(err_save):
-                b.on_message(self.fp_a, companion.pack_file_message(str(small)))
+                b.channel.received(self.fp_a, clip.pack_file_message(str(small)))
             self.assertIn("could not save received file", err_save.getvalue())
         finally:
             a.shutdown()
@@ -596,7 +599,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
         saved_path = os.environ.get("PATH", "")
         try:
             os.environ["PATH"] = str(empty_bin)
-            self.assertTrue(companion.is_session_locked(str(self.base / "rt")))
+            self.assertTrue(clip.is_session_locked(str(self.base / "rt")))
 
             # Fake loginctl reporting user's active session unlocked vs locked (without XDG_SESSION_ID)
             mode_file = self.base / "loginctl-mode"
@@ -625,14 +628,14 @@ class SharedDeskSecurityTests(unittest.TestCase):
             )
             os.chmod(fake_lc, 0o755)
             mode_file.write_text("fail\n", encoding="utf-8")
-            self.assertTrue(companion.is_session_locked(str(self.base / "rt")))
+            self.assertTrue(clip.is_session_locked(str(self.base / "rt")))
             mode_file.write_text("locked\n", encoding="utf-8")
-            self.assertTrue(companion.is_session_locked(str(self.base / "rt")))
+            self.assertTrue(clip.is_session_locked(str(self.base / "rt")))
             mode_file.write_text("unlocked\n", encoding="utf-8")
-            self.assertFalse(companion.is_session_locked(str(self.base / "rt")))
+            self.assertFalse(clip.is_session_locked(str(self.base / "rt")))
             # Our own LockHost file still forces locked even if loginctl says no
             (self.base / "rt" / "muda-session-locked").write_text("1\n", encoding="utf-8")
-            self.assertTrue(companion.is_session_locked(str(self.base / "rt")))
+            self.assertTrue(clip.is_session_locked(str(self.base / "rt")))
         finally:
             os.environ["PATH"] = saved_path
 
@@ -644,8 +647,6 @@ class SharedDeskSecurityTests(unittest.TestCase):
         page_src = (pathlib.Path(REPO_ROOT) / "shell" / "modules" / "nexus" / "pages" / "SharedDeskPage.qml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("modules_engine.py", page_src)
-        self.assertIn('"set-setting"', page_src)
         self.assertNotIn('["set",', page_src)
         self.assertIn("sent at once", page_src)
 

@@ -19,19 +19,13 @@ WMouseAreaButton {
 
     signal activateRequested()
 
-    readonly property string address: String(winCard.toplevel?.address ?? "")
-    readonly property string title: String(winCard.toplevel?.title ?? "")
-    readonly property string appId: String(winCard.toplevel?.appId ?? "")
-    readonly property string displayTitle: Looks.titleOf(winCard.toplevel)
-    readonly property bool isMinimized: Boolean(winCard.toplevel?.isMinimized)
-    readonly property bool isFloating: Boolean(winCard.toplevel?.floating)
-    readonly property bool isPinned: Boolean(winCard.toplevel?.pinned)
-    readonly property real titleBarImplicitHeight: 40
-
-    function closeWindow(): void {
-        if (winCard.address !== "")
-            winCard.services.wm.closeWindow(winCard.address);
+    readonly property OverviewWindow win: OverviewWindow {
+        services: winCard.services
+        window: winCard.toplevel
     }
+
+    readonly property string displayTitle: Looks.titleOf(winCard.toplevel)
+    readonly property real titleBarImplicitHeight: 40
 
     color: winCard.Drag.active
         ? ColorUtils.transparentize(Looks.colors.bg1Base, 1)
@@ -47,7 +41,7 @@ WMouseAreaButton {
 
     Behavior on scale {
         NumberAnimation {
-            duration: 200
+            duration: Motion.time(200)
             easing.type: Easing.OutExpo
         }
     }
@@ -58,7 +52,7 @@ WMouseAreaButton {
         if (event.button === Qt.LeftButton) {
             winCard.activateRequested();
         } else if (event.button === Qt.MiddleButton) {
-            winCard.closeWindow();
+            winCard.win.close();
             event.accepted = true;
         } else if (event.button === Qt.RightButton) {
             const menu = windowMenuLoader.item as WMenu;
@@ -93,7 +87,7 @@ WMouseAreaButton {
 
             WAppIcon {
                 Layout.alignment: Qt.AlignVCenter
-                iconName: winCard.appId
+                iconName: winCard.win.appId
                 services: winCard.services
                 implicitSize: 16
                 tryCustomIcon: false
@@ -104,13 +98,13 @@ WMouseAreaButton {
                 Layout.alignment: Qt.AlignVCenter
                 elide: Text.ElideRight
                 text: winCard.displayTitle
-                color: winCard.isMinimized ? Looks.colors.subfg : Looks.colors.fg
+                color: winCard.win.minimized ? Looks.colors.subfg : Looks.colors.fg
                 font.pixelSize: Looks.font.pixelSize.large
                 font.weight: Looks.font.weight.regular
             }
 
             WText {
-                visible: winCard.isMinimized
+                visible: winCard.win.minimized
                 Layout.alignment: Qt.AlignVCenter
                 text: winCard.services.i18n.tr("Minimized")
                 color: Looks.colors.subfg
@@ -123,7 +117,7 @@ WMouseAreaButton {
                 implicitWidth: 28
                 implicitHeight: 28
                 radius: Looks.radius.medium
-                onClicked: winCard.closeWindow()
+                onClicked: winCard.win.close()
             }
         }
 
@@ -136,7 +130,7 @@ WMouseAreaButton {
             Layout.fillHeight: true
             implicitWidth: Math.round(winCard.previewSize.width)
             implicitHeight: Math.round(winCard.previewSize.height)
-            opacity: winCard.isMinimized ? 0.72 : 1.0
+            opacity: winCard.win.minimized ? 0.72 : 1.0
 
             // Round bottom corners, as the card
             layer.enabled: winCard.panelVisible && winCard.visible && width > 0 && height > 0 && hasPreview
@@ -183,7 +177,7 @@ WMouseAreaButton {
                     WAppIcon {
                         tryCustomIcon: false
                         anchors.horizontalCenter: parent.horizontalCenter
-                        iconName: winCard.appId
+                        iconName: winCard.win.appId
                         services: winCard.services
                         implicitSize: 40
                     }
@@ -211,39 +205,29 @@ WMouseAreaButton {
             onClosed: windowMenuLoader.active = false
 
             Action {
-                icon.name: winCard.isPinned ? "checkmark" : ""
+                icon.name: winCard.win.pinned ? "checkmark" : ""
                 text: winCard.services.i18n.tr("Show this window on all desktops")
-                onTriggered: {
-                    if (winCard.address !== "")
-                        winCard.services.wm.pinWindow(winCard.address);
-                }
+                onTriggered: winCard.win.pin()
             }
 
             Action {
-                icon.name: winCard.services.wm.isProgramPinned?.(winCard.appId) ? "checkmark" : ""
+                icon.name: winCard.win.programPinned ? "checkmark" : ""
                 text: winCard.services.i18n.tr("Show windows from this app on all desktops")
-                onTriggered: winCard.services.wm.pinProgram(winCard.address)
+                onTriggered: winCard.win.pinProgram()
             }
 
             Action {
                 icon.name: ""
-                text: winCard.isMinimized
+                text: winCard.win.minimized
                     ? winCard.services.i18n.tr("Restore")
                     : winCard.services.i18n.tr("Minimize")
-                onTriggered: {
-                    if (winCard.address === "")
-                        return;
-                    if (winCard.isMinimized)
-                        winCard.services.wm.restoreWindow(winCard.address);
-                    else
-                        winCard.services.wm.minimizeWindow(winCard.address);
-                }
+                onTriggered: winCard.win.minimizeOrRestore()
             }
 
             Action {
                 icon.name: "dismiss"
                 text: winCard.services.i18n.tr("Close")
-                onTriggered: winCard.closeWindow()
+                onTriggered: winCard.win.close()
             }
         }
     }

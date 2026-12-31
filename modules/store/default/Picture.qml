@@ -2,6 +2,7 @@
 // Icon of a program or a picture of it; until it is there, or when there is none, the first letter or a quiet symbol
 import QtQuick
 import Quickshell.Widgets
+import ".." as Store
 import "parts" as Parts
 
 ClippingRectangle {
@@ -19,17 +20,16 @@ ClippingRectangle {
     property string shotOf: ""
     property int shotIndex: 0
     property string shotSize: "small"
-    readonly property string shot: shotOf ? model.pictures[model.pictureName(shotOf, shotIndex, shotSize)] ?? "" : ""
-    readonly property string shown: !shotOf ? source : shot === "none" ? "" : shot
+    readonly property string shown: shotOf ? shot.url : source
 
-    function want(): void {
-        if (root.shotOf)
-            root.model.loadPicture(root.shotOf, root.shotIndex, root.shotSize);
+    Store.ShotSource {
+        id: shot
+
+        store: root.model
+        app: root.shotOf
+        index: root.shotIndex
+        size: root.shotSize
     }
-
-    onShotOfChanged: Qt.callLater(want)
-    onShotIndexChanged: Qt.callLater(want)
-    Component.onCompleted: Qt.callLater(want)
 
     radius: icon ? 0 : 20
     color: icon ? "transparent" : look.tone("surfaceContainerHigh", "#262b2f", "#e6e8f1")
@@ -48,7 +48,7 @@ ClippingRectangle {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: 200
+                duration: root.look.time(200)
             }
         }
     }
@@ -60,7 +60,7 @@ ClippingRectangle {
         width: Math.min(128, parent.height * 0.6)
         height: width
         asynchronous: !String(source).startsWith("image:")    // theme icons are not safe in the thread of the pictures
-        source: root.shot === "none" ? root.instead : ""
+        source: shot.none ? root.instead : ""
         sourceSize: Qt.size(width * Screen.devicePixelRatio, width * Screen.devicePixelRatio)
     }
 

@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import Quickshell
+import ".." as Store
 import "parts" as Parts
 
 FocusScope {
@@ -17,7 +18,8 @@ FocusScope {
     readonly property bool wide: width >= 820
     readonly property string page: model.page
     readonly property var symbols: ({ popular: "local_fire_department", browsers: "language", web: "language", learn: "school", new: "auto_awesome", talk: "forum", create: "palette", work: "work", code: "code", listen: "play_circle", watch: "play_circle", media: "play_circle", games: "sports_esports", tools: "build" })
-    readonly property string title: page === "library" ? model.tr("Library") : page === "downloads" ? model.tr("Downloads") : page === "mine" ? model.tr("My apps") : page === "kind" ? model.kindName(model.kind) : page === "search" ? model.tr("Results for “%1”").arg(model.query) : ""
+    readonly property var signs: ({ home: "home", library: "apps", downloads: "download", mine: "devices", update: "refresh", clear: "clear_all", here: "computer", install: "download", open: "folder_open", save: "save" })
+    readonly property string title: page === "home" || page === "app" ? "" : model.title
 
     function search(): void {
         (face.wide ? sideSearch : topSearch).take();
@@ -42,36 +44,14 @@ FocusScope {
             if (!face.model.asking)
                 view.forceActiveFocus();
         }
-
-        function onSaid(what: string): void {
-            note.say(what, false);
-        }
-
-        function onCopied(what: string): void {
-            note.say(face.model.tr("Copied"), false);
-        }
-
-        function onErrorChanged(): void {
-            if (face.model.error)
-                note.say(face.model.error, true);
-        }
     }
 
-    Keys.onPressed: event => {
-        const ctrl = event.modifiers & Qt.ControlModifier, alt = event.modifiers & Qt.AltModifier;
-        if (ctrl && event.key === Qt.Key_F)
-            face.search();
-        else if ((event.key === Qt.Key_Escape || event.key === Qt.Key_Back || alt && event.key === Qt.Key_Left) && face.model.canBack)
-            face.model.back();
-        else if (event.text.trim() && !ctrl && !alt) {
-            const field = face.wide ? sideSearch : topSearch;
-            face.model.search(event.text);
-            field.take();
-            field.end();
-        } else
-            return;
-        event.accepted = true;
-    }
+    Keys.onPressed: event => event.accepted = face.model.key(event, face.search, text => {
+        const field = face.wide ? sideSearch : topSearch;
+        face.model.search(text);
+        field.take();
+        field.end();
+    })
 
     // --- Left: search and places ---
     Flickable {
@@ -137,32 +117,23 @@ FocusScope {
                 width: parent.width
                 spacing: 2
 
-                Parts.Place {
-                    look: face.look
-                    first: true
-                    icon: "apps"
-                    text: face.model.tr("Library")
-                    count: face.model.updatesCount || ""
-                    chosen: face.page === "library"
-                    onClicked: face.model.visit("library", "")
-                }
+                Repeater {
+                    model: ["library", "downloads", "mine"]
 
-                Parts.Place {
-                    look: face.look
-                    icon: "download"
-                    text: face.model.tr("Downloads")
-                    count: face.model.busyCount || ""
-                    chosen: face.page === "downloads"
-                    onClicked: face.model.visit("downloads", "")
-                }
+                    Parts.Place {
+                        required property string modelData
+                        required property int index
+                        readonly property var place: face.model.places.find(p => p.id === modelData)
 
-                Parts.Place {
-                    look: face.look
-                    last: true
-                    icon: "devices"
-                    text: face.model.tr("My apps")
-                    chosen: face.page === "mine"
-                    onClicked: face.model.visit("mine", "")
+                        look: face.look
+                        first: index === 0
+                        last: index === 2
+                        icon: face.signs[modelData]
+                        text: place.name
+                        count: place.count || ""
+                        chosen: face.page === modelData
+                        onClicked: face.model.visit(modelData, "")
+                    }
                 }
             }
         }
@@ -205,17 +176,17 @@ FocusScope {
                 }
 
                 Repeater {
-                    model: [["home", "home", face.model.tr("Home")], ["library", "apps", face.model.tr("Library")], ["downloads", "download", face.model.tr("Downloads")], ["mine", "devices", face.model.tr("My apps")]]
+                    model: ["home", "library", "downloads", "mine"]
 
                     Parts.Press {
-                        required property var modelData
+                        required property string modelData
 
                         implicitHeight: 48
                         look: face.look
-                        icon: modelData[1]
-                        says: modelData[2]
-                        chosen: face.page === modelData[0]
-                        onClicked: face.model.visit(modelData[0], "")
+                        icon: face.signs[modelData]
+                        says: face.model.places.find(p => p.id === modelData).name
+                        chosen: face.page === modelData
+                        onClicked: face.model.visit(modelData, "")
                     }
                 }
             }
@@ -283,52 +254,24 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
 
-                    Parts.Press {
-                        visible: face.page === "library" && face.model.updatesCount > 0
-                        enabled: !face.model.jobs.some(j => j.verb === "updateAll" && face.model.isActive(j))
-                        look: face.look
-                        filled: true
-                        icon: "refresh"
-                        text: face.model.tr("Update all")
-                        onClicked: face.model.updateAll()
-                    }
+                    Repeater {
+                        model: ScriptModel {
+                            values: face.model.deeds
+                        }
 
-                    Parts.Press {
-                        visible: face.page === "downloads" && face.model.jobs.length > face.model.busyCount
-                        look: face.look
-                        tonal: true
-                        text: face.model.tr("Clear")
-                        onClicked: face.model.clearJobs()
-                    }
+                        Parts.Press {
+                            required property string modelData
+                            readonly property var deed: face.model.deed(modelData)
 
-                    Parts.Press {
-                        visible: face.page === "mine"
-                        look: face.look
-                        tonal: true
-                        icon: "folder_open"
-                        text: face.wide ? face.model.tr("Open a list") : ""
-                        says: face.model.tr("Open a list")
-                        onClicked: face.model.openList()
-                    }
-
-                    Parts.Press {
-                        visible: face.page === "mine" && face.model.mineFile === ""
-                        look: face.look
-                        tonal: true
-                        icon: "save"
-                        text: face.wide ? face.model.tr("Save") : ""
-                        says: face.model.tr("Save")
-                        onClicked: face.model.saveList()
-                    }
-
-                    Parts.Press {
-                        visible: face.page === "mine" && face.model.mineFile !== ""
-                        enabled: face.model.pickedCount > 0
-                        look: face.look
-                        filled: true
-                        icon: "download"
-                        text: face.model.tr("Install %1").arg(face.model.pickedCount)
-                        onClicked: face.model.installPicked()
+                            enabled: deed.enabled
+                            look: face.look
+                            filled: deed.main
+                            tonal: !deed.main
+                            icon: face.signs[modelData]
+                            text: face.wide || deed.main ? deed.text : ""
+                            says: deed.text
+                            onClicked: face.model.doDeed(modelData)
+                        }
                     }
                 }
             }
@@ -402,57 +345,24 @@ FocusScope {
         Component {
             id: found
 
-            GridView {
+            Store.FoundGrid {
                 id: grid
 
                 readonly property int across: Math.max(1, Math.min(Math.max(1, count), Math.floor((width - leftMargin) / 280)))    // a single row fills the width
 
-                // From the search: the first result is marked, once the words are answered
-                property bool marks: false
-
-                function first(): void {
-                    grid.marks = face.model.searching;
-                    if (!grid.marks)
-                        grid.currentIndex = grid.count ? 0 : -1;
-                }
-
-                Connections {
-                    target: face.model
-
-                    function onSearchingChanged(): void {
-                        if (grid.marks)
-                            Qt.callLater(grid.first);
-                    }
-
-                    function onQueryChanged(): void {
-                        grid.marks = false;
-                        grid.currentIndex = -1;
-                    }
-                }
-
+                store: face.model
                 leftMargin: face.wide ? 24 : 12
                 rightMargin: leftMargin - 10
-                topMargin: 4
-                currentIndex: -1            // no ring before the arrows are used
-                bottomMargin: 16
                 cellWidth: Math.floor((width - leftMargin - rightMargin) / across)
                 cellHeight: 138
-                clip: true
-                focus: true
-                keyNavigationEnabled: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: ScriptModel {
-                    values: face.model.shown
-                }
                 ScrollBar.vertical: Parts.Scroller {
                     look: face.look
                 }
-                onContentYChanged: if (contentY > contentHeight - 2 * height) Qt.callLater(face.model.more)
                 // The words go out only when asked for
                 footer: Item {
                     width: grid.width
                     height: visible ? 72 : 0
-                    visible: face.page === "search" && face.model.sources.aur && !face.model.askedAur && face.model.query !== "" && !face.model.searching
+                    visible: face.model.offersAur
 
                     Parts.Press {
                         anchors.centerIn: parent
@@ -474,7 +384,7 @@ FocusScope {
                 }
 
                 Parts.Empty {
-                    readonly property bool busy: face.model.searching || face.model.reading || !face.model.ready
+                    readonly property bool busy: face.model.looking
 
                     width: grid.width
                     height: grid.height
@@ -482,7 +392,7 @@ FocusScope {
                     visible: grid.count === 0
                     look: face.look
                     icon: busy ? "hourglass_top" : "search_off"
-                    text: busy ? face.model.reading ? face.model.tr("Reading the lists of programs") : face.model.tr("Searching") : face.model.query ? face.model.tr("No program is called “%1”").arg(face.model.query) : face.model.tr("There is nothing here yet")
+                    text: face.model.emptyText
                 }
             }
         }
@@ -503,7 +413,6 @@ FocusScope {
                 id: list
 
                 readonly property var m: face.model
-                readonly property var entries: face.page === "downloads" ? m.jobs : face.page === "mine" ? m.mine : m.installed
 
                 x: 0
                 leftMargin: face.wide ? 24 : 12
@@ -516,8 +425,7 @@ FocusScope {
                 focus: true
                 boundsBehavior: Flickable.StopAtBounds
                 model: ScriptModel {
-                    values: list.entries
-                    objectProp: "id"
+                    values: list.m.listed
                 }
                 ScrollBar.vertical: Parts.Scroller {
                     look: face.look
@@ -555,7 +463,7 @@ FocusScope {
                             look: face.look
                             first: index === 0
                             last: index === list.m.mineAlone.length - 1
-                            press: false
+                            still: true
                             icon: modelData.icon
                             title: modelData.name
                             under: list.m.tr("Look at its build file first")
@@ -575,68 +483,58 @@ FocusScope {
                     id: line
 
                     required property var modelData
-                    // The model keeps the first object of a name, so an opened list would show old ticks
-                    readonly property var entry: face.page === "mine" ? list.m.mine.find(e => e.id === modelData.id) ?? modelData : modelData
                     required property int index
-                    readonly property var it: list.m.appById[ident] ?? modelData
-                    readonly property bool mine: face.page === "mine"
-                    readonly property bool job: face.page === "downloads"
-                    readonly property string ident: job ? modelData.app : modelData.id
+                    readonly property var row: list.m.row(modelData)
 
                     width: list.width - 2 * list.leftMargin
                     model: list.m
                     look: face.look
                     first: index === 0
                     last: index === list.count - 1
-                    icon: it.icon ?? ""
-                    part: job && modelData.state === "working" ? Math.max(0, modelData.progress) : 0
-                    title: it.name ?? ident
-                    wrong: job && modelData.state === "failed"
-                    opacity: mine && !entry.usable ? 0.5 : 1
-                    under: mine ? [list.m.sourceName(entry.source), entry.state === "missing" ? list.m.tr("No longer offered") : list.m.mineFile && entry.state === "installed" ? list.m.tr("Installed") : ""].filter(t => t).join(", ") : job ? modelData.text : it.summary || [modelData.version, list.m.sizeText(modelData.size)].filter(t => t).join(", ")
-                    onClicked: {
-                        if (mine)
-                            list.m.pick(modelData.id, !entry.picked);
-                        else if (ident)
-                            list.m.visit("app", ident);
-                    }
+                    icon: row.icon
+                    part: row.working ? Math.max(0, row.part) : 0
+                    title: row.title
+                    wrong: row.wrong
+                    opacity: row.dim ? 0.5 : 1
+                    under: row.under
+                    onClicked: list.m.useRow(modelData)
 
                     Parts.Press {
-                        visible: face.page === "library" && !line.modelData.keep && ["open", "installed", "update"].includes(list.m.actionOf(line.ident).state)
+                        visible: face.page === "library" && list.m.canRemove(line.row.app)
                         look: face.look
                         icon: "delete"
                         says: list.m.tr("Remove")
-                        onClicked: list.m.remove(line.ident)
+                        onClicked: list.m.remove(line.row.app)
                     }
 
                     Get {
-                        visible: !line.mine && !line.job
+                        visible: face.page === "library"
                         model: list.m
                         look: face.look
-                        ident: line.ident
+                        ident: line.row.app
                     }
 
                     Parts.Words {
-                        visible: line.job && line.modelData.state === "working" && line.modelData.progress >= 0
+                        visible: line.row.working && line.row.part >= 0
                         anchors.verticalCenter: parent?.verticalCenter
                         look: face.look
-                        text: `${Math.round(line.modelData.progress * 100)} %`
+                        text: `${Math.round(line.row.part * 100)} %`
                     }
 
                     Parts.Press {
-                        visible: line.job && (list.m.isActive(line.modelData) ? line.modelData.cancel : line.modelData.state === "failed")
+                        visible: line.row.way !== ""
                         look: face.look
                         tonal: true
-                        text: line.modelData.state === "failed" ? list.m.tr("Try again") : list.m.tr("Cancel")
-                        onClicked: line.modelData.state === "failed" ? list.m.again(line.modelData) : list.m.cancel(line.modelData.id)
+                        text: line.row.way === "again" ? list.m.tr("Try again") : list.m.tr("Cancel")
+                        onClicked: list.m.pressWay(line.modelData)
                     }
 
                     Parts.Symbol {
-                        visible: line.mine
+                        visible: face.page === "mine"
                         size: 26
-                        fill: line.entry.picked ? 1 : 0
-                        color: line.entry.picked ? face.look.accentColor : face.look.dim
-                        text: line.entry.picked ? "check_box" : "check_box_outline_blank"
+                        fill: line.row.picked ? 1 : 0
+                        color: line.row.picked ? face.look.accentColor : face.look.dim
+                        text: line.row.picked ? "check_box" : "check_box_outline_blank"
                     }
                 }
 
@@ -644,97 +542,25 @@ FocusScope {
                     parent: list
                     width: list.width
                     height: list.height
-                    visible: list.count === 0 && !(face.page === "mine" && list.m.mineAlone.length)
+                    visible: list.count === 0 && text !== ""
                     look: face.look
                     icon: face.page === "downloads" ? "download_done" : "inbox"
-                    text: face.page === "downloads" ? list.m.tr("Nothing is being installed") : list.m.tr("There is nothing here yet")
+                    text: list.m.emptyText
                 }
             }
         }
     }
 
-    // --- Short notes ---
-    Rectangle {
-        id: note
-
-        property bool bad: false
-
-        function say(what: string, wrong: bool): void {
-            words.text = what;
-            note.bad = wrong;
-            note.opacity = 1;
-            fade.restart();
-        }
-
-        function hide(): void {
-            note.opacity = 0;
-            face.model.error = "";
-        }
-
-        anchors.horizontalCenter: sheet.horizontalCenter
-        anchors.bottom: sheet.bottom
+    Parts.Note {
+        parent: sheet
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
-        width: Math.min(words.implicitWidth + 40 + (bad ? 40 : 0) + setUp.room, sheet.width - 40)
-        height: words.height + 28
-        radius: 16
-        visible: opacity > 0
-        opacity: 0
-        color: face.look.tone("inverseSurface", "#e0e3e8", "#2d3135")
-        Accessible.role: Accessible.AlertMessage
-        Accessible.name: words.text
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: 200
-            }
-        }
-
-        Timer {
-            id: fade
-
-            interval: note.bad ? 9000 : 1800
-            onTriggered: note.hide()
-        }
-
-        Parts.Words {
-            id: words
-
-            x: 20
-            anchors.verticalCenter: parent.verticalCenter
-            width: note.width - 40 - (note.bad ? 40 : 0) - setUp.room
-            look: face.look
-            wrapMode: Text.Wrap
-            color: face.look.tone("inverseOnSurface", "#2d3135", "#eff1f6")
-        }
-
-        Parts.Press {
-            id: setUp
-
-            readonly property real room: visible ? width + 8 : 0
-
-            visible: note.bad && face.model.needsRootCopy
-            anchors.right: parent.right
-            anchors.rightMargin: 48
-            anchors.verticalCenter: parent.verticalCenter
-            implicitHeight: 32
-            look: face.look
-            ink: words.color
-            text: face.model.tr("Set up")
-            onClicked: face.model.rootCopy()
-        }
-
-        Parts.Press {
-            visible: note.bad
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            implicitHeight: 32
-            look: face.look
-            ink: words.color
-            icon: "close"
-            says: face.model.tr("Close")
-            onClicked: note.hide()
-        }
+        z: 1
+        look: face.look
+        model: face.model
+        offer: face.model.needsRootCopy ? face.model.tr("Set up") : ""
+        onOffered: face.model.rootCopy()
     }
 
     Script {

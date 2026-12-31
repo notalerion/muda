@@ -28,6 +28,15 @@ Controls.Popup {
     // Closed in any other way than with the first button
     signal refused
 
+    function agree(): void {
+        if (!root.ready)
+            return;
+        root.agreed = true;
+        if (!root.stays)
+            root.close();
+        root.accepted();
+    }
+
     parent: Controls.Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(448, (parent?.width ?? 448) - 32)
@@ -43,9 +52,9 @@ Controls.Popup {
 
     background: Rectangle {
         radius: 8
-        color: root.page?.kit?.flyoutBg ?? "#2c2c2c"
+        color: root.page.kit.flyoutBg
         border.width: 1
-        border.color: root.page?.kit?.windowBorder ?? "#3d3d3d"
+        border.color: root.page.kit.windowBorder
     }
 
     contentItem: Column {
@@ -77,7 +86,7 @@ Controls.Popup {
             height: 80
             bottomLeftRadius: 7
             bottomRightRadius: 7
-            color: root.page?.kit?.bg ?? "#202020"
+            color: root.page.kit.bg
 
             Row {
                 x: 24
@@ -90,14 +99,7 @@ Controls.Popup {
                     enabled: root.ready
                     width: (root.width - 58) / 2
                     text: root.accept
-                    onClicked: {
-                        if (!enabled)
-                            return;
-                        root.agreed = true;
-                        if (!root.stays)
-                            root.close();
-                        root.accepted();
-                    }
+                    onClicked: root.agree()
                 }
                 PushButton {
                     page: root.page

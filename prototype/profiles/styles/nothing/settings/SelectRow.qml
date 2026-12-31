@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import ".."
+import qs.pieces
 
 PillRow {
     id: root
@@ -19,10 +20,7 @@ PillRow {
 
     readonly property int searchedFrom: 9
     readonly property bool searched: root.items.length >= root.searchedFrom
-    readonly property var shown: {
-        const wanted = root.expanded ? search.text.trim().toLowerCase() : "";
-        return root.items.map((item, index) => index).filter(index => wanted === "" || root.textOf(index).toLowerCase().includes(wanted));
-    }
+    readonly property var shown: Find.find(root.items.map((item, index) => index), root.expanded ? search.text : "", root.textOf)
 
     readonly property int mostSegments: 5
     readonly property real segment: root.items.length > root.mostSegments ? 0 : Math.max(104, ...root.items.map(i => root.span(String(i?.text ?? "")) + 30))
@@ -127,7 +125,7 @@ PillRow {
                 width: parent.width - 12
                 height: 52
                 radius: 26
-                color: root.kit?.bg ?? "#000000"
+                color: root.kit.bg
 
                 TextInput {
                     id: search
@@ -141,7 +139,7 @@ PillRow {
                     color: root.fg
                     selectionColor: root.accent
                     selectedTextColor: "#ffffff"
-                    font.family: root.kit?.monoFont ?? "Space Mono"
+                    font.family: root.kit.monoFont
                     font.pixelSize: 14
                     Accessible.name: hint.text
                     onTextEdited: root.pointed = 0
@@ -156,7 +154,7 @@ PillRow {
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
                         visible: search.text === "" && search.preeditText === ""
-                        text: root.kit?.tr("Search") ?? "Search"
+                        text: root.kit.tr("Search") ?? "Search"
                         textFormat: Text.PlainText
                         color: root.grey
                         font: search.font
@@ -170,7 +168,7 @@ PillRow {
                 y: flyout.head + 6
                 height: flyout.rowHeight
                 verticalAlignment: Text.AlignVCenter
-                text: root.kit?.tr("Nothing found") ?? "Nothing found"
+                text: root.kit.tr("Nothing found") ?? "Nothing found"
                 color: root.grey
             }
 
@@ -260,11 +258,7 @@ PillRow {
         color: root.fg
 
         Behavior on x {
-            NumberAnimation {
-                duration: Motion.glide
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Motion.enter
-            }
+            Slide {}
         }
     }
 

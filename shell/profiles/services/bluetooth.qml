@@ -10,9 +10,7 @@ import Caelestia.Services
 Scope {
     id: root
 
-    property bool active: false
-
-    readonly property BluetoothAdapter adapter: root.active ? Bluetooth.defaultAdapter : null
+    readonly property BluetoothAdapter adapter: Bluetooth.defaultAdapter
     // Quickshell keeps its last adapter when the service stops
     readonly property bool available: Boolean(root.adapter) && root.running
     readonly property bool enabled: root.available && root.adapter.enabled
@@ -24,7 +22,7 @@ Scope {
     readonly property bool running: bluez.running
     // Why there is no list: service, adapter, off or "" (there is one)
     readonly property string problem: {
-        if (!root.active || root.enabled)
+        if (root.enabled)
             return "";
         return root.available ? "off" : root.running ? "adapter" : "service";
     }
@@ -35,8 +33,6 @@ Scope {
         })[root.problem] ?? ""
 
     readonly property int connectedCount: {
-        if (!root.active)
-            return 0;
         let count = 0;
         for (const d of root.available ? Bluetooth.devices.values : []) {
             if (d.connected)
@@ -54,8 +50,11 @@ Scope {
         pairing: Boolean(d.pairing) || root.pairing?.id === d.address,
         connecting: d.state === BluetoothDeviceState.Connecting || d.state === BluetoothDeviceState.Disconnecting,
         disconnecting: d.state === BluetoothDeviceState.Disconnecting,
-        battery: d.batteryAvailable ? Number(d.battery) : -1
+        battery: d.batteryAvailable ? Number(d.battery) : -1,
+        percent: d.batteryAvailable ? Math.round(d.battery * 100) : -1
     })).sort((a, b) => (Number(b.connected) - Number(a.connected)) || (Number(b.paired) - Number(a.paired)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) : []
+
+    readonly property string connectedName: root.devices.find(d => d.connected && d.name)?.name ?? ""
 
     // The device being paired: { id, name, step, code }. step: wait, confirm (is this the
     // code on the other device?), type (type this code there) or enter (type its code here)
@@ -97,10 +96,6 @@ Scope {
     onEnabledChanged: {
         if (root.enabled && root.watchers > 0)
             root.setDiscovering(true);
-    }
-    onActiveChanged: {
-        if (!root.active)
-            root.setDiscovering(false);
     }
 
     function clearError() {
@@ -306,7 +301,6 @@ Scope {
     BusWatch {
         id: bluez
 
-        enabled: root.active
         service: "org.bluez"
     }
 }

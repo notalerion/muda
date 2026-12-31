@@ -8,7 +8,7 @@ One provider of the role `shared-desk`: mouse, keyboard, copied text and picture
 
     modules/twindesk/build            # into build/twindesk/, nothing outside it (about 300 MB, plus 118 MB of downloads)
     modules/twindesk/build --remove   # that folder goes
-    modules/twindesk/twindesk.py forget   # pairings and settings go
+    modules/twindesk/twindesk.py forget   # pairings, settings and the right to read mouse and keyboard go
 
 `source.json` pins the commit and the checksums of Electron and `ws`. The build has no network while it compiles.
 To update, change the commit there and build again. `patches/` is applied on top.
@@ -59,7 +59,8 @@ own folder, like its entries for the other file managers.
 ## `patches/off-is-off.patch`, `patches/no-autostart.patch`
 
 What Settings > Shared desk has off (`MUDA_OFF`) has no switch in TwinDesk: its page is gone from the window, and no
-message and no saved pair finds one to turn on. What is on has its page there for the finer choice (only send, only from
+message and no saved pair finds one to turn on. The same holds for what that page does not offer: notices, sound,
+programs, terminal, sharing the screen from the other side. What is on has its page there for the finer choice (only send, only from
 one computer); `apply` leaves that alone until the switch in Settings goes off and on. `off` in `desk.js` shows it.
 "Open at login" in its window has no effect, because Muda starts it.
 

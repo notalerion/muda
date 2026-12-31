@@ -12,6 +12,7 @@ import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
 import qs.services
+import "displays.js" as Screens
 import "known.js" as Tables
 import qs.utils
 
@@ -109,7 +110,7 @@ Scope {
     }
 
     function kindOf(connector: string): string {
-        return /^(eDP|LVDS|DSI)/.test(connector) ? "panel" : root.infoOf(connector)?.kind ?? "monitor";
+        return Screens.isPanel(connector) ? "panel" : root.infoOf(connector)?.kind ?? "monitor";
     }
 
     // --- Screens ---------------------------------------------------------------------------------
@@ -134,35 +135,21 @@ Scope {
         if (main && root.displays.main !== main.name)
             root.displays.setMain(main.name);
         const ask = others.length > 0 && root.system.displays.length > 1;
-        const best = { [s.name]: root.bestFor(s, main, ask) };
+        const parts = { [s.name]: root.wayIn(s, main) };
         if (ask) {
-            root.displays.change(best, main?.name ?? s.name);
+            root.displays.change(parts, main?.name ?? s.name);
             root.question = { key: s.key, name: s.model || s.name, connector: s.name, kind };
         } else {
-            root.displays.adopt(best, main?.name ?? s.name);
+            root.displays.adopt(parts, main?.name ?? s.name);
         }
     }
 
-    // Native size, a scale after its real size, to the right of the main one. The highest rate only
-    // while somebody is asked: without an answer displays.qml goes back
-    function bestFor(s: var, main: var, fast: bool): var {
-        const info = root.infoOf(s.name);
-        const native = s.modes.filter(m => m.width === info?.width && m.height === info?.height);
-        const size = native.length > 0 ? native : s.modes.filter(m => m.width === s.width && m.height === s.height);
-        const usual = size.find(m => Math.abs(m.rate - s.rate) < 0.5) ?? size.find(m => Math.abs(m.rate - 60) < 1) ?? size[0];
-        const mode = fast ? size.slice().sort((a, b) => b.rate - a.rate)[0] : usual;
-        const next = Object.assign({}, s, mode);
-        const dpi = info?.mm[0] > 0 ? next.width / (info.mm[0] / 25.4) : 0;
-        // A TV is looked at from the sofa; Windows takes 300 % for 4K
-        const wanted = root.kindOf(s.name) === "tv" ? (next.width >= 3840 ? 2.5 : 1.5) : dpi > 0 ? Math.max(1, Math.round(dpi / 110 * 4) / 4) : next.width >= 3840 ? 1.5 : 1;
-        const scale = root.displays.scalesFor(next).sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0] ?? 1;
-        const part = { width: next.width, height: next.height, rate: next.rate, scale };
-        if (main) {
-            // Another one stands there already: to the right of all
-            const right = o => o.x + root.displays.size(o).w;
-            const others = root.list.filter(o => o.name !== s.name);
-            const taken = others.some(o => o !== main && o.x >= right(main));
-            Object.assign(part, { x: taken ? Math.max(...others.map(right)) : right(main), y: main.y });
+    // Resolution, rate and scale it has already, from hypr/hyprland/displays.lua. A TV is looked at from the sofa
+    function wayIn(s: var, main: var): var {
+        const part = main ? Screens.besideMain(main, root.list.filter(o => o.name !== s.name)) : {};
+        if (root.kindOf(s.name) === "tv") {
+            const wanted = s.width >= 3840 ? 2.5 : 1.5;
+            part.scale = Screens.scalesFor(s).sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0] ?? 1;
         }
         return part;
     }
@@ -177,9 +164,9 @@ Scope {
         if (root.displays.asking) {
             root.displays.keep();
         } else if (s) {
-            // Too late: it went back to the careful mode, which is kept
+            // Too late: it went back
             const main = root.list.find(o => o.name === root.displays.main && o !== s);
-            root.displays.adopt({ [s.name]: root.bestFor(s, main, false) }, root.displays.main);
+            root.displays.adopt({ [s.name]: root.wayIn(s, main) }, root.displays.main);
         }
         if (always) {
             root.change("screens", q.key, { mode });
@@ -469,6 +456,9 @@ Scope {
 
     property string placeId: ""
     readonly property var places: root.kept.places ?? []
+    readonly property var placeKinds: [{ text: Tr.tr("Home"), value: "home" }, { text: Tr.tr("School"), value: "school" }, { text: Tr.tr("Work"), value: "work" }, { text: Tr.tr("Another place"), value: "other" }]
+    // What a display does when it is connected
+    readonly property var screenModes: [{ text: Tr.tr("Extend"), value: "extend" }, { text: Tr.tr("Duplicate"), value: "duplicate" }, { text: Tr.tr("Only this one"), value: "second" }]
     readonly property var place: root.places.find(p => p.id === root.placeId) ?? null
 
     // What a place can set. now: undefined while it cannot be told; text: the value in words
@@ -525,7 +515,6 @@ Scope {
             put: value => {
                 try {
                     root.taskbar.restore(JSON.parse(value));
-                    root.taskbar.changed();
                 } catch (e) {
                     console.warn(`known.json: the taskbar of a place cannot be read: ${e}`);
                 }
@@ -643,7 +632,10 @@ Scope {
     }
 
     function readDevices(): void {
-        deviceReader.running = true;
+        Hypr.extras.batchRequest(["j/devices"], all => {
+            root.devices = Tables.devicesOf(all);
+            root.sendInput();
+        });
     }
 
     function inputOf(name: string): var {
@@ -659,7 +651,7 @@ Scope {
     function forgetInput(name: string): void {
         root.drop("input", name);
         // Hyprland gives a device its usual values only when it reads its configuration
-        Quickshell.execDetached(["hyprctl", "reload"]);
+        Hypr.extras.message("reload");
     }
 
     function setPadOff(on: bool): void {
@@ -676,21 +668,7 @@ Scope {
         const lines = [...new Set([...Object.keys(root.kept.input ?? {}), ...pads])]
             .map(name => Tables.deviceLine(name, root.inputOf(name), pads.includes(name) ? padOn : undefined)).filter(Boolean);
         if (lines.length > 0)
-            Quickshell.execDetached(["hyprctl", "eval", lines.join(" ")]);
-    }
-
-    Process {
-        id: deviceReader
-
-        command: ["hyprctl", "-j", "devices"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.devices = Tables.devicesOf(JSON.parse(text));
-                    root.sendInput();
-                } catch (e) {}
-            }
-        }
+            Hypr.extras.message(`eval ${lines.join(" ")}`);
     }
 
     // --- A file for another computer -----------------------------------------------------------------

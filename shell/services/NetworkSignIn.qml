@@ -9,6 +9,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.profiles.services
 
 Singleton {
     id: root
@@ -32,7 +33,7 @@ Singleton {
     // Which step of a repair worked, to tell the user
     property string worked: ""
     readonly property string name: root.ssid || Tr.tr("Ethernet")
-    readonly property string errorText: root.kind === "" || root.kind === "certificate" ? "" : root.describe(root.kind)
+    readonly property string errorText: root.kind === "certificate" ? "" : root.errorOf(root.kind)
     readonly property string busyText: root.stepText(root.step)
 
     signal finished(ssid: string)
@@ -51,11 +52,7 @@ Singleton {
             key: [Tr.tr("Select your own certificate"), ["*.p12", "*.pfx", "*.pem", "*.key"]],
             vpn: [Tr.tr("Select a WireGuard or OpenVPN file"), ["*.conf", "*.ovpn"]]
         };
-        root.picking = {
-            title: kinds[what][0],
-            filters: kinds[what][1],
-            done: done
-        };
+        root.pick(...kinds[what], done);
     }
 
     // ---- Failures outside of the window ----
@@ -67,20 +64,19 @@ Singleton {
     readonly property bool portal: Nmcli.isConnected && (Nmcli.connectivity === "portal" || root.hiddenPortal)
     // Found by asking the DNS of the network itself, because this PC asks another one
     property bool hiddenPortal: false
-    readonly property bool portalOpen: portalProc.running
+    property bool portalOpen: false
     property string told: ""
 
     readonly property string helper: Qt.resolvedUrl("network_helper.py").toString().replace(/^file:\/\//, "")
 
     // done(answer) once, step(name) meanwhile. The request goes through the input and is forgotten
     function ask(request: var, done: var, step: var): var {
-        const proc = helperProc.createObject(root, {
+        return helperProc.createObject(root, {
             request: JSON.stringify(request),
             done: done,
-            step: step ?? null
+            step: step ?? null,
+            running: true
         });
-        proc.running = true;
-        return proc;
     }
 
     // The try of the window, to stop it when the window closes
@@ -153,16 +149,12 @@ Singleton {
         root.busy = false;
         root.trying = null;
         root.step = "";
-        if (!root.open) {
-            Nmcli.loadSavedConnections(() => {});
-            Nmcli.refreshOnConnectionChange();
+        Nmcli.readAll();
+        if (!root.open)
             return;
-        }
         root.kind = r.kind;
         root.certificate = r.certificate ?? null;
-        root.failedUuid = r.kind !== "" && !["user", "password", "certificate"].includes(r.kind) ? (r.uuid ?? "") : "";
-        Nmcli.loadSavedConnections(() => {});
-        Nmcli.refreshOnConnectionChange();
+        root.failedUuid = ["", "user", "password", "certificate"].includes(r.kind) ? "" : r.uuid ?? "";
         if (r.kind !== "")
             return;
         root.worked = r.worked ?? "";
@@ -173,17 +165,15 @@ Singleton {
         root.finished(ssid);
     }
 
+    readonly property var certificateTexts: ({
+            date: Tr.tr("The certificate of the network is out of date, or the clock of this computer is wrong."),
+            name: Tr.tr("The network has another name than expected."),
+            domain: Tr.tr("To check that this is the real network, this computer needs the domain of its server, such as school.edu. Ask the school or company. Without a check, somebody else could take your user name and password."),
+            unknown: Tr.tr("The network shows a certificate that this computer does not know. Without a check, somebody else could take your user name and password. Safer: select the certificate your school or company gives you.")
+        })
+
     function certificateText(problem: string): string {
-        switch (problem) {
-        case "date":
-            return Tr.tr("The certificate of the network is out of date, or the clock of this computer is wrong.");
-        case "name":
-            return Tr.tr("The network has another name than expected.");
-        case "domain":
-            return Tr.tr("To check that this is the real network, this computer needs the domain of its server, such as school.edu. Ask the school or company. Without a check, somebody else could take your user name and password.");
-        default:
-            return Tr.tr("The network shows a certificate that this computer does not know. Without a check, somebody else could take your user name and password. Safer: select the certificate your school or company gives you.");
-        }
+        return certificateTexts[problem] ?? certificateTexts.unknown;
     }
 
     function useCat(path: string): void {
@@ -214,7 +204,7 @@ Singleton {
             uuid: uuid,
             set: changes
         }, r => {
-            Nmcli.loadSavedConnections(() => {});
+            Nmcli.readSaved();
             done?.(r.profile ?? null);
         });
     }
@@ -226,9 +216,15 @@ Singleton {
             uuid: uuid
         }, r => done({
                 rows: r.rows ?? [],
-                error: r.kind === "" ? "" : root.describe(r.kind)
+                error: root.errorOf(r.kind)
             }));
     }
+
+    readonly property var importErrors: ({
+            file: Tr.tr("This is not a WireGuard or OpenVPN file."),
+            plugin: Tr.tr("The OpenVPN part of NetworkManager is not installed (networkmanager-openvpn)."),
+            name: Tr.tr("The name of a WireGuard file may have 15 letters and no spaces. Rename the file and try again.")
+        })
 
     // done({ success, name, error })
     function importVpn(path: string, done: var): void {
@@ -236,11 +232,11 @@ Singleton {
             do: "import",
             path: path
         }, r => {
-            Nmcli.loadSavedConnections(() => {});
+            Nmcli.readSaved();
             done?.({
                 success: r.kind === "",
                 name: r.name ?? "",
-                error: r.kind === "" ? "" : r.kind === "file" ? Tr.tr("This is not a WireGuard or OpenVPN file.") : r.kind === "plugin" ? Tr.tr("The OpenVPN part of NetworkManager is not installed (networkmanager-openvpn).") : r.kind === "name" ? Tr.tr("The name of a WireGuard file may have 15 letters and no spaces. Rename the file and try again.") : root.describe(r.kind)
+                error: root.importErrors[r.kind] ?? root.errorOf(r.kind)
             });
         });
     }
@@ -250,23 +246,27 @@ Singleton {
         root.ask(Object.assign({}, data, {
             do: "dial"
         }), r => {
-            Nmcli.loadSavedConnections(() => {});
-            Nmcli.refreshOnConnectionChange();
+            Nmcli.readAll();
             done?.({
                 success: r.kind === "",
-                error: r.kind === "" ? "" : root.describe(r.kind)
+                error: root.errorOf(r.kind)
             });
         });
     }
 
     // ---- Failures of the lists ----
-    // After a try with nmcli that did not say enough: looks into the journal. done(kind)
-    function explain(since: real, reason: int, done: var): void {
+    // After a try with nmcli that did not say enough: looks into the journal. said: its error, with the number of the reason. done(kind)
+    function explain(since: real, said: string, done: var): void {
         root.ask({
             do: "explain",
             since: since,
-            reason: reason
+            reason: parseInt(/\((\d+)\)/.exec(said)?.[1] ?? "0", 10)
         }, r => done(r.kind));
+    }
+
+    // For a list that has no room for it
+    function tellFailure(ssid: string, kind: string): void {
+        notices.tell(ssid, root.describe(kind), "network-wireless");
     }
 
     function rescue(uuid: string, kind: string, done: var): void {
@@ -278,153 +278,104 @@ Singleton {
         }, r => {
             root.repairing = false;
             root.repairStep = "";
-            Nmcli.loadSavedConnections(() => {});
-            Nmcli.refreshOnConnectionChange();
+            Nmcli.readAll();
             done(r);
         }, step => root.repairStep = step);
     }
 
+    // What it says while it tries a step, and when that step was the one that worked
+    readonly property var steps: ({
+            pap: [Tr.tr("Trying the other way to send the password..."), ""],
+            mac: [Tr.tr("Trying with the real address of the card..."), Tr.tr("Connected. This network wants the real address of the card; that is kept for this network.")],
+            frames: [Tr.tr("Trying without demanding protected management frames..."), Tr.tr("Connected. This network has no protected management frames; that is kept for this network.")],
+            wpa2: [Tr.tr("Trying with WPA2 only..."), Tr.tr("Connected. This network only works with WPA2; that is kept for this network.")],
+            tls: [Tr.tr("Trying with older encryption for the sign-in..."), Tr.tr("Connected. This network uses older encryption for its sign-in (TLS 1.0 or 1.1); that is kept for this network.")],
+            band: [Tr.tr("Trying on 2.4 GHz..."), Tr.tr("Connected. This network works better on 2.4 GHz; that is kept for this network.")],
+            dhcp: [Tr.tr("Trying with more time for the address..."), Tr.tr("Connected. The router is slow or strict in giving addresses; more time for it is kept for this network.")],
+            all: [Tr.tr("Trying everything for old equipment together..."), Tr.tr("Connected with the settings for old equipment. They are kept for this network.")]
+        })
+
     function stepText(step: string): string {
-        switch (step) {
-        case "pap":
-            return Tr.tr("Trying the other way to send the password...");
-        case "mac":
-            return Tr.tr("Trying with the real address of the card...");
-        case "frames":
-            return Tr.tr("Trying without demanding protected management frames...");
-        case "wpa2":
-            return Tr.tr("Trying with WPA2 only...");
-        case "tls":
-            return Tr.tr("Trying with older encryption for the sign-in...");
-        case "band":
-            return Tr.tr("Trying on 2.4 GHz...");
-        case "dhcp":
-            return Tr.tr("Trying with more time for the address...");
-        case "all":
-            return Tr.tr("Trying everything for old equipment together...");
-        default:
-            return Tr.tr("Connecting...");
-        }
+        return steps[step]?.[0] ?? Tr.tr("Connecting...");
     }
 
     function workedText(step: string): string {
-        switch (step) {
-        case "mac":
-            return Tr.tr("Connected. This network wants the real address of the card; that is kept for this network.");
-        case "frames":
-            return Tr.tr("Connected. This network has no protected management frames; that is kept for this network.");
-        case "wpa2":
-            return Tr.tr("Connected. This network only works with WPA2; that is kept for this network.");
-        case "tls":
-            return Tr.tr("Connected. This network uses older encryption for its sign-in (TLS 1.0 or 1.1); that is kept for this network.");
-        case "band":
-            return Tr.tr("Connected. This network works better on 2.4 GHz; that is kept for this network.");
-        case "dhcp":
-            return Tr.tr("Connected. The router is slow or strict in giving addresses; more time for it is kept for this network.");
-        case "all":
-            return Tr.tr("Connected with the settings for old equipment. They are kept for this network.");
-        default:
-            return "";
-        }
+        return steps[step]?.[1] ?? "";
     }
+
+    // Each kind of failure: what it says, and the one button for it
+    readonly property var failures: ({
+            password: [Tr.tr("The password is not correct. Check it and try again."), ""],
+            user: [Tr.tr("The network did not accept this user name or password. Many schools want the whole address, such as name@school.edu."), "signin"],
+            enterprise: [Tr.tr("This network wants a user name and a password."), "signin"],
+            certificate: [Tr.tr("This computer can't tell if this network is the real one."), "signin"],
+            old: [Tr.tr("The network uses older encryption than this computer allows."), "compatibility"],
+            refused: [Tr.tr("The network refused this device. It may only accept the real address of the card."), "compatibility"],
+            full: [Tr.tr("The network has no room for another device. Try again later or closer to another access point."), "retry"],
+            range: [Tr.tr("This network is out of range."), "retry"],
+            country: [Tr.tr("This network is not in sight. Linux does not know in which country this computer is, so it leaves out some channels (12, 13 and much of 5 GHz). The country goes into /etc/conf.d/wireless-regdom."), ""],
+            address: [Tr.tr("The network gave this computer no address. The router may be slow or strict, or there is none."), "compatibility"],
+            timeout: [Tr.tr("The network did not answer in time. Move closer and try again."), "compatibility"],
+            cable: [Tr.tr("The network cable is unplugged"), "retry"],
+            device: [Tr.tr("The Wi-Fi adapter is not ready. Turn Wi-Fi off and on again."), "retry"],
+            service: [Tr.tr("The network service is not running"), ""],
+            portal: [Tr.tr("This network wants a sign-in on its page."), "portal"],
+            limited: [Tr.tr("Connected, but there is no internet."), ""],
+            weak: [Tr.tr("This network uses old encryption (WEP or the first WPA) that anybody near can break and read along. Only connect if you have no other choice."), "anyway"],
+            file: [Tr.tr("This file can't be used here. Ask the school or company for another one, or check its password."), ""],
+            values: [Tr.tr("NetworkManager did not accept these values. Check them."), ""],
+            qrencode: [Tr.tr("The program qrencode is missing, it draws the code."), ""],
+            secret: [Tr.tr("The password of this network can't be read."), ""],
+            python: [Tr.tr("A part for this is missing: python-gobject."), ""],
+            gone: [Tr.tr("This network is not saved any more."), ""],
+            other: [Tr.tr("Can't connect to this network"), "compatibility"]
+        })
+    readonly property var remedies: ({
+            signin: Tr.tr("Sign in"),
+            compatibility: Tr.tr("Try with compatibility"),
+            portal: Tr.tr("Open sign-in page"),
+            retry: Tr.tr("Try again"),
+            anyway: Tr.tr("Connect anyway")
+        })
 
     function describe(kind: string): string {
-        switch (kind) {
-        case "password":
-            return Tr.tr("The password is not correct. Check it and try again.");
-        case "user":
-            return Tr.tr("The network did not accept this user name or password. Many schools want the whole address, such as name@school.edu.");
-        case "enterprise":
-            return Tr.tr("This network wants a user name and a password.");
-        case "certificate":
-            return Tr.tr("This computer can't tell if this network is the real one.");
-        case "old":
-            return Tr.tr("The network uses older encryption than this computer allows.");
-        case "refused":
-            return Tr.tr("The network refused this device. It may only accept the real address of the card.");
-        case "full":
-            return Tr.tr("The network has no room for another device. Try again later or closer to another access point.");
-        case "range":
-            return Tr.tr("This network is out of range.");
-        case "country":
-            return Tr.tr("This network is not in sight. Linux does not know in which country this computer is, so it leaves out some channels (12, 13 and much of 5 GHz). The country goes into /etc/conf.d/wireless-regdom.");
-        case "address":
-            return Tr.tr("The network gave this computer no address. The router may be slow or strict, or there is none.");
-        case "timeout":
-            return Tr.tr("The network did not answer in time. Move closer and try again.");
-        case "cable":
-            return Tr.tr("The network cable is unplugged");
-        case "device":
-            return Tr.tr("The Wi-Fi adapter is not ready. Turn Wi-Fi off and on again.");
-        case "service":
-            return Tr.tr("The network service is not running");
-        case "portal":
-            return Tr.tr("This network wants a sign-in on its page.");
-        case "limited":
-            return Tr.tr("Connected, but there is no internet.");
-        case "weak":
-            return Tr.tr("This network uses old encryption (WEP or the first WPA) that anybody near can break and read along. Only connect if you have no other choice.");
-        case "file":
-            return Tr.tr("This file can't be used here. Ask the school or company for another one, or check its password.");
-        case "values":
-            return Tr.tr("NetworkManager did not accept these values. Check them.");
-        case "qrencode":
-            return Tr.tr("The program qrencode is missing, it draws the code.");
-        case "secret":
-            return Tr.tr("The password of this network can't be read.");
-        case "python":
-            return Tr.tr("A part for this is missing: python-gobject.");
-        case "gone":
-            return Tr.tr("This network is not saved any more.");
-        default:
-            return Tr.tr("Can't connect to this network");
-        }
+        return (failures[kind] ?? failures.other)[0];
     }
 
-    // The one button for a failure: [what, text]
+    function errorOf(kind: string): string {
+        return kind === "" ? "" : describe(kind);
+    }
+
+    // [what, text]
     function remedy(kind: string): var {
-        switch (kind) {
-        case "enterprise":
-        case "user":
-        case "certificate":
-            return ["signin", Tr.tr("Sign in")];
-        case "refused":
-        case "old":
-        case "timeout":
-        case "address":
-        case "other":
-            return ["compatibility", Tr.tr("Try with compatibility")];
-        case "portal":
-            return ["portal", Tr.tr("Open sign-in page")];
-        case "cable":
-        case "full":
-        case "range":
-        case "device":
-            return ["retry", Tr.tr("Try again")];
-        case "weak":
-            return ["anyway", Tr.tr("Connect anyway")];
-        default:
-            return ["", ""];
-        }
+        const what = failures[kind]?.[1] ?? "";
+        return [what, remedies[what] ?? ""];
     }
 
+    // The helper lives as long as the page is open, and puts DNS and VPN back at its end
     function openPortal(): void {
-        if (portalProc.running)
+        if (portalOpen)
             return;
         // A VPN that is not of NetworkManager: paused here, the others by the helper
-        portalProc.vpn = VPN.connected;
-        if (portalProc.vpn)
+        const paused = VPN.connected;
+        if (paused)
             VPN.disconnect();
-        portalProc.request = JSON.stringify({
+        portalOpen = true;
+        ask({
             do: "portal",
             title: Tr.tr("Sign in to %1").arg(Nmcli.activeConnection),
             note: Tr.tr("This page belongs to the network, not to this computer. It closes by itself when the internet works."),
             vpnNote: Tr.tr("The VPN is off until then."),
-            vpn: portalProc.vpn,
-            resume: portalProc.vpn ? VPN.active.connectCmd : []
+            vpn: paused,
+            resume: paused ? VPN.active.connectCmd : []
+        }, r => {
+            portalOpen = false;
+            if (r.off?.length)
+                notices.tell(Tr.tr("The VPN is still off"), Tr.tr("%1 could not start again after the sign-in page. Connect it by hand.").arg(r.off.join(", ")), "network-vpn");
+            if (paused)
+                VPN.connect();
+            Nmcli.refreshOnConnectionChange();
         });
-        portalProc.stdinEnabled = true;
-        portalProc.running = true;
     }
 
     // Once per connection, a few seconds after it is there
@@ -443,8 +394,10 @@ Singleton {
         if (!root.portal || root.told === Nmcli.activeConnection)
             return;
         root.told = Nmcli.activeConnection;
-        noticeProc.command = ["notify-send", "-a", Tr.tr("Network"), "-i", "network-wireless", "-A", `open=${Tr.tr("Open sign-in page")}`, Tr.tr("Sign in to %1").arg(Nmcli.activeConnection), Tr.tr("This network wants a sign-in on its page before the internet works.")];
-        noticeProc.running = true;
+        notices.tell(Tr.tr("Sign in to %1").arg(Nmcli.activeConnection), Tr.tr("This network wants a sign-in on its page before the internet works."), "network-wireless", {
+            buttons: [["open", Tr.tr("Open sign-in page")]],
+            pressed: () => root.openPortal()
+        });
     }
 
     Connections {
@@ -465,52 +418,17 @@ Singleton {
 
         interval: 1500
         onTriggered: {
-            if (Nmcli.connectivity !== "portal" && !portalProc.running)
+            if (Nmcli.connectivity !== "portal" && !root.portalOpen)
                 root.ask({
                     do: "probe"
                 }, r => root.hiddenPortal = r.kind === "portal" && Nmcli.isConnected && Nmcli.connectivity !== "full");
         }
     }
 
-    Process {
-        id: noticeProc
+    Notices {
+        id: notices
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (text.trim() === "open")
-                    root.openPortal();
-            }
-        }
-    }
-
-    // Not one of helperProc: it lives as long as the page is open, and puts DNS and VPN back at its end
-    Process {
-        id: portalProc
-
-        property string request: ""
-        property bool vpn: false
-
-        command: ["python3", "-I", root.helper]
-        onStarted: {
-            write(request);
-            request = "";
-            stdinEnabled = false;
-        }
-        stdout: SplitParser {
-            onRead: line => {
-                try {
-                    const off = JSON.parse(line).off ?? [];
-                    if (off.length)
-                        Quickshell.execDetached(["notify-send", "-a", Tr.tr("Network"), "-i", "network-vpn", Tr.tr("The VPN is still off"), Tr.tr("%1 could not start again after the sign-in page. Connect it by hand.").arg(off.join(", "))]);
-                } catch (e) {}
-            }
-        }
-        onExited: {
-            if (vpn)
-                VPN.connect();
-            vpn = false;
-            Nmcli.refreshOnConnectionChange();
-        }
+        app: Tr.tr("Network")
     }
 
     Component {
@@ -542,12 +460,17 @@ Singleton {
                     } catch (e) {}
                 }
             }
-            onExited: Qt.callLater(() => {
+            onRunningChanged: {
+                if (!running)
+                    Qt.callLater(proc.over);
+            }
+
+            function over(): void {
                 proc.done?.(proc.answer ?? {
                     kind: "python"
                 });
                 proc.destroy();
-            })
+            }
         }
     }
 }

@@ -25,8 +25,11 @@ import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(pathlib.Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
+
 ENV = {**os.environ, "LC_ALL": "C"}
-KEPT = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda/sound.json"
+KEPT = hooks.Kept(pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda/sound.json")
 EVENTS = "restore.stream.Output/Audio.media.role:Notification"
 SOUNDS = pathlib.Path("/usr/share/sounds/freedesktop/stereo")
 OURS = "muda-eq"  # The filters of the equaliser: between a program and its device, no device themselves
@@ -69,14 +72,6 @@ def devices(kind):
     return [d for d in found if d["properties"].get("device.class") != "monitor"]
 
 
-def kept():
-    try:
-        got = json.loads(KEPT.read_text())
-        return got if isinstance(got, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
 def has(profile, kind):
     return profile[KINDS[kind][1]] > 0
 
@@ -100,7 +95,7 @@ def card_name(card):
 
 def state():
     KNOWN.update({what.replace("_", "-"): found for what, found in json.loads(run("pactl", "-f", "json", "list") or "{}").items()})
-    cards, memory = listed("cards"), kept()
+    cards, memory = listed("cards"), KEPT.read()
     by_number = {c["properties"].get("object.id"): c for c in cards}
     out, names = [], {}
     for kind in KINDS:
@@ -169,7 +164,7 @@ def allow(name, kind, yes):
     card = next((c for c in listed("cards") if c["name"] == name), None)
     if not card or kind not in KINDS:
         raise OSError("This device is not there any more")
-    memory, profiles, now = kept(), card["profiles"], card["active_profile"]
+    memory, profiles, now = KEPT.read(), card["profiles"], card["active_profile"]
     if yes == "yes":
         wanted = wake(card, kind, memory)
         if wanted == memory.get(name):
@@ -182,10 +177,7 @@ def allow(name, kind, yes):
         memory.setdefault(name, now)
     if wanted and wanted != now:
         run("pactl", "set-card-profile", name, wanted)
-        KEPT.parent.mkdir(parents=True, exist_ok=True)
-        fresh = KEPT.with_suffix(".new")
-        fresh.write_text(json.dumps(memory))
-        fresh.replace(KEPT)
+        KEPT.write(memory)
     return {"ok": True}
 
 

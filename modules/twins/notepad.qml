@@ -52,7 +52,7 @@ ShellRoot {
             { text: tr("Save as"), key: "Ctrl+Shift+S", keys: ["Ctrl+Shift+S"], act: () => askPlace(tab) },
             { text: tr("Save all"), key: "Ctrl+Alt+S", keys: ["Ctrl+Alt+S"], act: () => saveAll() },
             null,
-            { text: tr("Print"), key: "Ctrl+P", keys: ["Ctrl+P"], off: printer.running, act: () => printText() },
+            { text: tr("Print"), key: "Ctrl+P", keys: ["Ctrl+P"], off: printer.busy, act: () => printText() },
             null,
             { text: tr("Close tab"), key: "Ctrl+W", keys: ["Ctrl+W"], act: () => closeTab(tab) },
             { text: tr("Close window"), key: "Ctrl+Shift+W", keys: ["Ctrl+Shift+W"], act: () => closeAll() },
@@ -208,12 +208,14 @@ ShellRoot {
         }
 
         function printText(): void {
-            if (printer.running)
+            if (printer.busy)
                 return;
-            printer.text = window.area.text;
-            printer.command = ["python3", "-I", Quickshell.shellPath("notepad/print.py"), window.tab.name, options.font || window.mono, String(options.size), window.dark ? "dark" : "light"];
-            printer.stdinEnabled = true;
-            printer.running = true;
+            printer.call([window.tab.name, options.font || window.mono, String(options.size), window.dark ? "dark" : "light"], said => {
+                if (said.code === 3)
+                    window.refuse(window.tr("Printing needs the packages gtk4 and python-gobject."));
+                else if (!said.ok)
+                    window.refuse(window.tr("The text was not printed: %1").arg(said.error));
+            }, null, window.area.text);
         }
 
         function goTo(): void {
@@ -234,6 +236,7 @@ ShellRoot {
 
         name: tab ? `${tab.changed ? "*" : ""}${tab.name} - ${tr("Notepad")}` : tr("Notepad")
         iconName: "kate"
+        zooms: false
         implicitWidth: 860
         implicitHeight: 600
         minimumSize: Qt.size(420, 240)
@@ -275,40 +278,12 @@ ShellRoot {
         }
 
         // The print dialog, in a program of its own
-        Process {
+        Helper {
             id: printer
 
-            property string text: ""
-            property var code: null
-            property var said: null
-
-            // The end of the program and of its words come in any order
-            function tell(): void {
-                if (code === null || said === null)
-                    return;
-                if (code === 3)
-                    window.refuse(window.tr("Printing needs the packages gtk4 and python-gobject."));
-                else if (code)
-                    window.refuse(window.tr("The text was not printed: %1").arg(said.trim().split("\n").pop()));
-            }
-
-            onStarted: {
-                code = null;
-                said = null;
-                write(text);
-                text = "";
-                stdinEnabled = false;
-            }
-            stderr: StdioCollector {
-                onStreamFinished: {
-                    printer.said = this.text;
-                    printer.tell();
-                }
-            }
-            onExited: result => {
-                printer.code = result;
-                printer.tell();
-            }
+            script: Qt.resolvedUrl("notepad/print.py")
+            python: ["python3", "-I"]
+            text: true
         }
 
         Component {

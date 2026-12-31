@@ -10,14 +10,14 @@ Item {
     property var kit: null
     property var tokens: ({})
 
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c8c8c8"
-    readonly property color inputBg: root.kit?.inputBg ?? "#2a2a2a"
-    readonly property color inputBorder: root.kit?.inputBorder ?? "#3d3d3d"
-    readonly property color inputBottom: root.kit?.inputBottomBorder ?? "#9a9a9a"
-    readonly property color cardHover: root.kit?.cardHover ?? "#323232"
-    readonly property color cardPressed: root.kit?.cardPressed ?? "#262626"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property color inputBg: root.kit.inputBg
+    readonly property color inputBorder: root.kit.inputBorder
+    readonly property color inputBottom: root.kit.inputBottomBorder
+    readonly property color cardHover: root.kit.cardHover
+    readonly property color cardPressed: root.kit.cardPressed
+    readonly property string fontFamily: root.kit.fontFamily
 
     readonly property string labelText: String(root.control?.label ?? "")
     readonly property string subText: String(root.control?.subtext ?? "")
@@ -147,17 +147,6 @@ Item {
                         enabled: root.currentVal < root.maxVal
                         onClicked: root.stepBy(1)
                     }
-                }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.NoButton
-                onWheel: wheel => {
-                    if (wheel.angleDelta.y > 0)
-                        root.stepBy(1);
-                    else if (wheel.angleDelta.y < 0)
-                        root.stepBy(-1);
                 }
             }
         }

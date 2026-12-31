@@ -12,16 +12,25 @@ Item {
     readonly property var system: root.w.services.system
     property var history: ({ cpu: [], gpu: [], memory: [], disk: [], down: [], up: [] })
     property bool holding: false
+    property var ofOneMoment: ({})
     readonly property var rows: {
-        const s = root.system, h = root.history;
+        const s = root.ofOneMoment, h = root.history;
         const all = [
             { id: "cpu", name: root.w.tr("CPU"), text: root.percent(s?.cpuPercent), sub: s?.cpuTemp > 0 ? `${Math.round(s.cpuTemp)} °C` : "", values: h.cpu, top: 1 },
             { id: "gpu", name: root.w.tr("GPU"), text: root.percent(s?.gpuPercent), sub: s?.gpuTemp > 0 ? `${Math.round(s.gpuTemp)} °C` : "", values: h.gpu, top: 1 },
             { id: "memory", name: root.w.tr("Memory"), text: root.percent(s?.memPercent), sub: s?.memTotal > 0 ? `${(s.memUsed / 1073741824).toFixed(1)} / ${Math.round(s.memTotal / 1073741824)} GB` : "", values: h.memory, top: 1 },
             { id: "disk", name: root.w.tr("Disk"), text: root.percent(s?.storagePercent), sub: root.w.tr("full"), values: h.disk, top: 1 },
             { id: "network", name: root.w.tr("Network"), text: root.speed(s?.netDown), sub: "↑ " + root.speed(s?.netUp), values: h.down, second: h.up, top: 0 }
-        ].filter(r => r.id !== "gpu" || s?.hasGpu);
+        ].filter(r => r.id !== "gpu" || s.hasGpu);
         return root.w.small ? [all.find(r => r.id === root.w.settings.what) ?? all[0]] : all;
+    }
+
+    function look(): var {
+        const s = root.system;
+        return {
+            cpuPercent: s?.cpuPercent, cpuTemp: s?.cpuTemp, hasGpu: s?.hasGpu, gpuPercent: s?.gpuPercent, gpuTemp: s?.gpuTemp,
+            memPercent: s?.memPercent, memUsed: s?.memUsed, memTotal: s?.memTotal, storagePercent: s?.storagePercent, netDown: s?.netDown, netUp: s?.netUp
+        };
     }
 
     function percent(v: real): string {
@@ -39,6 +48,8 @@ Item {
         root.holding = on;
         root.system?.setStatsActive(on);
         root.system?.setGraphsActive?.(on);
+        if (on)
+            root.ofOneMoment = root.look();
     }
 
     Component.onCompleted: root.hold(root.w.live)
@@ -57,11 +68,12 @@ Item {
         interval: 1000
         repeat: true
         onTriggered: {
-            const s = root.system, h = root.history;
+            const s = root.look(), h = root.history;
             const now = { cpu: s.cpuPercent, gpu: s.gpuPercent ?? 0, memory: s.memPercent, disk: s.storagePercent, down: s.netDown ?? 0, up: s.netUp ?? 0 };
             const next = {};
             for (const k in now)
                 next[k] = [...h[k], now[k]].slice(-60);
+            root.ofOneMoment = s;
             root.history = next;
         }
     }

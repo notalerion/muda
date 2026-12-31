@@ -56,10 +56,10 @@ local ABOUT = {
     kbMinimizeWindow = "Windows|Minimize", kbRestoreMinimized = "Windows|Bring the last minimized window back", kbCloseWindow = "Windows|Close the window",
     kbTerminal = "Programs|Terminal", kbBrowser = "Programs|Browser", kbEditor = "Programs|Editor", kbFileExplorer = "Programs|Files",
     kbSystemMonitorWs = "System|Task manager", kbAudioSettings = "System|Sound settings", kbLauncher = "System|Start",
-    kbSettings = "System|Settings", kbSession = "System|Lock, sign out, shut down", kbShowSidebar = "System|Notifications", kbClearNotifs = "System|Clear notifications",
+    kbSettings = "System|Settings", kbSession = "System|Lock, sign out, shut down", kbShowSidebar = "System|Notifications", kbClearNotifs = "System|Clear notifications", kbShowPanels = "System|Show all panels",
     kbLock = "System|Lock", kbSleep = "System|Sleep", kbScreenshot = "System|Screenshot", kbScreenshotRegion = "System|Screenshot of a part of the screen",
     kbRecord = "System|Record the screen", kbRecordSound = "System|Record the screen with sound", kbRecordRegion = "System|Record a part of the screen",
-    kbColorPicker = "System|Pick a colour", kbVolumeMute = "Media|Mute", kbMediaToggle = "Media|Play or pause", kbMediaNext = "Media|Next track", kbMediaPrev = "Media|Previous track",
+    kbColorPicker = "System|Pick a colour", kbVolumeMute = "Media|Mute", kbMediaToggle = "Media|Play or pause", kbMediaNext = "Media|Next track", kbMediaPrev = "Media|Previous track", kbMediaStop = "Media|Stop",
     kbClipboard = "Text|Clipboard history", kbEmoji = "Text|Emoji, symbols and kaomoji",
     kbLayoutNext = "Text|Next keyboard layout", kbLayoutPrev = "Text|Previous keyboard layout",
     kbProject = "System|Choose the screens", kbWallpaper = "System|Choose the wallpaper", kbShortcuts = "System|All shortcuts",
@@ -80,7 +80,7 @@ local function create_bind(keybinds, action, flags, text)
     end
 
     for _, key in ipairs(flatten_keybinds(keybinds)) do
-        own_binds[#own_binds + 1] = { key = key, bind = keymap.bind(key, action, get_flags(key), text) }
+        own_binds[#own_binds + 1] = { key = key, bind = keymap.bind(key, action, get_flags(key), text or about(key)) }
     end
 end
 

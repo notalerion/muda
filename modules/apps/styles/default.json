@@ -148,6 +148,24 @@
       "desktopIds": ["muda-phone"],
       "wmClasses": ["muda-phone"]
     },
+    "disk-management": {
+      "name": "Disk Management",
+      "icon": "drive-harddisk",
+      "desktopIds": ["muda-disk-management"],
+      "wmClasses": ["muda-disk-management"]
+    },
+    "system-properties": {
+      "name": "System Properties",
+      "icon": "computer",
+      "desktopIds": ["muda-system"],
+      "wmClasses": ["muda-system"]
+    },
+    "properties": {
+      "name": "Properties",
+      "icon": "document-properties",
+      "desktopIds": ["muda-properties"],
+      "wmClasses": ["muda-properties"]
+    },
     "shared-mouse": {
       "name": "",
       "icon": "input-mouse",

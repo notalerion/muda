@@ -138,39 +138,6 @@ Singleton {
         return "bluetooth";
     }
 
-    function guessIconForName(name) {
-        const lowerName = String(name ?? "").toLowerCase();
-        if (lowerName.includes("app") || lowerName.includes("desktop"))
-            return "apps";
-        if (lowerName.includes("news"))
-            return "news";
-        if (lowerName.includes("new") || lowerName.includes("create") || lowerName.includes("add"))
-            return "add";
-        if (lowerName.includes("open"))
-            return "open";
-        if (lowerName.includes("friends") || lowerName.includes("contact") || lowerName.includes("family"))
-            return "people";
-        if (lowerName.includes("community"))
-            return "people-team";
-        if (lowerName.includes("library"))
-            return "library";
-        if (lowerName.includes("setting"))
-            return "settings";
-        if (lowerName.includes("gallery"))
-            return "image-copy";
-        if (lowerName.includes("server"))
-            return "server";
-        if (lowerName.includes("picture") || lowerName.includes("photo") || lowerName.includes("image"))
-            return "image";
-        if (lowerName.includes("store") || lowerName.includes("shop"))
-            return "shopping-bag";
-        if (lowerName.includes("record") || lowerName.includes("capture"))
-            return "record";
-        if (lowerName.includes("screen") || lowerName.includes("display") || lowerName.includes("monitor"))
-            return "desktop";
-        return "apps";
-    }
-
     // From sunrise to sunset; the weather service gives them as "2026-12-29 07:42" or "07:42"
     readonly property bool isNight: {
         const minutesOf = text => {

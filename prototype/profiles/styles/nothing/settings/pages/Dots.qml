@@ -26,7 +26,7 @@ Row {
             height: 6
             radius: 3
             // Red when nearly full
-            color: (index >= root.lit ? root.kit?.trackBg : root.bad ? root.kit?.danger : root.kit?.trackFill) ?? "#262626"
+            color: index >= root.lit ? root.kit.trackBg : root.bad ? root.kit.danger : root.kit.trackFill
         }
     }
 }

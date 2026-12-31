@@ -32,15 +32,15 @@ Column {
         height: 32
         radius: 4
         clip: true
-        color: root.page?.kit?.inputBg ?? "#2a2a2a"
+        color: root.page.kit.inputBg
         border.width: 1
-        border.color: root.page?.kit?.inputBorder ?? "#3d3d3d"
+        border.color: root.page.kit.inputBorder
 
         Rectangle {
             anchors.bottom: parent.bottom
             width: parent.width
             height: input.activeFocus || root.wrong ? 2 : 1
-            color: root.wrong ? "#c42b1c" : input.activeFocus ? (root.page?.kit?.accent ?? "#4cc2ff") : (root.page?.kit?.inputBottomBorder ?? "#9a9a9a")
+            color: root.wrong ? "#c42b1c" : input.activeFocus ? root.page.kit.accent : root.page.kit.inputBottomBorder
         }
 
         TextInput {
@@ -55,10 +55,10 @@ Column {
             selectByMouse: true
             echoMode: root.secret ? TextInput.Password : TextInput.Normal
             inputMethodHints: root.secret ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
-            color: root.page?.kit?.fg ?? "#ffffff"
-            selectionColor: root.page?.kit?.accent ?? "#4cc2ff"
-            selectedTextColor: root.page?.kit?.accentFg ?? "#000000"
-            font.family: root.page?.kit?.fontFamily ?? "Noto Sans"
+            color: root.page.kit.fg
+            selectionColor: root.page.kit.accent
+            selectedTextColor: root.page.kit.accentFg
+            font.family: root.page.kit.fontFamily
             font.pixelSize: 14
             onAccepted: root.accepted()
 

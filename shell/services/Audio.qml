@@ -34,10 +34,7 @@ Singleton {
     readonly property alias beatTracker: beatTracker
 
     function setVolume(newVolume: real): void {
-        if (sink?.ready && sink?.audio) {
-            sink.audio.muted = false;
-            sink.audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume));
-        }
+        setStreamVolume(sink, newVolume);
     }
 
     function incrementVolume(amount: real): void {
@@ -49,10 +46,7 @@ Singleton {
     }
 
     function setSourceVolume(newVolume: real): void {
-        if (source?.ready && source?.audio) {
-            source.audio.muted = false;
-            source.audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume));
-        }
+        setStreamVolume(source, newVolume);
     }
 
     function incrementSourceVolume(amount: real): void {
@@ -72,12 +66,8 @@ Singleton {
     }
 
     function cycleNextAudioOutput(): void {
-        if (sinks.length === 0)
-            return;
-
-        const currentIndex = sinks.findIndex(s => s === sink);
-        const nextIndex = (currentIndex + 1) % sinks.length;
-        setAudioSink(sinks[nextIndex]);
+        if (sinks.length > 0)
+            setAudioSink(sinks[(sinks.indexOf(sink) + 1) % sinks.length]);
     }
 
     function setStreamVolume(stream: PwNode, newVolume: real): void {
@@ -113,63 +103,35 @@ Singleton {
         return p["application.icon-name"] || p["application.process.binary"] || p["application.name"] || stream?.name || "";
     }
 
-    function _sameNodeList(a: var, b: var): bool {
-        if (a.length !== b.length)
-            return false;
-        for (let i = 0; i < a.length; i++)
-            if (a[i] !== b[i])
-                return false;
-        return true;
-    }
-
-    function _sameFilters(a: var, b: var): bool {
-        if (a.length !== b.length)
-            return false;
-        for (let i = 0; i < a.length; i++)
-            if (a[i].id !== b[i].id || a[i].name !== b[i].name)
-                return false;
-        return true;
+    function keep(name: string, found: var, same = (a, b) => a === b): void {
+        const old = root[name];
+        if (old.length !== found.length || found.some((node, i) => !same(node, old[i])))
+            root[name] = found;
     }
 
     function refreshNodes(): void {
-        const newSinks = [];
-        const newSources = [];
-        const newStreams = [];
-        const newFilters = [];
+        const nodes = [...Pipewire.nodes.values];
+        const isFilter = n => n.name.startsWith("muda-eq");
+        const others = nodes.filter(n => !isFilter(n));
 
-        for (const node of Pipewire.nodes.values) {
-            if (node.name.startsWith("muda-eq")) {
-                newFilters.push({
-                    name: node.name,
-                    id: node.id
-                });
-                continue;
-            }
-            if (!node.isStream) {
-                if (node.isSink)
-                    newSinks.push(node);
-                else if (node.audio)
-                    newSources.push(node);
-            } else if (node.audio) {
-                newStreams.push(node);
-            }
-        }
+        keep("sinks", others.filter(n => !n.isStream && n.isSink));
+        keep("sources", others.filter(n => !n.isStream && !n.isSink && n.audio));
+        keep("streams", others.filter(n => n.isStream && n.audio));
+        keep("filters", nodes.filter(isFilter).map(n => ({
+                    name: n.name,
+                    id: n.id
+                })), (a, b) => a.id === b.id && a.name === b.name);
+    }
 
-        if (!root._sameNodeList(root.sinks, newSinks))
-            root.sinks = newSinks;
-        if (!root._sameNodeList(root.sources, newSources))
-            root.sources = newSources;
-        if (!root._sameNodeList(root.streams, newStreams))
-            root.streams = newStreams;
-        if (!root._sameFilters(root.filters, newFilters))
-            root.filters = newFilters;
+    function deviceName(node: PwNode): string {
+        return node?.description || node?.name || Tr.trCtx("Unknown device", "unknown audio device");
     }
 
     onSinkChanged: {
         if (!sink?.ready)
             return;
 
-        const newSinkName = sink.description || sink.name || Tr.trCtx("Unknown device", "unknown audio device");
+        const newSinkName = deviceName(sink);
 
         if (previousSinkName && previousSinkName !== newSinkName && GlobalConfig.utilities.toasts.audioOutputChanged)
             Toaster.toast(Tr.tr("Audio output changed"), Tr.tr("Now using: %1").arg(newSinkName), "volume_up");
@@ -181,7 +143,7 @@ Singleton {
         if (!source?.ready)
             return;
 
-        const newSourceName = source.description || source.name || Tr.trCtx("Unknown device", "unknown audio device");
+        const newSourceName = deviceName(source);
 
         if (previousSourceName && previousSourceName !== newSourceName && GlobalConfig.utilities.toasts.audioInputChanged)
             Toaster.toast(Tr.tr("Audio input changed"), Tr.tr("Now using: %1").arg(newSourceName), "mic");
@@ -193,8 +155,8 @@ Singleton {
     // lazily-loaded singleton is created, so onValuesChanged would never fire.
     Component.onCompleted: {
         refreshNodes();
-        previousSinkName = sink?.description || sink?.name || Tr.trCtx("Unknown device", "unknown audio device");
-        previousSourceName = source?.description || source?.name || Tr.trCtx("Unknown device", "unknown audio device");
+        previousSinkName = deviceName(sink);
+        previousSourceName = deviceName(source);
     }
 
     Connections {

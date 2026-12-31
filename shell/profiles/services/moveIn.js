@@ -15,6 +15,11 @@ function isObject(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+// The engine has no Object.fromEntries
+function keysOf(from, wanted) {
+    return Object.keys(from).filter(wanted).reduce((out, key) => Object.assign(out, { [key]: from[key] }), {});
+}
+
 function simple(value, depth) {
     if (typeof value === "boolean" || typeof value === "number" && isFinite(value))
         return value;
@@ -192,9 +197,9 @@ function toSave(list, ownPicture, ofThisPc) {
         if (kept.wallpaper)
             kept.wallpaper = { all: place(kept.wallpaper.all), screens: {} };
         if (kept.taskbar)
-            kept.taskbar = Object.fromEntries(Object.entries(kept.taskbar).filter(([key]) => !ofThisPc.includes(key) && key !== "startFile"));
+            kept.taskbar = keysOf(kept.taskbar, key => !ofThisPc.includes(key) && key !== "startFile");
         if (kept.widgets)
-            kept.widgets = kept.widgets.map(w => Object.assign({}, w, { settings: Object.fromEntries(Object.entries(w.settings ?? {}).filter(([key]) => key !== "folder" && !(PRIVATE[w.id] ?? []).includes(key))) }));
+            kept.widgets = kept.widgets.map(w => Object.assign({}, w, { settings: keysOf(w.settings ?? {}, key => key !== "folder" && !(PRIVATE[w.id] ?? []).includes(key)) }));
         return { id: s.id, name: s.name, parts: s.parts, kept };
     });
     return { setups, pictures };

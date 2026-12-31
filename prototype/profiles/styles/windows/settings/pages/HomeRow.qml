@@ -19,7 +19,7 @@ Rectangle {
     width: parent?.width ?? 0
     height: 44
     radius: 4
-    color: (area.pressed ? root.page?.kit?.cardPressed : area.containsMouse ? root.page?.kit?.cardHover : "transparent") ?? "transparent"
+    color: area.pressed ? root.page.kit.cardPressed : area.containsMouse ? root.page.kit.cardHover : "transparent"
 
     Image {
         x: 2
@@ -36,9 +36,9 @@ Rectangle {
         visible: root.picture === ""
         x: 4
         anchors.verticalCenter: parent.verticalCenter
-        name: root.page?.kit?.icon(root.icon) ?? ""
+        name: root.page.kit.icon(root.icon) ?? ""
         size: 20
-        color: root.page?.kit?.fg ?? "#ffffff"
+        color: root.page.kit.fg
     }
     Label {
         x: 40
@@ -65,7 +65,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         name: "chevron_right"
         size: 12
-        color: root.page?.kit?.subfg ?? "#c5c5c5"
+        color: root.page.kit.subfg
     }
     Tap {
         id: area

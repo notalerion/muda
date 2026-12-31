@@ -140,12 +140,13 @@ Item {
         spacing: 5
 
         Repeater {
-            model: [[root.w.tr("CPU"), stats.cpu], [root.w.tr("Memory"), stats.memory], [root.w.tr("Disk"), stats.disk]]
+            model: [[root.w.tr("CPU"), "cpu"], [root.w.tr("Memory"), "memory"], [root.w.tr("Disk"), "disk"]]
 
             delegate: Item {
                 id: line
 
                 required property var modelData
+                readonly property real part: stats[line.modelData[1]]
 
                 width: 162
                 height: 19
@@ -161,7 +162,7 @@ Item {
                     w: root.w
                     shadow: false
                     tone: "#000000"
-                    text: Math.round(line.modelData[1] * 100) + "%"
+                    text: Math.round(line.part * 100) + "%"
                 }
                 Bevel {
                     y: 9
@@ -175,9 +176,12 @@ Item {
                         spacing: 1
 
                         Repeater {
-                            model: Math.round(line.modelData[1] * 22)
+                            model: 22
 
                             delegate: Rectangle {
+                                required property int index
+
+                                visible: index < Math.round(line.part * 22)
                                 width: 6
                                 height: 6
                                 color: "#000080"

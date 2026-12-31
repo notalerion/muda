@@ -151,8 +151,8 @@ Flickable {
             Get {
                 width: parent.width
                 ui: root.ui
-                large: true
-                app: root.app?.id ?? ""
+                big: true
+                ident: root.app?.id ?? ""
             }
 
             Parts.PushButton {
@@ -165,7 +165,7 @@ Flickable {
             }
 
             Parts.PushButton {
-                visible: ["open", "installed", "update"].includes(root.now?.state ?? "") && root.app?.keep !== true
+                visible: root.model.canRemove(root.app?.id ?? "")
                 width: parent.width
                 height: 36
                 ui: root.ui
@@ -350,7 +350,7 @@ Flickable {
 
                     target: strip
                     property: "contentX"
-                    duration: 333
+                    duration: root.ui.time(333)
                     easing.type: Easing.OutCubic
                 }
             }

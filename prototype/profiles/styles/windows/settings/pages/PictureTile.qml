@@ -20,7 +20,7 @@ Rectangle {
     radius: 6
     color: "transparent"
     border.width: root.selected || area.containsMouse ? 2 : 0
-    border.color: (root.selected ? root.page?.kit?.accent : root.page?.kit?.mutedFg) ?? "#4cc2ff"
+    border.color: root.selected ? root.page.kit.accent : root.page.kit.mutedFg
 
     readonly property var wall: root.page?.services?.wallpaper ?? null
     readonly property string still: root.wall?.thumbOf?.(root.path) ?? root.path

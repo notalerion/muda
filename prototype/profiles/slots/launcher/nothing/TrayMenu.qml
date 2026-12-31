@@ -41,7 +41,7 @@ Rectangle {
             root.done();
     }
 
-    Behavior on mt { enabled: Theme.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+    Behavior on mt { enabled: Theme.moving; Glide {} }
 
     visible: root.mt > 0 && root.height > 20
     x: Math.max(20, Math.min(root.stageWidth - root.width - 20, (root.peek?.x ?? 0) - root.width / 2))

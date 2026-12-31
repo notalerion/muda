@@ -31,7 +31,7 @@ OverviewContent {
         : 200
     maxWindowWidth: Math.min(738, contentRoot.room)
     motion: way
-    onOpening: windowListView.contentY = 0
+    list: windowListView
 
     PanelMotion {
         id: way
@@ -145,6 +145,16 @@ OverviewContent {
 
                     implicitWidth: Math.max(138, Math.round(scaledSize.width))
                     implicitHeight: Math.round(scaledSize.height) + windowItem.titleBarImplicitHeight
+
+                    Rectangle {
+                        anchors.fill: windowItem
+                        anchors.margins: -5
+                        visible: contentRoot.isChosen(clientGridArea.modelData) && !windowItem.Drag.active
+                        color: "transparent"
+                        radius: Looks.radius.large + 5
+                        border.width: 3
+                        border.color: Looks.colors.accent
+                    }
 
                     TaskViewWindow {
                         id: windowItem
@@ -291,28 +301,16 @@ OverviewContent {
 
                     required property int index
 
-                    services: contentRoot.services
-                    panelVisible: contentRoot.panelVisible
-                    readonly property var desktop: contentRoot.desktops[workspaceItem.index] ?? null
+                    desk: OverviewDesktop {
+                        view: contentRoot
+                        index: workspaceItem.index
+                    }
 
-                    workspace: workspaceItem.desktop?.id ?? 0
-                    number: workspaceItem.desktop?.number ?? 0
-                    name: workspaceItem.desktop?.name ?? ""
-                    screenLabel: contentRoot.overview.allScreens && !workspaceItem.newWorkspace ? workspaceItem.desktop?.screen ?? "" : ""
-                    canClose: !contentRoot.overview.isLast(workspaceItem.desktop, contentRoot.desktops)
-                    onCloseRequested: contentRoot.services.wm.closeDesktop(workspaceItem.workspace, workspaceItem.desktop?.screen ?? contentRoot.screenName)
-                    onRenamed: name => contentRoot.services.wm.renameDesktop(workspaceItem.workspace, name)
-                    isActiveWorkspace: contentRoot.overview.isShown(workspaceItem.desktop)
-                    newWorkspace: workspaceItem.index >= contentRoot.desktops.length
-                    droppable: contentRoot.hoveredWorkspace === workspaceItem
-                    screenWidth: contentRoot.screenWidth
-                    screenHeight: contentRoot.screenHeight
                     cardWidth: {
                         const count = Math.max(1, workspaceIndexModel.count);
                         const avail = Math.max(132, wsBg.width - 10 - (count - 1) * 4);
                         return Math.max(132, Math.min(contentRoot.thumbWidth + 20, Math.floor(avail / count)));
                     }
-                    workspaceToplevels: workspaceItem.newWorkspace ? [] : contentRoot.overview.windowsOn(workspaceItem.workspace)
 
                     z: deskDrag.active ? 5 : 0
                     transform: Translate {
@@ -324,23 +322,23 @@ OverviewContent {
                     CarryHandler {
                         id: deskDrag
 
-                        enabled: contentRoot.overview.manyScreens && !workspaceItem.newWorkspace
-                        onDropped: at => contentRoot.dropDesktop(workspaceItem.desktop, at, workspaceListView)
+                        enabled: contentRoot.overview.manyScreens && !workspaceItem.desk.newWorkspace
+                        onDropped: at => contentRoot.dropDesktop(workspaceItem.desk.desktop, at, workspaceListView)
                     }
 
                     DropArea {
                         anchors.fill: parent
-                        onEntered: contentRoot.hoveredWorkspace = workspaceItem
-                        onExited: contentRoot.leaveDesktop(workspaceItem)
+                        onEntered: contentRoot.hoveredWorkspace = workspaceItem.desk
+                        onExited: contentRoot.leaveDesktop(workspaceItem.desk)
                     }
 
                     onClicked: event => {
                         if (event.button !== Qt.LeftButton) {
-                            if (event.button === Qt.RightButton && !workspaceItem.newWorkspace)
+                            if (event.button === Qt.RightButton && !workspaceItem.desk.newWorkspace)
                                 workspaceItem.openMenu();
                             return;
                         }
-                        contentRoot.enterDesktop(workspaceItem.desktop);
+                        contentRoot.enterDesktop(workspaceItem.desk.desktop);
                     }
                 }
             }

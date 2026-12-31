@@ -33,7 +33,7 @@ InnerRow {
                 radius: 4
                 color: swatch.modelData
                 border.width: swatch.modelData === root.value.toLowerCase() ? 2 : 1
-                border.color: (swatch.modelData === root.value.toLowerCase() ? root.page?.kit?.accent : root.page?.kit?.inputBorder) ?? "#4cc2ff"
+                border.color: swatch.modelData === root.value.toLowerCase() ? root.page.kit.accent : root.page.kit.inputBorder
 
                 Tap {
                     anchors.fill: parent

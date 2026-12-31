@@ -2,6 +2,7 @@
 // Pages of our Settings for the search of every style. A page has the name that the style in use gives it.
 import QtQuick
 import qs.modules.nexus
+import qs.pieces
 
 QtObject {
     id: root
@@ -79,10 +80,6 @@ QtObject {
         { page: "about", words: "system info computer name properties propiedades acerca sistema sobre" }
     ]
 
-    function plain(text: string): string {
-        return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-    }
-
     function shellKey(page: var): string {
         return page.id ?? page.icon;
     }
@@ -100,24 +97,14 @@ QtObject {
 
     // Every typed word must begin a word of the page. Those with the words in their name come first
     function search(query: string): var {
-        const typed = root.plain(query).split(/\s+/);
-        if (typed.join("").length < 2)
+        if (query.replace(/\s/g, "").length < 2)
             return [];
         const table = SettingsKit.kit?.table ?? null;
         const rest = table?.whole ? [] : [...PageRegistry.pages.map(root.shellKey), ...(table?.own ?? []).map(p => p.name)];
-        const found = new Map();
-        for (const entry of [...root.known, ...rest.map(page => ({ page, words: "" }))]) {
-            const page = root.pageOf(entry.page);
-            if (!page)
-                continue;
-            const has = text => {
-                const words = root.plain(text).split(/[^a-z0-9]+/);
-                return typed.every(t => words.some(w => w.startsWith(t)));
-            };
-            const named = has(page.name);
-            if ((named || has(`${page.name} ${page.words} ${entry.words}`)) && !found.has(page.page))
-                found.set(page.page, { id: "muda-settings", page: page.page, name: page.name, icon: page.icon, named });
-        }
-        return [...found.values()].sort((a, b) => b.named - a.named);
+        const all = [...root.known, ...rest.map(page => ({ page, words: "" }))].map(entry => ({ page: root.pageOf(entry.page), words: entry.words })).filter(e => e.page);
+        const found = Find.findBeginning(all, query, e => `${e.page.name} ${e.page.words} ${e.words}`);
+        const named = new Set(Find.findBeginning(found, query, e => e.page.name));
+        const pages = new Map([...named, ...found].map(e => [e.page.page, e.page]));
+        return [...pages.values()].map(p => ({ id: "muda-settings", page: p.page, name: p.name, icon: p.icon }));
     }
 }

@@ -24,14 +24,9 @@ Scope {
         }
     }
 
-    Component.onCompleted: root.requestReloadHyprRules()
-
-    Connections {
-        function onConfigReloaded(): void {
-            root.reloadHyprRules();
-        }
-
-        target: Hypr
+    Component.onCompleted: {
+        root.requestReloadHyprRules();
+        Sent.hold("drawers", root.reloadHyprRules);
     }
 
     Connections {

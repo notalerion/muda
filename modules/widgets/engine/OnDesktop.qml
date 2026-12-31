@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.pieces
+import "Places.js" as Places
 
 Scope {
     id: root
@@ -23,27 +24,13 @@ Scope {
     // The window of each widget: "glass 0.1 DP-1". Those of glass have one of their own, which is blurred and lies above the plain one.
     // Only where a widget lies on one of the other kind, in the order of the engine, a further window is above. The numbers are all
     // levels up to its own: when a lower one comes in, those above are made again, as the window made last is on top
-    readonly property var homes: {
-        const seen = [];
-        for (const key of root.engine.desktopKeys) {
-            const i = root.engine.item(key), screen = root.screenOf(key);
-            const size = root.engine.measure(i.id, i.size), zoom = i.desktop.zoom ?? 1;
-            const w = size.width * zoom, h = size.height * zoom;
-            const at = root.engine.spot(i.desktop, w, h, Qt.size(screen?.width ?? 1920, screen?.height ?? 1080));
-            const glass = i.desktop.dress === "glass";
-            let level = glass ? 1 : 0;
-            for (const o of seen)
-                if (o.screen === screen && at.x < o.x + o.w && o.x < at.x + w && at.y < o.y + o.h && o.y < at.y + h)
-                    level = Math.max(level, o.glass === glass ? o.level : o.level + 1);
-            seen.push({ key, screen, glass, level, x: at.x, y: at.y, w, h });
-        }
-        const out = {};
-        for (const o of seen.sort((a, b) => a.level - b.level)) {
-            const below = seen.filter(s => s.screen === o.screen && s.level <= o.level).map(s => s.level);
-            out[o.key] = `${o.glass ? "glass" : "plain"} ${[...new Set(below)].join(".")} ${o.screen?.name ?? ""}`;
-        }
-        return out;
-    }
+    readonly property var homes: Places.homes(root.engine.desktopKeys.map(key => {
+        const i = root.engine.item(key), screen = root.screenOf(key);
+        const own = root.engine.measure(i.id, i.size), zoom = i.desktop.zoom ?? 1;
+        const width = own.width * zoom, height = own.height * zoom;
+        const at = root.engine.spot(i.desktop, width, height, Qt.size(screen?.width ?? 1920, screen?.height ?? 1080));
+        return { key, screen: screen?.name ?? "", glass: i.desktop.dress === "glass", x: at.x, y: at.y, width, height };
+    }))
 
     function isText(item: var): bool {
         return item instanceof TextInput || item instanceof TextEdit;
@@ -97,21 +84,18 @@ Scope {
                 readonly property bool isPlace: true
                 readonly property var spot: cards.board.engine.item(place.modelData)?.desktop ?? ({ screen: "", x: 0, y: 0 })
                 readonly property point rest: cards.board.engine.spot(place.spot, card.shownWidth, card.shownHeight, Qt.size(cards.own?.width ?? 1920, cards.own?.height ?? 1080))
-                property point to
+                property var to: null
+                readonly property bool held: place.to !== null
                 property point from
-                property bool held: false
-                // A window that hides all of it, or a full-screen one on its screen: then it rests
                 property bool hidden: false
                 readonly property bool belowAWindow: {
                     const wm = cards.board.engine.services?.wm;
                     const monName = cards.own?.name ?? "";
                     const at = wm?.activeWorkspaceFor?.(monName);
                     const sx = cards.own?.x ?? 0, sy = cards.own?.y ?? 0;
-                    return (wm?.toplevels ?? []).some(t => !t.isMinimized
-                        && (t.workspaceId === at || (t.pinned && t.monitor === monName))
-                        && ((t.wayland?.fullscreen && (t.monitor === "" || t.monitor === monName))
-                            || (t.x <= sx + place.x && t.y <= sy + place.y
-                                && t.x + t.width >= sx + place.x + place.width && t.y + t.height >= sy + place.y + place.height)));
+                    const above = (wm?.toplevels ?? []).filter(t => !t.isMinimized && (t.workspaceId === at || (t.pinned && t.monitor === monName)));
+                    return above.some(t => t.wayland?.fullscreen && (t.monitor === "" || t.monitor === monName))
+                        || Cover.hides(above, { x: sx + place.x, y: sy + place.y, width: place.width, height: place.height });
                 }
 
                 Binding {
@@ -157,19 +141,18 @@ Scope {
                             const x = p.x - place.from.x, y = p.y - place.from.y;
                             if (!place.held && Math.hypot(x - place.x, y - place.y) < 8)
                                 return;
-                            place.to = Qt.point(Math.max(0, Math.min(x, cards.width - place.width)), Math.max(0, Math.min(y, cards.height - place.height)));
-                            place.held = true;
+                            place.to = Places.inside({ x, y }, place, cards);
                         }
 
                         function onReleased(): void {
                             if (!place.held)
                                 return;
                             cards.board.engine.place(place.modelData, place.to.x, place.to.y);
-                            place.held = false;
+                            place.to = null;
                         }
 
                         function onCanceled(): void {
-                            place.held = false;
+                            place.to = null;
                         }
                     }
                 }

@@ -82,11 +82,7 @@ PanelWindow {
     }
 
     Behavior on t {
-        NumberAnimation {
-            duration: Theme.t
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.glide
-        }
+        Glide {}
     }
 
     Rectangle { anchors.fill: parent; color: Theme.fade(Theme.bg, 0.96); opacity: root.t }

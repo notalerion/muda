@@ -4,19 +4,15 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+PanelView {
     id: root
 
-    required property var tokens
+    required property ShellScreen screen
     required property var services
-    required property var bus
-    property bool committed: false
     property bool open: false
 
     property string mode: "apps"
@@ -24,19 +20,15 @@ PanelWindow {
     property Item hotCell: null
     property var peek: null
     property bool menuOpen: false
+    readonly property bool inCells: ["apps", "style", "tray"].includes(root.mode)
     readonly property bool appMenuOpen: root.menuOpen && Boolean(root.peek?.entries)
 
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
-    readonly property string screenNameKey: root.screen?.name ?? ""
-    readonly property real t: motion.progress
+    readonly property real t: way.progress
     readonly property var finder: root.services.search ?? null
     readonly property bool finds: Boolean(root.finder?.available)
     readonly property var modes: root.finds ? ["apps", "files", "style", "tray", "calc"] : ["apps", "style", "tray", "calc"]
     readonly property string query: search.text.trim()
-    readonly property string words: root.fold(root.query)
+    readonly property string words: Find.plain(root.query)
     readonly property bool finding: root.finds && root.visible && root.query !== "" && ["apps", "files"].includes(root.mode)
     readonly property int cols: Math.max(3, Math.min(6, Math.floor((panel.width - 68) / 120)))
     readonly property var hints: ({
@@ -50,8 +42,7 @@ PanelWindow {
     readonly property var apps: Array.from(root.services.apps?.entries ?? []).map(e => ({
         id: e.id,
         name: e.name || e.id,
-        lower: root.fold(e.name || e.id),
-        extra: root.fold(`${e.id} ${e.genericName}`),
+        lower: Find.plain(e.name || e.id),
         picture: e.iconPath,
         role: e.role,
         uses: Number(e.frequency) || 0,
@@ -69,8 +60,8 @@ PanelWindow {
         const name = i.tooltipTitle || i.title || i.id;
         return {
             name: name,
-            lower: root.fold(name),
-            extra: root.fold(i.id),
+            lower: Find.plain(name),
+            extra: Find.plain(i.id),
             picture: root.services.apps.iconForTray(i),
             tray: i.item,
             keep: Boolean(i.item?.onlyMenu),
@@ -84,9 +75,9 @@ PanelWindow {
     readonly property var styles: {
         const accent = root.services.accent;
         const now = String(accent?.value ?? "").toLowerCase();
-        const colours = ["#d71921", "#ff5a1f", "#f5c518", "#3ba55d", "#2f7de1", "#8c8c8c"];
+        const colours = Theme.tokens.accents ?? [];
         const modeOf = (name, light, fill, dot) => ({
-            name: name, lower: root.fold(name), extra: "mode", keep: true, fill: fill, dot: dot, now: Theme.light === light,
+            name: name, lower: Find.plain(name), extra: "mode", keep: true, fill: fill, dot: dot, now: Theme.light === light,
             run: () => root.services.profile.setMode(light ? "light" : "dark")
         });
         const colourOf = hex => ({
@@ -97,7 +88,7 @@ PanelWindow {
         return [
             { head: root.tr("appearance"), items: [modeOf(root.tr("Dark"), false, "#0e0e0e", "#f2f2f2"), modeOf(root.tr("Light"), true, "#f1f1f1", "#101010")] },
             { head: root.tr("accent"), items: !accent ? [] : [{
-                name: root.tr("Wallpaper"), lower: root.fold(root.tr("Wallpaper")), extra: "accent colour", keep: true, fill: Theme.s2,
+                name: root.tr("Wallpaper"), lower: Find.plain(root.tr("Wallpaper")), extra: "accent colour", keep: true, fill: Theme.s2,
                 dot: accent.fromWallpaper || Theme.grey, now: accent.automatic, run: () => accent.setAutomatic(true)
             }, ...all.map(colourOf)] }
         ];
@@ -121,7 +112,7 @@ PanelWindow {
                 picture: root.services.apps.iconForAny(root.finder.icons(f)),
                 run: () => root.finder.open(f)
             }));
-            const found = root.filter(root.apps, q);
+            const found = root.marking(root.services.apps.search(q).map(e => root.apps.find(a => a.id === e.id)).filter(a => a), q);
             const programs = { head: root.tr("results"), items: found, count: true };
             const pages = {
                 head: root.tr("settings"),
@@ -136,10 +127,10 @@ PanelWindow {
                 head: `↵ ${root.tr("copy")}${root.rates}`,
                 items: answer === "" ? [] : [{ name: answer, sum: true, keep: true, run: () => {
                     root.finder.copyAnswer();
-                    root.close();
+                    root.closeRequested();
                 } }]
             };
-            blocks = [sum, ...(found[0]?.score > 11 ? [programs, pages] : [pages, programs]), { head: root.tr("files"), items: files }];
+            blocks = [sum, ...(found.some(a => a.lower.includes(q)) ? [programs, pages] : [pages, programs]), { head: root.tr("files"), items: files }];
         } else if (root.mode === "apps") {
             blocks = [{ head: root.tr("recent"), items: root.first }, { head: root.tr("all apps"), items: root.apps, count: true, all: true }];
         }
@@ -195,41 +186,19 @@ PanelWindow {
         return root.services.i18n?.tr(text) ?? text;
     }
 
-    function fold(text: string): string {
-        return String(text ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    }
-
     function letter(app: var): string {
         return String(app?.lower ?? "").charAt(0).toUpperCase();
     }
 
-    function match(name: string, q: string): var {
-        const at = name.indexOf(q);
-        if (at >= 0)
-            return { score: (at === 0 ? 100 : 50) - at, hl: Array.from(q, (c, k) => at + k) };
-        const hl = [];
-        let i = 0;
-        for (const c of q) {
-            i = name.indexOf(c, i);
-            if (i < 0)
-                return null;
-            hl.push(i++);
-        }
-        return { score: 10, hl: hl };
+    function marking(items: var, q: string): var {
+        return items.map(it => Object.assign({}, it, { hl: Find.placesOf(it.lower, q) }));
     }
 
     function filter(items: var, q: string): var {
         if (!q)
             return items;
-        const out = [];
-        for (const it of items) {
-            const m = root.match(it.lower, q);
-            if (m)
-                out.push(Object.assign({}, it, m));
-            else if (it.extra.includes(q))
-                out.push(Object.assign({}, it, { score: 11, hl: [] }));
-        }
-        return out.sort((a, b) => b.score - a.score || (b.uses ?? 0) - (a.uses ?? 0));
+        const named = Find.likest(items, q, it => it.lower);
+        return root.marking([...named, ...items.filter(it => it.extra.includes(q) && !named.includes(it))], q);
     }
 
     function marked(name: string, hl: var): string {
@@ -237,10 +206,6 @@ PanelWindow {
             const e = c === "<" ? "&lt;" : c === "&" ? "&amp;" : c;
             return hl.includes(i) ? `<font color="${Theme.fg}">${e}</font>` : e;
         }).join("");
-    }
-
-    function close(): void {
-        root.bus.close("launcher", root.screenNameKey);
     }
 
     function step(by: int): void {
@@ -269,20 +234,20 @@ PanelWindow {
         if (root.mode === "calc") {
             if (root.finder?.sum)
                 Quickshell.clipboardText = root.finder.sum;
-            return root.close();
+            return root.closeRequested();
         }
         const it = root.cur;
         if (!it)
             return;
         if (it.tray && it.keep)
-            return cellMenu.peekAt(it);
+            return root.openMenu(it);
         if (!it.keep)
-            root.close();
+            root.closeRequested();
         it.run();
     }
 
-    function openAppMenu(item: var): void {
-        const row = item?.id ? list.itemAtIndex(root.plan.rowAt[item.row]) : null;
+    function openMenu(item: var): void {
+        const row = item?.id || item?.tray?.hasMenu ? list.itemAtIndex(root.plan.rowAt[item.row]) : null;
         if (!row)
             return;
         const at = row.mapToItem(stage, (item.col + 0.5) * list.width / root.cols, 0);
@@ -291,7 +256,8 @@ PanelWindow {
             x: at.x,
             top: at.y,
             y: at.y + 118,
-            entries: root.services.apps.menu(item.id, ["favourite"]).map(e => ({ text: e.text, enabled: true, stays: !e.leaves, triggered: e.run }))
+            tray: item.tray,
+            entries: item.tray ? null : root.services.apps.menu(item.id, ["favourite"]).map(e => ({ text: e.text, enabled: true, stays: !e.leaves, triggered: e.run }))
         };
         root.menuOpen = true;
     }
@@ -318,52 +284,34 @@ PanelWindow {
         list.positionViewAtIndex(root.plan.rowAt[app.row], ListView.Beginning);
     }
 
-    function start(): void {
-        search.text = "";
-        root.menuOpen = false;
-        root.mode = "apps";
-        root.sel = 0;
-        list.contentY = 0;
-        search.input.forceActiveFocus();
-    }
-
-    function show(): void {
-        Motion.services = root.services;
-        if (root.open && root.committed)
-            motion.open();
-        else
-            motion.close();
-    }
-
-    onOpenChanged: {
-        if (root.open)
-            root.start();
-        root.menuOpen = false;
-        root.show();
-    }
-    onCommittedChanged: root.show()
-    Component.onCompleted: {
-        if (root.open)
-            root.start();
-        root.show();
-    }
-    onVisibleChanged: {
-        if (root.visible)
-            search.input.forceActiveFocus();
-    }
-    onQueryChanged: {
-        root.sel = 0;
-        root.finder?.ask?.(root.query);
+    function wonder(): void {
         root.finder?.wonder(root.mode === "apps" ? root.query : "");
         reckon.restart();
     }
+
+    function start(): void {
+        search.text = "";
+        root.mode = "apps";
+        root.sel = 0;
+        list.contentY = 0;
+    }
+
+    motion: way
+    firstFocus: search.input
+    onOpening: root.start()
+    onOpenChanged: root.menuOpen = false
+    onQueryChanged: {
+        root.sel = 0;
+        root.finder?.ask?.(root.query);
+        root.wonder();
+    }
     onFindingChanged: root.finding ? root.finder.begin() : root.finder?.end()
+    Component.onDestruction: if (root.finding) root.finder?.end()
     onModeChanged: {
         root.sel = 0;
         list.contentY = 0;
         root.menuOpen = false;
-        root.finder?.wonder(root.mode === "apps" ? root.query : "");
-        reckon.restart();
+        root.wonder();
     }
     onFlatChanged: root.sel = Math.max(0, Math.min(root.sel, root.flat.length - 1))
     onSelChanged: {
@@ -371,21 +319,8 @@ PanelWindow {
             list.positionViewAtIndex(root.sel < root.cols ? 0 : root.plan.rowAt[root.cur.row], ListView.Contain);
     }
 
-    visible: root.committed && (root.open || motion.running)
-    color: "transparent"
-    anchors { top: true; bottom: true; left: true; right: true }
-    WlrLayershell.namespace: "muda-proto-launcher-nothing"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.open && root.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-    Skin {
-        tokens: root.tokens
-        services: root.services
-    }
-
     PanelMotion {
-        id: motion
+        id: way
 
         enterTime: Math.round(350 * Motion.factor)
     }
@@ -400,12 +335,7 @@ PanelWindow {
     Rectangle {
         anchors.fill: parent
         color: Theme.scrim
-        opacity: motion.fade
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
-        }
+        opacity: way.fade
     }
 
     FocusScope {
@@ -428,13 +358,14 @@ PanelWindow {
             y: stage.edge + 24 * (1 - root.t)
             width: Math.min(860, stage.width - 32)
             height: Math.min(stage.height - 2 * stage.edge, 30 + 66 + 20 + 34 + (root.mode === "calc" ? 200 : root.mode === "files" ? 620 : Math.max(180, root.wholeRows(stage.height - 2 * stage.edge - 150))))
-            opacity: motion.fade
+            opacity: way.fade
             radius: Theme.corner(44)
             color: Theme.surf("panels")
             border { width: 1; color: Theme.rim("panels") }
 
             MouseArea {
                 anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
             }
 
             SearchPill {
@@ -454,11 +385,11 @@ PanelWindow {
                     if (root.menuKey(key))
                         return event.accepted = true;
                     if (key === Qt.Key_Menu)
-                        root.openAppMenu(root.cur);
+                        root.openMenu(root.cur);
                     else if (key === Qt.Key_Escape && root.menuOpen)
                         root.menuOpen = false;
                     else if (key === Qt.Key_Escape)
-                        root.close();
+                        root.closeRequested();
                     else if (key === Qt.Key_Return || key === Qt.Key_Enter)
                         root.launch();
                     else if (key === Qt.Key_Tab)
@@ -499,7 +430,7 @@ PanelWindow {
             }
 
             Lb {
-                visible: ["apps", "style", "tray"].includes(root.mode) && root.flat.length === 0
+                visible: root.inCells && root.flat.length === 0
                 anchors.centerIn: list
                 text: root.mode === "tray" && !root.words ? root.tr("no background tray items") : root.tr("no matches")
             }
@@ -512,14 +443,14 @@ PanelWindow {
                 sourceComponent: FileHits {
                     services: root.services
                     finder: root.finder
-                    onOpened: root.close()
+                    onOpened: root.closeRequested()
                 }
             }
 
             ListView {
                 id: list
 
-                visible: ["apps", "style", "tray"].includes(root.mode)
+                visible: root.inCells
                 anchors { left: parent.left; right: parent.right; top: search.bottom; bottom: parent.bottom; topMargin: 20; leftMargin: 34; rightMargin: 34; bottomMargin: 34 }
                 clip: true
                 cacheBuffer: 280
@@ -613,14 +544,7 @@ PanelWindow {
             stageWidth: stage.width
             stageHeight: stage.height
             onAway: root.menuOpen = false
-            onDone: root.close()
-
-            function peekAt(item: var): void {
-                const cell = [item.k % root.cols, Math.floor(item.k / root.cols)];
-                const at = list.mapToItem(stage, (cell[0] + 0.5) * list.width / root.cols, 50 + cell[1] * 140 - list.contentY);
-                root.peek = { tray: item.tray, x: at.x, top: at.y, y: at.y + 118 };
-                root.menuOpen = true;
-            }
+            onDone: root.closeRequested()
         }
     }
 
@@ -720,7 +644,7 @@ PanelWindow {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onClicked: event => {
                 if (event.button === Qt.RightButton && !cell.modelData.tray)
-                    return root.openAppMenu(cell.modelData);
+                    return root.openMenu(cell.modelData);
                 root.sel = cell.modelData.k;
                 root.launch();
             }
@@ -735,7 +659,7 @@ PanelWindow {
                 root.hotCell = cell;
                 root.sel = cell.modelData.k;
                 if (cell.modelData.tray.hasMenu)
-                    cellMenu.peekAt(cell.modelData);
+                    root.openMenu(cell.modelData);
                 else
                     root.menuOpen = false;
             }

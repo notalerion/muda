@@ -32,6 +32,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # nothing of root's is left beside the programs of the user
 LOCK, LOG = Path("/var/lib/pacman/db.lck"), Path("/var/log/muda-store.log")
+LOG_MOST = 4 << 20
 LISTS = Path(__file__).resolve().parents[3] / "os/packages"
 NAME = re.compile(r"[a-z0-9@_+][a-z0-9@._+-]{0,127}")
 # Without these it does not start, or nobody can log in or repair it. Libraries need no line: pacman keeps what others need
@@ -152,6 +153,8 @@ def pacman(stop, step, *args):
                                             text=True, errors="replace", env=ENV, start_new_session=True, cwd="/")
     threading.Thread(target=watch, daemon=True).start()
     count = packages = 0
+    if LOG.exists() and LOG.stat().st_size > LOG_MOST:
+        LOG.replace(LOG.with_suffix(".log.1"))
     with open(LOG, "a") as log:
         for line in proc.stdout:
             log.write(line)

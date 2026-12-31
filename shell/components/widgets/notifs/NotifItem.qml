@@ -25,6 +25,8 @@ StyledRect {
 
     readonly property bool critical: modelData.urgency === NotifData.Critical
     readonly property bool low: modelData.urgency === NotifData.Low
+    // Text fetches the pictures that Markdown and HTML name: https://doc.qt.io/qt-6/qml-qtquick-text.html#textFormat-prop
+    readonly property string bodyWithoutPictures: root.modelData.body.replace(/!\[/g, "!\\[").replace(/<(?!\/?(?:b|i|u|a|br\s*\/?)>|a\s+href=(["'])(?:https?|mailto):[^"'\s<>]*\1\s*>)/gi, "&lt;")
     readonly property StyledText body: (expandedContent.item as ExpandedBody)?.body ?? null
     readonly property real padding: single ? 0 : Tokens.padding.medium
     readonly property real headerSummaryOffset: -(headerHeight + summaryHeightMetrics.height) / 2
@@ -131,7 +133,7 @@ StyledRect {
         sourceComponent: StyledText {
             animate: root.ready
             textFormat: Text.RichText
-            text: CUtils.elideMarkdown(root.modelData.body, font, root.width - root.compactBodyOffset)
+            text: CUtils.elideMarkdown(root.bodyWithoutPictures, font, root.width - root.compactBodyOffset)
             color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.onSurfaceVariant : Colours.palette.onSurfaceVariant
         }
 
@@ -222,13 +224,13 @@ StyledRect {
             Layout.fillWidth: true
             animate: root.ready
             textFormat: Text.MarkdownText
-            text: root.modelData.body.replace(/(.)\n(?!\n)/g, "$1\n\n") || Tr.tr("No body here! :/")
+            text: root.bodyWithoutPictures.replace(/(.)\n(?!\n)/g, "$1\n\n") || Tr.tr("No body here! :/")
             color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.onSurfaceVariant : Colours.palette.onSurfaceVariant
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
 
             onLinkActivated: link => {
-                Qt.openUrlExternally(link);
-                root.linkActivated();
+                if (/^(?:https?|mailto):/i.test(link) && Qt.openUrlExternally(link))
+                    root.linkActivated();
             }
         }
 

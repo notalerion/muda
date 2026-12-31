@@ -16,8 +16,7 @@ Item {
             "services": 0xea86, "ports": 0xe839, "log": 0xe9f9, "copy": 0xe8c8, "open": 0xe8a7, "pane": 0xe90d,
             "star-filled": 0xe735, "prohibited": 0xe733,
             "network": 0xec27, "media": 0xe767, "development": 0xe943, "databases": 0xee94, "desktop": 0xe7f4, "system": 0xe770, "other": 0xe71d,
-            "computer": 0xe977, "everybody": 0xe774, "running": 0xec61, "failed": 0xeb90, "warning": 0xe7ba,
-            "caption-minimize": 0xe921, "caption-maximize": 0xe922, "caption-restore": 0xe923, "caption-close": 0xe8bb
+            "computer": 0xe977, "everybody": 0xe774, "running": 0xec61, "failed": 0xeb90, "warning": 0xe7ba
         })[name] ?? 0
     readonly property bool genuine: (ui?.iconFont ?? "") !== "" && code > 0
 

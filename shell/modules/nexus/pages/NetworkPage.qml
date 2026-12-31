@@ -1,20 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
 import qs.components
-import qs.components.controls
-import qs.services
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
     id: root
 
+    readonly property var net: SettingsKit.services?.network ?? null
+    readonly property var cables: (root.net?.cards ?? []).filter(c => c.kind === "ethernet")
+    readonly property int limit: GlobalConfig.nexus.maxNetworksShown
+    readonly property int amount: root.net?.networks.length ?? 0
+    property string importAnswer: ""
+    property string asked: ""
+
+    function removal(key: string, off: bool, run: var): var {
+        const sure = root.asked === key;
+        return {
+            text: sure ? Tr.tr("Press again") : Tr.tr("Remove"),
+            bad: sure,
+            off,
+            run: () => {
+                root.asked = sure ? "" : key;
+                if (sure)
+                    run();
+            }
+        };
+    }
+
+    function cardText(c: var): string {
+        return c.connected ? [Tr.trCtx("Connected", "ethernet link state"), c.speed > 0 ? `${c.speed} Mbit/s` : "", c.ip].filter(Boolean).join("  ·  ") : c.connecting ? Tr.tr("Connecting...") : c.cable ? Tr.trCtx("Not connected", "ethernet link state") : Tr.tr("The cable is not plugged in");
+    }
+
+    function vpnText(v: var): string {
+        if (v.error)
+            return v.error;
+        if (!v.selected)
+            return Tr.tr("Not connected");
+        return [v.busy ? Tr.tr("One moment...") : v.connected ? Tr.trCtx("Connected", "vpn state") : Tr.tr("Not connected"), v.connected ? v.own?.interface ?? "" : "", v.ping >= 0 ? Tr.tr("%1 ms").arg(v.ping) : ""].filter(Boolean).join("  ·  ");
+    }
+
     title: Tr.tr("Network")
+    Component.onCompleted: {
+        root.net?.clearError();
+        root.net?.watch(true);
+    }
+    Component.onDestruction: root.net?.watch(false)
+
+    Timer {
+        running: root.asked !== ""
+        interval: 6000
+        onTriggered: root.asked = ""
+    }
+
+    Timer {
+        running: root.visible && Boolean(root.net?.wifiEnabled)
+        repeat: true
+        interval: GlobalConfig.nexus.networkRescanInterval
+        onTriggered: root.net.rescan()
+    }
+
+    Timer {
+        running: root.visible
+        repeat: true
+        triggeredOnStart: true
+        interval: 5000
+        onTriggered: root.net?.refreshVpn()
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -22,345 +79,161 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        Timer {
-            running: root.visible && Nmcli.wifiEnabled
-            repeat: true
-            triggeredOnStart: true
-            interval: GlobalConfig.nexus.networkRescanInterval
-            onTriggered: Nmcli.rescanWifi()
-        }
+        Group {
+            first: true
 
-        Timer {
-            id: wifiScanDelay
-
-            interval: 100
-            onTriggered: Nmcli.rescanWifi()
-        }
-
-        Connections {
-            function onWifiEnabledChanged(): void {
-                if (Nmcli.wifiEnabled)
-                    wifiScanDelay.start();
+            InfoRow {
+                icon: !root.net?.connected ? "signal_wifi_off" : root.net.type === "ethernet" ? "lan" : "signal_wifi_4_bar"
+                label: !root.net?.connected ? Tr.tr("Not connected") : root.net.type === "ethernet" ? Tr.tr("Cable") : root.net.ssid
+                subtext: root.net?.connected ? root.net.internetText : root.net?.wifiProblemText ?? ""
+                actions: root.net?.portal ? [{ text: Tr.tr("Open sign-in page"), off: root.net.portalOpen, run: () => root.net.openPortal() }] : []
             }
 
-            target: Nmcli
+            ToggleRow {
+                text: Tr.tr("Airplane mode")
+                subtext: Tr.tr("Turns Wi-Fi and Bluetooth off")
+                checked: Boolean(root.net?.airplane)
+                onToggled: root.net.setAirplane(checked)
+            }
         }
 
-        Loader {
-            Layout.fillWidth: true
-            active: Nmcli.hasAvailableEthernet
-            visible: active
-            asynchronous: true
+        Group {
+            visible: root.cables.length > 0
+            title: Tr.tr("Ethernet")
 
-            sourceComponent: EthernetSection {
+            Repeater {
+                model: root.cables.length
+
+                InfoRow {
+                    id: cable
+
+                    required property int index
+                    readonly property var c: root.cables[cable.index] ?? ({})
+                    readonly property bool failed: root.net?.connectErrorSsid === cable.c.id
+
+                    icon: cable.c.connected ? "lan" : "settings_ethernet"
+                    label: cable.c.profile || Tr.tr("Wired connection")
+                    subtext: cable.failed ? root.net.connectError : root.net?.repairOf(cable.c.id ?? "", Boolean(cable.c.connected)) || root.cardText(cable.c)
+                    value: cable.c.id ?? ""
+                    actions: [
+                        ...(cable.failed && root.net.connectFix !== "" ? [{ text: root.net.connectFix, run: () => root.net.fixConnect() }] : cable.c.connected || cable.c.cable ? [{ text: cable.c.connected ? Tr.tr("Disconnect") : Tr.tr("Connect"), off: Boolean(cable.c.connecting), run: () => root.net.setCard(cable.c.id, !cable.c.connected) }] : []),
+                        { text: Tr.tr("Details"), run: () => root.nState.openNetwork("", cable.c.id) }
+                    ]
+                }
+            }
+        }
+
+        Group {
+            title: Tr.tr("Wi-Fi")
+
+            ToggleRow {
+                enabled: !["service", "adapter", "switch"].includes(root.net?.wifiProblem ?? "")
+                text: Tr.tr("Wi-Fi")
+                subtext: root.net?.wifiProblemText || (root.net?.scanning ? Tr.tr("Looking for networks...") : root.amount === 0 ? Tr.tr("No networks found") : "")
+                checked: Boolean(root.net?.wifiEnabled)
+                onToggled: root.net.setWifi(checked)
+            }
+
+            NetworkList {
                 nState: root.nState
-                cappedWidth: root.cappedWidth
+                net: root.net
+                shown: root.net?.wifiEnabled ? root.net.networks.slice(0, root.limit) : []
+            }
+
+            NavRow {
+                visible: Boolean(root.net?.wifiEnabled) && root.amount > root.limit
+                icon: "expand_content"
+                text: Tr.tr("Show all networks (%1)").arg(root.amount)
+                onClicked: root.nState.openSubPage("network/AllNetworksPage.qml")
+            }
+
+            NavRow {
+                icon: "bookmark"
+                text: Tr.tr("Saved networks")
+                onClicked: root.nState.openSubPage("network/SavedNetworksPage.qml")
+            }
+
+            NavRow {
+                icon: "add"
+                text: Tr.tr("Add network")
+                disabled: !root.net?.wifiEnabled
+                onClicked: root.nState.openSubPage("network/AddNetworkPage.qml")
             }
         }
 
-        RowButton {
-            Layout.topMargin: Nmcli.hasAvailableEthernet ? Tokens.spacing.large : 0
-            visible: NetworkSignIn.portal
-            first: true
-            last: true
-            icon: "captive_portal"
-            text: Tr.tr("Open sign-in page")
-            subtext: Tr.tr("This network wants a sign-in on its page before the internet works.")
-            disabled: NetworkSignIn.portalOpen
-            onClicked: NetworkSignIn.openPortal()
-        }
+        Group {
+            title: Tr.tr("VPN")
 
-        ToggleRow {
-            Layout.topMargin: Nmcli.hasAvailableEthernet ? Tokens.spacing.large : 0
-            first: true
-            text: Tr.tr("Wi-Fi")
-            font: Tokens.font.body.medium
-            horizontalPadding: Tokens.padding.largeIncreased
-            checked: Nmcli.wifiEnabled
-            onToggled: Nmcli.enableWifi(checked)
-        }
+            Repeater {
+                model: root.net?.vpns.length ?? 0
 
-        NetworkList {
-            Layout.bottomMargin: Nmcli.wifiEnabled && Nmcli.networks.length > GlobalConfig.nexus.maxNetworksShown ? 0 : -parent.spacing
-            nState: root.nState
-            limit: GlobalConfig.nexus.maxNetworksShown
+                InfoRow {
+                    id: vpn
 
-            Behavior on Layout.bottomMargin {
-                Anim {
-                    type: Anim.DefaultEffects
+                    required property int index
+                    readonly property var v: root.net?.vpns[vpn.index] ?? ({})
+
+                    icon: vpn.v.connected ? "vpn_key" : "vpn_key_off"
+                    label: vpn.v.name ?? ""
+                    subtext: root.vpnText(vpn.v)
+                    value: ""
+                    actions: [
+                        vpn.v.own ? {
+                            text: Tr.tr("Edit"),
+                            off: vpn.v.busy,
+                            run: () => {
+                                root.nState.editingVpnIndex = vpn.v.index;
+                                root.nState.openSubPage("network/AddVpnPage.qml");
+                            }
+                        } : root.removal(`vpn ${vpn.v.name}`, Boolean(vpn.v.busy), () => root.net.removeVpn(vpn.v.index)),
+                        { text: !vpn.v.selected ? Tr.tr("Use this one") : vpn.v.connected ? Tr.tr("Disconnect") : Tr.tr("Connect"), off: vpn.v.busy, run: () => root.net.toggleVpn(vpn.v.index) }
+                    ]
+                }
+            }
+
+            RowButton {
+                icon: "upload_file"
+                text: Tr.tr("Import a file")
+                subtext: root.importAnswer || "WireGuard .conf, OpenVPN .ovpn"
+                onClicked: root.net.pickFile("vpn", path => root.net.importVpn(path, r => root.importAnswer = r.success ? r.name : r.error))
+            }
+
+            NavRow {
+                icon: "add"
+                text: Tr.tr("Add provider")
+                onClicked: {
+                    root.nState.editingVpnIndex = -1;
+                    root.nState.openSubPage("network/AddVpnPage.qml");
                 }
             }
         }
 
-        // All networks button, only when > max networks
-        RowButton {
-            Layout.preferredHeight: Nmcli.wifiEnabled && Nmcli.networks.length > GlobalConfig.nexus.maxNetworksShown ? implicitHeight : 0
-            clip: true
+        Group {
+            visible: Boolean(root.net?.hasModem) || (root.net?.dialUps.length ?? 0) > 0 || root.cables.length > 0
+            title: Tr.tr("Mobile and PPPoE")
 
-            icon: "expand_content"
-            // TRANSLATORS: %1 = number of networks found
-            text: Tr.tr("Show all networks (%1)").arg(Nmcli.networks.length)
-            trailingIcon: "chevron_right"
-            onClicked: root.nState.openSubPage(5) // All networks sub-page
+            Repeater {
+                model: root.net?.dialUps ?? []
 
-            Behavior on Layout.preferredHeight {
-                Anim {
-                    type: Anim.DefaultEffects
+                InfoRow {
+                    id: dialUp
+
+                    required property var modelData
+
+                    icon: "signal_cellular_alt"
+                    label: dialUp.modelData.name
+                    subtext: dialUp.modelData.active ? Tr.tr("Connected") : Tr.tr("Not connected")
+                    actions: [
+                        root.removal(dialUp.modelData.uuid, false, () => root.net.removeDialUp(dialUp.modelData.uuid)),
+                        { text: dialUp.modelData.active ? Tr.tr("Disconnect") : Tr.tr("Connect"), run: () => root.net.setDialUp(dialUp.modelData.uuid, !dialUp.modelData.active) }
+                    ]
                 }
             }
-        }
 
-        // Saved networks button
-        RowButton {
-            icon: "bookmark"
-            text: Tr.tr("Saved networks")
-            trailingIcon: "chevron_right"
-            onClicked: root.nState.openSubPage(6) // Saved networks sub-page
-        }
-
-        RowButton {
-            last: true
-            icon: "add"
-            text: Tr.tr("Add network")
-            disabled: !Nmcli.wifiEnabled
-            onClicked: root.nState.openSubPage(2) // Add network sub-page
-        }
-
-        // ---- VPN -------------------------------------------------------------
-        ToggleRow {
-            Layout.topMargin: Tokens.spacing.large
-            Layout.fillWidth: true
-            first: true
-            text: Tr.tr("VPN")
-            font: Tokens.font.body.medium
-            horizontalPadding: Tokens.padding.largeIncreased
-            checked: VPN.connected
-            // Connectable as long as there's a provider and we're not mid-switch.
-            disabled: VPN.connecting || VPN.disconnecting || VPN.providers.length === 0
-            onToggled: VPN.toggle()
-
-            Timer {
-                running: root.visible
-                repeat: true
-                triggeredOnStart: true
-                interval: 5000
-                onTriggered: {
-                    VPN.checkStatus();
-                    if (VPN.connected)
-                        VPN.refreshStats();
-                }
-            }
-        }
-
-        ItemList {
-            id: providerList
-
-            showList: true
-            placeholderIcon: "add_circle"
-            placeholderText: Tr.tr("No VPN providers configured")
-
-            model: ScriptModel {
-                values: [...VPN.providers]
-            }
-
-            delegate: Item {
-                id: provider
-
-                required property var modelData // QML types are annoying (causes null errors on destruction if typed correctly)
-                required property int index
-                readonly property bool isSelected: modelData.id === VPN.selectedProvider
-                readonly property bool isConnected: isSelected && VPN.connected
-
-                anchors.left: providerList.list.contentItem.left
-                anchors.right: providerList.list.contentItem.right
-                implicitHeight: providerLayout.implicitHeight + providerLayout.anchors.margins * 2
-
-                StateLayer {
-                    disabled: provider.isSelected
-                    radius: Tokens.rounding.extraSmall
-                    onClicked: {
-                        if (!provider.isSelected)
-                            VPN.setActiveProvider(provider.index);
-                    }
-                }
-
-                RowLayout {
-                    id: providerLayout
-
-                    anchors.fill: parent
-                    anchors.margins: Tokens.padding.medium
-                    anchors.leftMargin: Tokens.padding.largeIncreased
-                    anchors.rightMargin: Tokens.padding.medium
-                    spacing: Tokens.spacing.medium
-
-                    StyledRect {
-                        implicitWidth: implicitHeight
-                        implicitHeight: providerIcon.implicitHeight + Tokens.padding.small * 2
-                        radius: Tokens.rounding.full
-                        color: provider.isConnected ? Colours.palette.primaryContainer : provider.isSelected ? Colours.palette.secondaryContainer : Colours.palette.surfaceContainerHighest
-
-                        MaterialIcon {
-                            id: providerIcon
-
-                            anchors.centerIn: parent
-                            text: provider.isConnected || provider.isSelected ? "vpn_key" : "vpn_key_off"
-                            fill: provider.isConnected ? 1 : 0
-                            color: provider.isConnected ? Colours.palette.onPrimaryContainer : provider.isSelected ? Colours.palette.onSecondaryContainer : Colours.palette.onSurfaceVariant
-                            fontStyle: Tokens.font.icon.medium
-                            animate: true
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: provider.modelData.displayName || provider.modelData.name
-                            font: Tokens.font.body.medium
-                            elide: Text.ElideRight
-                        }
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: {
-                                if (!provider.isSelected)
-                                    return Tr.tr("Tap to select");
-                                if (VPN.connecting)
-                                    return Tr.tr("Connecting...");
-                                if (VPN.disconnecting)
-                                    return Tr.tr("Disconnecting...");
-                                switch (VPN.status.state) {
-                                case "connected":
-                                    return Tr.trCtx("Connected", "vpn state");
-                                case "needs-auth":
-                                    return VPN.status.reason ? Tr.trMarked(VPN.status.reason) : Tr.tr("Authentication required");
-                                case "error":
-                                    return VPN.status.reason ? Tr.trMarked(VPN.status.reason) : Tr.tr("An error occurred");
-                                default:
-                                    return Tr.tr("Selected");
-                                }
-                            }
-                            color: {
-                                if (!provider.isSelected)
-                                    return Colours.palette.onSurfaceVariant;
-                                switch (VPN.status.state) {
-                                case "connected":
-                                    return Colours.palette.primary;
-                                case "needs-auth":
-                                case "error":
-                                    return Colours.palette.error;
-                                default:
-                                    return Colours.palette.secondary;
-                                }
-                            }
-                            font: Tokens.font.label.small
-                            elide: Text.ElideRight
-                            animate: true
-                        }
-                    }
-
-                    Item {
-                        Layout.rightMargin: Tokens.spacing.small
-                        opacity: provider.isConnected && root?.cappedWidth > Tokens.sizes.nexus.networkShowVpnDetailWidth ? 1 : 0
-                        visible: opacity > 0
-
-                        implicitWidth: provider.isConnected && root?.cappedWidth > Tokens.sizes.nexus.networkShowVpnDetailWidth ? providerDetailRow.implicitWidth : 0
-                        implicitHeight: providerDetailRow.implicitHeight
-
-                        Behavior on opacity {
-                            Anim {
-                                type: Anim.DefaultEffects
-                            }
-                        }
-
-                        RowLayout {
-                            id: providerDetailRow
-
-                            anchors.right: parent.right
-                            spacing: Tokens.spacing.large
-
-                            ColumnLayout {
-                                spacing: 0
-
-                                StyledText {
-                                    Layout.alignment: Qt.AlignRight
-                                    text: Tr.trCtx("Interface", "network interface")
-                                    color: Colours.palette.onSurfaceVariant
-                                    font: Tokens.font.label.small
-                                    elide: Text.ElideRight
-                                    horizontalAlignment: Text.AlignRight
-                                }
-
-                                StyledText {
-                                    Layout.alignment: Qt.AlignRight
-                                    text: provider.modelData.interface
-                                    color: Colours.palette.onSurfaceVariant
-                                    font: Tokens.font.label.small
-                                    elide: Text.ElideRight
-                                    horizontalAlignment: Text.AlignRight
-                                }
-                            }
-
-                            ColumnLayout {
-                                spacing: 0
-
-                                StyledText {
-                                    Layout.alignment: Qt.AlignRight
-                                    text: Tr.trCtx("Current ping", "round-trip latency to the VPN endpoint")
-                                    color: Colours.palette.onSurfaceVariant
-                                    font: Tokens.font.label.small
-                                    elide: Text.ElideRight
-                                    horizontalAlignment: Text.AlignRight
-                                }
-
-                                RowLayout {
-                                    Layout.alignment: Qt.AlignRight
-                                    spacing: Tokens.spacing.small
-
-                                    StyledRect {
-                                        Layout.alignment: Qt.AlignVCenter
-                                        implicitWidth: Math.round(Tokens.font.body.small.pointSize * 0.7)
-                                        implicitHeight: implicitWidth
-                                        radius: Tokens.rounding.full
-                                        color: VPN.pingMs <= 80 ? Colours.palette.primary : VPN.pingMs <= 150 ? Colours.palette.tertiary : Colours.palette.error
-                                    }
-
-                                    StyledText {
-                                        text: Tr.tr("%1 ms").arg(VPN.pingMs)
-                                        color: Colours.palette.onSurfaceVariant
-                                        font: Tokens.font.label.small
-                                        elide: Text.ElideRight
-                                        horizontalAlignment: Text.AlignRight
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    IconButton {
-                        implicitWidth: implicitHeight + (Tokens.padding.large - padding) * 2
-                        type: IconButton.Tonal
-                        isRound: true
-                        icon: "edit"
-                        onClicked: {
-                            root.nState.editingVpnIndex = provider.index;
-                            root.nState.openSubPage(4); // Add/edit provider sub-page
-                        }
-                    }
-                }
-            }
-        }
-
-        // Add provider
-        RowButton {
-            last: true
-            icon: "add"
-            text: Tr.tr("Add provider")
-            onClicked: {
-                root.nState.editingVpnIndex = -1;
-                root.nState.openSubPage(4); // Add/edit provider sub-page
+            NavRow {
+                icon: "add"
+                text: Tr.tr("Add a connection")
+                onClicked: root.nState.openSubPage("network/DialUpPage.qml")
             }
         }
     }

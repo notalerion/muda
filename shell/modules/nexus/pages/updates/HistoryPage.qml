@@ -16,6 +16,7 @@ PageBase {
     id: root
 
     readonly property var updates: SettingsKit.services?.updates ?? null
+    property real opened: 0
 
     title: Tr.tr("Update history")
     isSubPage: true
@@ -31,32 +32,25 @@ PageBase {
             text: root.updates?.past.length === 0 ? Tr.tr("No update yet") : ""
         }
 
-        Repeater {
-            model: root.updates?.past ?? []
+        Group {
+            Repeater {
+                model: root.updates?.past ?? []
 
-            ColumnLayout {
-                id: day
+                FoldRow {
+                    id: day
 
-                required property var modelData
-                required property int index
-                property bool open: false
+                    required property var modelData
 
-                Layout.fillWidth: true
-                spacing: Tokens.spacing.extraSmall / 2
-
-                RowButton {
-                    first: day.index === 0
-                    last: day.index === root.updates.past.length - 1 && !day.open
                     icon: "history"
                     text: root.updates.timeText(day.modelData.at)
-                    subtext: Tr.tr("%1 packages").arg(day.modelData.count)
-                    trailingIcon: day.open ? "expand_less" : "expand_more"
-                    onClicked: day.open = !day.open
-                }
+                    value: Tr.tr("%1 packages").arg(day.modelData.count)
+                    open: root.opened === day.modelData.at
+                    onClicked: root.opened = day.open ? 0 : day.modelData.at
 
-                NoteText {
-                    text: day.open ? day.modelData.items.map(p => `${p.name}  ${p.from} → ${p.to}`).join("\n") : ""
-                    textFormat: Text.PlainText
+                    NoteText {
+                        text: day.modelData.items.map(p => `${p.name}  ${p.from} → ${p.to}`).join("\n")
+                        textFormat: Text.PlainText
+                    }
                 }
             }
         }

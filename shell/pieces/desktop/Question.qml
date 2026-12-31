@@ -4,12 +4,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
-import Quickshell.Wayland
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+OverDesktop {
     id: root
 
     required property var services
@@ -23,22 +19,8 @@ PanelWindow {
     signal dismissed()
 
     function tr(text: string): string {
-        return root.services?.i18n ? root.services.i18n.tr(text) : text;
+        return root.services.i18n.tr(text);
     }
-
-    color: "transparent"
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
-    WlrLayershell.namespace: "muda-proto-desktop-menu"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
     FocusScope {
         anchors.fill: parent

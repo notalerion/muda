@@ -19,7 +19,7 @@ Rectangle {
     readonly property var net: root.services.network
     readonly property var bt: root.services.bluetooth
     readonly property bool isWifi: root.shown === "network"
-    readonly property bool on: root.isWifi ? root.net.wifiEnabled && root.net.wifiProblem !== "adapter" && root.net.wifiProblem !== "service" : root.bt.available && root.bt.enabled
+    readonly property bool on: root.isWifi ? root.net.wifiProblem === "" : root.bt.enabled
 
     signal leaving
     signal done
@@ -33,7 +33,7 @@ Rectangle {
                     known: Boolean(n.known),
                     busy: Boolean(n.connecting),
                     locked: Boolean(n.secured),
-                    enterprise: Boolean(n.enterprise),
+                    needsKey: Boolean(n.needsKey),
                     strength: Math.max(0, Math.min(100, Math.round(Number(n.strength ?? 0))))
                 })).sort((a, b) => b.on - a.on || b.known - a.known || b.strength - a.strength).slice(0, 8);
     }
@@ -44,7 +44,7 @@ Rectangle {
                 known: Boolean(d.paired),
                 busy: Boolean(d.connecting || d.pairing),
                 icon: String(d.icon),
-                battery: d.battery < 0 ? -1 : Math.round(d.battery * (d.battery <= 1 ? 100 : 1))
+                battery: d.percent
             })).slice(0, 8)
     readonly property var rows: root.ask !== "" ? root.nets.filter(n => n.name === root.ask) : root.isWifi ? root.nets : root.devs
     readonly property bool askedIsOn: root.ask !== "" && root.nets.some(n => n.name === root.ask && n.on)
@@ -80,7 +80,7 @@ Rectangle {
         root.net.clearError();
         if (o.on)
             root.net.portal ? root.net.openPortal() : root.net.disconnect();
-        else if (o.locked && !o.known && !o.enterprise)
+        else if (o.needsKey)
             root.ask = o.name;
         else
             root.net.connect(o.name, "");

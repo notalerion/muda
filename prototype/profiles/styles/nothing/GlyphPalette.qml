@@ -49,9 +49,9 @@ QtObject {
         : (root.light ? "#0b0b0b" : "#f2f2f2")
     readonly property color ink: root.light ? root.s1 : root.bg
 
-    // Nothing signature red: used sparingly for one live focus/indicator per screen and errors
-    readonly property color accent: root.tokens?.accent ?? "#d71921"
-    readonly property color danger: "#d71921"
+    // Nothing signature red: used sparingly for one live focus/indicator per screen
+    readonly property color accent: root.tokens?.accent ?? root.fg
+    readonly property color danger: root.light ? "#c4141c" : "#ec3b44"
 
     readonly property int glideMs: Motion.glide
 

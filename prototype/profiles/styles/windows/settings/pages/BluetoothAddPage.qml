@@ -124,10 +124,10 @@ Page {
 
             width: root.width
             height: 60
-            radius: root.kit?.cardRadius ?? 4
-            color: (area.containsMouse ? root.kit?.cardHover : root.kit?.cardColor) ?? "#2b2b2b"
+            radius: root.kit.cardRadius
+            color: area.containsMouse ? root.kit.cardHover : root.kit.cardColor
             border.width: 1
-            border.color: root.kit?.cardBorderColor ?? "#353535"
+            border.color: root.kit.cardBorderColor
 
             DeviceMark {
                 x: 14

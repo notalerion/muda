@@ -27,7 +27,7 @@ AppButton {
 
         Behavior on scale {
             NumberAnimation {
-                duration: 150
+                duration: Motion.time(150)
                 easing.type: Easing.OutCubic
             }
         }
@@ -94,10 +94,7 @@ AppButton {
         { text: root.services.i18n.tr("File Explorer"), action: () => root.services.session.execApp("explorer") },
         {
             text: root.services.i18n.tr("Search"),
-            action: () => {
-                root.bus.open("launcher", root.screenName);
-                root.bus.emit("launcher.focusSearch", root.screenName, null);
-            }
+            action: () => root.bus.open("launcher", root.screenName)
         },
         { text: root.services.i18n.tr("Run"), action: () => root.bus.open("run", root.screenName) },
         { type: "separator" },

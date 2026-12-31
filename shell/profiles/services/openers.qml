@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.utils
 import Caelestia.I18n
 
@@ -38,23 +37,18 @@ Scope {
         onTriggered: helper.call(["openers"], said => {
             if (!said.ok || said.new.length === 0)
                 return;
-            const names = said.new.slice(0, 3).map(n => n.name).join(", ").replace(/&/g, "&amp;").replace(/</g, "&lt;");
-            // It runs as long as its message lies in the centre
-            notice.running = false;
-            notice.command = ["notify-send", "-a", Tr.tr("Default apps"), "-i", "preferences-desktop-default-applications", "-A", `default=${Tr.tr("Choose")}`, "--", Tr.tr("You have new apps that can open this type of file"), names];
-            notice.running = true;
+            notices.takeBack("openers");
+            notices.tell(Tr.tr("You have new apps that can open this type of file"), said.new.slice(0, 3).map(n => n.name).join(", "), "preferences-desktop-default-applications", {
+                about: "openers",
+                buttons: [["default", Tr.tr("Choose")]],
+                pressed: () => root.choose()
+            });
         }, null)
     }
 
-    Process {
-        id: notice
+    Notices {
+        id: notices
 
-        stdout: StdioCollector {
-            id: answer
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            if (answer.text.trim() === "default")
-                root.choose();
-        }
+        app: Tr.tr("Default apps")
     }
 }

@@ -19,8 +19,10 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
+
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
 
 HOME = Path.home()
 DATA = [Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share"),
@@ -28,7 +30,7 @@ DATA = [Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share"),
 CONFIG = [Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config"),
           *(Path(p) for p in (os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":") if p)]
 USER = Path(os.environ.get("MUDA_USER_DIR") or CONFIG[0] / "muda")
-CHOICE = USER / "modules/apps/choice.json"
+CHOICE = hooks.Kept(USER / "modules/apps/choice.json")
 MIMEAPPS = CONFIG[0] / "mimeapps.list"
 PARTS = ("Default Applications", "Added Associations")
 PACMAN = Path("/var/lib/pacman/local")
@@ -144,31 +146,13 @@ def info(quick=False):
     return {"apps": apps, "types": types, "roles": roles(files, can, chosen)}
 
 
-def write(path, text):
-    """Whole or not at all; a link stays a link"""
-    path = path.resolve()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, name = tempfile.mkstemp(dir=path.parent, prefix=".muda-")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.write(text)
-        os.chmod(name, path.stat().st_mode & 0o777 if path.exists() else 0o644)
-        os.replace(name, path)
-    except BaseException:
-        os.unlink(name)
-        raise
-
-
 def jobs():
     return json.loads(read(Path(__file__).resolve().parents[2] / "assets/programs.json") or '{"roles":{}}')["roles"]
 
 
 def choices():
-    try:
-        data = json.loads(read(CHOICE))
-        return data["roles"] if data.get("format") == 1 and isinstance(data["roles"], dict) else {}
-    except (ValueError, KeyError, AttributeError):
-        return {}
+    roles = CHOICE.read().get("roles")
+    return roles if isinstance(roles, dict) else {}
 
 
 def roles(files, can, chosen):
@@ -226,7 +210,7 @@ def mime_lines(kinds, new=None):
         if rest:
             out += [*([""] if out else []), f"[{name}]", *(f"{k}={v}" for k, v in rest.items())]
     if new is not None and out != lines:
-        write(MIMEAPPS, "\n".join(out) + "\n")
+        hooks.write(MIMEAPPS.resolve(), "\n".join(out) + "\n")
     return now
 
 
@@ -256,7 +240,7 @@ def set_role(role, app="", command="[]"):
             before.setdefault(kind, [had[p].get(kind) for p in PARTS])
         picked[role] = {"app": app, "before": before, "command": old["command"] if old else command}
         # The way back is on the disk before anything changes
-        write(CHOICE, json.dumps({"format": 1, "roles": picked}, indent=2) + "\n")
+        CHOICE.write({"format": 1, "roles": picked})
         if kinds:
             set_default(app, kinds)
     elif old:
@@ -265,7 +249,7 @@ def set_role(role, app="", command="[]"):
         ours = [k for k in old["before"] if now.get(k, "").split(";")[0] == f"{old['app']}.desktop"]
         mime_lines(ours, {p: {k: old["before"][k][i] for k in ours} for i, p in enumerate(PARTS)})
         del picked[role]
-        write(CHOICE, json.dumps({"format": 1, "roles": picked}, indent=2) + "\n")
+        CHOICE.write({"format": 1, "roles": picked})
     refresh_names()
 
 

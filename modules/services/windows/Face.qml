@@ -8,49 +8,24 @@ import QtQuick
 import Quickshell
 import "../kit" as Kit
 
-FocusScope {
+Skin {
     id: root
 
-    required property var model
-    required property var look
-    readonly property var win: look.win
-    readonly property bool dark: look.dark
-    readonly property color accentColor: look.accentColor
-    readonly property color accentInk: look.accentInk
-    readonly property color base: look.base
     readonly property color content: look.sheet
     readonly property color strip: look.content
     readonly property color card: look.card
     readonly property color cardStroke: dark ? "#1affffff" : "#0f000000"
     readonly property color line: Qt.alpha(look.text, 0.1)
-    readonly property color text: look.text
-    readonly property color dim: look.dim
-    readonly property color off: look.off
-    readonly property color hover: look.hover
-    readonly property color pressed: look.pressed
     readonly property color selection: Qt.tint(look.content, Qt.alpha(look.accentColor, 0.14))
-    readonly property color menu: look.menu
-    readonly property color stroke: look.stroke
-    readonly property color strokeStrong: dark ? "#9a9a9a" : "#868686"
     readonly property color control: look.control
     readonly property color controlHover: Qt.tint(look.control, Qt.alpha(look.text, 0.03))
     readonly property color controlStroke: look.cardLine
-    // System colours of WinUI: critical, caution, success
-    readonly property color bad: look.bad
-    readonly property color badBack: dark ? "#442726" : "#fde7e9"
-    readonly property color warn: dark ? "#fce100" : "#9d5d00"
-    readonly property color warnBack: dark ? "#433519" : "#fff4ce"
-    readonly property color good: look.good
-    readonly property string font: look.font
-    readonly property string iconFont: segoe.status === FontLoader.Ready ? segoe.name : ""
     // Heat behind the numbers, as in Task Manager
     readonly property var heat: (dark ? [0.16, 0.34, 0.5, 0.66, 0.82] : [0.09, 0.22, 0.36, 0.5, 0.66]).map(a => {
         const c = Qt.color(root.dark ? "#0078d4" : "#4a5fc0"), b = root.content;
         return Qt.rgba(b.r + (c.r - b.r) * a, b.g + (c.g - b.g) * a, b.b + (c.b - b.b) * a, 1);
     })
 
-    // Hyprland calls every window maximized; the size tells the truth
-    readonly property bool filled: win?.screen ? width >= win.screen.width - 24 : false
     readonly property bool roomy: width >= 1080
     property int navWish: -1               // what the menu button said: 1 open, 0 closed
     readonly property bool navOpen: navWish < 0 ? roomy : navWish === 1
@@ -59,30 +34,15 @@ FocusScope {
     property bool paneOver: false          // over the list, when there is no room beside it
     readonly property bool besides: sheet.width >= 860
     readonly property bool logOpen: (model?.logId ?? "") !== ""
-    readonly property bool ports: model?.page === "ports"
+    readonly property bool ports: model?.portsShown ?? false
     // What the buttons work on: never something the list does not show
     readonly property var service: !ports && model.shown.includes(model.selected) ? model.current : null
     readonly property var port: ports && model.shownPorts.includes(model.selectedPort) ? model.currentPort : null
     readonly property string chosen: service?.id ?? port?.id ?? ""
     readonly property bool working: Object.values(model?.busy ?? {}).some(w => w !== "pin")
 
-    FontLoader {
-        id: segoe
-
-        source: Quickshell.env("MUDA_ICON_FONT") ? `file://${Quickshell.env("MUDA_ICON_FONT")}` : ""
-    }
-
-    function runs(s: var): bool {
-        return s.state !== "stopped" && s.state !== "failed";
-    }
-
     function pictureOf(s: var, large: bool): string {
-        const own = s.icon ? (s.icon.startsWith("/") ? `file://${s.icon}` : Quickshell.iconPath(s.icon, true)) : "";
-        return own || Qt.resolvedUrl(large ? "icons/service-large.svg" : "icons/service.svg");
-    }
-
-    function fill(): void {
-        Quickshell.execDetached(["hyprctl", "eval", "hl.dispatch(hl.dsp.window.fullscreen({ mode = 'maximized' }))"]);
+        return Kit.Pictures.icon(s.icon) || Qt.resolvedUrl(large ? "icons/service-large.svg" : "icons/service.svg");
     }
 
     function takeKeys(): void {
@@ -124,7 +84,7 @@ FocusScope {
                     color: s.state === "failed" ? root.bad : s.state === "looping" ? root.warn : s.state === "stopped" ? root.dim : root.text
                 }),
             boot: () => ({ text: root.bootWord(s) }),
-            cpu: () => ({ text: root.runs(s) ? model.percent(s.cpu) : "", heat: s.cpu >= 50 ? 4 : s.cpu >= 20 ? 3 : s.cpu >= 5 ? 2 : s.cpu >= 0.5 ? 1 : 0 }),
+            cpu: () => ({ text: model.runs(s) ? model.percent(s.cpu) : "", heat: s.cpu >= 50 ? 4 : s.cpu >= 20 ? 3 : s.cpu >= 5 ? 2 : s.cpu >= 0.5 ? 1 : 0 }),
             memory: () => ({ text: model.size(s.memory), heat: s.memory >= 4e9 ? 4 : s.memory >= 1.5e9 ? 3 : s.memory >= 5e8 ? 2 : s.memory >= 1e8 ? 1 : 0 }),
             scope: () => ({ text: s.scope === "user" ? model.tr("You") : model.tr("System") })
         };
@@ -132,39 +92,17 @@ FocusScope {
         return f ? f() : {};
     }
 
+    readonly property var menuOf: root.ports ? ["web", "address", "", "service", "end", ""] : ["start", "stop", "restart", "", "boot", "pin", "", "log", "folder", "name", "clear", ""]
+
     function entries(): var {
-        const m = root.model;
-        if (root.ports) {
-            const p = root.port;
-            return p ? [
-                { text: m.tr("Open in browser"), off: !p.web, act: () => m.openWeb(p.id) },
-                { text: m.tr("Copy address"), act: () => m.copyAddress(p.id) },
-                null,
-                { text: m.tr("Go to service"), off: !m.serviceById[p.service], act: () => m.goToService(p.service) },
-                { text: m.tr("End program"), off: !p.mine, act: () => m.end(p.id) },
-                null,
-                { text: m.tr("Details"), act: () => root.showDetails() }
-            ] : [];
-        }
-        const s = root.service;
-        if (!s)
+        const m = root.model, id = root.chosen;
+        if (!id)
             return [];
-        const on = root.runs(s), busy = Boolean(m.busy[s.id]);
-        return [
-            { text: m.tr("Start"), off: on || busy, act: () => m.act(s.id, "start") },
-            { text: m.tr("Stop"), off: !on || busy, act: () => m.act(s.id, "stop") },
-            { text: m.tr("Restart"), off: !on || busy, act: () => m.act(s.id, "restart") },
-            null,
-            { text: m.tr("Start by itself"), checked: s.boot === "on", off: s.boot === "fixed" || busy, act: () => m.act(s.id, s.boot === "on" ? "disable" : "enable") },
-            { text: m.tr("Favorite"), checked: s.pinned, act: () => m.pin(s.id, !s.pinned) },
-            null,
-            { text: m.tr("Open log"), act: () => m.openLog(s.id) },
-            { text: m.tr("Open file location"), off: !s.file, act: () => m.openFolder(s.id) },
-            { text: m.tr("Copy service name"), act: () => m.copy(s.unit) },
-            ...(s.state === "failed" ? [{ text: m.tr("Clear the failure"), off: busy, act: () => m.act(s.id, "clear") }] : []),
-            null,
-            { text: m.tr("Details"), act: () => root.showDetails() }
-        ];
+        const line = what => {
+            const d = m.deed(id, what);
+            return { text: d.on || ["boot", "pin"].includes(what) ? d.text : d.says, checked: d.on, off: d.off, act: d.run };
+        };
+        return [...root.menuOf.filter(what => what !== "clear" || m.deed(id, what).fits).map(what => what ? line(what) : null), { text: m.tr("Details"), act: () => root.showDetails() }];
     }
 
     function showDetails(): void {
@@ -213,25 +151,15 @@ FocusScope {
     }
 
     // --- Title bar, 48 px ---
-    Item {
+    Kit.TitleBar {
         id: titleBar
 
         width: parent.width
         height: 48
-
-        MouseArea {
-            anchors.fill: parent
-            onDoubleClicked: root.fill()
-
-            DragHandler {
-                target: null
-                dragThreshold: 4
-                onActiveChanged: {
-                    if (active)
-                        root.win.startSystemMove();
-                }
-            }
-        }
+        ui: root
+        win: root.win
+        tr: text => root.model?.tr(text) ?? text
+        close: () => root.win.askClose()
 
         Image {
             x: 16
@@ -272,53 +200,6 @@ FocusScope {
                 function onQueryChanged(): void {
                     if (search.text !== root.model.query)
                         search.text = root.model.query;
-                }
-            }
-        }
-
-        Row {
-            anchors.right: parent.right
-
-            Repeater {
-                model: ["minimize", "maximize", "close"]
-
-                Rectangle {
-                    id: caption
-
-                    required property string modelData
-                    readonly property bool closes: modelData === "close"
-
-                    function use(): void {
-                        if (closes)
-                            root.win.askClose();
-                        else if (modelData === "maximize")
-                            root.fill();
-                        else // Hyprland itself has no minimize; ours keeps the window in the taskbar
-                            Quickshell.execDetached(["hyprctl", "eval", "require('hyprland.minimize').minimize()"]);
-                    }
-
-                    width: 46
-                    height: 32
-                    color: captionMouse.containsMouse ? (closes ? (captionMouse.pressed ? "#b62d1f" : "#c42b1c") : captionMouse.pressed ? root.pressed : root.hover) : "transparent"
-                    Accessible.role: Accessible.Button
-                    Accessible.name: closes ? root.model.tr("Close") : modelData === "minimize" ? root.model.tr("Minimize") : root.filled ? root.model.tr("Restore") : root.model.tr("Maximize")
-                    Accessible.onPressAction: use()
-
-                    Glyph {
-                        anchors.centerIn: parent
-                        ui: root
-                        size: 10
-                        name: `caption-${caption.modelData === "maximize" && root.filled ? "restore" : caption.modelData}`
-                        color: caption.closes && captionMouse.containsMouse ? "#ffffff" : root.text
-                    }
-
-                    MouseArea {
-                        id: captionMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: caption.use()
-                    }
                 }
             }
         }
@@ -371,9 +252,6 @@ FocusScope {
                 id: tools
 
                 readonly property bool words: commands.width >= 680
-                readonly property var s: root.service
-                readonly property var p: root.port
-                readonly property bool free: s !== null && !root.model.busy[s.id]
 
                 visible: !root.logOpen
                 anchors.right: parent.right
@@ -397,55 +275,26 @@ FocusScope {
                     }
                 }
 
-                Command {
-                    visible: !root.ports
-                    enabled: tools.free && !root.runs(tools.s)
-                    glyph: "play"
-                    text: root.model?.tr("Start") ?? ""
-                    onClicked: root.model.act(tools.s.id, "start")
-                }
-                Command {
-                    visible: !root.ports
-                    enabled: tools.free && root.runs(tools.s)
-                    glyph: "stop"
-                    text: root.model?.tr("Stop") ?? ""
-                    onClicked: root.model.act(tools.s.id, "stop")
-                }
-                Command {
-                    visible: !root.ports
-                    enabled: tools.free && root.runs(tools.s)
-                    glyph: "restart"
-                    text: root.model?.tr("Restart") ?? ""
-                    onClicked: root.model.act(tools.s.id, "restart")
-                }
-                Command {
-                    visible: root.ports
-                    enabled: tools.p?.web ?? false
-                    glyph: "open"
-                    text: root.model?.tr("Open in browser") ?? ""
-                    onClicked: root.model.openWeb(tools.p.id)
-                }
-                Command {
-                    visible: root.ports
-                    enabled: tools.p !== null
-                    glyph: "copy"
-                    text: root.model?.tr("Copy address") ?? ""
-                    onClicked: root.model.copyAddress(tools.p.id)
-                }
-                Command {
-                    visible: root.ports
-                    enabled: (tools.p?.mine ?? false) && !root.model.busy[tools.p.id]
-                    glyph: "prohibited"
-                    text: root.model?.tr("End program") ?? ""
-                    onClicked: root.model.end(tools.p.id)
+                Repeater {
+                    model: root.ports ? ["web", "address", "end"] : ["start", "stop", "restart"]
+
+                    Command {
+                        required property string modelData
+                        readonly property var deed: root.model?.deed(root.chosen, modelData) ?? null
+
+                        enabled: deed !== null && !deed.off
+                        glyph: ({ start: "play", stop: "stop", restart: "restart", web: "open", address: "copy", end: "prohibited" })[modelData]
+                        text: deed?.text ?? ""
+                        onClicked: deed.run()
+                    }
                 }
                 Gap {}
                 Command {
                     visible: !root.ports
-                    enabled: tools.s !== null
+                    enabled: root.service !== null
                     glyph: "log"
                     text: root.model?.tr("Log") ?? ""
-                    onClicked: root.model.openLog(tools.s.id)
+                    onClicked: root.model.openLog(root.service.id)
                 }
                 Command {
                     bare: true
@@ -599,10 +448,7 @@ FocusScope {
                 descending: m?.descending ?? false
                 selected: root.chosen
                 cell: root.cell
-                nameOf: id => {
-                    const s = m.serviceById[id], p = m.portById[id];
-                    return root.ports ? p ? `${p.port} ${p.name}, ${m.reachText(p)}` : "" : s ? `${s.name}, ${m.stateText(s)}` : "";
-                }
+                nameOf: id => m.nameOf(id)
                 Accessible.name: root.ports ? m.tr("Open ports") : m?.tr("Services") ?? ""
                 columns: {
                     if (!m)
@@ -637,30 +483,9 @@ FocusScope {
                         about.width = left - list[0].width;
                     return list;
                 }
-                // Heads only when there is more than one group of rows
-                rows: {
-                    if (!m)
-                        return [];
-                    if (root.ports)
-                        return m.shownPorts;
-                    const bad = [], pinned = [], rest = [];
-                    for (const id of m.shown) {
-                        const s = m.serviceById[id];
-                        if (s)
-                            (m.inTrouble(s) ? bad : s.pinned ? pinned : rest).push(id);
-                    }
-                    if (!bad.length && !pinned.length)
-                        return rest;
-                    const part = (title, list) => list.length ? [`#${title} (${list.length})`, ...list] : [];
-                    return [...part(m.tr("Needs attention"), bad), ...part(m.tr("Favorites"), pinned), ...part(m.tr("Services"), rest)];
-                }
+                rows: m ? [].concat(...m.groups.map(g => g.title ? [`#${g.title} (${g.ids.length})`, ...g.ids] : g.ids)) : []
                 onSorted: column => m.sort(column)
-                onPicked: id => {
-                    if (root.ports)
-                        m.selectedPort = id;
-                    else
-                        m.selected = id;
-                }
+                onPicked: id => m.choose(id)
                 onUsed: id => root.showDetails()
                 onMenuAsked: (id, item, x, y) => {
                     picked(id);
@@ -692,27 +517,15 @@ FocusScope {
                     ui: root
                     size: 14
                     color: root.dim
-                    text: {
-                        const m = root.model;
-                        if (!m?.ready)
-                            return m?.tr("Reading the services...") ?? "";
-                        if (m.query)
-                            return m.tr("Nothing here is called \"%1\".").arg(m.query);
-                        if (root.ports)
-                            return m.reach === "outside" ? m.tr("No port can be reached from outside.") : m.tr("No program listens on a port.");
-                        return m.show === "failed" ? m.tr("Everything is fine. No service has failed.") : m.tr("There are no services to show.");
-                    }
+                    text: root.model?.emptyText ?? ""
                 }
 
                 PushButton {
-                    visible: root.model?.ready && (root.model.query !== "" || root.model.kind !== "" || root.model.show !== "all" || root.model.reach !== "")
+                    visible: Boolean(root.model?.ready && root.model.narrowed)
                     anchors.horizontalCenter: parent.horizontalCenter
                     ui: root
                     text: root.model?.tr("Show everything") ?? ""
-                    onClicked: {
-                        root.model.query = root.model.kind = root.model.reach = "";
-                        root.model.show = "all";
-                    }
+                    onClicked: root.model.showEverything()
                 }
             }
         }
@@ -763,81 +576,8 @@ FocusScope {
             onMenuAsked: (line, item, x, y) => root.menuAt(item, x, y, [{ text: root.model.tr("Copy line"), act: () => root.model.copy(line.text) }, { text: root.model.tr("Copy all"), act: () => root.model.copyLog() }])
         }
 
-        // --- What went wrong, and "copied" ---
-        Rectangle {
-            id: notice
-
-            property string copied: ""
-            readonly property string message: root.model?.error || copied
-            readonly property bool wrong: (root.model?.error ?? "") !== ""
-
-            visible: message !== ""
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 16
-            width: Math.min(noticeWords.implicitWidth + 96, parent.width - 32)
-            height: noticeWords.height + 28
-            radius: 8
-            color: wrong ? root.badBack : root.menu
-            border.color: root.stroke
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: message
-
-            Connections {
-                target: root.model
-
-                function onCopied(what: string): void {
-                    notice.copied = root.model.tr("Copied");
-                    gone.restart();
-                }
-
-                function onErrorChanged(): void {
-                    if (root.model.error)
-                        notice.copied = "";
-                }
-            }
-
-            Timer {
-                id: gone
-
-                interval: 1800
-                onTriggered: notice.copied = ""
-            }
-
-            Glyph {
-                x: 16
-                y: 14
-                ui: root
-                name: notice.wrong ? "failed" : "check"
-                color: notice.wrong ? root.bad : root.text
-            }
-
-            Kit.Words {
-                id: noticeWords
-
-                x: 44
-                y: 14
-                width: parent.width - 92
-                ui: root
-                size: 14
-                wrapMode: Text.Wrap
-                maximumLineCount: 4
-                text: notice.message
-            }
-
-            PushButton {
-                visible: notice.wrong
-                anchors.right: parent.right
-                anchors.rightMargin: 6
-                y: 7
-                ui: root
-                flat: true
-                bare: true
-                glyph: "dismiss"
-                glyphSize: 12
-                text: root.model?.tr("Close") ?? ""
-                onClicked: root.model.error = ""
-            }
+        Notice {
+            ui: root
         }
     }
 
@@ -937,12 +677,7 @@ FocusScope {
         }
 
         function go(page: string, kind: string): void {
-            const m = root.model;
-            m.closeLog();
-            m.page = page;
-            m.kind = kind;
-            m.show = "all";
-            m.reach = "";
+            root.model.visit(page, kind);
             root.paneOver = false;
             if (root.navOver)
                 root.navWish = 0;

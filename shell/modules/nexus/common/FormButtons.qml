@@ -16,12 +16,32 @@ RowLayout {
     property string accept
     property bool ready: true
 
+    readonly property bool pills: SettingsKit.kit?.bareCards ?? false
+
     signal accepted
 
-    Layout.alignment: Qt.AlignRight
+    Layout.fillWidth: root.pills
+    Layout.alignment: root.pills ? Qt.AlignLeft : Qt.AlignRight
     spacing: Tokens.spacing.small
 
+    GroupRows {
+        Layout.fillWidth: true
+        visible: root.pills
+
+        RowButton {
+            text: root.accept
+            disabled: !root.ready
+            onClicked: root.accepted()
+        }
+
+        RowButton {
+            text: Tr.trCtx("Cancel", "button")
+            onClicked: root.nState.closeSubPage()
+        }
+    }
+
     TextButton {
+        visible: !root.pills
         isRound: true
         horizontalPadding: Tokens.padding.extraLarge
         verticalPadding: Tokens.padding.medium
@@ -31,6 +51,7 @@ RowLayout {
     }
 
     TextButton {
+        visible: !root.pills
         isRound: true
         horizontalPadding: Tokens.padding.extraLarge
         verticalPadding: Tokens.padding.medium

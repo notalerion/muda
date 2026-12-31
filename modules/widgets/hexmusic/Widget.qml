@@ -3,7 +3,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell.Services.Mpris
 import "../kit"
 
 Item {
@@ -14,23 +13,14 @@ Item {
     readonly property bool there: Boolean(root.media?.title)
     readonly property bool playing: root.there && Boolean(root.media?.playing)
 
-    // How far the song is, 0 to 1; a player that does not say: all of it
-    readonly property var player: root.there ? Mpris.players.values.find(p => p.trackTitle === root.media.title) ?? null : null
-    property real done: 1
+    readonly property real done: played.known ? played.part : 1
 
-    Timer {
-        running: root.w.live && root.there
-        triggeredOnStart: true
-        repeat: root.playing
+    Played {
+        id: played
+
+        media: root.media
+        live: root.w.live
         interval: 3000
-        onTriggered: root.done = root.player?.positionSupported && root.player.length > 0 ? Math.min(1, root.player.position / root.player.length) : 1
-    }
-    Connections {
-        target: root.media
-
-        function onTitleChanged(): void {
-            root.done = root.player?.positionSupported ? 0 : 1;
-        }
     }
     Levels {
         id: sound

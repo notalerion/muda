@@ -838,6 +838,8 @@ def change(new, only_stricter):
         return
     if only_stricter and not as_strict(new, old):
         raise Lowers("This lowers the protection")
+    if not only_stricter:
+        settle()
     waits, first = risky(new, old), not BEFORE.exists()
     try:
         if waits:

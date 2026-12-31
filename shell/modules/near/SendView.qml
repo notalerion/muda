@@ -23,7 +23,7 @@ Item {
         anchors.fill: parent
         onDropped: drop => {
             if (drop.hasUrls)
-                root.near.files = [...root.near.files, ...drop.urls.map(u => decodeURIComponent(String(u).replace(/^file:\/\//, "")))];
+                root.near.add(drop.urls);
         }
     }
 
@@ -241,10 +241,7 @@ Item {
                     sub: ({ smartphone: Tr.tr("Your phone"), tablet: Tr.tr("Your tablet"), tv: Tr.tr("Your TV") })[icon] ?? Tr.tr("Your computer")
                     icon: root.near.iconOf(modelData.type)
                     enabled: root.near.files.length > 0
-                    onChosen: {
-                        root.near.share(modelData.id, root.near.files);
-                        root.near.put({ id: `ph-${Date.now()}`, name: modelData.name, way: "out", state: "done", files: root.near.files.length });
-                    }
+                    onChosen: root.near.sendPhone(modelData)
                 }
             }
             Repeater {

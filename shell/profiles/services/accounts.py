@@ -479,8 +479,11 @@ def add():
     except OSError as e:
         raise OSError(f"The account was made, but it has no password and cannot be used yet: {e}")
     # Two people: the start has to ask who it is
-    if login_way(pwd.getpwuid(os.getuid()).pw_name)["on"]:
-        login(False)
+    try:
+        if login_way(pwd.getpwuid(os.getuid()).pw_name)["on"]:
+            login(False)
+    except OSError:
+        return {"ok": True, "left": "The account is ready, but the automatic sign-in may still be on. Turn it off, so that this computer asks who you are"}
     return {"ok": True}
 
 

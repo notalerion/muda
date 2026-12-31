@@ -11,7 +11,9 @@ Runs until its stdin closes. Every line of stdin is a wish, every line of stdout
   {"do": "answer", "id": ID, "yes": true, "known": true}   known: remember the device
   {"do": "cancel", "id": ID}
   {"do": "forget", "id": ID}
-Events: ready, devices, ask, asked (the question is gone), progress, done, text, known, error.
+Events: ready, devices, ask, asked (the question is gone), job, text, known, error (it cannot run).
+A job is one transfer: { id, way: in|out, name, state: waiting|moving|done|error, done, total, files }, with word when
+it failed, with path and folder when it came in. Done or error is said once and is the last of it.
 
 Who is who: the SHA-256 of the certificate. Python cannot ask a sender for its certificate, so nothing is
 taken without a question, also from a known device; calling it back at its address only shows that it is there.
@@ -19,6 +21,7 @@ Received names are never trusted: no way out of the folder, never over another f
 """
 
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import hmac
@@ -42,15 +45,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
+
 GROUP, PORT = "224.0.0.167", 53317
 API = "/api/localsend/v2/"
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "muda/near"
+KNOWN = hooks.Kept(STATE / "known.json", private=True)
 # Only for a sandbox without a network: two of them on one computer find each other
 LOOPBACK = os.environ.get("MUDA_NESTED") == "1"
 BLOCK = 256 * 1024
 MAX_JSON = 8 * 1024 * 1024
 MAX_FILES = 20000
 WAIT_YES = 120
+MOST_WITHOUT_YES = 3
+SILENT = 60
+REMEMBER_WITHOUT_YES = 600
 # Virtual networks of containers, machines and tunnels have nobody to send to
 VIRTUAL = re.compile(r"^(docker|br-|veth|virbr|vnet|tun|tap|wg|tailscale|zt|muda|podman|lxc)")
 
@@ -68,17 +78,6 @@ def say(event, **more):
 def clean(text, most=80):
     """One line that cannot draw anything odd."""
     return re.sub(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]", " ", str(text or "")).strip()[:most]
-
-
-def write(path, value):
-    part = path.with_name(f".{path.name}.{os.getpid()}.part")
-    try:
-        with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            json.dump(value, f, indent=1)
-        part.replace(path)
-    except BaseException:
-        part.unlink(missing_ok=True)
-        raise
 
 
 def networks():
@@ -160,19 +159,47 @@ class Identity:
         return c
 
 
+class Job:
+    def __init__(self, job, way, name, files, total):
+        self.id, self.way, self.name, self.files, self.total = job, way, name, files, total
+        self.lock = threading.Lock()
+        self.cut = threading.Event()
+        self.ended = False
+        self.done, self.told, self.last = 0, 0.0, time.monotonic()
+
+    def tell(self, state, **more):
+        with self.lock:
+            if self.ended:
+                return
+            if state in ("done", "error"):
+                self.ended = True
+                self.cut.set()
+            say("job", id=self.id, way=self.way, name=self.name, state=state, done=self.done, total=self.total, files=self.files, **more)
+
+    def count(self, size):
+        with self.lock:
+            self.done += size
+            self.last = time.monotonic()
+            due = self.last - self.told > 0.2
+            if due:
+                self.told = self.last
+        if due:
+            self.tell("moving")
+
+
 class Near:
     def __init__(self, args):
         self.me = Identity(args.name or socket.gethostname())
         self.folder = Path(args.folder).expanduser() if args.folder else Path.home() / "Downloads"
         self.visible = args.visible
-        self.looking = False
+        self.looking = None
         self.lock = threading.RLock()
         self.devices = {}       # fingerprint: { id, name, model, type, host, port, seen }
         self.known = self.read_known()
         self.asks = {}          # id: Ask
         self.session = None     # the one transfer that comes in
-        self.sending = {}       # id: threading.Event that ends it
-        self.refused = {}       # address: [times]
+        self.sending = {}       # id: Job
+        self.without_yes = {}
         self.listener = None
         self.port = self.open_server()
 
@@ -180,14 +207,14 @@ class Near:
 
     def read_known(self):
         try:
-            stored = json.loads((STATE / "known.json").read_text())
-            return {k: clean(v) for k, v in stored["devices"].items()}
-        except (OSError, ValueError, KeyError, AttributeError):
+            return {k: clean(v) for k, v in KNOWN.read()["devices"].items()}
+        except (KeyError, AttributeError):
             return {}
 
     def tell_known(self, save=False):
         if save:
-            write(STATE / "known.json", {"version": 1, "devices": self.known})
+            with contextlib.suppress(hooks.Newer):
+                KNOWN.write({"version": 1, "devices": self.known})
         say("known", devices=[{"id": k, "name": v} for k, v in self.known.items()])
 
     # ---- Finding ----
@@ -324,13 +351,13 @@ class Near:
                 say("devices", devices=[{k: d[k] for k in ("id", "name", "model", "type", "host", "known")}
                                         for d in sorted(self.devices.values(), key=lambda d: d["name"].lower())])
 
-    def look(self):
+    def look(self, mine):
         """While the user looks: call now and then, forget those that do not answer."""
         started = time.monotonic()
         scanned = False
         for wait in (0, 0.5, 1.5, 2, *[8] * 10000):
             time.sleep(wait)
-            if not self.looking:
+            if self.looking is not mine:
                 return
             self.join()
             self.announce()
@@ -343,9 +370,9 @@ class Near:
             # Networks that do not carry the call: ask each address once, as LocalSend does
             if not scanned and not self.devices and time.monotonic() - started > 3.5:
                 scanned = True
-                self.scan()
+                self.scan(mine)
 
-    def scan(self):
+    def scan(self, mine):
         hosts = []
         for address, mask in networks():
             net = ipaddress.ip_network(f"{address}/{mask}", strict=False)
@@ -363,7 +390,7 @@ class Near:
                 places.release()
 
         for host in hosts[:1024]:
-            if not self.looking:
+            if self.looking is not mine:
                 return
             places.acquire()
             threading.Thread(target=one, args=(host,), daemon=True).start()
@@ -412,14 +439,23 @@ class Near:
         return files
 
     def send(self, wish):
-        job = str(wish.get("id") or secrets.token_hex(4))
-        end = threading.Event()
-        self.sending[job] = end
+        with self.lock:
+            device = dict(self.devices.get(str(wish.get("to")), {}))
+        job = Job(str(wish.get("id") or secrets.token_hex(4)), "out", device.get("name", ""), 0, 0)
+        self.sending[job.id] = job
         session = None
-        device = None
+        line = []
+
+        def connected(timeout=10):
+            c, _ = self.connect(device["host"], device["port"], device["id"], timeout)
+            line[:] = [c.sock]
+            if job.cut.is_set():
+                c.close()
+                raise Problem("cancelled")
+            return contextlib.closing(c)
+
+        threading.Thread(target=self.hang_up, args=(job.cut, line), daemon=True).start()
         try:
-            with self.lock:
-                device = dict(self.devices.get(str(wish.get("to")), {}))
             if not device:
                 raise Problem("gone")
             text = wish.get("text")
@@ -430,22 +466,20 @@ class Near:
                 sources = self.collect(wish.get("files", []))
                 files = {i: {"id": i, "fileName": name, "size": size, "fileType": mimetypes.guess_type(name)[0] or "application/octet-stream"}
                          for i, (_, size, name) in sources.items()}
-            total = sum(f["size"] for f in files.values())
-            say("progress", id=job, way="out", name=device["name"], state="waiting", done=0, total=total, files=len(files))
-            c, _ = self.connect(device["host"], device["port"], device["id"])
-            self.open_line(c, end)
+            job.files, job.total = len(files), sum(f["size"] for f in files.values())
+            job.tell("waiting")
             query = "?" + urlencode({"pin": wish["pin"]}) if wish.get("pin") else ""
-            c.sock.settimeout(600)  # a person decides
-            c.request("POST", API + "prepare-upload" + query, json.dumps({"info": self.card(), "files": files}), {"Content-Type": "application/json"})
-            r = c.getresponse()
-            body = r.read(MAX_JSON)
+            with connected() as c:
+                c.sock.settimeout(600)  # a person decides
+                c.request("POST", API + "prepare-upload" + query, json.dumps({"info": self.card(), "files": files}), {"Content-Type": "application/json"})
+                r = c.getresponse()
+                body = r.read(MAX_JSON)
             if r.status not in (200, 204):
                 raise Problem({401: "pin", 403: "refused", 409: "busy", 429: "often"}.get(r.status, "other"))
             if r.status == 200:
                 said = json.loads(body)
                 session, tokens = str(said["sessionId"]), said["files"]
-                total = sum(files[i]["size"] for i in tokens if i in files)
-                done, told = 0, 0.0
+                job.files, job.total = len(tokens), sum(files[i]["size"] for i in tokens if i in files)
                 for i in files:
                     if i not in tokens:
                         continue
@@ -455,35 +489,29 @@ class Near:
                         path, size, _ = sources[i]
                         chunks = self.chunks(path, size)
 
-                    def counted():
-                        nonlocal done, told
+                    def counted(chunks=chunks):
                         for chunk in chunks:
-                            if end.is_set():
+                            if job.cut.is_set():
                                 raise Problem("cancelled")
                             yield chunk
-                            done += len(chunk)
-                            if time.monotonic() - told > 0.2:
-                                told = time.monotonic()
-                                say("progress", id=job, way="out", name=device["name"], state="moving", done=done, total=total, files=len(tokens))
+                            job.count(len(chunk))
 
-                    c, _ = self.connect(device["host"], device["port"], device["id"], 30)
-                    self.open_line(c, end)
-                    c.request("POST", API + "upload?" + urlencode({"sessionId": session, "fileId": i, "token": tokens[i]}), counted(),
-                              {"Content-Length": str(size), "Content-Type": files[i]["fileType"]})
-                    r = c.getresponse()
-                    r.read(65536)
-                    c.close()
+                    with connected(30) as c:
+                        c.request("POST", API + "upload?" + urlencode({"sessionId": session, "fileId": i, "token": tokens[i]}), counted(),
+                                  {"Content-Length": str(size), "Content-Type": files[i]["fileType"]})
+                        r = c.getresponse()
+                        r.read(65536)
                     if r.status != 200:
                         raise Problem({403: "refused", 409: "busy"}.get(r.status, "other"))
-            say("done", id=job, way="out", name=device["name"], files=len(files), text=bool(text))
+            job.tell("done")
         except (Problem, OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException) as e:
-            word = "cancelled" if end.is_set() else str(e) if isinstance(e, Problem) else "lost"
-            if session and device:
+            word = "cancelled" if job.cut.is_set() else str(e) if isinstance(e, Problem) else "lost"
+            if session:
                 self.tell_cancel(device, session)
-            say("error", id=job, way="out", name=(device or {}).get("name", ""), word=word)
+            job.tell("error", word=word)
         finally:
-            end.set()
-            self.sending.pop(job, None)
+            job.cut.set()
+            self.sending.pop(job.id, None)
 
     @staticmethod
     def chunks(path, size):
@@ -498,18 +526,12 @@ class Near:
                 yield data
 
     @staticmethod
-    def open_line(c, end):
-        """Closes the connection as soon as the user cancels, also while it waits for the other side."""
-        sock = c.sock
-
-        def wait():
-            end.wait()
-            try:
+    def hang_up(end, line):
+        """Closes the connection in use as soon as the user cancels, also while it waits for the other side."""
+        end.wait()
+        for sock in line:
+            with contextlib.suppress(OSError):
                 sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-
-        threading.Thread(target=wait, daemon=True).start()
 
     def tell_cancel(self, device, session):
         try:
@@ -523,27 +545,24 @@ class Near:
     # ---- Receiving: the questions ----
 
     def answers(self, card, host):
-        """The device it names is known and answers at that address. No proof that this wish came from it."""
-        who = str(card.get("fingerprint", "")).upper()
-        if who not in self.known:
-            return False
+        """The device it names answers at that address. No proof that this wish came from it."""
         try:
-            c, _ = self.connect(host, int(card.get("port", 0)), who, 3)
+            c, _ = self.connect(host, int(card.get("port", 0)), str(card.get("fingerprint", "")).upper(), 3)
             c.close()
             return True
         except (OSError, ValueError, TypeError, Problem, OverflowError):
             return False
 
     def often(self, host):
-        """Somebody who was refused twice in two minutes does not get to ask again."""
+        """Somebody whose questions got no yes, refused, run out or taken back, makes room for others."""
         now = time.monotonic()
-        for addr, times in list(self.refused.items()):
-            kept = [t for t in times if now - t < 120]
+        for addr, times in list(self.without_yes.items()):
+            kept = [t for t in times if now - t < REMEMBER_WITHOUT_YES]
             if kept:
-                self.refused[addr] = kept
+                self.without_yes[addr] = kept
             else:
-                self.refused.pop(addr, None)
-        return len(self.refused.get(host, ())) >= 2
+                self.without_yes.pop(addr, None)
+        return len(self.without_yes.get(host, ())) >= MOST_WITHOUT_YES
 
 
 class Ask:
@@ -553,17 +572,22 @@ class Ask:
         self.known = False
 
 
-class Session:
+class Session(Job):
     def __init__(self, host, name, files, folder):
-        self.id = secrets.token_urlsafe(16)
-        self.host, self.name, self.files, self.folder = host, name, files, folder
+        super().__init__(secrets.token_urlsafe(16), "in", name, len(files), sum(f["size"] for f in files.values()))
+        self.host, self.wanted, self.folder = host, files, folder
         self.tokens = {i: secrets.token_urlsafe(16) for i in files}
-        self.total = sum(f["size"] for f in files.values())
-        self.lock = threading.Lock()
         self.busy, self.saved = set(), {}
         self.tops = {}
-        self.done, self.told, self.last = 0, 0.0, time.monotonic()
-        self.over = False
+
+    def watch(self, near):
+        """A sender that went away between two files says nothing. What has ended is let go: it can hold thousands of names."""
+        while not self.cut.wait(5):
+            if time.monotonic() - self.last > SILENT:
+                self.tell("error", word="lost")
+        with near.lock:
+            if near.session is self:
+                near.session = None
 
 
 def safe_parts(name):
@@ -702,18 +726,15 @@ class Answer(BaseHTTPRequestHandler):
                              "type": str(f.get("fileType") or ""), "preview": f.get("preview")}
         if not files:
             raise ValueError
-        known = near.answers(card, host)
+        who = str(card.get("fingerprint", "")).upper()
+        known = who in near.known and near.answers(card, host)
         if near.visible == "known" and not known:
             return self.no(403, "Rejected")
         with near.lock:
             if near.often(host):
                 return self.no(429, "Too many requests")
-            stale = near.session and time.monotonic() - near.session.last > 60
-            if near.asks or near.session and not stale:
+            if near.asks or near.session and not near.session.ended:
                 return self.no(409, "Blocked by another session")
-            if stale:
-                near.session.over = True
-                near.session = None
             question = secrets.token_hex(4)
             ask = near.asks[question] = Ask()
         name = clean(card.get("alias"), 40) or "?"
@@ -727,7 +748,7 @@ class Answer(BaseHTTPRequestHandler):
             room = False
         try:
             if not room:
-                say("error", id=question, way="in", name=name, word="space")
+                Job(question, "in", name, len(files), total).tell("error", word="space")
                 return self.no(500, "No space")
             say("ask", id=question, name=name, type=str(card.get("deviceType") or "desktop"), known=known, host=host, files=len(files), size=total,
                 names=["/".join(f["name"]) for f in list(files.values())[:5]], text=None if text is None else clean(text, 200))
@@ -735,31 +756,30 @@ class Answer(BaseHTTPRequestHandler):
             while not ask.ready.wait(0.5) and time.monotonic() < until and not self.left():
                 pass
             say("asked", id=question)
+            if not ask.yes:
+                with near.lock:
+                    near.without_yes.setdefault(host, []).append(time.monotonic())
+            elif ask.known and re.fullmatch(r"[0-9A-F]{64}", who):
+                # Only the device that has the certificate, never the one that names it
+                if near.answers(card, host):
+                    with near.lock:
+                        near.known[who] = name
+                        near.tell_known(save=True)
+                else:
+                    Job(question, "in", name, len(files), total).tell("error", word="stranger")
         finally:
             with near.lock:
                 near.asks.pop(question, None)
+                if ask.yes and text is None:
+                    s = near.session = Session(host, name, files, near.folder)
+                    threading.Thread(target=s.watch, args=(near,), daemon=True).start()
         if not ask.yes:
-            if ask.ready.is_set():
-                with near.lock:
-                    near.refused.setdefault(host, []).append(time.monotonic())
             return self.no(403, "Rejected")
-        who = str(card.get("fingerprint", "")).upper()
-        if ask.known and re.fullmatch(r"[0-9A-F]{64}", who):
-            with near.lock:
-                near.known[who] = name
-                # Only the device that has the certificate, never the one that names it
-                if near.answers(card, host):
-                    near.tell_known(save=True)
-                else:
-                    del near.known[who]
-                    say("error", id=question, way="in", name=name, word="stranger")
         if text is not None:
             self.give(204)
             return say("text", name=name, text=text[:100000])
-        with near.lock:
-            s = near.session = Session(host, name, files, near.folder)
+        s.tell("moving")
         self.give(200, {"sessionId": s.id, "files": s.tokens})
-        say("progress", id=s.id, way="in", name=name, state="moving", done=0, total=s.total, files=len(files))
 
     def left(self):
         """The sender has closed the connection while the question was open."""
@@ -771,20 +791,20 @@ class Answer(BaseHTTPRequestHandler):
 
     def session(self, query):
         s = self.near.session
-        if not s or s.over or s.host != self.client_address[0] or not hmac.compare_digest(s.id, query.get("sessionId", "")):
+        if not s or s.ended or s.host != self.client_address[0] or not hmac.compare_digest(s.id, query.get("sessionId", "")):
             return None
         return s
 
     def upload(self, query):
         s = self.session(query)
         i = query.get("fileId", "")
-        if not s or i not in s.files or not hmac.compare_digest(s.tokens[i], query.get("token", "")):
+        if not s or i not in s.wanted or not hmac.compare_digest(s.tokens[i], query.get("token", "")):
             return self.no(403, "Invalid token or IP address")
         with s.lock:
             if i in s.busy or i in s.saved:
                 return self.no(409, "Blocked by another session")
             s.busy.add(i)
-        f = s.files[i]
+        f = s.wanted[i]
         part = None
         self.connection.settimeout(60)
         try:
@@ -802,30 +822,23 @@ class Answer(BaseHTTPRequestHandler):
             size = 0
             with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644), "wb") as out:
                 for data in self.body(f["size"]):
-                    if s.over:
+                    if s.ended:
                         raise ConnectionError
                     out.write(data)
                     if f["sha256"]:
                         digest.update(data)
                     size += len(data)
-                    with s.lock:
-                        s.done += len(data)
-                        s.last = time.monotonic()
-                        tell = s.last - s.told > 0.2
-                        if tell:
-                            s.told = s.last
-                    if tell:
-                        say("progress", id=s.id, way="in", name=s.name, state="moving", done=s.done, total=s.total, files=len(s.files))
+                    s.count(len(data))
             if size != f["size"]:
                 raise ConnectionError
             if f["sha256"] and not hmac.compare_digest(digest.hexdigest(), f["sha256"]):
-                self.fail(s, "damaged")
+                s.tell("error", word="damaged")
                 return self.no(422, "Checksum mismatch")
             path = free_name(folder, f["name"][-1], claim)
             os.replace(part, path)
             part = None
         except (OSError, ValueError) as e:
-            self.fail(s, "space" if isinstance(e, OSError) and e.errno == 28 else "lost")
+            s.tell("error", word="space" if isinstance(e, OSError) and e.errno == 28 else "lost")
             return self.no(500, "Not saved")
         finally:
             with s.lock:
@@ -834,26 +847,15 @@ class Answer(BaseHTTPRequestHandler):
                 part.unlink(missing_ok=True)
         with s.lock:
             s.saved[i] = path
-            whole = len(s.saved) == len(s.files) and not s.over
-            if whole:
-                s.over = True
-        self.give(200)
+            whole = len(s.saved) == len(s.wanted)
         if whole:
-            self.near.session = None
-            first = next(iter(s.tops.values()), path)
-            say("done", id=s.id, way="in", name=s.name, files=len(s.files), path=str(first), folder=str(s.folder))
-
-    def fail(self, s, word):
-        with s.lock:
-            told, s.over = s.over, True
-        if not told:
-            self.near.session = None
-            say("error", id=s.id, way="in", name=s.name, word=word)
+            s.tell("done", path=str(next(iter(s.tops.values()), path)), folder=str(s.folder))
+        self.give(200)
 
     def cancel(self, query):
         s = self.session(query)
         if s:
-            self.fail(s, "cancelled")
+            s.tell("error", word="cancelled")
         self.give(200)
 
 
@@ -865,12 +867,12 @@ def obey(near, wish):
             near.join()
             near.announce()
     elif do == "look":
-        on = bool(wish.get("on"))
-        if on and not near.looking:
-            near.looking = True
+        if not wish.get("on"):
+            near.looking = None
+        elif not near.looking:
+            near.looking = object()
             near.tell_devices()
-            threading.Thread(target=near.look, daemon=True).start()
-        near.looking = on
+            threading.Thread(target=near.look, args=(near.looking,), daemon=True).start()
     elif do == "send":
         threading.Thread(target=near.send, args=(wish,), daemon=True).start()
     elif do == "answer" and wish.get("id") in near.asks:
@@ -879,11 +881,9 @@ def obey(near, wish):
         ask.ready.set()
     elif do == "cancel":
         if wish.get("id") in near.sending:
-            near.sending[wish["id"]].set()
-        s = near.session
-        if s and s.id == wish.get("id"):
-            s.over, near.session = True, None
-            say("error", id=s.id, way="in", name=s.name, word="cancelled")
+            near.sending[wish["id"]].cut.set()
+        elif near.session and near.session.id == wish.get("id"):
+            near.session.tell("error", word="cancelled")
     elif do == "forget":
         near.known.pop(wish.get("id"), None)
         near.tell_known(save=True)
@@ -898,7 +898,7 @@ def main():
     try:
         near = Near(p.parse_args())
     except (Problem, OSError) as e:
-        say("error", id="", way="", name="", word=str(e) if isinstance(e, Problem) else "port")
+        say("error", word=str(e) if isinstance(e, Problem) else "port")
         return 1
     near.join = lambda: None
     threading.Thread(target=near.hear, daemon=True).start()

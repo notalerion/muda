@@ -11,21 +11,7 @@ Item {
 
     property var ui: null
     readonly property var monitor: ui?.monitor ?? null
-    readonly property bool startup: monitor?.page === "startup"
-    readonly property var rows: {
-        if (!monitor)
-            return [];
-        const wanted = monitor.filter.toLowerCase();
-        if (startup)
-            return monitor.startup.filter(s => s.name.toLowerCase().includes(wanted)).map(s => ({
-                        key: s.id, name: s.name, about: s.comment || s.command, on: s.on, alarm: false, state: s.on ? monitor.tr("Enabled") : monitor.tr("Disabled"),
-                        icon: monitor.styled(monitor.pictureOf(s.icon))
-                    }));
-        return monitor.services.filter(s => `${s.name} ${s.about}`.toLowerCase().includes(wanted)).map(s => ({
-                    key: `${s.user ? "user" : "system"}|${s.name}`, name: s.name.replace(/\.service$/, ""), about: s.about, on: s.state === "active", alarm: s.state === "failed", icon: "",
-                    state: s.state === "failed" ? monitor.tr("Failed") : s.sub === "running" ? monitor.tr("Running") : s.state === "active" ? monitor.tr("Done") : monitor.tr("Stopped")
-                }));
-    }
+    readonly property var rows: monitor?.list ?? []
 
     ListView {
         id: list
@@ -47,7 +33,7 @@ Item {
 
             required property int index
             readonly property var item: root.rows[index] ?? ({ key: "", name: "", about: "", icon: "", state: "" })
-            readonly property bool current: item.key === (root.startup ? root.monitor.selectedStartup : root.monitor.selectedService)
+            readonly property bool current: item.key === root.monitor.listed
             readonly property int inset: item.icon ? 48 : 16
 
             width: list.width - 16
@@ -114,7 +100,7 @@ Item {
 
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: root.startup ? root.monitor.selectedStartup = row.item.key : root.monitor.selectedService = row.item.key
+                onClicked: root.monitor.choose(row.item.key)
             }
         }
     }
@@ -124,6 +110,6 @@ Item {
         visible: root.rows.length === 0
         ui: root.ui
         color: root.ui?.dim ?? "white"
-        text: root.startup ? root.monitor?.tr("There are no startup apps to show.") ?? "" : root.monitor?.tr("There are no services to show.") ?? ""
+        text: root.monitor?.nothingListed ?? ""
     }
 }

@@ -9,6 +9,7 @@ import Caelestia.I18n
 import Caelestia.Services
 import qs.services
 import qs.modules.nexus.pages.styles
+import qs.profiles.services
 import qs.utils
 
 // What the pages of a style show and change beyond the services every part gets:
@@ -38,7 +39,7 @@ Singleton {
 
     // The classic window, at one of its tabs: "name", "hardware", "advanced" or "remote"
     function systemProperties(tab: string): void {
-        Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/twins/open`, "system", `app:${tab}`]);
+        Quickshell.execDetached([`${Paths.modules}/twins/open`, "system", `app:${tab}`]);
     }
 
     function icon(name: string): string {
@@ -51,7 +52,7 @@ Singleton {
     // Computer name
 
     property string renameError: ""
-    readonly property bool renaming: renameProc.running
+    readonly property bool renaming: renamer.busy
 
     function isHostName(name: string): bool {
         return /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(name);
@@ -61,22 +62,19 @@ Singleton {
         if (renaming || !isHostName(name))
             return;
         renameError = "";
-        renameProc.command = ["hostnamectl", "set-hostname", "--", name];
-        renameProc.wanted = name;
-        renameProc.running = true;
-    }
-
-    Process {
-        id: renameProc
-
-        property string wanted
-
-        onExited: code => { // qmllint disable signal-handler-parameters
-            if (code === 0)
-                SysInfo.hostname = wanted;
+        renamer.call(["set-hostname", "--", name], said => {
+            if (said.ok)
+                SysInfo.hostname = name;
             else
                 root.renameError = Tr.tr("The name was not changed.");
-        }
+        });
+    }
+
+    HelperProcess {
+        id: renamer
+
+        script: "hostnamectl"
+        text: true
     }
 
     // Idle times, in seconds; 0 is never
@@ -328,7 +326,7 @@ Singleton {
     property var startupApps: null
     property string appsError: ""
     readonly property bool appsReady: fileTypes.length > 0 || Object.keys(appInfo).length > 0
-    readonly property bool appsBusy: appProc.running
+    readonly property bool appsBusy: appsHelper.busy
 
     function app(id: string): var {
         return apps.find(a => a.id === id) ?? null;
@@ -342,21 +340,40 @@ Singleton {
         return DesktopEntries.byId(id);
     }
 
+    function askApps(helper: HelperProcess, args: var, then: var): void {
+        helper.call(args, said => {
+            const failed = said?.ok === false;
+            root.appsError = failed ? Tr.tr("That did not work.") : "";
+            if (!failed)
+                then(said);
+        });
+    }
+
+    function askInfo(args: var): void {
+        askApps(appsHelper, args, said => {
+            root.appInfo = said.apps;
+            root.fileTypes = said.types;
+            root.roles = said.roles;
+            if (args[0] === "role")
+                SettingsKit.services?.apps?.reloadChoice?.();
+        });
+    }
+
     function readApps(): void {
-        rolesProc.ask(["roles"]);
-        appProc.ask(["info"]);
+        askApps(quickHelper, ["roles"], said => root.roles = said.roles);
+        askInfo(["info"]);
     }
 
     function setDefaultApp(id: string, types: var): void {
-        appProc.ask(["default", id, ...types]);
+        askInfo(["default", id, ...types]);
     }
 
     function readStartup(): void {
-        startupProc.ask(["startup"]);
+        askApps(quickHelper, ["startup"], said => root.startupApps = said);
     }
 
     function setStartup(id: string, on: bool): void {
-        startupProc.ask(["startup", id, on ? "on" : "off"]);
+        askApps(quickHelper, ["startup", id, on ? "on" : "off"], said => root.startupApps = said);
     }
 
     // An entry that matches by a pattern of the config file cannot be taken out here
@@ -400,13 +417,13 @@ Singleton {
             const before = roles[role]?.before ?? [];
             if (kind !== "" && before.length > 0)
                 GlobalConfig.general.apps[kind] = before;
-            appProc.ask(["role", role]);
+            askInfo(["role", role]);
             return;
         }
         const now = kind !== "" ? JSON.stringify([...GlobalConfig.general.apps[kind]]) : "[]";
         if (kind !== "")
             setShellApp(kind, id);
-        appProc.ask(["role", role, id, now]);
+        askInfo(["role", role, id, now]);
     }
 
     function roleApp(role: string): string {
@@ -436,59 +453,22 @@ Singleton {
             GlobalConfig.general.apps[kind] = command;
     }
 
-    component AppsProcess: Process {
-        id: proc
+    readonly property string appsScript: `file://${Quickshell.shellPath("modules/nexus/apps.py")}`
 
-        property var waiting: []
+    HelperProcess {
+        id: appsHelper
 
-        signal answered(data: var)
-
-        function ask(args: var): void {
-            if (running) {
-                waiting = [...waiting, args];
-                return;
-            }
-            command = ["python3", "-I", Quickshell.shellPath("modules/nexus/apps.py"), ...args];
-            running = true;
-        }
-
-        stdout: StdioCollector {
-            // On an error nothing is printed
-            onStreamFinished: {
-                if (text !== "")
-                    proc.answered(JSON.parse(text));
-            }
-        }
-        onExited: code => { // qmllint disable signal-handler-parameters
-            root.appsError = code === 0 ? "" : Tr.tr("That did not work.");
-            const [next, ...later] = waiting;
-            waiting = later;
-            if (next)
-                Qt.callLater(ask, next);
-        }
+        script: root.appsScript
+        python: ["python3", "-I"]
+        repeats: true
     }
 
-    AppsProcess {
-        id: appProc
+    // The slow answer of the other one is not waited for
+    HelperProcess {
+        id: quickHelper
 
-        onAnswered: data => {
-            root.appInfo = data.apps;
-            root.fileTypes = data.types;
-            root.roles = data.roles;
-            if (command[3] === "role")
-                SettingsKit.services?.apps?.reloadChoice?.();
-        }
-    }
-
-    AppsProcess {
-        id: rolesProc
-
-        onAnswered: data => root.roles = data.roles
-    }
-
-    AppsProcess {
-        id: startupProc
-
-        onAnswered: data => root.startupApps = data
+        script: root.appsScript
+        python: ["python3", "-I"]
+        repeats: true
     }
 }

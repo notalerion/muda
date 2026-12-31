@@ -88,12 +88,11 @@ QtObject {
     }
 
     function reset(): void {
-        if (root.kit) {
-            root.kit.destroy();
-            root.kit = null;
-        }
+        const before = root.kit;
         root.activeStyle = "";
         root.kitDir = "";
+        root.kit = null;
+        before?.destroy();
         root.tokens = ({});
         root.lastError = "";
     }
@@ -119,9 +118,9 @@ QtObject {
 
         const before = root.kit;
         root.activeStyle = cleanStyle;
-        root.kitDir = cleanDir;
         root.tokens = mergedTokens;
         root.kit = made;
+        root.kitDir = cleanDir;
         if (before)
             before.destroy();
         return made !== null;

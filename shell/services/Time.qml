@@ -4,13 +4,14 @@ import QtQuick
 import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Services
 import qs.services
 
 Singleton {
     id: root
 
     property alias enabled: clock.enabled
-    readonly property bool showSeconds: Screens.screens.some(s => {
+    readonly property bool showSeconds: !SessionManager.locked && Screens.screens.some(s => {
         const cfg = GlobalConfig.forScreen(s.name);
         const comps = ShellState.componentsFor(s);
         if (cfg.bar.clock.showSeconds && cfg.bar.entries.values.some(e => e.id === "clock" && e.enabled)) {

@@ -24,9 +24,11 @@ public slots:
     void stop();
 
 protected:
-    virtual void process() = 0;
+    [[nodiscard]] virtual bool process() = 0;
 
 private:
+    void tick();
+
     QTimer* m_timer = nullptr;
     bool m_running = false;
 };

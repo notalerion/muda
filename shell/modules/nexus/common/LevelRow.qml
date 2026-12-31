@@ -7,6 +7,7 @@ InfoRow {
     property string detail
     property real level: 0
     property bool bad: level > 0.9
+    property bool bar: true
 
     kitName: SettingsKit.hasComponent("LevelRow") ? "LevelRow" : "InfoRow"
 }

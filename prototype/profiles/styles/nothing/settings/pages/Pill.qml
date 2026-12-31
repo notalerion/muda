@@ -14,7 +14,7 @@ Rectangle {
 
     readonly property bool over: root.enabled && area.containsMouse
     readonly property bool filled: root.on || (root.bad && root.over)
-    readonly property color strong: (root.bad ? root.kit?.danger : root.kit?.fg) ?? "#f2f2f2"
+    readonly property color strong: root.bad ? root.kit.danger : root.kit.fg
 
     signal clicked
 
@@ -22,14 +22,14 @@ Rectangle {
     height: 44
     radius: 22
     opacity: root.enabled ? 1 : 0.42
-    color: (root.filled ? root.strong : area.pressed ? root.kit?.quiet : root.over ? root.kit?.trackBg : root.kit?.tile) ?? "#1a1a1a"
+    color: root.filled ? root.strong : area.pressed ? root.kit.quiet : root.over ? root.kit.trackBg : root.kit.tile
 
     GlyphLabel {
         id: label
 
         anchors.centerIn: parent
         text: root.text
-        color: root.filled ? (root.bad ? "#ffffff" : root.kit?.ink ?? "#000000") : root.strong
+        color: root.filled ? (root.bad ? "#ffffff" : root.kit.ink) : root.strong
     }
     Tap {
         id: area

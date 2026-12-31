@@ -9,6 +9,7 @@ Line {
     property var tokens: ({})
 
     clickable: true
+    bad: Boolean(root.control?.bad)
     title: String(root.control?.text ?? "")
     sub: String(root.control?.subtext ?? "")
     value: String(root.control?.value ?? "")

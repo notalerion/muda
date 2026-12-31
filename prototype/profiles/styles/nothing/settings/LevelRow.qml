@@ -13,15 +13,16 @@ Column {
 
     Text {
         text: String(root.control?.headline ?? "")
-        color: root.kit?.fg ?? "#f2f2f2"
+        color: root.kit.fg
         font {
-            family: root.kit?.dotFont ?? "Doto"
+            family: root.kit.dotFont
             pixelSize: 48
             weight: Font.Black
             variableAxes: ({ "ROND": 100, "wght": 900 })
         }
     }
     Dots {
+        visible: root.control?.bar ?? true
         width: parent.width
         kit: root.kit
         level: Number(root.control?.level ?? 0)

@@ -137,7 +137,7 @@ Dialog {
             radius: 10
             color: root.current
             border.width: 3
-            border.color: root.page?.kit?.fg ?? "#ffffff"
+            border.color: root.page.kit.fg
         }
         MouseArea {
             anchors.fill: parent

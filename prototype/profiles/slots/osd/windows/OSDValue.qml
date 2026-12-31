@@ -66,17 +66,15 @@ Item {
         }
 
         Behavior on opacity {
-            NumberAnimation {
+            Move {
                 duration: Motion.panelOut
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Motion.exit
+                curve: Motion.exit
             }
         }
         Behavior on offsetY {
-            NumberAnimation {
+            Move {
                 duration: Motion.menuIn
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Motion.enter
+                curve: Motion.enter
             }
         }
 

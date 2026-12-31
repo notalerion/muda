@@ -175,7 +175,7 @@ Page {
             width: parent.width
             wrapMode: Text.Wrap
             elide: Text.ElideNone
-            text: `${root.point?.text ?? ""}\n${root.point?.date ?? ""}\n\n${root.tr("Programs and settings of the system as they were then, from the next start on. Your own files stay.")}`
+            text: `${root.point?.text ?? ""}\n${root.point?.date ?? ""}\n\n${root.tr("Programs and settings of the system as they were then, from the next start on. Your own files stay. Your password goes back too, that of the disk stays.")}`
         }
     }
     Dialog {

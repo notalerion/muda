@@ -14,7 +14,8 @@ Opened by Ctrl+Shift+Esc, right click on Start, the Ctrl+Alt+Del screen and sear
 |File|What|
 |---|---|
 |`plugins/muda-core` (`task-monitor`)|Data, in Rust. Samples what the open page needs, nothing while minimized. Ends with the window|
-|`Monitor.qml`|Rows, sorting, search, history: shared by the styles|
+|`Monitor.qml`|Rows, sorting, search, history, what is chosen, the question and the refusal: shared by the styles|
+|`kit`|Window, colours and pictures of all our programs (`modules/twins/kit`). A face gets `model` (Monitor) and `look`|
 |`windows/`, `nothing/`, `default/`|The three looks; `default` is made of the pieces of `modules/services/default` (`default/parts`)|
 
 ## Safety

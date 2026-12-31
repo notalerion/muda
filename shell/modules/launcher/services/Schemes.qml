@@ -4,24 +4,15 @@ import QtQuick
 import Quickshell
 import Caelestia.Config
 import Caelestia.Scheme
-import qs.utils
+import qs.pieces
 import qs.modules.launcher
 
-Searcher {
+Singleton {
     id: root
 
-    function transformSearch(search: string): string {
-        return search.slice(`${GlobalConfig.launcher.actionPrefix}scheme `.length);
+    function query(typed: string): var {
+        return Find.likest(vars.instances, typed.trim().slice(`${GlobalConfig.launcher.actionPrefix}scheme `.length), s => `${s.name} ${s.flavour}`);
     }
-
-    function selector(item: var): string {
-        return `${item.name} ${item.flavour}`;
-    }
-
-    list: vars.instances
-    useFuzzy: GlobalConfig.launcher.useFuzzy.schemes
-    keys: ["name", "flavour"]
-    weights: [0.9, 0.1]
 
     Variants {
         id: vars

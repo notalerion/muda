@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // Inside of the sign-in window; sign: services/NetworkSignIn.qml of the shell
 Item {
@@ -10,17 +11,6 @@ Item {
     property var kit: null
     property var services: null
     property var sign: null
-    readonly property bool asksTrust: root.sign?.kind === "certificate"
-    readonly property var cat: root.sign?.cat ?? null
-    readonly property string method: root.cat?.method ?? root.chosen
-    readonly property bool byCertificate: root.method === "tls"
-    readonly property bool good: root.byCertificate ? root.cat !== null && (!root.cat.needsKeyPassword || keyWord.text !== "") || root.keyPath !== "" && user.text !== "" : (user.text !== "" || Boolean(root.cat?.user)) && (word.text !== "" || root.cat?.needsPassword === false)
-    property string chosen: ""
-    property string inner: "mschapv2"
-    property string caPath: ""
-    property string keyPath: ""
-    property bool automatic: true
-    property bool more: false
 
     implicitHeight: body.implicitHeight + 36
 
@@ -28,26 +18,16 @@ Item {
         return root.kit ? root.kit.tr(text) : text;
     }
 
-    function fileName(path: string): string {
-        return path.split("/").pop();
-    }
+    SignInForm {
+        id: form
 
-    function send(trust: string): void {
-        if (!root.good || root.sign.busy)
-            return;
-        root.sign.submit({
-            user: user.text.trim(),
-            password: word.text,
-            method: root.chosen,
-            inner: root.inner,
-            anonymous: anonymous.text.trim(),
-            domain: domain.text.trim(),
-            trust: trust || (root.caPath !== "" ? "file" : ""),
-            ca: root.caPath,
-            key: root.keyPath,
-            keyPassword: keyWord.text,
-            autoconnect: root.automatic
-        });
+        sign: root.sign
+        user: userField.text
+        password: wordField.text
+        keyPassword: keyWordField.text
+        domain: domainField.text
+        anonymous: anonymousField.text
+        onNamed: server => domainField.text = server
     }
 
     Column {
@@ -59,17 +39,17 @@ Item {
 
         Group {
             kit: root.kit
-            visible: root.asksTrust
+            visible: form.asksTrust
             title: root.tr("Is this the real one?")
 
             Line {
                 kit: root.kit
                 icon: "lock"
                 title: root.sign?.name ?? ""
-                sub: root.sign?.certificateText(root.sign.certificate?.problem ?? "") ?? ""
+                sub: root.sign?.certificateText(form.certificate?.problem ?? "") ?? ""
             }
             Repeater {
-                model: [[root.tr("Server"), root.sign?.certificate?.server], [root.tr("Issued by"), root.sign?.certificate?.issuer], ["SHA-256", root.sign?.certificate?.sha256]].filter(f => f[1])
+                model: [[root.tr("Server"), form.certificate?.server], [root.tr("Issued by"), form.certificate?.issuer], ["SHA-256", form.certificate?.sha256]].filter(f => f[1])
 
                 Line {
                     required property var modelData
@@ -83,24 +63,9 @@ Item {
                 kit: root.kit
                 title: root.tr("Certificate")
                 actions: [
-                    root.sign?.certificate?.problem === "domain" ? {
-                        text: root.tr("Enter the domain"),
-                        run: () => {
-                            root.sign.kind = "";
-                            root.more = true;
-                        }
-                    } : root.sign?.certificate?.problem === "name" ? {
-                        text: root.tr("This name is right"),
-                        run: () => {
-                            domain.text = root.sign.certificate.server;
-                            root.send("");
-                        }
-                    } : {
-                        text: root.tr("Select"),
-                        run: () => root.sign.pickFile("certificate", path => {
-                            root.caPath = path;
-                            root.send("");
-                        })
+                    {
+                        text: ({ name: root.tr("This name is right"), domain: root.tr("Enter the domain") })[form.certificate?.problem] ?? root.tr("Select"),
+                        run: () => form.settle()
                     }
                 ]
             }
@@ -108,117 +73,114 @@ Item {
 
         Group {
             kit: root.kit
-            visible: !root.asksTrust
+            visible: !form.asksTrust
             enabled: !root.sign?.busy
             title: root.sign?.name ?? ""
 
             Line {
                 kit: root.kit
                 visible: title !== ""
-                title: root.sign?.worked ? root.tr("Connected") : root.sign?.errorText ? root.tr("Not connected") : root.cat ? (root.cat.name || root.tr("File of your school")) : ""
-                sub: root.sign?.worked ? root.sign.workedText(root.sign.worked) : root.sign?.errorText || (root.cat?.help ? `${root.tr("Help:")} ${root.cat.help}` : "")
+                title: root.sign?.worked ? root.tr("Connected") : root.sign?.errorText ? root.tr("Not connected") : form.cat ? (form.cat.name || root.tr("File of your school")) : ""
+                sub: root.sign?.worked ? root.sign.workedText(root.sign.worked) : root.sign?.errorText || (form.cat?.help ? `${root.tr("Help:")} ${form.cat.help}` : "")
                 bad: Boolean(root.sign?.errorText)
                 actions: root.sign?.failedUuid && !root.sign.busy ? [{ text: root.tr("Try with compatibility"), run: () => root.sign.repair() }] : []
             }
             Entry {
-                id: user
+                id: userField
 
                 kit: root.kit
-                visible: !(root.byCertificate && root.cat)
+                visible: form.asks.user
                 title: root.tr("User name")
-                hint: root.cat?.suffix ? `name@${root.cat.suffix.replace(/^@/, "")}` : ""
-                onAccepted: word.input.forceActiveFocus()
+                hint: form.userHint
+                onAccepted: wordField.input.forceActiveFocus()
                 Component.onCompleted: input.forceActiveFocus()
             }
             Entry {
-                id: word
+                id: wordField
 
                 kit: root.kit
-                visible: !root.byCertificate && root.cat?.needsPassword !== false
+                visible: form.asks.password
                 title: root.tr("Password")
                 secret: true
-                onAccepted: root.send("")
+                onAccepted: form.send()
             }
             Line {
                 kit: root.kit
-                visible: root.byCertificate && !root.cat
+                visible: form.asks.key
                 title: root.tr("Your certificate")
-                sub: root.fileName(root.keyPath)
-                actions: [{ text: root.tr("Select"), run: () => root.sign.pickFile("key", path => root.keyPath = path) }]
+                sub: form.fileName(form.key)
+                actions: [{ text: root.tr("Select"), run: () => root.sign.pickFile("key", path => form.key = path) }]
             }
             Entry {
-                id: keyWord
+                id: keyWordField
 
                 kit: root.kit
-                visible: root.byCertificate && root.cat?.needsKeyPassword !== false
+                visible: form.asks.keyPassword
                 title: root.tr("Its password")
                 secret: true
-                onAccepted: root.send("")
+                onAccepted: form.send()
             }
             Toggle {
                 kit: root.kit
                 visible: !root.sign?.card
                 title: root.tr("Connect automatically")
-                on: root.automatic
-                onMoved: v => root.automatic = v
+                on: form.automatic
+                onMoved: v => form.automatic = v
             }
             Toggle {
                 kit: root.kit
                 title: root.tr("More")
-                on: root.more
-                onMoved: v => root.more = v
+                on: form.more
+                onMoved: v => form.more = v
             }
         }
 
         Group {
             kit: root.kit
-            visible: root.more && !root.asksTrust
+            visible: form.more && !form.asksTrust
             enabled: !root.sign?.busy
             title: root.tr("More")
 
             Line {
                 kit: root.kit
                 title: root.tr("File of your school")
-                sub: root.cat ? root.fileName(root.cat.path) : "eduroam, .eap-config"
-                actions: root.cat ? [{ text: root.tr("Remove"), run: () => root.sign.cat = null }] : [{ text: root.tr("Select"), run: () => root.sign.pickFile("school", path => root.sign.useCat(path)) }]
+                sub: form.cat ? form.fileName(form.cat.path) : "eduroam, .eap-config"
+                actions: form.cat ? [{ text: root.tr("Remove"), run: () => root.sign.cat = null }] : [{ text: root.tr("Select"), run: () => root.sign.pickFile("school", path => root.sign.useCat(path)) }]
             }
             Entry {
-                id: domain
+                id: domainField
 
                 kit: root.kit
-                visible: !(root.cat?.domains?.length > 0)
+                visible: form.asks.domain
                 title: root.tr("Server domain")
-                hint: user.text.includes("@") ? user.text.split("@").pop() : "school.edu"
+                hint: form.domainHint
             }
             Column {
                 width: parent.width
-                visible: root.cat === null
+                visible: form.asks.method
 
                 Choice {
                     kit: root.kit
                     title: root.tr("Kind of sign-in")
-                    value: root.chosen === "ttls" ? `ttls ${root.inner}` : root.chosen
+                    value: form.method === "ttls" ? `ttls ${form.inner}` : form.method
                     choices: [["", root.tr("Automatic")], ["peap", "PEAP"], ["ttls mschapv2", "TTLS, MSCHAPv2"], ["ttls pap", "TTLS, PAP"], ["tls", root.tr("Certificate")]].map(c => ({ text: c[1], value: c[0] }))
-                    onPicked: v => {
-                        root.inner = v.split(" ")[1] ?? "mschapv2";
-                        root.chosen = v.split(" ")[0];
-                    }
+                    onPicked: v => form.choose(...v.split(" "))
                 }
                 Entry {
-                    id: anonymous
+                    id: anonymousField
 
                     kit: root.kit
-                    visible: !root.byCertificate
+                    visible: form.asks.anonymous
                     title: root.tr("Outer name")
                     hint: "anonymous@school.edu"
                 }
                 Line {
                     kit: root.kit
                     title: root.tr("Certificate of the network")
-                    sub: root.caPath === "" ? root.tr("Known to this computer") : root.fileName(root.caPath)
+                    sub: form.ca === "" ? root.tr("Known to this computer") : form.fileName(form.ca)
                     actions: [
-                        ...(root.caPath === "" ? [] : [{ text: root.tr("Remove"), run: () => root.caPath = "" }]),
-                        { text: root.tr("Select"), run: () => root.sign.pickFile("certificate", path => root.caPath = path) }
+                        ...(form.ca === "" ? [] : [{ text: root.tr("Remove"), run: () => form.ca = "" }]),
+                        { text: root.tr("Select"), run: () => root.sign.pickFile("certificate", path => form.ca = path) }
                     ]
                 }
             }
@@ -230,7 +192,7 @@ Item {
             sub: root.sign?.busy && root.sign.step ? root.sign.busyText : ""
             actions: [
                 { text: root.sign?.worked ? root.tr("Close") : root.tr("Cancel"), run: () => root.sign.close() },
-                ...(root.sign?.busy || root.sign?.worked ? [] : [{ text: root.asksTrust ? root.tr("Connect without a check") : root.tr("Connect"), off: !root.good, run: () => root.send(root.asksTrust ? "none" : "") }])
+                ...(root.sign?.busy || root.sign?.worked ? [] : [{ text: form.asksTrust ? root.tr("Connect without a check") : root.tr("Connect"), off: !form.good, run: () => form.asksTrust ? form.sendUnchecked() : form.send() }])
             ]
         }
     }

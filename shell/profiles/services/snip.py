@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Pictures and text from the screen. Nothing leaves this computer.
-#   snip.py image "X,Y WxH" [--edit] [--card] [--shape JSON]   saves, copies and shows a note; the shape is a
-#                                                     list of points inside the area, the rest is clear
-#                                                     It prints the path. --card: no note and no editor
+#   snip.py image "X,Y WxH" [SHAPE]                   saves it, prints the path and holds the clipboard; SHAPE:
+#                                                     points inside the area as JSON, the rest is clear
 #   snip.py copy PICTURE                              into the clipboard
+#   snip.py open PICTURE                              in the program that marks up pictures
 #   snip.py text PICTURE X Y W H                      parts 0-1 of the picture; prints the lines found
 #                                                     as JSON and deletes the picture
 #   snip.py copytext "X,Y WxH" | PICTURE              the letters of that part of the screen, or of a picture
@@ -15,13 +15,15 @@ import ctypes
 import io
 import json
 import os
-import select
 import shutil
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
 
 PR_SET_PDEATHSIG = 1
 
@@ -36,7 +38,8 @@ def die_with_parent(parent_pid):
         os._exit(0)
 
 
-def spawn_editor(editor):
+def open_editor(file):
+    editor = ["satty", "--filename", file] if shutil.which("satty") else ["xdg-open", file]
     run_app = Path(__file__).resolve().parents[2] / "assets" / "run-app.sh"
     cmd = [str(run_app), *editor] if run_app.is_file() else editor
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -52,22 +55,10 @@ def folder():
     except OSError:
         base = ""
     # Without a folder of its own xdg-user-dir names the home folder
-    path = (Path(base) if base and Path(base) != Path.home() else Path.home() / "Pictures") / "Screenshots"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return (Path(base) if base and Path(base) != Path.home() else Path.home() / "Pictures") / "Screenshots"
 
 
-def stop_proc(proc):
-    if proc and proc.poll() is None:
-        proc.terminate()
-        try:
-            proc.wait(timeout=0.5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
-
-
-def put_in_clipboard(file, **more):
+def put_in_clipboard(file):
     # --foreground keeps clipboard ownership in this child; it exits as soon as anything else is copied.
     me = os.getpid()
     with open(file, "rb") as data:
@@ -77,7 +68,6 @@ def put_in_clipboard(file, **more):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             preexec_fn=lambda: die_with_parent(me),
-            **more,
         )
 
 
@@ -86,98 +76,37 @@ def copy(file):
     put_in_clipboard(file).wait()
 
 
-def image(area, edit, shape, card):
-    shell_pid = os.getppid()
-    die_with_parent(shell_pid)
+def grab(area):
+    return subprocess.run(["grim", "-g", area, "-"], capture_output=True, check=True).stdout
 
-    where = folder()
-    name = time.strftime("Screenshot %Y-%m-%d %H%M%S")
-    file = where / f"{name}.png"
-    number = 1
-    while file.exists():
-        number += 1
-        file = where / f"{name} ({number}).png"
-    subprocess.run(["grim", "-g", area, str(file)], check=True)
+
+def cut_out(shot, area, shape):
+    from PIL import Image, ImageDraw
+
+    width, height = (int(v) for v in area.split()[1].split("x"))
+    with Image.open(io.BytesIO(shot)) as opened:
+        picture = opened.convert("RGBA")
+    # Four times as large, so that the edge gets smooth
+    mask = Image.new("L", (picture.width * 4, picture.height * 4))
+    ImageDraw.Draw(mask).polygon([(x * mask.width / width, y * mask.height / height) for x, y in shape], fill=255)
+    clear = Image.new("RGBA", picture.size)
+    clear.paste(picture, mask=mask.resize(picture.size, Image.Resampling.LANCZOS))
+    out = io.BytesIO()
+    clear.save(out, "PNG")
+    return out.getvalue()
+
+
+def image(area, shape):
+    die_with_parent(os.getppid())
+    shot = grab(area)
     if shape:
-        from PIL import Image, ImageDraw
-
-        width, height = (int(v) for v in area.split()[1].split("x"))
-        with Image.open(file) as opened:
-            picture = opened.convert("RGBA")
-        # Four times as large, so that the edge gets smooth
-        mask = Image.new("L", (picture.width * 4, picture.height * 4))
-        ImageDraw.Draw(mask).polygon([(x * mask.width / width, y * mask.height / height) for x, y in shape], fill=255)
-        clear = Image.new("RGBA", picture.size)
-        clear.paste(picture, mask=mask.resize(picture.size, Image.Resampling.LANCZOS))
-        clear.save(file)
-
-    editor = ["satty", "--filename", str(file)] if shutil.which("satty") else ["xdg-open", str(file)]
-    me = os.getpid()
-    copy_r, copy_w = os.pipe()
-    copy_proc = None
-    note_proc = None
-
-    def cleanup(*_):
-        stop_proc(note_proc)
-        stop_proc(copy_proc)
-        sys.exit(0)
-
-    signal.signal(signal.SIGTERM, cleanup)
-    signal.signal(signal.SIGINT, cleanup)
-
-    try:
-        copy_proc = put_in_clipboard(file, pass_fds=(copy_w,))
-        os.close(copy_w)
-        copy_w = -1
-
-        print(file, flush=True)
-        if card:
-            copy_proc.wait()
-            return
-
-        if edit:
-            spawn_editor(editor)
-            copy_proc.wait()
-            return
-
-        note_proc = subprocess.Popen(
-            [
-                "notify-send", "-a", "Snipping Tool",
-                "-i", str(file), "-h", f"string:image-path:{file}",
-                "--action=default=Open",
-                "Screenshot copied to clipboard and saved",
-                "Select here to mark up and share the image",
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            preexec_fn=lambda: die_with_parent(me),
-        )
-        note_fd = note_proc.stdout.fileno()
-        note_out = bytearray()
-        watching = [copy_r, note_fd]
-
-        while watching:
-            ready, _, _ = select.select(watching, [], [])
-            if note_fd in ready:
-                chunk = os.read(note_fd, 256)
-                if chunk:
-                    note_out.extend(chunk)
-                else:
-                    watching.remove(note_fd)
-                    note_proc.wait()
-                    if note_out.decode("utf-8", "replace").strip() == "default":
-                        spawn_editor(editor)
-            if copy_r in ready and not os.read(copy_r, 64):
-                # Another item took the clipboard (or wl-copy ended): stop waiting on the notification too.
-                copy_proc.wait()
-                break
-    finally:
-        if copy_w >= 0:
-            os.close(copy_w)
-        os.close(copy_r)
-        stop_proc(note_proc)
-        stop_proc(copy_proc)
+        shot = cut_out(shot, area, shape)
+    file = hooks.reserve(folder() / time.strftime("Screenshot %Y-%m-%d %H%M%S.png"))
+    file.write_bytes(shot)
+    del shot
+    held = put_in_clipboard(file)
+    print(file, flush=True)
+    held.wait()
 
 
 # What tesseract calls the languages that it names in another way than the system
@@ -191,27 +120,26 @@ def languages():
     return sorted((v.strip() for v in found if v.strip() and v.strip() != "osd"), key=lambda v: v != first)
 
 
-def text(file, x, y, w, h):
-    from PIL import Image
-
+def taken(file):
     try:
-        with Image.open(file) as opened:
-            whole = opened.convert("L")
+        return Path(file).read_bytes()
     finally:
         Path(file).unlink(missing_ok=True)
-    print(json.dumps(lines_of(whole, x, y, w, h)))
+
+
+def grey(shot):
+    from PIL import Image
+
+    with Image.open(io.BytesIO(shot)) as opened:
+        return opened.convert("L")
+
+
+def text(file, x, y, w, h):
+    print(json.dumps(lines_of(grey(taken(file)), x, y, w, h)))
 
 
 def copy_text(what):
-    from PIL import Image
-
-    if what.startswith("/"):
-        shot = Path(what).read_bytes()
-        Path(what).unlink()
-    else:
-        shot = subprocess.run(["grim", "-g", what, "-"], capture_output=True, check=True).stdout
-    with Image.open(io.BytesIO(shot)) as opened:
-        whole = opened.convert("L")
+    whole = grey(taken(what) if what.startswith("/") else grab(what))
     said = note("Reading the text", "This can take a while", "-p") if whole.width * whole.height > LARGE else ""
     instead = ["-r", said] if said else []
     found = [line["text"] for line in lines_of(whole, 0, 0, 1, 1)]
@@ -257,6 +185,8 @@ def main(args):
         text(args[1], *(float(v) for v in args[2:6]))
     elif args[0] == "copy":
         copy(args[1])
+    elif args[0] == "open":
+        open_editor(args[1])
     elif args[0] == "copytext":
         try:
             copy_text(args[1])
@@ -265,7 +195,7 @@ def main(args):
             raise
     elif args[0] == "image":
         try:
-            image(args[1], "--edit" in args, json.loads(args[args.index("--shape") + 1]) if "--shape" in args else None, "--card" in args)
+            image(args[1], json.loads(args[2]) if len(args) > 2 else None)
         except (OSError, ImportError, subprocess.CalledProcessError) as error:
             note("The screenshot could not be taken", os.path.basename(str(getattr(error, "filename", "") or "")) or type(error).__name__)
             raise

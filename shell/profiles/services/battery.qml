@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.utils
 
 Scope {
@@ -32,7 +31,6 @@ Scope {
     readonly property bool resting: root.limited && root.limit > 0 && root.pluggedIn && root.percent >= root.limit - 1
 
     readonly property bool loaded: kept.settled
-    property var queue: []
 
     function refresh(): void {
         if (root.hasBattery)
@@ -40,9 +38,14 @@ Scope {
     }
 
     function setLimit(value: int): void {
+        const before = root.wanted;
         root.once = false;
+        root.limit = value;
         kept.change({ limit: value });
-        root.run(["set", String(value)]);
+        root.run(["set", String(value)], () => {
+            if (root.wanted === value)
+                kept.change({ limit: before });
+        });
     }
 
     function fullOnce(): void {
@@ -73,42 +76,27 @@ Scope {
     onHasBatteryChanged: root.restore()
     onLoadedChanged: root.restore()
 
-    function run(args: var): void {
-        root.queue = [...root.queue, args];
-        root.next();
-    }
-
-    function next(): void {
-        if (helper.running || root.queue.length === 0)
-            return;
-        const args = root.queue[0];
-        root.queue = root.queue.slice(1);
-        helper.command = ["python3", Qt.resolvedUrl("battery.py").toString().replace(/^file:\/\//, ""), ...args];
-        helper.running = true;
-    }
-
-    Process {
-        id: helper
-
-        stdout: StdioCollector {
-            id: answer
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            try {
-                const said = JSON.parse(answer.text);
+    function run(args: var, failed = null): void {
+        helper.call(args, said => {
+            root.error = said.error;
+            if (said.choices) {
                 root.way = said.way;
                 root.limit = said.limit;
                 root.choices = said.choices;
-                root.error = said.error;
-            } catch (e) {
-                root.error = String(e);
             }
             if (root.error !== "") {
                 console.warn(`Battery limit: ${root.error}`);
                 root.once = false;
+                failed?.();
             }
-            root.next();
-        }
+        }, null);
+    }
+
+    HelperProcess {
+        id: helper
+
+        script: "battery.py"
+        repeats: true
     }
 
     Kept {

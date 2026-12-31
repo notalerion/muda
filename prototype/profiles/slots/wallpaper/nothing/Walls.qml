@@ -86,11 +86,7 @@ Stage {
 
     property real pos: root.sel
     Behavior on pos {
-        NumberAnimation {
-            duration: Theme.t
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Theme.glide
-        }
+        Glide {}
     }
 
     function size(d: real): real {

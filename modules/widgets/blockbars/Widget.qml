@@ -18,13 +18,14 @@ Item {
 
     Repeater {
         // Name, value, row of the picture
-        model: [[root.w.tr("CPU"), stats.cpu, 5], [root.w.tr("Memory"), stats.memory, 1], [root.w.tr("Disk"), stats.disk, 9]]
+        model: [[root.w.tr("CPU"), "cpu", 5], [root.w.tr("Memory"), "memory", 1], [root.w.tr("Disk"), "disk", 9]]
 
         delegate: Item {
             id: boss
 
             required property int index
             required property var modelData
+            readonly property real part: stats[boss.modelData[1]]
 
             y: 20 * boss.index
             width: 182
@@ -33,7 +34,7 @@ Item {
             Pix {
                 x: Math.round((boss.width - width) / 2)
                 w: root.w
-                text: `${boss.modelData[0]} ${Math.round(boss.modelData[1] * 100)}%`
+                text: `${boss.modelData[0]} ${Math.round(boss.part * 100)}%`
             }
             PixArt {
                 y: 10
@@ -44,7 +45,7 @@ Item {
             }
             Item {
                 y: 10
-                width: Math.round(182 * boss.modelData[1])
+                width: Math.round(182 * boss.part)
                 height: 5
                 clip: true
 

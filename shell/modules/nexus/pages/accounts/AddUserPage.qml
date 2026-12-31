@@ -5,10 +5,6 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
-import qs.components
-import qs.components.controls
-import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -19,14 +15,18 @@ PageBase {
     property string problem
     // Until somebody writes another one, the user name follows the full name
     property bool ownName: false
-    readonly property bool ready: /^[a-z_][a-z0-9_-]*$/.test(user.text) && word.text !== "" && again.text !== "" && !root.accounts?.busy
+    readonly property bool ready: root.allowed(user.text) && word.text !== "" && again.text !== "" && !root.accounts?.busy
+
+    function allowed(name: string): bool {
+        return /^[a-z_][a-z0-9_-]*$/.test(name);
+    }
 
     function send(): void {
         if (!root.ready)
             return;
         if (word.text !== again.text) {
             root.problem = Tr.tr("The passwords are not the same");
-            again.forceActiveFocus();
+            again.takeKeys();
             return;
         }
         root.problem = "";
@@ -49,62 +49,55 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.large
 
-        StyledTextField {
-            id: full
-
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.spacing.extraSmall
-            leadingIcon: "badge"
-            maximumLength: 100
-            placeholderText: Tr.tr("Full name")
-            onTextEdited: {
-                if (!root.ownName)
-                    user.text = text.trim().split(/\s+/)[0].normalize("NFD").toLowerCase().replace(/[^a-z0-9_-]/g, "").replace(/^[^a-z_]+/, "").slice(0, 31);
-            }
-            onAccepted: user.forceActiveFocus()
-        }
-
-        StyledTextField {
-            id: user
-
-            Layout.fillWidth: true
-            leadingIcon: "person"
-            maximumLength: 31
-            placeholderText: Tr.tr("User name")
-            validate: /^[a-z_][a-z0-9_-]*$/
-            supportingText: Tr.tr("Small letters and numbers. It cannot be changed later")
-            errorText: Tr.tr("Only small letters, numbers, - and _, and a letter first")
-            onTextEdited: root.ownName = text !== ""
-            onAccepted: word.forceActiveFocus()
-        }
-
-        StyledTextField {
-            id: word
-
-            Layout.fillWidth: true
-            leadingIcon: "key"
-            echoMode: TextInput.Password
-            placeholderText: Tr.tr("Password")
-            onAccepted: again.forceActiveFocus()
-        }
-
-        StyledTextField {
-            id: again
-
-            Layout.fillWidth: true
-            leadingIcon: "key"
-            echoMode: TextInput.Password
-            placeholderText: Tr.tr("Password again")
-            onAccepted: root.send()
-        }
-
-        ToggleRow {
-            id: admin
-
+        Group {
             first: true
-            last: true
-            text: Tr.tr("Administrator")
-            subtext: Tr.tr("May change this computer and other accounts")
+
+            TextFieldRow {
+                id: full
+
+                maximumLength: 100
+                label: Tr.tr("Full name")
+                onValueEdited: value => {
+                    if (!root.ownName)
+                        user.write(value.trim().split(/\s+/)[0].normalize("NFD").toLowerCase().replace(/[^a-z0-9_-]/g, "").replace(/^[^a-z_]+/, "").slice(0, 31));
+                }
+                onAccepted: user.takeKeys()
+            }
+
+            TextFieldRow {
+                id: user
+
+                maximumLength: 31
+                label: Tr.tr("User name")
+                subtext: Tr.tr("Small letters and numbers. It cannot be changed later")
+                errorText: Tr.tr("Only small letters, numbers, - and _, and a letter first")
+                validate: name => name === "" || root.allowed(name)
+                onValueEdited: value => root.ownName = value !== ""
+                onAccepted: word.takeKeys()
+            }
+
+            TextFieldRow {
+                id: word
+
+                secret: true
+                label: Tr.tr("Password")
+                onAccepted: again.takeKeys()
+            }
+
+            TextFieldRow {
+                id: again
+
+                secret: true
+                label: Tr.tr("Password again")
+                onAccepted: root.send()
+            }
+
+            ToggleRow {
+                id: admin
+
+                text: Tr.tr("Administrator")
+                subtext: Tr.tr("May change this computer and other accounts")
+            }
         }
 
         NoteText {

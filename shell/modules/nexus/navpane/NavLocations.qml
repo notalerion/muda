@@ -8,21 +8,17 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.containers
 import qs.modules.nexus
+import qs.pieces
 
 VerticalFadeFlickable {
     id: root
 
     required property NexusState nState
-    // Kinds together, in this order; a search keeps the pages that have every word
+    // Kinds together, in this order
     readonly property var found: {
         const kinds = ["appearance", "connectivity", "system", "shell", "about"];
-        const words = root.nState.searchText.toLowerCase().split(/\s+/).filter(Boolean);
-        return PageRegistry.pages.map((page, at) => ({ page, at })).filter(p => {
-            if (p.page.underConstruction)
-                return false;
-            const text = `${p.page.label} ${p.page.description} ${p.page.words ?? ""}`.toLowerCase();
-            return words.every(w => text.includes(w));
-        }).sort((a, b) => kinds.indexOf(a.page.category) - kinds.indexOf(b.page.category) || a.at - b.at);
+        const pages = PageRegistry.pages.map((page, at) => ({ page, at })).filter(p => !p.page.underConstruction);
+        return Find.find(pages, root.nState.searchText, p => `${p.page.label} ${p.page.description} ${p.page.words ?? ""}`).sort((a, b) => kinds.indexOf(a.page.category) - kinds.indexOf(b.page.category) || a.at - b.at);
     }
 
     function openFirst(): void {

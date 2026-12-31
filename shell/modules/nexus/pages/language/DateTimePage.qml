@@ -63,7 +63,7 @@ PageBase {
             ToggleRow {
                 disabled: root.clock.ok === false
                 text: Tr.tr("Set the time zone by itself")
-                subtext: Tr.tr("Asks ip-api.com where the network is, when you come to a new one")
+                subtext: Tr.tr("Asks ipwho.is where the network is, when you come to a new one")
                 checked: Boolean(root.lang?.autoZone)
                 onToggled: root.lang.setAutoZone(checked)
             }

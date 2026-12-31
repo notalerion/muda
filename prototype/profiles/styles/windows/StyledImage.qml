@@ -15,11 +15,7 @@ Image {
     opacity: status === Image.Ready ? 1 : 0
 
     Behavior on opacity {
-        NumberAnimation {
-            duration: 120
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-        }
+        Fade {}
     }
 
     onStatusChanged: {

@@ -12,6 +12,7 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.modules.nexus
+import qs.pieces
 import qs.services
 
 Column {

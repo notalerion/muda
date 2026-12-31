@@ -10,7 +10,7 @@ Canvas {
     property int pitch: 7
     readonly property int columns: Math.max(1, Math.min(61, Math.floor(width / pitch)))
     readonly property int rows: Math.max(1, Math.floor(height / pitch))
-    readonly property bool alarm: graph?.max === 100 && !graph?.low && (graph?.lines[0]?.values.at(-1) ?? 0) >= 90
+    readonly property bool alarm: graph?.max === 100 && !graph?.low && (graph?.lines[0]?.values.slice(-1)[0] ?? 0) >= 90
 
     onGraphChanged: requestPaint()
     onUiChanged: requestPaint()

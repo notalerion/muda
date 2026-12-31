@@ -24,8 +24,8 @@ import qs.services
 import "profiles/services"
 
 ShellRoot {
-    NetworkService { id: net; active: true }
-    BluetoothService { id: blue; active: true }
+    NetworkService { id: net }
+    BluetoothService { id: blue }
     IpcHandler {
         target: "t"
         function run(js: string): string {

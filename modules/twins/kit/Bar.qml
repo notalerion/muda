@@ -18,7 +18,7 @@ ScrollBar {
 
         Behavior on implicitWidth {
             NumberAnimation {
-                duration: 100
+                duration: root.ui.time(100)
             }
         }
     }

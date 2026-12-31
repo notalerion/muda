@@ -62,8 +62,10 @@ Item {
     focus: true
 
     onPanelVisibleChanged: {
-        if (!root.panelVisible)
-            root.switcher.end(root.screenName);
+        if (root.panelVisible)
+            return;
+        root.switcher.end(root.screenName);
+        root.motion.reset();
     }
     Component.onDestruction: root.services?.switcher?.end(root.screenName)
 

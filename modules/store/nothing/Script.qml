@@ -50,7 +50,7 @@ Rectangle {
             elide: Text.ElideRight
             ui: root.ui
             size: 30
-            text: (root.script?.verb === "update" ? root.ui.model.tr("Update %1?") : root.ui.model.tr("Install %1?")).arg(root.script?.name ?? "")
+            text: root.script?.title ?? ""
         }
 
         Row {
@@ -107,7 +107,7 @@ Rectangle {
             ui: root.ui
             size: 12
             color: root.ui.dim
-            text: root.script?.first ? root.ui.model.tr("What will be run on this computer") : root.open?.diff ? root.ui.model.tr("What changed since last time") : root.ui.model.tr("Nothing changed since last time")
+            text: root.ui.model.scriptAbout(root.open)
         }
     }
 
@@ -162,7 +162,7 @@ Rectangle {
         Parts.Key {
             ui: root.ui
             current: true
-            text: root.script?.verb === "update" ? root.ui.model.tr("Update") : root.ui.model.tr("Install")
+            text: root.script?.accept ?? ""
             onClicked: root.ui.model.answerScript(true)
         }
     }

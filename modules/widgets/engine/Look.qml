@@ -65,7 +65,11 @@ QtObject {
     // Titles in the style nothing are small capitals
     readonly property bool capitals: root.nothing
 
-    readonly property int moving: Math.round(200 * Number(root.services?.system?.motionScale ?? 1))
+    readonly property int moving: root.time(200)
+
+    function time(ms: real): int {
+        return Math.round(ms * Number(root.services?.system?.motionScale ?? 1));
+    }
     property var drawn: ({}) // which icons kit/fluent and kit/dots have
     readonly property string iconSet: root.skin.icons
 }

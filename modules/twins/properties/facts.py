@@ -16,8 +16,6 @@ from __future__ import annotations
 
 import contextlib
 import grp
-import importlib.machinery
-import importlib.util
 import json
 import os
 import pwd
@@ -32,17 +30,11 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(os.path.realpath(__file__)).parent
+sys.dont_write_bytecode = True
+sys.path.append(str(HERE.parents[2] / "shell" / "profiles" / "services"))
+import desktop_files as tools  # noqa: E402
+
 MANY = 200  # more files than this are counted, not listed one by one
-
-
-def _helper() -> Any:
-    """tools/desktop-files knows applications, kinds of files and renaming without overwriting."""
-    path = str(HERE.parents[2] / "tools" / "desktop-files")
-    sys.dont_write_bytecode = True
-    loader = importlib.machinery.SourceFileLoader("desktop_files", path)
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("desktop_files", loader))
-    loader.exec_module(module)
-    return module
 
 
 def _run(*argv: str, seconds: float = 4) -> str:
@@ -142,7 +134,6 @@ def _one(path: str) -> dict[str, Any]:
 
 
 def info(paths: list[str]) -> dict[str, Any]:
-    tools = _helper()
     # app:ID.desktop is an installed program, from Start or the taskbar
     paths = [str(tools._app_file(p[4:]) or "") if p.startswith("app:") else p for p in paths]
     if not all(paths):
@@ -268,9 +259,8 @@ def apply() -> dict[str, Any]:
         if "hidden" in new:  # hidden is a dot in front of the name
             name = "." + name.lstrip(".") if new["hidden"] else name.lstrip(".")
         if name != old:
-            tools = _helper()
             to = os.path.join(os.path.dirname(path), tools.validate_name(name))
-            tools._rename_noreplace(path, to)
+            tools.hooks.move(path, to)
             path = to
         made.append(path)
     return {"ok": True, "paths": made}
@@ -285,9 +275,8 @@ def main(argv: list[str]) -> int:
         if cmd == "info":
             res = info(args)
         elif cmd == "apps":
-            res = _helper().app_choices(args[0])
+            res = tools.app_choices(args[0])
         elif cmd == "default":
-            tools = _helper()
             if tools._app_file(args[1]) is None:
                 raise ValueError("Application not found")
             done = subprocess.run(["gio", "mime", tools._mime_of(args[0]), args[1]], stdin=subprocess.DEVNULL,

@@ -21,7 +21,7 @@ Page {
         page: root
         width: parent.width
         wrapMode: Text.Wrap
-        text: root.temp ? root.tr("Programs keep these files to be faster and make them again when they need them. Some take long to come back, such as downloaded packages or models. Close a program before you remove its files.") : root.tr("Looking for temporary files...")
+        text: root.temp ? root.tr("Programs keep these files to be faster and make them again when they need them. Some take long to come back, such as downloaded packages or models. Close a program before you remove its files.") : root.st?.error ? "" : root.tr("Looking for temporary files...")
         soft: true
     }
 

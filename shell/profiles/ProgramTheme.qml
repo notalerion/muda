@@ -4,26 +4,23 @@
 // From: ProfileHost.qml
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia.Scheme
 import qs.services
+import "services"
 
 Scope {
     id: root
 
     required property ProfileFiles files
 
-    property var next: null
-    property bool caelestiaTakesOver: false
-
     signal dressed
 
     function wear(args: var): void {
-        root.start({ args: args, caelestiaTakesOver: false });
+        root.start(args, null);
     }
 
     function giveBack(): void {
-        root.start({ args: ["default"], caelestiaTakesOver: true });
+        root.start(["default"], () => Colours.setScheme(Colours.scheme, Colours.flavour, true));
     }
 
     function wearsStyle(): bool {
@@ -36,10 +33,18 @@ Scope {
         }
     }
 
-    function start(theme: var): void {
-        root.next = theme;
-        if (!run.running)
-            root.runNext();
+    function start(args: var, done: var): void {
+        const script = root.script();
+        if (script === "")
+            return;
+        runner.call([script, "apply", ...args], said => {
+            if (said.ok)
+                done?.();
+            else
+                console.warn(`[profiles] themes/apply.py: ${said.error}`);
+            if (runner.queue.length === 0)
+                root.dressed();
+        });
     }
 
     function script(): string {
@@ -47,28 +52,12 @@ Scope {
         return String(Quickshell.env("MUDA_THEMES_SCRIPT") || "").trim() || shipped.find(p => root.files.read(p).ok) || "";
     }
 
-    function runNext(): void {
-        const theme = root.next;
-        root.next = null;
-        const script = theme ? root.script() : "";
-        if (script === "")
-            return;
-        root.caelestiaTakesOver = theme.caelestiaTakesOver;
-        run.command = ["python3", script, "apply", ...theme.args];
-        run.running = true;
-    }
+    HelperProcess {
+        id: runner
 
-    Process {
-        id: run
-
-        onExited: code => {
-            if (code !== 0)
-                console.warn(`[profiles] themes/apply.py exited with code ${code}`);
-            else if (root.caelestiaTakesOver)
-                Colours.setScheme(Colours.scheme, Colours.flavour, true);
-            if (!root.next)
-                root.dressed();
-            root.runNext();
-        }
+        script: "python3"
+        text: true
+        latest: true
+        repeats: true
     }
 }

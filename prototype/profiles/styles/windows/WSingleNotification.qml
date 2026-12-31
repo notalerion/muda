@@ -15,30 +15,11 @@ MouseArea {
     // In the notification centre: a card under the name of its app
     property bool inCard: false
     property string groupExpandControlMessage: ""
-    readonly property bool isPopup: Boolean(root.notification?.popup ?? false)
-    readonly property string rawAppName: String(root.notification?.appName ?? "")
-    readonly property string rawAppIcon: String(root.notification?.appIcon ?? "")
+    readonly property bool isPopup: !root.inCard
+    readonly property var sender: root.isPopup ? root.services?.apps?.sender(String(root.notification?.appName ?? ""), String(root.notification?.appIcon ?? "")) ?? null : null
     // Only a picture the app sends. An icon name (image://icon/kwrite) is the app again, and that is
     // already in the header; image://icon//path/file.png is a file
     readonly property string picture: String(root.notification?.image ?? "").replace(/^image:\/\/icon\/(?!\/|%2F).*/i, "")
-    readonly property var appIdentity: {
-        const rev = root.services?.apps?.identityRevision ?? 0;
-        const appsSvc = root.services?.apps;
-        if (!appsSvc || typeof appsSvc.identity !== "function" || rev < 0)
-            return null;
-        const candidates = [root.rawAppIcon, root.rawAppName];
-        for (let i = 0; i < candidates.length; i++) {
-            const candidate = candidates[i].trim();
-            if (candidate === "")
-                continue;
-            const ident = appsSvc.identity(candidate);
-            if (ident && ident.overridden)
-                return ident;
-        }
-        return null;
-    }
-    readonly property string displayAppIcon: String(root.appIdentity?.iconPath || root.services?.apps?.iconForAny?.([root.rawAppIcon, root.rawAppName]) || root.rawAppIcon)
-    readonly property string displayAppName: String(root.appIdentity?.name || root.rawAppName)
     property real dragDismissThreshold: 100
     property var services: Looks.services
     property var bus: Looks.bus
@@ -46,44 +27,21 @@ MouseArea {
 
     signal groupExpandToggle()
 
-    function notifId(): var {
-        return root.notification?.id ?? root.notification?.notificationId ?? "";
-    }
-
     function dismiss(): void {
-        const nid = root.notifId();
-        if (root.isPopup && root.services?.notifications?.dismissPopup)
-            root.services.notifications.dismissPopup(nid);
-        else if (root.services?.notifications?.dismiss)
-            root.services.notifications.dismiss(nid);
-    }
-
-    // Any app or website can send this text. Escape all of it, then put back a few harmless tags,
-    // so nothing in it can make the shell load an address.
-    function sanitizeHtml(html: string): string {
-        return html.replace(/\s*<img\b[^>]*>/gi, "")
-            .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d{1,6});)/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/&lt;(\/?[biu])&gt;/gi, "<$1>")
-            .replace(/&lt;br\s*\/?&gt;/gi, "<br>")
-            .replace(/&lt;a\s+href=(["'])((?:https?|mailto):[^"'\s]*)\1[^"']*?&gt;([\s\S]*?)&lt;\/a&gt;/gi, '<a href="$2">$3</a>');
+        if (root.isPopup)
+            root.services.notifications.dismissPopup(root.notification.id);
+        else
+            root.services.notifications.dismiss(root.notification.id);
     }
 
     function invokeDefaultAction(): void {
-        const actions = root.notification?.actions ?? [];
-        const def = actions.find(a => String(a?.identifier ?? a?.id ?? "") === "default");
-        if (!def)
+        if (!root.notification.opens)
             return;
-        const nid = root.notifId();
-        if (root.services?.notifications?.invokeAction)
-            root.services.notifications.invokeAction(nid, "default");
-        else if (def.invoke)
-            def.invoke();
+        root.services.notifications.invokeAction(root.notification.id, "default");
         if (root.isPopup)
             root.dismiss();
-        else if (root.bus)
-            root.bus.close("notifications", root.screenName);
+        else
+            root.bus?.close("notifications", root.screenName);
     }
 
     hoverEnabled: true
@@ -95,7 +53,9 @@ MouseArea {
     implicitWidth: contentItem.implicitWidth
 
     Behavior on implicitHeight {
-        animation: Looks.transition.enter.createObject(root)
+        Move {
+            ms: 250
+        }
     }
 
     drag {
@@ -118,15 +78,17 @@ MouseArea {
         readonly property real padding: 12
 
         width: parent.width
-        color: root.isPopup ? Looks.colors.bg0 : root.inCard ? (root.containsMouse ? Looks.colors.bg2Hover : Looks.colors.bg2) : "transparent"
+        color: root.isPopup ? Looks.colors.bg0 : root.containsMouse ? Looks.colors.bg2Hover : Looks.colors.bg2
         radius: root.isPopup ? Looks.radius.large : Looks.radius.medium
         implicitHeight: notificationContent.implicitHeight + notificationContent.anchors.topMargin + contentItem.padding
         implicitWidth: notificationContent.implicitWidth + contentItem.padding * 2
-        border.width: root.isPopup || root.inCard ? 1 : 0
+        border.width: 1
         border.color: Looks.colors.bg2Border
 
         Behavior on x {
-            animation: Looks.transition.enter.createObject(contentItem)
+            Move {
+                ms: 250
+            }
         }
 
         ColumnLayout {
@@ -241,8 +203,8 @@ MouseArea {
 
         // A toast names its app, a card says when
         WAppIcon {
-            visible: root.isPopup && root.displayAppIcon !== ""
-            iconName: root.displayAppIcon
+            visible: root.isPopup
+            iconName: root.sender?.icon ?? ""
             implicitSize: 16
             services: root.services
             tryCustomIcon: false
@@ -252,7 +214,7 @@ MouseArea {
             visible: root.isPopup
             Layout.fillWidth: true
             elide: Text.ElideRight
-            text: root.displayAppName
+            text: root.sender?.name ?? ""
         }
 
         ExpandButton {
@@ -292,14 +254,7 @@ MouseArea {
                 text: String(actionButton.modelData?.text ?? "")
                 implicitHeight: actionButtonText.implicitHeight + verticalPadding * 2
 
-                onClicked: {
-                    const nid = root.notifId();
-                    const actionId = String(actionButton.modelData?.identifier ?? actionButton.modelData?.id ?? "");
-                    if (root.services?.notifications?.invokeAction && actionId !== "")
-                        root.services.notifications.invokeAction(nid, actionId);
-                    else if (actionButton.modelData?.invoke)
-                        actionButton.modelData.invoke();
-                }
+                onClicked: root.services.notifications.invokeAction(root.notification.id, actionButton.modelData.identifier)
 
                 contentItem: WText {
                     id: actionButtonText
@@ -331,11 +286,7 @@ MouseArea {
         font.pixelSize: Looks.font.pixelSize.large
         color: Looks.colors.subfg
         textFormat: Text.StyledText
-        text: {
-            const rawBody = String(root.notification?.body ?? "");
-            const appName = String(root.notification?.appName || root.notification?.summary || "");
-            return root.sanitizeHtml(NotificationUtils.processNotificationBody(rawBody, appName)).replace(/\n/g, "<br>");
-        }
+        text: String(root.notification?.rich ?? "")
         onLinkActivated: link => {
             if (root.services?.notifications?.openLink(link) && root.bus)
                 root.bus.close("notifications", root.screenName);
@@ -363,10 +314,7 @@ MouseArea {
                 WText {
                     visible: !root.isPopup
                     color: expandButton.colForeground
-                    text: {
-                        const pre = String(root.notification?.timeStr ?? "");
-                        return pre !== "" ? pre : NotificationUtils.getFriendlyNotifTimeString(root.notification?.time);
-                    }
+                    text: String(root.notification?.timeStr ?? "")
                 }
 
                 FluentIcon {
@@ -379,7 +327,10 @@ MouseArea {
                     color: expandButton.colForeground
 
                     Behavior on rotation {
-                        animation: Looks.transition.rotate.createObject(expandChevron)
+                        Move {
+                            ms: 170
+                            curve: Motion.even
+                        }
                     }
                 }
             }

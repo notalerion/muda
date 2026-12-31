@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 
 Entry {
     id: root
@@ -78,55 +79,34 @@ Entry {
         Facts {
             width: details.width - 40
             look: root.look
-            facts: {
-                const p = details.p, m = root.model;
-                const list = [[m.tr("Port"), `${p.port} ${p.protocol.toUpperCase()}`], [m.tr("Address"), p.address]];
-                if (p.program)
-                    list.push([m.tr("Program"), p.pid ? `${p.program} (${p.pid})` : p.program]);
-                list.push([m.tr("Service"), details.service?.name ?? m.tr("None")]);
-                return list;
-            }
+            facts: root.model.facts(root.ident, ["port", "address", "program", "pid", "service"])
         }
 
         Flow {
             width: details.width - 40
             spacing: 8
 
-            Press {
-                visible: details.p.web
-                look: root.look
-                filled: true
-                icon: "open_in_new"
-                text: root.model.tr("Open in the browser")
-                onClicked: root.model.openWeb(root.ident)
-            }
+            Repeater {
+                model: ScriptModel {
+                    values: root.model.buttons(root.ident)
+                }
 
-            Press {
-                look: root.look
-                tonal: true
-                icon: "content_copy"
-                text: root.model.tr("Copy address")
-                onClicked: root.model.copyAddress(root.ident)
-            }
+                Press {
+                    required property string modelData
+                    readonly property var deed: root.model.deed(root.ident, modelData)
+                    readonly property bool wordless: ["pin", "folder"].includes(modelData)
 
-            Press {
-                visible: details.service !== null
-                look: root.look
-                tonal: true
-                icon: "arrow_forward"
-                text: root.model.tr("Go to its service")
-                onClicked: root.model.goToService(details.p.service)
-            }
-
-            Press {
-                visible: details.p.mine
-                look: root.look
-                enabled: !root.model.busy[root.ident]
-                tonal: true
-                ink: root.look.bad
-                icon: "close"
-                text: root.model.tr("End program")
-                onClicked: root.model.end(root.ident)
+                    look: root.look
+                    enabled: !deed.off
+                    filled: ["start", "stop", "web"].includes(modelData)
+                    tonal: !filled
+                    chosen: deed.on
+                    icon: ({ web: "open_in_new", address: "content_copy", service: "arrow_forward", end: "close" })[modelData]
+                    ink: modelData === "end" ? root.look.bad : filled && enabled ? root.look.accentInk : root.look.text
+                    text: wordless ? "" : deed.text
+                    says: deed.says
+                    onClicked: deed.run()
+                }
             }
         }
     }

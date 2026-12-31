@@ -6,7 +6,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.modules.launcher.services as LauncherServices
@@ -146,41 +145,44 @@ Scope {
     }
 
     Connections {
-        target: Hyprland
+        target: Hypr
 
-        function onRawEvent(event: HyprlandEvent): void {
-            if (event.name !== "custom")
-                return;
-            const parts = String(event.data ?? "").trim().split(">>");
-            if (parts[0] !== "muda-shell")
-                return;
-            if (parts[1] === "toggle" && root.slots.includes(parts[2]) && !root.provides(parts[2])) {
-                root.show(parts[2], "toggle"); // those of a style are opened by ProfileHost
-            } else if (parts[1] === "toggle" && parts[2] === "wallpaper" && !root.provides("wallpaper")) {
-                // Caelestia itself chooses wallpapers in its launcher
-                const screenState = ShellState.forActive();
-                if (screenState) {
-                    LauncherServices.Actions.startWith = screenState.launcher ? "" : `${GlobalConfig.launcher.actionPrefix}wallpaper `;
-                    screenState.launcher = !screenState.launcher;
-                }
-            } else if (parts[1] === "event" && (parts[2] === "layouts.next" || parts[2] === "layouts.prev")) {
-                root.services.layouts.step(parts[2] === "layouts.next" ? 1 : -1);
+        function onTold(topic: string, text: string): void {
+            if (topic === "toggle" && !root.provides(text)) { // those of a style are opened by HyprEvents
+                if (root.slots.includes(text))
+                    root.show(text, "toggle");
+                else if (text === "wallpaper")
+                    root.askWallpaper();
+            } else if (topic === "event" && (text === "layouts.next" || text === "layouts.prev")) {
+                root.services.layouts.step(text === "layouts.next" ? 1 : -1);
                 root.show("layouts", "open");
-            } else if (parts[1] === "event" && parts[2] === "project.next") {
+            } else if (topic === "event" && text === "project.next") {
                 root.project();
-            } else if (parts[1] === "files") {
+            } else if (topic === "files") {
                 root.services.session.execApp("explorer");
-            } else if (parts[1] === "settings") {
-                root.services.session.openSettings(parts[2]);
-            } else if (parts[1] === "magnifier") {
-                const zoom = Number(parts[2]);
-                if (!(zoom >= 1))
-                    return;
-                root.services.magnifier.pointer = Qt.point(Number(parts[3] ?? 0.5), Number(parts[4] ?? 0.5));
-                root.services.magnifier.zoom = zoom;
-                root.services.system.magnifier = zoom > 1;
-                root.show("magnifier", zoom > 1 ? "open" : "close");
+            } else if (topic === "settings") {
+                root.services.session.openSettings(text);
+            } else if (topic === "magnifier") {
+                root.magnify(...text.split(">>").map(Number));
             }
         }
+    }
+
+    // Caelestia itself chooses wallpapers in its launcher
+    function askWallpaper(): void {
+        const screenState = ShellState.forActive();
+        if (!screenState)
+            return;
+        LauncherServices.Actions.startWith = screenState.launcher ? "" : `${GlobalConfig.launcher.actionPrefix}wallpaper `;
+        screenState.launcher = !screenState.launcher;
+    }
+
+    function magnify(zoom: real, x = 0.5, y = 0.5): void {
+        if (!(zoom >= 1))
+            return;
+        root.services.magnifier.pointer = Qt.point(x, y);
+        root.services.magnifier.zoom = zoom;
+        root.services.system.zoom = zoom;
+        root.show("magnifier", zoom > 1 ? "open" : "close");
     }
 }

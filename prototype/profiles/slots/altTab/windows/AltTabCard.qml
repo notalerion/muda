@@ -31,11 +31,7 @@ Pieces.SwitcherCard {
         }
 
         Behavior on color {
-            ColorAnimation {
-                duration: 80
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            ColorFade {}
         }
     }
 

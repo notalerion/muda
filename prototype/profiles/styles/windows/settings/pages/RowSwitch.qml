@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../.." as Style
 
 // "On" and a switch at the right of a card that also leads somewhere
 Item {
@@ -32,9 +33,9 @@ Item {
         width: 40
         height: 20
         radius: 10
-        color: (root.on ? root.page?.kit?.accent : root.page?.kit?.switchOffBg) ?? "#4cc2ff"
+        color: root.on ? root.page.kit.accent : root.page.kit.switchOffBg
         border.width: root.on ? 0 : 1
-        border.color: root.page?.kit?.switchOffBorder ?? "#9e9e9e"
+        border.color: root.page.kit.switchOffBorder
 
         Rectangle {
             x: root.on ? 24 : 4
@@ -42,11 +43,11 @@ Item {
             width: 12
             height: 12
             radius: 6
-            color: (root.on ? root.page?.kit?.accentFg : root.page?.kit?.switchOffKnob) ?? "#000000"
+            color: root.on ? root.page.kit.accentFg : root.page.kit.switchOffKnob
 
             Behavior on x {
                 NumberAnimation {
-                    duration: 110
+                    duration: Style.Motion.time(110)
                     easing.type: Easing.OutCubic
                 }
             }

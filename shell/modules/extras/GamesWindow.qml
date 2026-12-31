@@ -6,6 +6,7 @@ import QtQuick.Effects
 import Quickshell
 import Caelestia.I18n
 import qs.modules.look
+import qs.pieces
 
 // All games as covers; one press plays. Windows: the Xbox app. Nothing: grey until the mouse is there
 Item {
@@ -13,7 +14,7 @@ Item {
 
     required property var games
     property bool adding: false
-    readonly property var shown: root.games.list.filter(g => g.title.toLowerCase().includes(find.text.trim().toLowerCase()))
+    readonly property var shown: Find.find(root.games.list, find.text, g => g.title)
 
     LookText {
         id: title

@@ -3,16 +3,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Shapes
+import qs.pieces
 
 Page {
     id: root
 
     readonly property var fonts: root.services?.fonts ?? null
     property string filter: "all"
-    readonly property var found: {
-        const q = search.text.trim().toLowerCase();
-        return (root.fonts?.list ?? []).filter(f => (root.filter === "all" || f.own) && f.family.toLowerCase().includes(q));
-    }
+    readonly property var found: Find.find((root.fonts?.list ?? []).filter(f => root.filter === "all" || f.own), search.text, f => f.family)
     readonly property int columns: root.narrow ? 1 : 3
     property int shown: 30
 
@@ -44,14 +42,14 @@ Page {
         Rectangle {
             anchors.fill: parent
             radius: 4
-            color: (drop.containsDrag ? root.kit?.cardHover : root.kit?.cardColor) ?? "#2b2b2b"
+            color: drop.containsDrag ? root.kit.cardHover : root.kit.cardColor
         }
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
 
             ShapePath {
-                strokeColor: (drop.containsDrag ? root.kit?.accent : root.kit?.mutedFg) ?? "#9a9a9a"
+                strokeColor: drop.containsDrag ? root.kit.accent : root.kit.mutedFg
                 strokeWidth: 1
                 strokeStyle: ShapePath.DashLine
                 dashPattern: [4, 4]
@@ -146,10 +144,10 @@ Page {
 
                 width: (grid.width - grid.spacing * (root.columns - 1)) / root.columns
                 height: 148
-                radius: root.kit?.cardRadius ?? 4
-                color: (area.pressed ? root.kit?.cardPressed : area.containsMouse ? root.kit?.cardHover : root.kit?.cardColor) ?? "#2b2b2b"
+                radius: root.kit.cardRadius
+                color: area.pressed ? root.kit.cardPressed : area.containsMouse ? root.kit.cardHover : root.kit.cardColor
                 border.width: 1
-                border.color: root.kit?.cardBorderColor ?? "#353535"
+                border.color: root.kit.cardBorderColor
 
                 FontSample {
                     x: 16

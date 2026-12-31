@@ -5,6 +5,11 @@ IconsMenu 1.0 IconsMenu.qml
 ContextMenu 1.0 ContextMenu.qml
 MenuPane 1.0 MenuPane.qml
 Question 1.0 Question.qml
+TrustQuestion 1.0 TrustQuestion.qml
+EmptyQuestion 1.0 EmptyQuestion.qml
+RenameField 1.0 RenameField.qml
+OverDesktop 1.0 OverDesktop.qml
+IconsCanvas 1.0 IconsCanvas.qml
 AppChooser 1.0 AppChooser.qml
 ShortcutDialog 1.0 ShortcutDialog.qml
 Shade 1.0 Shade.qml

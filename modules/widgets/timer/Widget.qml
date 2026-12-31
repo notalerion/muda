@@ -31,10 +31,13 @@ Item {
 
     Timer {
         running: root.w.live && root.running
-        interval: 250
+        interval: 1000
         repeat: true
         triggeredOnStart: true
-        onTriggered: root.now = Date.now()
+        onTriggered: {
+            root.now = Date.now();
+            interval = Math.max(0, root.one.end - root.now) % 1000 + 20;
+        }
     }
 
     component Keys: Row {

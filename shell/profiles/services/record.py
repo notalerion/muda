@@ -15,6 +15,7 @@
 import fcntl
 import json
 import os
+import queue
 import re
 import shutil
 import signal
@@ -22,6 +23,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
 
 RUN = Path(os.environ["XDG_RUNTIME_DIR"]) / "caelestia"
 STATE = RUN / "record.json"
@@ -47,9 +51,7 @@ def ticks(pid):
 
 
 def save(state, file=STATE):
-    part = file.with_suffix(".part")
-    part.write_text(json.dumps(state))
-    part.replace(file)
+    hooks.write(file, json.dumps(state))
 
 
 def live(file=STATE):
@@ -133,24 +135,20 @@ def command(program, target, mixed, file):
 def join(parts, file):
     """The pieces between the pauses as one video"""
     if len(parts) == 1:
-        parts[0].rename(file)
-        return [file]
+        return [parts[0].rename(hooks.reserve(file))]
     listing = parts[0].with_suffix(".txt")
     listing.write_text("".join("file '" + str(p).replace("'", "'\\''") + "'\n" for p in parts))
     work = parts[0].with_name(f".whole-{file.name}")
     done = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(work)], capture_output=True)
     listing.unlink()
     if done.returncode == 0 and work.stat().st_size > 0:
-        work.rename(file)
+        whole = work.rename(hooks.reserve(file))
         for p in parts:
             p.unlink()
-        return [file]
+        return [whole]
     # Nothing is lost: the pieces stay, one file each
     work.unlink(missing_ok=True)
-    out = []
-    for number, p in enumerate(parts, 1):
-        out.append(p.rename(file.with_name(f"{file.stem} ({number}){file.suffix}")))
-    return out
+    return [p.rename(hooks.reserve(file)) for p in parts]
 
 
 def start(folder, target, sound, mic):
@@ -172,6 +170,7 @@ def start(folder, target, sound, mic):
     file = folder / time.strftime("Screen Recording %Y-%m-%d %H%M%S.mp4" if folder.name == "Screen recordings" else "recording_%Y%m%d_%H-%M-%S.mp4")
     child = None
     end = pause = discard = False
+    told = queue.SimpleQueue()  # its put() may be called while get() runs: https://docs.python.org/3/library/queue.html#queue.SimpleQueue.put
 
     def interrupt():
         if child and child.poll() is None:
@@ -180,6 +179,7 @@ def start(folder, target, sound, mic):
     def on_stop(*_):
         nonlocal end
         end = True
+        told.put(None)
         interrupt()
 
     def on_discard(*_):
@@ -190,6 +190,7 @@ def start(folder, target, sound, mic):
     def on_pause(*_):
         nonlocal pause
         pause = not pause
+        told.put(None)
         if pause:
             interrupt()
 
@@ -212,7 +213,7 @@ def start(folder, target, sound, mic):
             state["pausedSince"] = int(time.time() * 1000)
             save(state)
             while pause and not end:
-                time.sleep(0.1)
+                told.get()
             state["pausedTotal"] += int(time.time() * 1000) - state["pausedSince"]
             state["pausedSince"] = 0
             continue
@@ -224,11 +225,7 @@ def start(folder, target, sound, mic):
         save(state)
         if end or pause:
             interrupt()
-        while child.poll() is None:
-            try:
-                child.wait(1)
-            except subprocess.TimeoutExpired:
-                pass
+        child.wait()
         if part.exists() and part.stat().st_size > 0:
             parts.append(part)
             if not pause:
@@ -292,19 +289,25 @@ def replay(folder, screen, seconds, sound, mic):
     save({"pid": child.pid, "startTicks": ticks(child.pid) or 0, "screen": screen}, REPLAY)
     last = ""
     begun = time.monotonic()
-    # It says every second how many pictures it got
-    for line in child.stderr:
-        found = re.search(r"update fps: (\d+)", line)
-        if found:
-            print(json.dumps({"fps": int(found.group(1))}), flush=True)
-        elif line.strip():
-            last = line.strip()
-        new = {f for f in folder.iterdir() if f.suffix == ".mp4" and f.name.startswith("Replay_")} - before
-        for file in new:
-            before.add(file)
-            print(json.dumps({"saved": str(file)}), flush=True)
-    child.wait()
-    REPLAY.unlink(missing_ok=True)
+    try:
+        # It says every second how many pictures it got
+        for line in child.stderr:
+            found = re.search(r"update fps: (\d+)", line)
+            if found:
+                print(json.dumps({"fps": int(found.group(1))}), flush=True)
+            elif line.strip():
+                last = line.strip()
+            new = {f for f in folder.iterdir() if f.suffix == ".mp4" and f.name.startswith("Replay_")} - before
+            for file in new:
+                before.add(file)
+                print(json.dumps({"saved": str(file)}), flush=True)
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+    finally:
+        if child.poll() is None:
+            child.send_signal(signal.SIGINT)
+        child.wait()
+        REPLAY.unlink(missing_ok=True)
     if child.returncode and time.monotonic() - begun < 5:
         note("The last seconds cannot be kept", last[:200])
 

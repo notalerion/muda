@@ -161,7 +161,7 @@ A theme works without these. For one that shall be complete, look here:
 |Where|What|
 |-|-|
 |`modules/files/apply.py`, `SUPPORTED_STYLES`|the file manager|
-|`shell/modules/firststart/FirstStart.qml`|the three cards of the first start|
+|`shell/modules/firststart/steps/style.qml`|the three cards of the first start|
 
 The whole list, with what is still to do: [LAYERS.md](LAYERS.md#over-the-border-and-why).
 

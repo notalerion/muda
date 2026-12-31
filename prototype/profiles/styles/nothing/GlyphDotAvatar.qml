@@ -10,7 +10,7 @@ Item {
 
     property color fgColor: "#f2f2f2"
     property color dimColor: "#2a2a2a"
-    property color accentColor: "#d71921"
+    property color accentColor: root.fgColor
     property string initial: ""
     property bool activeAccent: false
 

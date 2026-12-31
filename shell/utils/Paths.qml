@@ -29,6 +29,10 @@ Singleton {
         Quickshell.execDetached([`${modules}/files/open`, "--select", path]);
     }
 
+    function address(path: string): string {
+        return path === "" ? "" : `file://${path.split("/").map(encodeURIComponent).join("/")}`;
+    }
+
     function toLocalFile(path: url): string {
         path = Qt.resolvedUrl(path);
         return path.toString() ? CUtils.toLocalFile(path) : "";

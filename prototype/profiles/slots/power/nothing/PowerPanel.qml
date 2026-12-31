@@ -19,7 +19,8 @@ PanelView {
     property bool counted: false
 
     readonly property var session: root.services.session
-    readonly property var uptime: root.parseUptime(String(root.services.system?.uptime ?? ""))
+    readonly property int uptimeMinutes: Math.floor((root.services.system?.uptimeSeconds ?? 0) / 60)
+    readonly property string uptimeText: root.hoursAndMinutes(root.uptimeMinutes)
     readonly property int windows: root.services.wm?.toplevels?.length ?? 0
 
     readonly property var items: [
@@ -59,35 +60,8 @@ PanelView {
         root.services.system?.setUptimeActive(on);
     }
 
-    function parseUptime(raw: string): var {
-        const s = raw.trim();
-        if (s === "")
-            return { display: "0:00", fraction: 0.0 };
-
-        let totalMinutes = 0;
-        const colon = /^(\d+):(\d{1,2})/.exec(s);
-        if (colon) {
-            totalMinutes = parseInt(colon[1], 10) * 60 + parseInt(colon[2], 10);
-        } else if (/^\d+$/.test(s)) {
-            totalMinutes = Math.floor(parseInt(s, 10) / 60);
-        } else {
-            const dMatch = /(\d+)\s*d/i.exec(s);
-            const hMatch = /(\d+)\s*h/i.exec(s);
-            const mMatch = /(\d+)\s*m/i.exec(s);
-            if (dMatch || hMatch || mMatch) {
-                totalMinutes = (dMatch ? parseInt(dMatch[1], 10) * 1440 : 0)
-                    + (hMatch ? parseInt(hMatch[1], 10) * 60 : 0)
-                    + (mMatch ? parseInt(mMatch[1], 10) : 0);
-            }
-        }
-
-        const hours = Math.floor(totalMinutes / 60);
-        const mins = totalMinutes % 60;
-        const mm = mins < 10 ? ("0" + mins) : String(mins);
-        return {
-            display: `${hours}:${mm}`,
-            fraction: Math.max(0, Math.min(1, totalMinutes / 360))
-        };
+    function hoursAndMinutes(minutes: int): string {
+        return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
     }
 
     motion: way
@@ -169,7 +143,7 @@ PanelView {
                         width: word.implicitWidth * word.scale
                         height: item.on ? 150 : 62
 
-                        Behavior on height { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Behavior on height { Glide {} }
 
                         Num {
                             id: word
@@ -181,7 +155,7 @@ PanelView {
                             scale: Math.min(list.room / Math.max(1, word.implicitWidth), item.on ? 1 : 66 / 168)
                             color: item.on ? Theme.fg : Theme.grey
 
-                            Behavior on scale { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                            Behavior on scale { Glide {} }
                             Behavior on color { ColorAnimation { duration: Theme.t } }
                         }
 
@@ -212,7 +186,7 @@ PanelView {
                 anchors.fill: parent
                 n: 60
                 dot: 10
-                f: root.uptime.fraction
+                f: Math.min(1, root.uptimeMinutes / 360)
             }
 
             Column {
@@ -227,8 +201,8 @@ PanelView {
                     anchors.horizontalCenter: parent.horizontalCenter
                     topPadding: lead + 10
                     bottomPadding: lead + 10
-                    text: root.uptime.display
-                    font.pixelSize: root.uptime.display.length > 5 ? 84 : 110
+                    text: root.uptimeText
+                    font.pixelSize: root.uptimeText.length > 5 ? 84 : 110
                 }
 
                 Lb {

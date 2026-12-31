@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "kit"
 
 Scope {
     id: root
@@ -35,8 +36,82 @@ Scope {
     readonly property var troubled: root.services.filter(s => root.inTrouble(s))
 
     // Lists of ids: give them to a ScriptModel, so that rows stay the same ones while their figures change
-    readonly property var shown: root.sorted(root.services.filter(s => root.fits(s)))
-    readonly property var shownPorts: root.sortedPorts(root.ports.filter(p => root.portFits(p)))
+    readonly property var shown: root.sorted(Find.find(root.services.filter(s => root.fits(s)), root.query, s => `${s.name} ${s.about} ${s.unit} ${s.program} ${s.ports.map(p => root.portById[p]?.port ?? "").join(" ")}`))
+    readonly property var shownPorts: root.sortedPorts(Find.find(root.ports.filter(p => root.reach === "" || (p.reach === "computer") === (root.reach === "computer")), root.query, p => `${p.port} ${p.protocol} ${p.address} ${p.name} ${p.program} ${root.serviceById[p.service]?.name ?? ""}`))
+
+    readonly property bool portsShown: root.page === "ports"
+    readonly property string chosen: root.portsShown ? root.selectedPort : root.selected
+    readonly property bool narrowed: root.query !== "" || root.kind !== "" || root.show !== "all" || root.reach !== ""
+
+    // Heads only when there is more than one group: [{ title, ids }]
+    readonly property var groups: {
+        if (root.portsShown)
+            return [{ title: "", ids: root.shownPorts }];
+        const all = root.shown.map(id => root.serviceById[id]).filter(s => s);
+        const of = fits => all.filter(fits).map(s => s.id);
+        const parts = [
+            { title: root.tr("Needs attention"), ids: of(s => root.inTrouble(s)) },
+            { title: root.tr("Favorites"), ids: of(s => s.pinned && !root.inTrouble(s)) },
+            { title: root.tr("Everything else"), ids: of(s => !s.pinned && !root.inTrouble(s)) }
+        ].filter(g => g.ids.length > 0);
+        return parts.length === 1 && parts[0].title === root.tr("Everything else") ? [{ title: "", ids: parts[0].ids }] : parts;
+    }
+
+    // The four numbers at the top
+    readonly property var figures: [
+        { id: "running", name: root.tr("Running") }, { id: "failed", name: root.tr("Failed") },
+        { id: "ports", name: root.tr("Open ports") }, { id: "outside", name: root.tr("From outside") }
+    ]
+
+    function isFigure(id: string): bool {
+        return id === "ports" ? root.portsShown && root.reach === "" : id === "outside" ? root.portsShown && root.reach === "outside" : !root.portsShown && root.show === id;
+    }
+
+    // The same one again shows all of them
+    function pickFigure(id: string): void {
+        const again = root.isFigure(id), ports = id === "ports" || id === "outside";
+        root.visit(ports ? "ports" : "services", "");
+        if (again)
+            return;
+        if (ports)
+            root.reach = id === "outside" ? "outside" : "";
+        else
+            root.show = id;
+    }
+
+    function visit(page: string, kind: string): void {
+        root.closeLog();
+        root.page = page;
+        root.kind = kind;
+        root.show = "all";
+        root.reach = "";
+    }
+
+    function showEverything(): void {
+        root.query = "";
+        root.visit(root.page, "");
+    }
+
+    function choose(id: string): void {
+        if (root.portsShown)
+            root.selectedPort = id;
+        else
+            root.selected = id;
+    }
+
+    readonly property string emptyText: {
+        if (!root.ready)
+            return root.tr("Reading the services...");
+        if (root.query)
+            return root.tr("Nothing here is called \"%1\".").arg(root.query);
+        if (root.portsShown)
+            return root.reach === "outside" ? root.tr("No port can be reached from outside.") : root.tr("No program listens on a port.");
+        return root.show === "failed" ? root.tr("Everything is fine. No service has failed.") : root.tr("There are no services to show.");
+    }
+
+    readonly property var orders: root.portsShown ? [["port", root.tr("Number")], ["name", root.tr("Name")], ["program", root.tr("Program")], ["reach", root.tr("Who can reach it")]]
+        : [["state", root.tr("Status")], ["name", root.tr("Name")], ["cpu", root.tr("CPU")], ["memory", root.tr("Memory")], ["since", root.tr("Newest")], ["boot", root.tr("Start")]]
+    readonly property string order: root.portsShown ? root.portSort : root.sortBy
 
     // --- What is going on ---
     property var busy: ({})                 // id -> what is being done with it
@@ -48,7 +123,12 @@ Scope {
     property string logQuery: ""
     property string logError: ""
     property bool logLoading: false
-    readonly property var shownLog: root.logQuery === "" ? root.logLines : root.logLines.filter(l => l.text.toLowerCase().includes(root.logQuery.toLowerCase()))
+    readonly property var shownLog: Find.find(root.logLines, root.logQuery, l => l.text)
+    readonly property string logEmpty: {
+        if (root.logError || root.logLoading)
+            return root.logError || root.tr("Reading the log...");
+        return root.logQuery ? root.tr("No line has \"%1\" in it.").arg(root.logQuery) : root.tr("This service has not written anything yet.");
+    }
 
     signal copied(what: string)
 
@@ -74,6 +154,51 @@ Scope {
                 return words[doing];
         }
         return ({ running: root.tr("Running"), failed: root.tr("Failed"), looping: root.tr("Keeps restarting"), stopped: root.tr("Stopped"), starting: root.tr("Starting") })[s.state] ?? "";
+    }
+
+    function nameOf(id: string): string {
+        const s = root.serviceById[id], p = root.portById[id];
+        return s ? `${s.name}, ${root.stateText(s)}` : p ? `${p.port} ${p.name}, ${root.reachText(p)}` : "";
+    }
+
+    function troubleText(s: var): string {
+        return s?.state === "looping" ? root.tr("It starts and ends again and again. The log says why.") : s?.state === "failed" ? root.tr("It ended with an error. The log says why.") : "";
+    }
+
+    // [[name, value]] of a service or a port, in the order of `which`; what is not known is left out
+    function facts(id: string, which: var): var {
+        const s = root.serviceById[id], p = root.portById[id];
+        const known = s ? root.serviceFacts(s) : p ? root.portFacts(p) : {};
+        return which.map(w => known[w] ?? ["", ""]).filter(f => f[1]);
+    }
+
+    function serviceFacts(s: var): var {
+        const runs = root.runs(s), timed = s.since > 0 && (s.state === "failed" || runs && s.state !== "looping");
+        return {
+            state: [root.tr("Status"), root.stateText(s)],
+            since: [runs ? root.tr("Running for") : root.tr("Failed"), !timed ? "" : runs ? root.since(s.since) : root.tr("%1 ago").arg(root.since(s.since))],
+            restarts: [root.tr("Restarts"), s.restarts ? String(s.restarts) : ""],
+            cpu: [root.tr("CPU"), runs ? root.percent(s.cpu) : ""],
+            memory: [root.tr("Memory"), root.size(s.memory) || (runs ? "0 KB" : "")],
+            program: [root.tr("Program"), s.program],
+            pid: [root.tr("PID"), s.pid ? String(s.pid) : ""],
+            boot: [root.tr("Starts"), root.bootText(s)],
+            scope: [root.tr("Belongs to"), s.scope === "user" ? root.tr("You") : root.tr("System")],
+            kind: [root.tr("Group"), root.kindNames[s.kind] ?? ""],
+            vital: [root.tr("If it stops"), s.vital],
+            unit: [root.tr("Unit"), s.unit]
+        };
+    }
+
+    function portFacts(p: var): var {
+        return {
+            port: [root.tr("Port"), `${p.port} ${p.protocol.toUpperCase()}`],
+            reach: [root.tr("Reachable by"), root.reachText(p)],
+            address: [root.tr("Address"), root.addressText(p)],
+            program: [root.tr("Program"), p.program],
+            pid: [root.tr("PID"), p.pid ? String(p.pid) : ""],
+            service: [root.tr("Service"), root.serviceById[p.service]?.name ?? ""]
+        };
     }
 
     function bootText(s: var): string {
@@ -129,27 +254,18 @@ Scope {
 
     // --- Search and order ---
 
-    function inTrouble(s: var): bool {
-        return s.state === "failed" || s.state === "looping";
+    function runs(s: var): bool {
+        return s.state !== "stopped" && s.state !== "failed";
     }
 
-    function has(words: string): bool {
-        const text = words.toLowerCase();
-        return root.query.toLowerCase().split(" ").every(w => text.includes(w));
+    function inTrouble(s: var): bool {
+        return s.state === "failed" || s.state === "looping";
     }
 
     function fits(s: var): bool {
         if (root.kind !== "" && s.kind !== root.kind)
             return false;
-        if (root.show === "running" && s.state !== "running" && s.state !== "starting" || root.show === "failed" && !root.inTrouble(s) || root.show === "stopped" && s.state !== "stopped")
-            return false;
-        return root.query === "" || root.has(`${s.name} ${s.about} ${s.unit} ${s.program} ${s.ports.map(p => root.portById[p]?.port ?? "").join(" ")}`);
-    }
-
-    function portFits(p: var): bool {
-        if (root.reach !== "" && (p.reach === "computer") !== (root.reach === "computer"))
-            return false;
-        return root.query === "" || root.has(`${p.port} ${p.protocol} ${p.address} ${p.name} ${p.program} ${root.serviceById[p.service]?.name ?? ""}`);
+        return root.show === "running" ? ["running", "starting"].includes(s.state) : root.show === "failed" ? root.inTrouble(s) : root.show !== "stopped" || s.state === "stopped";
     }
 
     // Trouble first, then favourites, whatever the order is
@@ -182,26 +298,64 @@ Scope {
 
     // The same column again turns the order around
     function sort(column: string): void {
-        const name = root.page === "ports" ? "portSort" : "sortBy";
+        const name = root.portsShown ? "portSort" : "sortBy";
         root.descending = root[name] === column && !root.descending;
         root[name] = column;
     }
 
     // Keyboard: one row up or down
     function move(step: int): void {
-        const ports = root.page === "ports";
-        const list = ports ? root.shownPorts : root.shown;
-        if (!list.length)
-            return;
-        const at = list.indexOf(ports ? root.selectedPort : root.selected);
-        const next = list[Math.max(0, Math.min(list.length - 1, at + step))];
-        if (ports)
-            root.selectedPort = next;
-        else
-            root.selected = next;
+        const list = root.portsShown ? root.shownPorts : root.shown;
+        if (list.length)
+            root.choose(list[Math.max(0, Math.min(list.length - 1, list.indexOf(root.chosen) + step))]);
     }
 
     // --- Actions ---
+
+    readonly property var deedNames: ({
+            start: root.tr("Start"), stop: root.tr("Stop"), restart: root.tr("Restart"), log: root.tr("Log"), clear: root.tr("Dismiss"), boot: root.tr("Start by itself"),
+            pin: root.tr("Favorite"), folder: root.tr("Open folder"), name: root.tr("Copy service name"),
+            web: root.tr("Open in browser"), address: root.tr("Copy address"), service: root.tr("Go to service"), end: root.tr("End program")
+        })
+
+    // What one can do with a service or a port. text: on a button; says: the whole sentence; fits: it makes sense now;
+    // off: it cannot be pressed; on: for those that are switched
+    function deed(id: string, what: string): var {
+        const s = root.serviceById[id], p = root.portById[id];
+        const one = (s ? root.serviceDeeds(s) : p ? root.portDeeds(p) : {})[what];
+        const text = root.deedNames[what], fits = Boolean(one) && (one.fits ?? true);
+        return { text, says: one?.says ?? text, fits, off: !fits || Boolean(one.waits && root.busy[id]), on: one?.on ?? false, run: one?.run ?? (() => {}) };
+    }
+
+    // The ones for a row of buttons
+    function buttons(id: string): var {
+        const all = root.serviceById[id] ? ["start", "stop", "restart", "log", "clear", "boot", "pin", "folder"] : ["web", "address", "service", "end"];
+        return all.filter(what => root.deed(id, what).fits);
+    }
+
+    function serviceDeeds(s: var): var {
+        const runs = root.runs(s), byItself = s.boot === "on";
+        return {
+            start: { fits: !runs, waits: true, run: () => root.act(s.id, "start") },
+            stop: { fits: runs, waits: true, run: () => root.act(s.id, "stop") },
+            restart: { fits: runs, waits: true, run: () => root.act(s.id, "restart") },
+            log: { says: root.tr("Open log"), run: () => root.openLog(s.id) },
+            clear: { says: root.tr("Clear the failure"), fits: s.state === "failed", waits: true, run: () => root.act(s.id, "clear") },
+            boot: { says: byItself ? root.tr("Do not start by itself") : root.tr("Start by itself"), fits: s.boot !== "fixed", waits: true, on: byItself, run: () => root.act(s.id, byItself ? "disable" : "enable") },
+            pin: { says: s.pinned ? root.tr("Remove from favorites") : root.tr("Add to favorites"), on: s.pinned, run: () => root.pin(s.id, !s.pinned) },
+            folder: { says: root.tr("Open file location"), fits: s.file !== "", run: () => root.openFolder(s.id) },
+            name: { run: () => root.copy(s.unit) }
+        };
+    }
+
+    function portDeeds(p: var): var {
+        return {
+            web: { fits: p.web, run: () => root.openWeb(p.id) },
+            address: { run: () => root.copyAddress(p.id) },
+            service: { fits: Boolean(root.serviceById[p.service]), run: () => root.goToService(p.service) },
+            end: { fits: p.mine, waits: true, run: () => root.end(p.id) }
+        };
+    }
 
     // what: start | stop | restart | enable | disable | clear (forgets a failure)
     function act(id: string, what: string): void {

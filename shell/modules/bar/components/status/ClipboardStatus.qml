@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
@@ -93,11 +92,11 @@ MaterialIcon {
     }
 
     Connections {
-        target: Hyprland
+        target: Hypr
 
-        function onRawEvent(event: HyprlandEvent): void {
+        function onTold(topic: string, text: string): void {
             const screen = root.QsWindow.window?.screen;
-            if (event.name !== "custom" || String(event.data).trim() !== "muda-shell>>toggle>>clipboard" || Hypr.focusedMonitor?.name !== screen?.name)
+            if (topic !== "toggle" || text !== "clipboard" || Hypr.focusedMonitor?.name !== screen?.name)
                 return;
             if (bus.isOpen("clipboard", screen.name))
                 bus.close("clipboard", screen.name);

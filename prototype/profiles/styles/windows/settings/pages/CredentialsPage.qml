@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // Credential Manager: what programs keep in the keyring. Names only; a password after your own, for 15 seconds
 Page {
@@ -9,10 +10,7 @@ Page {
 
     readonly property var privacy: root.services?.privacy ?? null
     readonly property var words: Qt.locale(root.services?.i18n?.locale ?? "")
-    readonly property var found: {
-        const q = search.text.trim().toLowerCase();
-        return (root.privacy?.secrets ?? []).filter(s => `${s.label} ${s.user} ${s.where}`.toLowerCase().includes(q));
-    }
+    readonly property var found: Find.find(root.privacy?.secrets, search.text, s => `${s.label} ${s.user} ${s.where}`)
     property string openId: ""
     property int shown: 40
 
@@ -155,8 +153,8 @@ Page {
                 textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.WrapAnywhere
                 text: entry.readable ? root.privacy.shownText : ""
-                color: root.kit?.fg ?? "#ffffff"
-                selectionColor: root.kit?.accent ?? "#4cc2ff"
+                color: root.kit.fg
+                selectionColor: root.kit.accent
                 font.family: "monospace"
                 font.pixelSize: 14
 

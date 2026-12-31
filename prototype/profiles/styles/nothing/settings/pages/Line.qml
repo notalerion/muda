@@ -34,7 +34,7 @@ Item {
         anchors.bottomMargin: 6
         visible: root.clickable
         radius: Math.min(29, height / 2)
-        color: (area.pressed ? root.kit?.trackBg : area.containsMouse ? root.kit?.tile : "transparent") ?? "transparent"
+        color: area.pressed ? root.kit.trackBg : area.containsMouse ? root.kit.tile : "transparent"
 
         Tap {
             id: area
@@ -54,7 +54,7 @@ Item {
         width: 50
         height: 50
         radius: 25
-        color: root.leading ? "transparent" : (root.lit ? root.kit?.fg : root.kit?.tile) ?? "#1a1a1a"
+        color: root.leading ? "transparent" : (root.lit ? root.kit.fg : root.kit.tile)
 
         Loader {
             anchors.centerIn: parent
@@ -66,8 +66,8 @@ Item {
             anchors.centerIn: parent
             size: 20
             name: root.icon
-            color: (root.lit ? root.kit?.ink : root.kit?.fg) ?? "#f2f2f2"
-            accentColor: root.kit?.accent ?? "#d71921"
+            color: root.lit ? root.kit.ink : root.kit.fg
+            accentColor: root.kit.accent
         }
     }
     Column {
@@ -83,8 +83,8 @@ Item {
             text: root.title
             textFormat: Text.PlainText
             elide: Text.ElideRight
-            color: root.kit?.fg ?? "#f2f2f2"
-            font.family: root.kit?.fontFamily ?? "Space Grotesk"
+            color: root.kit.fg
+            font.family: root.kit.fontFamily
             font.pixelSize: 16
         }
         Text {
@@ -93,8 +93,8 @@ Item {
             text: root.sub
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: (root.bad ? root.kit?.danger : root.kit?.subfg) ?? "#8c8c8c"
-            font.family: root.kit?.fontFamily ?? "Space Grotesk"
+            color: root.bad ? root.kit.danger : root.kit.subfg
+            font.family: root.kit.fontFamily
             font.pixelSize: 13
         }
     }
@@ -114,7 +114,7 @@ Item {
             elide: Text.ElideRight
             horizontalAlignment: Text.AlignRight
             rightPadding: root.actions.length > 0 ? 8 : 0
-            color: root.kit?.subfg ?? "#8c8c8c"
+            color: root.kit.subfg
         }
         Repeater {
             model: root.actions

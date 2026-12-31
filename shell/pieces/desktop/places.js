@@ -9,7 +9,7 @@ const MARGIN = 4;
 
 function metrics(iconSize) {
     const large = iconSize === "large", small = iconSize === "small";
-    return { iconPx: large ? 96 : small ? 32 : 48, cellW: large ? 120 : 76, cellH: large ? 144 : small ? 72 : 100 };
+    return { top: large ? 8 : 6, iconPx: large ? 96 : small ? 32 : 48, cellW: large ? 120 : 76, cellH: large ? 144 : small ? 72 : 100 };
 }
 
 function grid(screen) {

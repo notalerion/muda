@@ -4,7 +4,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import qs.pieces
 
 WallpaperSurface {
@@ -24,24 +23,12 @@ WallpaperSurface {
     readonly property int panelRadius: Math.max(16, Number(root.tokens?.radius ?? 24))
     readonly property int panelWidth: Math.max(320, Math.min(Number(root.tokens?.width ?? 760), Math.max(320, root.width - 36)))
     readonly property int panelHeight: Math.max(280, Math.min(Number(root.tokens?.height ?? 520), Math.max(280, root.height - 64)))
-    readonly property int cols: Math.max(2, Math.min(4, Math.floor((root.panelWidth - 44) / 176)))
-
-    function still(path: string): string {
-        return root.fileUrl(root.services?.wallpaper?.stillOf?.(path) ?? path);
-    }
+    cols: Math.max(2, Math.min(4, Math.floor((root.panelWidth - 44) / 176)))
 
     style: "default"
 
     content: FocusScope {
         focus: root.alive
-
-        Connections {
-            target: root.choice
-
-            function onStepped(): void {
-                wallRowsView.positionViewAtIndex(Math.floor(root.choice.index / root.cols), ListView.Contain);
-            }
-        }
 
         Rectangle {
             anchors.fill: parent
@@ -106,10 +93,7 @@ WallpaperSurface {
                             selectionColor: root.accentCol
                             selectedTextColor: root.accentInkCol
                             font.pixelSize: 14
-                            Component.onCompleted: {
-                                if (root.alive)
-                                    forceActiveFocus();
-                            }
+                            Component.onCompleted: forceActiveFocus()
                             onTextChanged: root.choice.query = searchInput.text
 
                             Text {
@@ -121,7 +105,7 @@ WallpaperSurface {
                                 color: root.mutedCol
                             }
 
-                            Keys.onPressed: event => event.accepted = root.choice.press(event.key, root.cols, searchInput.cursorPosition === 0, searchInput.cursorPosition === searchInput.text.length)
+                            Keys.onPressed: event => root.typed(event, searchInput)
                         }
                     }
 
@@ -178,25 +162,17 @@ WallpaperSurface {
                         color: root.borderCol
                     }
 
-                    PillButton {
-                        text: root.tr("Any")
-                        highlighted: root.choice.shape === ""
-                        compact: true
-                        onClicked: root.choice.shape = ""
-                    }
+                    Repeater {
+                        model: [["", root.tr("Any")], ["portrait", root.tr("Portrait")], ["landscape", root.tr("Landscape")]]
 
-                    PillButton {
-                        text: root.tr("Portrait")
-                        highlighted: root.choice.shape === "portrait"
-                        compact: true
-                        onClicked: root.choice.shape = "portrait"
-                    }
+                        PillButton {
+                            required property var modelData
 
-                    PillButton {
-                        text: root.tr("Landscape")
-                        highlighted: root.choice.shape === "landscape"
-                        compact: true
-                        onClicked: root.choice.shape = "landscape"
+                            text: modelData[1]
+                            highlighted: root.choice.shape === modelData[0]
+                            compact: true
+                            onClicked: root.choice.shape = modelData[0]
+                        }
                     }
                 }
 
@@ -221,118 +197,57 @@ WallpaperSurface {
                     }
                 }
 
-                // Thumbnail grid
-                ListView {
-                    id: wallRowsView
+                WallpaperGrid {
+                    id: grid
 
                     width: parent.width
                     height: Math.max(120, parent.height - y)
-                    clip: true
                     spacing: 10
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: ScriptModel {
-                        objectProp: "id"
-                        values: root.choice.rows(root.cols)
-                    }
+                    panel: root
+                    tile: WallpaperTile {
+                        id: tile
 
-                    delegate: Row {
-                        id: gridRow
-
-                        required property var modelData
-
-                        readonly property int cellW: Math.floor((wallRowsView.width - (root.cols - 1) * 10) / root.cols)
-
-                        width: wallRowsView.width
+                        width: grid.tileWidth
                         height: 126
-                        spacing: 10
+                        radius: 14
+                        edge: 3
+                        foot: 28
+                        cursor: Qt.PointingHandCursor
+                        panel: root
+                        color: root.surfCol
+                        border.color: tile.chosen ? root.accentCol : root.borderCol
 
-                        Repeater {
-                            model: ScriptModel {
-                                objectProp: "id"
-                                values: gridRow.modelData.items
+                        Rectangle {
+                            anchors {
+                                left: parent.left
+                                right: parent.right
+                                bottom: parent.bottom
+                            }
+                            height: tile.foot
+                            color: tile.chosen ? root.surfAltCol : root.surfCol
+
+                            Text {
+                                x: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - x - (tile.worn ? 24 : 16)
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                text: tile.label
+                                font.pixelSize: 12
+                                color: root.fgCol
                             }
 
                             Rectangle {
-                                id: tile
-
-                                required property var modelData
-
-                                readonly property int flatIdx: Number(tile.modelData.flatIdx ?? 0)
-                                readonly property bool selected: root.choice.index === flatIdx
-                                readonly property bool activeHere: tile.modelData.path === root.choice.live
-
-                                width: gridRow.cellW
-                                height: 126
-                                radius: 14
-                                color: root.surfCol
-                                clip: true
-                                border {
-                                    width: tile.selected ? 2 : 1
-                                    color: tile.selected ? root.accentCol : root.borderCol
+                                visible: tile.worn
+                                anchors {
+                                    right: parent.right
+                                    rightMargin: 10
+                                    verticalCenter: parent.verticalCenter
                                 }
-
-                                Image {
-                                    anchors {
-                                        top: parent.top
-                                        left: parent.left
-                                        right: parent.right
-                                        bottom: labelBar.top
-                                        margins: 3
-                                    }
-                                    source: root.alive ? root.still(String(tile.modelData.path)) : ""
-                                    sourceSize: Qt.size(gridRow.cellW, 96)
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    cache: false
-                                }
-
-                                Rectangle {
-                                    id: labelBar
-
-                                    anchors {
-                                        left: parent.left
-                                        right: parent.right
-                                        bottom: parent.bottom
-                                    }
-                                    height: 28
-                                    color: tile.selected ? root.surfAltCol : root.surfCol
-
-                                    Text {
-                                        anchors {
-                                            left: parent.left
-                                            leftMargin: 10
-                                            right: activeDot.left
-                                            rightMargin: 6
-                                            verticalCenter: parent.verticalCenter
-                                        }
-                                        textFormat: Text.PlainText
-                                        elide: Text.ElideRight
-                                        text: String(tile.modelData.baseName ?? "")
-                                        font.pixelSize: 12
-                                        color: root.fgCol
-                                    }
-
-                                    Rectangle {
-                                        id: activeDot
-
-                                        anchors {
-                                            right: parent.right
-                                            rightMargin: 10
-                                            verticalCenter: parent.verticalCenter
-                                        }
-                                        width: tile.activeHere ? 8 : 0
-                                        height: 8
-                                        radius: 4
-                                        visible: tile.activeHere
-                                        color: root.accentCol
-                                    }
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.choice.click(tile.flatIdx)
-                                }
+                                width: 8
+                                height: 8
+                                radius: 4
+                                color: root.accentCol
                             }
                         }
                     }

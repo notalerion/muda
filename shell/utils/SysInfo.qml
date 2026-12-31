@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.profiles.services
 import Caelestia.Config
 import Caelestia.I18n
 import qs.utils
@@ -35,42 +36,33 @@ Singleton {
     onIdentityWantedChanged: root.readIdentity()
     onShowRealChanged: osRelease.reload()
 
-    // exec stops a reader that is still busy with the style before
     function readIdentity(): void {
         if (!root.identityWanted)
             return;
-        identityReader.exec(["python3", `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/fetch/identity.py`, ...root.style]);
+        identityReader.stop();
+        identityReader.call(root.style, said => root.identity = said);
     }
 
-    Process {
+    HelperProcess {
         id: identityReader
 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.identity = JSON.parse(text);
-                } catch (e) {
-                    root.identity = {};
-                }
-            }
-        }
+        script: `file://${Paths.modules}/fetch/identity.py`
     }
 
     property string mudaVersion
 
     function readMudaVersion(): void {
-        versionReader.running = true;
+        versionReader.call(["version"], said => root.mudaVersion = said.text.trim());
     }
 
-    Process {
+    HelperProcess {
         id: versionReader
 
-        command: [`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../bin/muda`, "version"]
-        stdout: StdioCollector {
-            onStreamFinished: root.mudaVersion = text.trim()
-        }
+        script: `file://${Paths.modules}/../bin/muda`
+        text: true
     }
 
+    property int uptimeSeconds
     property string uptime
     // Uptime trimmed to its two largest components
     property string uptimeShort
@@ -183,6 +175,7 @@ Singleton {
         path: "/proc/uptime"
         onLoaded: {
             const up = parseInt(text().split(" ")[0] ?? 0);
+            root.uptimeSeconds = up;
 
             const days = Math.floor(up / 86400);
             const hours = Math.floor((up % 86400) / 3600);

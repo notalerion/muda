@@ -21,7 +21,7 @@ ShellRoot {
         property bool loaded: false
         property string failed: ""
         property string picked: ""
-        property bool working: false
+        readonly property bool working: worker.busy
 
         readonly property var volumes: [].concat(...disks.map((d, i) => d.parts.filter(p => !p.free).map(p => Object.assign({ disk: i }, p))))
         readonly property var columns: [[tr("Volume"), 0.24], [tr("Layout"), 0.09], [tr("File System"), 0.13], [tr("Status"), 0.22], [tr("Capacity"), 0.11], [tr("Free Space"), 0.11], [tr("% Free"), 0.1]]
@@ -49,10 +49,23 @@ ShellRoot {
         function run(args: var): void {
             if (window.working)
                 return;
-            window.working = true;
-            worker.command = ["python3", Quickshell.shellPath("disks.py"), ...args];
-            worker.running = true;
+            worker.call(args, said => {
+                if (!said.ok)
+                    window.tell(window.name, said.error);
+                soon.restart();
+            });
         }
+
+        function read(): void {
+            reader.call(["state"], said => {
+                window.loaded = true;
+                window.failed = said.ok ? "" : said.error;
+                window.disks = said.disks ?? [];
+                window.tools = said.tools ?? [];
+            });
+        }
+
+        Component.onCompleted: read()
 
         function tell(title: string, body: string): void {
             question.ask({ title, body, answers: [[window.tr("OK"), null]] });
@@ -139,41 +152,16 @@ ShellRoot {
             onLoaded: (item as Item).forceActiveFocus()
         }
 
-        Process {
+        Helper {
             id: reader
 
-            running: true
-            command: ["python3", Quickshell.shellPath("disks.py"), "state"]
-            stdout: StdioCollector {
-                onStreamFinished: {
-                    window.loaded = true;
-                    try {
-                        const said = JSON.parse(text);
-                        window.failed = said.ok ? "" : said.error;
-                        window.disks = said.disks ?? [];
-                        window.tools = said.tools ?? [];
-                    } catch (e) {
-                        window.failed = String(e);
-                    }
-                }
-            }
+            script: Qt.resolvedUrl("disks.py")
         }
 
-        Process {
+        Helper {
             id: worker
 
-            stdout: StdioCollector {
-                onStreamFinished: {
-                    window.working = false;
-                    let said = { ok: false, error: window.tr("No answer") };
-                    try {
-                        said = JSON.parse(text);
-                    } catch (e) {}
-                    if (!said.ok)
-                        window.tell(window.name, said.error);
-                    soon.restart();
-                }
-            }
+            script: Qt.resolvedUrl("disks.py")
         }
 
         // Says something only when a disk changes
@@ -192,7 +180,7 @@ ShellRoot {
             id: soon
 
             interval: 300
-            onTriggered: reader.running = true
+            onTriggered: window.read()
         }
 
         FocusScope {
@@ -201,7 +189,7 @@ ShellRoot {
             focus: visible
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_F5)
-                    reader.running = true;
+                    window.read();
             }
 
             // --- Menu row ---
@@ -219,7 +207,7 @@ ShellRoot {
                     onClicked: {
                         const chosen = window.volumes.find(v => v.device === window.picked);
                         window.menuAt(actionButton, 0, height, [
-                            { text: window.tr("Refresh"), key: "F5", act: () => reader.running = true },
+                            { text: window.tr("Refresh"), key: "F5", act: () => window.read() },
                             ...(window.tools.length ? [{ text: window.tr("Open the partition program"), act: () => Quickshell.execDetached([window.tools[0]]) }] : []),
                             ...(chosen ? [null, ...window.entries(chosen)] : [])
                         ]);

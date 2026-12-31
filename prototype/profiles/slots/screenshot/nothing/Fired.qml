@@ -126,10 +126,10 @@ PanelWindow {
         onFinished: root.done()
 
         ParallelAnimation {
-            NumberAnimation { target: flash; property: "opacity"; from: 1; to: 0; duration: 900; easing.type: Easing.OutQuad }
-            NumberAnimation { target: card; property: "t"; from: 0; to: 1; duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide }
+            NumberAnimation { target: flash; property: "opacity"; from: 1; to: 0; duration: Theme.fading(900); easing.type: Easing.OutQuad }
+            Glide { target: card; property: "t"; from: 0; to: 1 }
         }
         PauseAnimation { duration: 2200 }
-        NumberAnimation { target: card; property: "t"; to: 0; duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide }
+        Glide { target: card; property: "t"; to: 0 }
     }
 }

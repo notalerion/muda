@@ -51,8 +51,5 @@ and per field over the shipped map), or through the generated Settings page.
 
 ```sh
 python3 modules/apps/apply.py apply windows
-python3 modules/apps/apply.py resolve org.kde.dolphin --style windows
-python3 modules/apps/apply.py list --style windows
-python3 modules/apps/apply.py env
 python3 modules/apps/apply.py reset
 ```

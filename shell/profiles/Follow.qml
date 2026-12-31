@@ -4,7 +4,6 @@
 // { at: 0 to 1 } and { settle: true }: from where it is, all the way open. A part that does not listen just opens and closes.
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import qs.services
 
 Scope {
@@ -44,22 +43,20 @@ Scope {
     }
 
     Connections {
-        target: Hyprland
+        target: Hypr
 
-        function onRawEvent(event: HyprlandEvent): void {
-            if (event.name !== "custom")
+        function onTold(topic: string, text: string): void {
+            const [slot, step] = text.split(">>");
+            if (topic !== "follow")
                 return;
-            const parts = String(event.data ?? "").trim().split(">>");
-            if (parts[0] !== "muda-shell" || parts[1] !== "follow")
+            if (step === "start")
+                root.start(slot);
+            else if (slot !== root.slot)
                 return;
-            if (parts[3] === "start")
-                root.start(parts[2]);
-            else if (parts[2] !== root.slot)
-                return;
-            else if (parts[3] === "go" || parts[3] === "back")
-                root.end(parts[3] === "go");
+            else if (step === "go" || step === "back")
+                root.end(step === "go");
             else
-                root.bus.emit(`${root.slot}.follow`, root.screenName, { at: root.wasOpen ? 1 - Number(parts[3]) / 100 : Number(parts[3]) / 100 });
+                root.bus.emit(`${root.slot}.follow`, root.screenName, { at: root.wasOpen ? 1 - Number(step) / 100 : Number(step) / 100 });
         }
     }
 }

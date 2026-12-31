@@ -38,12 +38,10 @@ BarButton {
 
     onDownChanged: {
         const spring = root.springBack && !root.down;
-        scaleAnim.duration = root.down ? 150 : (spring ? 350 : 200);
+        scaleAnim.ms = root.down ? 150 : (spring ? 350 : 200);
+        scaleAnim.curve = root.down ? Motion.quick : Motion.late;
         scaleAnim.easing.type = spring ? Easing.OutBack : Easing.BezierSpline;
         scaleAnim.easing.overshoot = 2.5;
-        scaleAnim.easing.bezierCurve = root.down
-            ? Looks.transition.easing.bezierCurve.easeIn
-            : Looks.transition.easing.bezierCurve.easeOut;
         iconWidget.scale = root.down ? root.pressedScale : 1;
     }
 
@@ -62,14 +60,14 @@ BarButton {
 
                 target: lift
                 property: "y"
-                duration: 130
+                duration: Motion.time(130)
                 easing.type: Easing.OutCubic
             }
             NumberAnimation {
                 target: lift
                 property: "y"
                 to: 0
-                duration: 320
+                duration: Motion.time(320)
                 easing.type: Easing.OutBack
                 easing.overshoot: 2.5
             }
@@ -108,10 +106,8 @@ BarButton {
             }
 
             Behavior on scale {
-                NumberAnimation {
+                Move {
                     id: scaleAnim
-
-                    easing.type: Easing.BezierSpline
                 }
             }
 

@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Page {
     id: root
@@ -189,7 +190,7 @@ Page {
             height: 280
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: adding.opened ? (root.board?.all ?? []).filter(l => `${l.name} ${l.layout}`.toLowerCase().includes(wanted.text.trim().toLowerCase())) : []
+            model: adding.opened ? Find.find(root.board?.all, wanted.text, l => `${l.name} ${l.layout}`) : []
 
             delegate: Rectangle {
                 id: row
@@ -199,7 +200,7 @@ Page {
                 width: every.width
                 height: 36
                 radius: 4
-                color: adding.chosen === row.modelData ? (root.kit?.cardPressed ?? "#18ffffff") : area.containsMouse ? (root.kit?.rowHover ?? "#0fffffff") : "transparent"
+                color: adding.chosen === row.modelData ? root.kit.cardPressed : area.containsMouse ? root.kit.rowHover : "transparent"
 
                 Rectangle {
                     visible: adding.chosen === row.modelData
@@ -207,7 +208,7 @@ Page {
                     width: 3
                     height: 16
                     radius: 1.5
-                    color: root.kit?.accent ?? "#4cc2ff"
+                    color: root.kit.accent
                 }
                 Label {
                     page: root

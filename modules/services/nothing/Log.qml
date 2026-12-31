@@ -4,39 +4,22 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import ".." as Base
 import "parts" as Parts
 
 Rectangle {
     id: root
 
     property var ui: null
-    property bool follow: true
+    property alias follow: list.follow
     readonly property var model: ui.model
-    readonly property var lines: model.shownLog
     readonly property bool wide: width >= 760
-
-    function toEnd(): void {
-        if (root.follow)
-            list.positionViewAtEnd();
-    }
 
     function search(): void {
         field.focusInput();
     }
 
     color: ui.base
-    onFollowChanged: toEnd()
-    onLinesChanged: {
-        const n = root.lines.length;
-        while (rows.count > n)
-            rows.remove(rows.count - 1);
-        const more = [];
-        for (let i = rows.count; i < n; i++)
-            more.push({});
-        if (more.length)
-            rows.append(more);
-        Qt.callLater(root.toEnd);
-    }
 
     MouseArea { // Nothing below it answers
         anchors.fill: parent
@@ -106,7 +89,7 @@ Rectangle {
 
         Key {
             ui: root.ui
-            enabled: root.lines.length > 0
+            enabled: list.count > 0
             text: root.model.tr("Copy")
             onClicked: root.model.copyLog()
         }
@@ -122,11 +105,7 @@ Rectangle {
         color: root.ui.line
     }
 
-    ListModel {
-        id: rows
-    }
-
-    ListView {
+    Base.LogView {
         id: list
 
         x: 24
@@ -135,36 +114,19 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 12
         width: parent.width - 36
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        reuseItems: true
+        lines: root.model.shownLog
         activeFocusOnTab: true
-        model: rows
         ScrollBar.vertical: Parts.Bar {
             ui: root.ui
         }
         Accessible.role: Accessible.List
         Accessible.name: root.model.tr("Log")
-        onMovementEnded: root.follow = atYEnd
-        onHeightChanged: Qt.callLater(root.toEnd)
-        onContentHeightChanged: if (root.follow) Qt.callLater(root.toEnd)
-        Keys.onPressed: event => {
-            const step = ({ [Qt.Key_Up]: -40, [Qt.Key_Down]: 40, [Qt.Key_PageUp]: -height * 0.9, [Qt.Key_PageDown]: height * 0.9, [Qt.Key_Home]: -1e9 })[event.key];
-            if (event.key === Qt.Key_End)
-                root.follow = true;
-            else if (step !== undefined) {
-                root.follow = false;
-                contentY = Math.max(originY, Math.min(originY + contentHeight - height, contentY + step));
-            } else
-                return;
-            event.accepted = true;
-        }
 
         delegate: Item {
             id: row
 
             required property int index
-            readonly property var line: root.lines[index] ?? ({ time: 0, level: "info", text: "" })
+            readonly property var line: list.lineAt(index)
             readonly property int inset: root.wide ? 150 : 92
 
             width: list.width - 16
@@ -214,12 +176,12 @@ Rectangle {
 
     Parts.Words {
         anchors.centerIn: list
-        visible: root.lines.length === 0
+        visible: list.count === 0
         width: Math.min(420, parent.width - 48)
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
         ui: root.ui
         color: root.ui.dim
-        text: root.model.logError || (root.model.logLoading ? root.model.tr("Reading the log...") : root.model.logQuery ? root.model.tr("No line has \"%1\" in it.").arg(root.model.logQuery) : root.model.tr("This service has not written anything yet."))
+        text: root.model.logEmpty
     }
 }

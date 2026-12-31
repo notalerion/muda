@@ -25,38 +25,19 @@ Stage {
     property int delay: 0
     property bool markup: false
     property bool letters: false // copy the text in it, not the picture
-    property rect drag: Qt.rect(0, 0, 0, 0)
+    property rect drag: Snip.NONE
     readonly property real mx: area.mouseX
     readonly property real my: area.mouseY
     readonly property bool recording: root.mode === 3
     readonly property bool drawing: root.mode === 0 || root.recording
-    readonly property var wins: root.windowsHere()
-    readonly property var hover: root.wins.find(w => root.within(w, root.mx, root.my)) ?? null
+    readonly property var wins: Snip.windowsOn(root.services.wm, root.screen).map(w => Snip.scaled(w, 1 / root.s))
+    readonly property var hover: root.wins.find(w => Snip.has(w, root.mx, root.my)) ?? null
     readonly property rect whole: Qt.rect(0, 0, root.width, root.height)
-    readonly property rect none: Qt.rect(0, 0, 0, 0)
-    readonly property rect sel: root.drawing ? root.drag : root.mode === 2 ? root.whole : root.hover ? root.hover : root.none
+    readonly property rect sel: root.drawing ? root.drag : root.mode === 2 ? root.whole : root.hover ?? Snip.NONE
     readonly property real k: picture.sourceSize.width / Math.max(1, root.width)
 
     function tr(text: string): string {
         return root.services?.i18n?.tr(text) ?? text;
-    }
-
-    function within(r: rect, x: real, y: real): bool {
-        return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
-    }
-
-    function windowsHere(): list<rect> {
-        const wm = root.services?.wm;
-        const desk = Number(wm?.activeWorkspaceFor?.(root.screen.name)) || Number(wm?.activeWorkspaceId) || 1;
-        return (wm?.toplevels ?? [])
-            .filter(w => w && !w.isMinimized && w.monitor === root.screen.name && Number(w.workspaceId) === desk && w.width > 0 && w.height > 0)
-            .sort((a, b) => Boolean(b.floating) - Boolean(a.floating))
-            .map(w => root.cut(w.x - root.screen.x, w.y - root.screen.y, w.width, w.height));
-    }
-
-    function cut(x: real, y: real, w: real, h: real): rect {
-        const left = Math.max(0, x), top = Math.max(0, y);
-        return Qt.rect(left / root.s, top / root.s, (Math.min(root.screen.width, x + w) - left) / root.s, (Math.min(root.screen.height, y + h) - top) / root.s);
     }
 
     function setMarkup(on: bool): void {
@@ -71,18 +52,13 @@ Stage {
 
     function fire(): void {
         const r = root.sel.width > 2 && root.sel.height > 2 ? root.sel : root.whole;
-        const x = Math.round(root.screen.x + r.x * root.s), y = Math.round(root.screen.y + r.y * root.s);
-        const w = Math.round(r.width * root.s), h = Math.round(r.height * root.s);
-        const capture = root.capture, sound = capture.sound, markup = root.markup, letters = root.letters;
-        root.fired(root.delays[root.delay], root.recording ? () => capture.recordArea(x, y, w, h, sound) : letters ? () => capture.copyTextArea(x, y, w, h) : () => capture.screenshotArea(x, y, w, h, markup));
+        const { x, y, width, height } = Snip.onDesktop(Snip.scaled(r, root.s), root.screen);
+        const capture = root.capture, markup = root.markup, letters = root.letters;
+        root.fired(root.delays[root.delay], root.recording ? () => capture.recordArea(x, y, width, height, false) : letters ? () => capture.copyTextArea(x, y, width, height) : () => capture.screenshotArea(x, y, width, height, markup));
     }
 
     focus: true
     opacity: root.t
-    Component.onCompleted: {
-        if (root.capture?.startWithSound)
-            root.capture.set("sound", true);
-    }
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape)
             root.cancelled();
@@ -126,7 +102,7 @@ Stage {
     Cutout {
         anchors.fill: parent
         tone: Theme.fade(Theme.bg, root.sel.width ? 0.74 : 0.35)
-        hole: root.sel.width ? root.sel : root.none
+        hole: root.sel.width ? root.sel : Snip.NONE
     }
 
     Dots { visible: area.containsMouse; y: Math.round(root.my) - 4; width: parent.width; height: 8; opacity: 0.5 }
@@ -292,8 +268,7 @@ Stage {
         onPositionChanged: mouse => {
             if (!(pressedButtons & Qt.LeftButton) || !root.drawing)
                 return;
-            const x = Math.max(0, Math.min(root.width, mouse.x)), y = Math.max(0, Math.min(root.height, mouse.y));
-            root.drag = Qt.rect(Math.min(from.x, x), Math.min(from.y, y), Math.abs(x - from.x), Math.abs(y - from.y));
+            root.drag = Snip.between(area.from, Snip.inside(Qt.point(mouse.x, mouse.y), root));
         }
         onPressed: mouse => {
             if (mouse.button === Qt.RightButton) {
@@ -310,8 +285,8 @@ Stage {
             const onlyClicked = root.drag.width < 4 && root.drag.height < 4;
             if (mouse.button !== Qt.LeftButton || !root.drawing || !onlyClicked)
                 return;
-            const again = root.within(area.before, mouse.x, mouse.y);
-            root.drag = again ? area.before : root.none;
+            const again = Snip.has(area.before, mouse.x, mouse.y);
+            root.drag = again ? area.before : Snip.NONE;
             if (again)
                 root.fire();
         }

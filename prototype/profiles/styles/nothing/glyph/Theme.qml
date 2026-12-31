@@ -28,7 +28,7 @@ Singleton {
     readonly property color ink: root.own.ink
     readonly property color accent: root.own.accent
     readonly property color red: root.own.danger
-    readonly property color nothingRed: "#d71921"
+    readonly property color nothingRed: root.services?.accent?.shipped || root.accent
     readonly property color glow: root.light ? Qt.rgba(0, 0, 0, 0.3) : Qt.rgba(1, 1, 1, 0.6)
     readonly property color scrim: root.fade(root.bg, root.light ? 0.8 : 0.74)
 
@@ -44,7 +44,15 @@ Singleton {
 
     readonly property list<real> glide: [0.25, 1, 0.5, 1, 1, 1]
     readonly property bool moving: !Motion.off
-    readonly property int t: root.moving ? Math.round(350 * Motion.factor) : 0
+    readonly property int t: Motion.time(350)
+
+    function time(ms: real): int {
+        return Motion.time(ms);
+    }
+
+    function fading(ms: real): int {
+        return Motion.fading(ms);
+    }
 
     readonly property list<string> looks: ["dots", "mono", "color", "vivid"]
     readonly property QtObject state: QtObject {

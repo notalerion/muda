@@ -31,6 +31,8 @@ NM = GLib = GObject = None
 TLS_OLD = 0x20 | 0x40  # NMSetting8021xAuthFlags: tls-1-0-enable, tls-1-1-enable
 OLD_CIPHERS = "DEFAULT@SECLEVEL=0"  # short keys of old servers
 PMF_DISABLE, PMF_OPTIONAL = 1, 2
+MAC_OF_NM = {"fixed": "permanent", "random": "random", "stable": "stable"}
+BAND_OF_NM = {"2.4": "bg", "5": "a", "6": "6GHz"}
 WAIT, SLOW = 45, 90  # seconds: for a connection, for an address from a slow server
 
 
@@ -64,6 +66,10 @@ def wait_for(start, finish, *args):
     if error:
         raise error
     return value
+
+
+def start_alone(command):
+    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 # ---- Why it failed ---------------------------------------------------------------------------
@@ -263,14 +269,19 @@ def sign_in_profile(req, ap):
     return con
 
 
+def heard(client, ssid):
+    """The access points in reach that have this name."""
+    return [ap for d in client.get_devices() if isinstance(d, NM.DeviceWifi) for ap in d.get_access_points()
+            if ssid and ap.get_ssid() and ap.get_ssid().get_data() == ssid]
+
+
 def access_point(client, ssid):
-    best = None
-    for d in client.get_devices():
-        if isinstance(d, NM.DeviceWifi):
-            for ap in d.get_access_points():
-                if ap.get_ssid() and ap.get_ssid().get_data() == ssid and (not best or ap.get_strength() > best.get_strength()):
-                    best = ap
-    return best
+    return max(heard(client, ssid), key=lambda ap: ap.get_strength(), default=None)
+
+
+def ssid_of(con):
+    w = con.get_setting_wireless()
+    return w.get_ssid().get_data() if w and w.get_ssid() else None
 
 
 STOPPED = 1001
@@ -349,6 +360,28 @@ def save(con):
     wait_for(lambda *a: con.commit_changes_async(True, *a), con.commit_changes_finish)
 
 
+def add(client, con):
+    return wait_for(lambda *a: client.add_connection_async(con, True, *a), client.add_connection_finish)
+
+
+def psk(con):
+    """The password of a saved Wi-Fi, "" when NetworkManager does not give it."""
+    try:
+        secrets = wait_for(lambda *a: con.get_secrets_async("802-11-wireless-security", *a), con.get_secrets_finish)
+    except GLib.Error:
+        return ""
+    return secrets.unpack().get("802-11-wireless-security", {}).get("psk", "")
+
+
+def on_profile(work):
+    """For work on one saved profile, { uuid }."""
+    def run(req):
+        client = NM.Client.new(None)
+        con = client.get_connection_by_uuid(req["uuid"])
+        return work(client, con, req) if con else {"kind": "gone"}
+    return run
+
+
 def start_by_itself(con, req):
     con.get_setting_connection().props.autoconnect = bool(req.get("autoconnect", True))
     save(con)
@@ -379,7 +412,7 @@ def do_signin(req):
     hidden, compatibility }. Older profiles of the same network go only when the new one works."""
     client = NM.Client.new(None)
     ssid = req.get("ssid", "").encode()
-    ap = access_point(client, ssid) if ssid else None
+    ap = access_point(client, ssid)
     device = client.get_device_by_iface(req["card"]) if req.get("card") else None
     try:
         made = sign_in_profile(req, ap)
@@ -390,7 +423,7 @@ def do_signin(req):
         return {"kind": "certificate", "certificate": {"problem": "domain", "server": "", "issuer": "", "sha256": ""}}
     if req.get("compatibility"):
         set_old(made, True, ap)
-    con = wait_for(lambda *a: client.add_connection_async(made, True, *a), client.add_connection_finish)
+    con = add(client, made)
     if ssid and not ap and not req.get("hidden"):
         # Not near: nothing was tried, so it waits for the first click of the user
         return {"kind": "", "saved": True}
@@ -410,8 +443,7 @@ def do_signin(req):
             answer = second
     if answer["kind"] == "" and not req.get("card"):
         for old in client.get_connections():
-            w = old.get_setting_wireless()
-            if w and w.get_ssid() and w.get_ssid().get_data() == ssid and old.get_uuid() != con.get_uuid():
+            if ssid_of(old) == ssid and old.get_uuid() != con.get_uuid():
                 delete(old)
     elif answer["kind"] in ("user", "password", "certificate", "stopped"):
         delete(con)
@@ -440,13 +472,13 @@ def set_tls(con, on):
 def set_mac(con, how):
     s = con.get_setting_wireless() or con.get_setting_wired()
     if s:
-        s.props.cloned_mac_address = {"fixed": "permanent", "random": "random", "stable": "stable"}.get(how)
+        s.props.cloned_mac_address = MAC_OF_NM.get(how)
 
 
-def set_frames(con, value):
+def set_frames(con, on):
     s = con.get_setting_wireless_security()
     if s:
-        s.props.pmf = value
+        s.props.pmf = PMF_OPTIONAL if on else 0
 
 
 def set_wpa2(con, on):
@@ -478,7 +510,7 @@ def set_dhcp(con, on):
 def set_band(con, band):
     s = con.get_setting_wireless()
     if s:
-        s.props.band = {"2.4": "bg", "5": "a", "6": "6GHz"}.get(band)
+        s.props.band = BAND_OF_NM.get(band)
 
 
 def set_ipv6(con, on):
@@ -495,10 +527,28 @@ def set_first(con, on):
     con.get_setting_connection().props.autoconnect_priority = 50 if on else 0
 
 
+def set_hidden(con, on):
+    s = con.get_setting_wireless()
+    if s:
+        s.props.hidden = on
+
+
+def set_proxy(con, url):
+    """url: of a file with the rules, "" when the network tells it, None for no proxy."""
+    s = con.get_setting_proxy() or NM.SettingProxy.new()
+    s.props.method = NM.SettingProxyMethod.NONE if url is None else NM.SettingProxyMethod.AUTO
+    s.props.pac_url = url or None
+    con.add_setting(s)
+
+
+CHANGES = {"tls": set_tls, "mac": set_mac, "frames": set_frames, "wpa2": set_wpa2, "power": set_power, "dhcp": set_dhcp,
+           "band": set_band, "ipv6": set_ipv6, "first": set_first, "hidden": set_hidden}
+
+
 def set_old(con, on, ap):
     set_tls(con, on)
     set_mac(con, "fixed" if on else "")
-    set_frames(con, PMF_OPTIONAL if on else 0)
+    set_frames(con, on)
     if on and mixed(ap):
         set_wpa2(con, True)
     set_power(con, on)
@@ -510,13 +560,16 @@ def set_old(con, on, ap):
             set_ipv6(con, True)
 
 
+def ours(table, theirs, other=""):
+    return next((name for name, value in table.items() if value == theirs), other if theirs else "")
+
+
 def parts(con):
     x, sec, w = con.get_setting_802_1x(), con.get_setting_wireless_security(), con.get_setting_wireless()
     card, ip4, ip6 = w or con.get_setting_wired(), con.get_setting_ip4_config(), con.get_setting_ip6_config()
-    mac = (card.props.cloned_mac_address or "") if card else ""
-    return {"tls": bool(x and int(x.props.phase1_auth_flags) & TLS_OLD), "mac": {"permanent": "fixed", "random": "random", "stable": "stable"}.get(mac, "" if not mac else "other"),
+    return {"tls": bool(x and int(x.props.phase1_auth_flags) & TLS_OLD), "mac": ours(MAC_OF_NM, card.props.cloned_mac_address, "other") if card else "",
             "frames": bool(sec and sec.props.pmf == PMF_OPTIONAL), "wpa2": bool(sec and sec.props.pmf == PMF_DISABLE), "power": bool(w and w.props.powersave == 2),
-            "dhcp": bool(ip4 and ip4.props.dhcp_timeout >= SLOW), "band": {"bg": "2.4", "a": "5", "6GHz": "6"}.get(w.props.band or "", "") if w else "",
+            "dhcp": bool(ip4 and ip4.props.dhcp_timeout >= SLOW), "band": ours(BAND_OF_NM, w.props.band) if w else "",
             "ipv6": not ip6 or ip6.props.method != "disabled", "first": bool(ip4 and ip4.props.route_metric == 50)}
 
 
@@ -531,16 +584,9 @@ def compatibility(con):
     return "custom"
 
 
-def find(client, req):
-    return client.get_connection_by_uuid(req["uuid"])
-
-
-def do_read(req):
-    """{ uuid }: what the page of a network shows."""
-    client = NM.Client.new(None)
-    con = find(client, req)
-    if not con:
-        return {"kind": "gone"}
+@on_profile
+def do_read(_client, con, _req):
+    """What the page of a network shows."""
     x, w, sec, proxy = con.get_setting_802_1x(), con.get_setting_wireless(), con.get_setting_wireless_security(), con.get_setting_proxy()
     auto = proxy and proxy.props.method == NM.SettingProxyMethod.AUTO
     keys = sec.props.key_mgmt if sec else ""
@@ -553,30 +599,17 @@ def do_read(req):
         "proxy": "auto" if auto else "none", "proxyUrl": (proxy.props.pac_url or "") if auto else ""}}
 
 
-def do_change(req):
-    """{ uuid, set: { compatibility | tls | mac | frames | wpa2 | power | dhcp | band | ipv6 | first | hidden | proxy + proxyUrl } }. Used from the next connection on."""
-    client = NM.Client.new(None)
-    con = find(client, req)
-    if not con:
-        return {"kind": "gone"}
-    w = con.get_setting_wireless()
-    ap = access_point(client, w.get_ssid().get_data()) if w and w.get_ssid() else None
-    for key, value in req["set"].items():
-        if key == "compatibility" and value in ("automatic", "old"):
-            set_old(con, value == "old", ap)
-        elif key in ("tls", "mac", "power", "dhcp", "band", "ipv6", "first"):
-            globals()["set_" + key](con, value)
-        elif key == "frames":
-            set_frames(con, PMF_OPTIONAL if value else 0)
-        elif key == "wpa2":
-            set_wpa2(con, value)
-        elif key == "hidden" and w:
-            w.props.hidden = value
+@on_profile
+def do_change(client, con, req):
+    """{ uuid, set: { compatibility | one of CHANGES | proxy + proxyUrl } }. Used from the next connection on."""
+    wanted = req["set"]
+    for key, value in wanted.items():
+        if key in CHANGES:
+            CHANGES[key](con, value)
+        elif key == "compatibility" and value in ("automatic", "old"):
+            set_old(con, value == "old", access_point(client, ssid_of(con)))
         elif key == "proxy":
-            s = con.get_setting_proxy() or NM.SettingProxy.new()
-            s.props.method = NM.SettingProxyMethod.AUTO if value == "auto" else NM.SettingProxyMethod.NONE
-            s.props.pac_url = (req["set"].get("proxyUrl") or None) if value == "auto" else None
-            con.add_setting(s)
+            set_proxy(con, (wanted.get("proxyUrl") or "") if value == "auto" else None)
     try:
         save(con)
     except GLib.Error:
@@ -584,46 +617,28 @@ def do_change(req):
     return do_read(req)
 
 
-def bands(client, ssid):
-    """On how many bands a name can be heard."""
-    found = set()
-    for d in client.get_devices():
-        if isinstance(d, NM.DeviceWifi):
-            found |= {ap.get_frequency() // 1000 for ap in d.get_access_points() if ap.get_ssid() and ap.get_ssid().get_data() == ssid}
-    return found
-
-
-def do_rescue(req):
+@on_profile
+def do_rescue(client, con, req):
     """{ uuid, kind }: the steps of old equipment one by one, then all together; the first that works stays.
     kind: why it failed, to begin with what fits. The check of the certificate is never one of the steps."""
-    client = NM.Client.new(None)
-    con = find(client, req)
-    if not con:
-        return {"kind": "gone"}
-    w, x, sec = con.get_setting_wireless(), con.get_setting_802_1x(), con.get_setting_wireless_security()
-    ssid = w.get_ssid().get_data() if w and w.get_ssid() else None
-    ap = access_point(client, ssid) if ssid else None
+    x, sec, near = con.get_setting_802_1x(), con.get_setting_wireless_security(), heard(client, ssid_of(con))
+    ap, bands = access_point(client, ssid_of(con)), {a.get_frequency() // 1000 for a in near}
     before = NM.SimpleConnection.new_clone(con)
-    steps = [("mac", lambda: set_mac(con, "fixed"))]
-    if sec:
-        steps.append(("frames", lambda: set_frames(con, PMF_OPTIONAL)))
-    if mixed(ap):
-        steps.append(("wpa2", lambda: set_wpa2(con, True)))
-    if x:
-        steps.append(("tls", lambda: set_tls(con, True)))
-    if ssid and 2 in bands(client, ssid) and len(bands(client, ssid)) > 1:
-        # The slow band reaches further, and old cards and routers agree on it
-        steps.append(("band", lambda: set_band(con, "2.4")))
-    steps.append(("dhcp", lambda: set_dhcp(con, True)))
-    fits = {"address": "dhcp", "old": "tls" if x else "frames", "timeout": "band"}.get(req.get("kind"))
-    steps.sort(key=lambda step: step[0] != fits)
-    if len(steps) > 1:
-        steps.append(("all", lambda: set_old(con, True, ap)))
+    # The slow band reaches further, and old cards and routers agree on it
+    steps = [(name, value) for name, value, fits in (
+        ("mac", "fixed", True), ("frames", True, sec), ("wpa2", True, mixed(ap)), ("tls", True, x),
+        ("band", "2.4", 2 in bands and len(bands) > 1), ("dhcp", True, True)) if fits]
+    first = {"address": "dhcp", "old": "tls" if x else "frames", "timeout": "band"}.get(req.get("kind"))
+    steps.sort(key=lambda step: step[0] != first)
+    steps.append(("all", True))
     answer = {"kind": "other"}
-    for name, change in steps:
+    for name, value in steps:
         say(step=name)
         con.replace_settings_from_connection(before)
-        change()
+        if name == "all":
+            set_old(con, True, ap)
+        else:
+            CHANGES[name](con, value)
         save(con)
         answer = attempt(client, con)
         if answer["kind"] == "":
@@ -639,22 +654,15 @@ def do_rescue(req):
 
 # ---- Share, import, telephone and cable modems --------------------------------------------------
 
-def do_share(req):
-    """{ uuid }: the picture other devices scan, as rows of 0 and 1."""
+@on_profile
+def do_share(_client, con, _req):
+    """The picture other devices scan, as rows of 0 and 1."""
     if not shutil.which("qrencode"):
         return {"kind": "qrencode"}
-    client = NM.Client.new(None)  # kept: without it the profile is gone too
-    con = find(client, req)
-    sec = con.get_setting_wireless_security() if con else None
-    word = ""
-    if sec:
-        try:
-            secrets = wait_for(lambda *a: con.get_secrets_async("802-11-wireless-security", *a), con.get_secrets_finish)
-            word = secrets.unpack().get("802-11-wireless-security", {}).get("psk", "")
-        except GLib.Error:
-            pass
-        if not word:
-            return {"kind": "secret"}
+    sec = con.get_setting_wireless_security()
+    word = psk(con) if sec else ""
+    if sec and not word:
+        return {"kind": "secret"}
     clean = lambda t: re.sub(r'([\\;,:"])', r"\\\1", t)
     w = con.get_setting_wireless()
     text = f"WIFI:T:{'WPA' if sec else 'nopass'};S:{clean(w.get_ssid().get_data().decode(errors='replace'))};" + (f"P:{clean(word)};" if word else "") + ("H:true;" if w.props.hidden else "") + ";"
@@ -664,9 +672,9 @@ def do_share(req):
 
 def saved_networks(client):
     for con in client.get_connections():
-        w = con.get_setting_wireless()
-        if w and w.get_ssid() and w.props.mode != "ap":
-            yield con, w.get_ssid().get_data()
+        ssid = ssid_of(con)
+        if ssid is not None and con.get_setting_wireless().props.mode != "ap":
+            yield con, ssid
 
 
 def do_keep(_req):
@@ -676,19 +684,12 @@ def do_keep(_req):
     for con, ssid in saved_networks(client):
         name, sec = ssid.decode(errors="replace"), con.get_setting_wireless_security()
         key = (sec.props.key_mgmt or "") if sec else "none"
-        word = ""
-        if con.get_setting_802_1x() or key not in ("none", "owe", "wpa-psk", "sae") or (sec and key == "none"):
+        closed = key in ("wpa-psk", "sae")
+        readable = not con.get_setting_802_1x() and (closed or key == "owe" or not sec)
+        word = psk(con) if readable and closed else ""
+        if not readable or closed and not word:
             left.append(name)
             continue
-        if key in ("wpa-psk", "sae"):
-            try:
-                secrets = wait_for(lambda *a, c=con: c.get_secrets_async("802-11-wireless-security", *a), con.get_secrets_finish)
-                word = secrets.unpack().get("802-11-wireless-security", {}).get("psk", "")
-            except GLib.Error:
-                pass
-            if not word:
-                left.append(name)
-                continue
         nets.append({"ssid": base64.b64encode(ssid).decode(), "name": name, "key": key, "psk": word, "hidden": bool(con.get_setting_wireless().props.hidden)})
     return {"kind": "", "nets": nets, "left": left}
 
@@ -718,7 +719,7 @@ def do_bring(req):
                 sec.props.psk = net["psk"]
             con.add_setting(sec)
         try:
-            wait_for(lambda *a, c=con: client.add_connection_async(c, True, *a), client.add_connection_finish)
+            add(client, con)
             here.add(ssid)
             told.append({"name": name, "state": "came"})
         except GLib.Error:
@@ -772,7 +773,7 @@ def do_dial(req):
     con.add_setting(s)
     try:
         con.normalize()
-        saved = wait_for(lambda *a: client.add_connection_async(con, True, *a), client.add_connection_finish)
+        saved = add(client, con)
     except GLib.Error:
         return {"kind": "values"}
     answer = attempt(client, saved)
@@ -952,7 +953,7 @@ def do_portal(req):
                 off.append(con.get_id())
         # The VPN of a program of its own is started by the shell, unless the shell is gone
         if not shell_lives() and req.get("resume"):
-            subprocess.Popen(req["resume"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            start_alone(req["resume"])
     return {"kind": "" if state["online"] else "portal", "off": off}
 
 
@@ -966,7 +967,7 @@ def show_page(uri, req, loop):
         if not Gtk.init_check()[0]:
             raise ValueError
     except (ImportError, ValueError):
-        subprocess.Popen(["xdg-open", uri], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        start_alone(["xdg-open", uri])
         GLib.timeout_add_seconds(600, loop.quit)
         return
     GLib.set_prgname("muda-network-page")

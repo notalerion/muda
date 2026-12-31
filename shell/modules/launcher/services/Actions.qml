@@ -7,21 +7,19 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import Caelestia.Services
 import qs.services
+import qs.pieces
 import qs.utils
 import qs.modules.launcher
 
-Searcher {
+Singleton {
     id: root
 
     // What the launcher has typed in when it opens next
     property string startWith
 
-    function transformSearch(search: string): string {
-        return search.slice(GlobalConfig.launcher.actionPrefix.length);
+    function query(typed: string): var {
+        return Find.likest(variants.instances, typed.trim().slice(GlobalConfig.launcher.actionPrefix.length), a => a.name);
     }
-
-    list: variants.instances
-    useFuzzy: GlobalConfig.launcher.useFuzzy.actions
 
     Variants {
         id: variants

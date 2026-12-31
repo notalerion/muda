@@ -8,8 +8,9 @@
   twindesk.py remove ID             forget a paired device that is gone
   twindesk.py window                open TwinDesk's own window: pairing, phones, looking for updates
   twindesk.py access                TwinDesk's Fix: its helper alone may read mouse and keyboard; asks for the password
+  twindesk.py noaccess              takes that right away again; asks for the password
   twindesk.py run                   what the service runs: waits for the compositor, then starts it
-  twindesk.py forget                delete its data: pairings, keys, settings
+  twindesk.py forget                delete its data, pairings, keys, settings, and take the right away
 
 The program is built by `build` next to this file and runs as a transient unit of the user's
 systemd, so no file of ours is left in the user's configuration. All its data is in one folder.
@@ -27,10 +28,12 @@ import socket
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 UNIT = "muda-twindesk.service"
@@ -42,6 +45,7 @@ WALL = pathlib.Path("/run/muda-net/status.json")
 # Switch -> what TwinDesk calls it in its pairs. Off here stays off, whatever a paired computer says
 # (patches/off-is-off.patch)
 PAIRED = {"pointer": "cursor", "clipboard": "clipboard", "files": "files"}
+WITHOUT_SWITCH = ("notifs", "apps", "audio", "mic", "rezume", "terminal")
 FLAGS = {"pointer": ("kvm", ("mouse", "keyboard", "driveOther", "beDriven")), "clipboard": ("clipboard", ("enabled", "send", "receive", "images")),
          "files": ("files", ("shortcuts", "dropToMac", "acceptFromMac", "edgeDrag"))}
 PAGES = {"pointer": {"cursor", "keyboard"}, "clipboard": {"clipboard"}, "files": {"files"}}
@@ -79,18 +83,7 @@ def read(name, default):
 def write(name, value):
     folder = data_dir()
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(value, indent=2))
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, folder / name)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    hooks.write(folder / name, json.dumps(value, indent=2), private=True)
 
 
 # --- settings ---
@@ -123,6 +116,11 @@ def wanted(switches, look):
         "modules": {"off": [m for m in ALL if m in gone or m not in KEEP and not (phone and m == "mirror")], "was": []},
         "terminal": {"enabled": False, "allowMac": False},
         "remote": {"allow": phone},
+        "notifs": {"send": False, "receive": False},
+        "audio": {"send": False, "receive": False, "micReceive": False},
+        "pcApps": {"allow": False},
+        "macApps": {"on": False},
+        "pcScreen": {"remote": False},
         "web": {"on": False},
         "drop": {"on": False},
         "deckOff": True,
@@ -220,6 +218,11 @@ def wall():
         return ""
 
 
+def given():
+    """Whether a copy of its helper with that right lies there, also one from an older build."""
+    return (SCOPED / str(os.getuid()) / HELPER).exists()
+
+
 def helper_group():
     """The group of the helper alone (Fix in TwinDesk, inputAccess in its linux/system.js), or None. The account is not in it."""
     copy = SCOPED / str(os.getuid()) / HELPER
@@ -288,9 +291,14 @@ def start():
         raise Problem((done.stderr.strip().splitlines() or ["systemd-run failed"])[0])
 
 
+def off_in_pairs():
+    phone = (read("settings.json", {}).get("remote") or {}).get("allow") is True
+    return [*read("off.json", []), *WITHOUT_SWITCH, *([] if phone else ["remote"])]
+
+
 def environment():
     """It adds "Send to" entries to file managers and to the login; in its own folder nobody reads them."""
-    return {**os.environ, "XDG_DATA_HOME": str(data_dir() / "share"), "MUDA_OFF": " ".join(read("off.json", []))}
+    return {**os.environ, "XDG_DATA_HOME": str(data_dir() / "share"), "MUDA_OFF": " ".join(off_in_pairs())}
 
 
 def run():
@@ -413,7 +421,7 @@ def computers(told, names, me, connected):
 def status():
     found, own = devices(), read("device.json", {})
     me = own.get("id", "")
-    out = {"built": (app_dir() / "twindesk").is_file(), "running": running(), "problem": "", "access": True, "wall": "", "old": False,
+    out = {"built": (app_dir() / "twindesk").is_file(), "running": running(), "problem": "", "access": True, "given": given(), "wall": "", "old": False,
            "devices": [], "computers": [], "ways": []}
     if out["running"]:
         try:
@@ -460,24 +468,43 @@ def window():
                      start_new_session=True)
 
 
-def access():
-    """The Fix of TwinDesk itself (fixInput in its linux/system.js), which its own window hides once `setup` is done."""
-    if not running():
-        raise Problem("switch the shared desk on first")
+def own_call(function):
+    """One of the functions in linux/system.js of TwinDesk, by its own program: it asks for the password."""
     system = app_dir().resolve() / "resources/app/linux/system.js"
-    call = "require(process.argv[1]).fixInput().catch((e) => { console.error(e.message); process.exit(1); })"
-    done = subprocess.run([command()[0], "-e", call, str(system)], env={**environment(), "ELECTRON_RUN_AS_NODE": "1"},
+    call = "require(process.argv[1])[process.argv[2]]().catch((e) => { console.error(e.message); process.exit(1); })"
+    done = subprocess.run([command()[0], "-e", call, str(system), function], env={**environment(), "ELECTRON_RUN_AS_NODE": "1"},
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=150)
     if done.returncode:
-        raise Problem((done.stderr.strip().splitlines() or ["TwinDesk could not get the access"])[-1])
+        raise Problem((done.stderr.strip().splitlines() or ["TwinDesk could not change the access"])[-1])
+
+
+def access():
+    """The Fix of TwinDesk itself, which its own window hides once `setup` is done."""
+    if not running():
+        raise Problem("switch the shared desk on first")
+    own_call("fixInput")
     stop()
     start()
 
 
+def no_access():
+    was_on = running()
+    stop()
+    try:
+        own_call("removeInput")
+    finally:
+        if was_on:
+            start()
+
+
 def forget():
     stop()
-    if data_dir().exists():
-        shutil.rmtree(data_dir())  # keys are in there: an error must be seen
+    try:
+        if given():
+            own_call("removeInput")
+    finally:
+        if data_dir().exists():
+            shutil.rmtree(data_dir())  # keys are in there: an error must be seen
 
 
 def main(args):
@@ -495,14 +522,14 @@ def main(args):
         elif todo == "remove" and len(args) == 2:
             remove(args[1])
             print('{"ok": true}')
-        elif todo in ("window", "access", "forget") and len(args) == 1:
-            {"window": window, "access": access, "forget": forget}[todo]()
+        elif todo in ("window", "access", "noaccess", "forget") and len(args) == 1:
+            {"window": window, "access": access, "noaccess": no_access, "forget": forget}[todo]()
             print('{"ok": true}')
         else:
             print(__doc__.strip(), file=sys.stderr)
             return 2
     except (Problem, OSError, subprocess.TimeoutExpired) as e:
-        if todo in ("move", "remove", "window", "access", "forget"):
+        if todo in ("move", "remove", "window", "access", "noaccess", "forget"):
             print(json.dumps({"ok": False, "error": str(e)}))
         print(e, file=sys.stderr)
         return 1

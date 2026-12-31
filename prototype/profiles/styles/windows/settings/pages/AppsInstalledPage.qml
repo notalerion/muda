@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Page {
     id: root
@@ -10,9 +11,8 @@ Page {
     property string kind: "all"
     readonly property var facts: root.sys?.appInfo ?? ({})
     readonly property var shown: {
-        const words = search.text.trim().toLowerCase();
         const of = a => root.facts[a.id] ?? {};
-        const list = (root.sys?.apps ?? []).filter(a => (words === "" || a.name.toLowerCase().includes(words) || a.id.toLowerCase().includes(words)) && (root.kind === "all" || of(a).kind === root.kind));
+        const list = Find.find(root.sys?.apps, search.text, a => `${a.name} ${a.id}`).filter(a => root.kind === "all" || of(a).kind === root.kind);
         const by = ({
                 name: (a, b) => a.name.localeCompare(b.name),
                 back: (a, b) => b.name.localeCompare(a.name),

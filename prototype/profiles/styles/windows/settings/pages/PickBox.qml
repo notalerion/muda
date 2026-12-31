@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as Controls
 import ".."
+import qs.pieces
 
 // The box of a long choice: a list that scrolls, with a search when it is long. choices: [{ text, value }]
 Rectangle {
@@ -19,21 +20,17 @@ Rectangle {
 
     signal picked(value: var)
 
-    // What begins with the words comes first
     function matching(words: string): var {
-        if (words === "")
-            return root.choices;
-        const found = root.choices.filter(c => c.text.toLowerCase().includes(words));
-        return [...found.filter(c => c.text.toLowerCase().startsWith(words)), ...found.filter(c => !c.text.toLowerCase().startsWith(words))];
+        return Find.findBest(root.choices, words, c => c.text);
     }
 
     implicitWidth: Math.max(132, Math.min(300, label.implicitWidth + 44))
     implicitHeight: 32
     radius: 4
     opacity: root.enabled ? 1 : 0.4
-    color: (area.pressed ? root.page?.kit?.cardPressed : area.containsMouse ? root.page?.kit?.cardHover : root.page?.kit?.inputBg) ?? "#2d2d2d"
+    color: area.pressed ? root.page.kit.cardPressed : area.containsMouse ? root.page.kit.cardHover : root.page.kit.inputBg
     border.width: 1
-    border.color: (list.visible ? root.page?.kit?.accent : root.page?.kit?.inputBorder) ?? "#3d3d3d"
+    border.color: list.visible ? root.page.kit.accent : root.page.kit.inputBorder
 
     Label {
         id: label
@@ -50,7 +47,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         name: "chevron_down"
         size: 12
-        color: root.page?.kit?.subfg ?? "#c5c5c5"
+        color: root.page.kit.subfg
     }
     Tap {
         id: area
@@ -84,17 +81,20 @@ Rectangle {
             search.text = "";
             if (root.long)
                 search.input.forceActiveFocus();
-            const at = Math.max(0, every.model.findIndex(c => c.value === root.value));
-            every.positionViewAtIndex(at, ListView.Center);
-            if (list.byKeys && !root.long)
-                every.itemAtIndex(at)?.area.forceActiveFocus();
+            every.positionViewAtIndex(every.chosenAt(), ListView.Center);
+            if (root.long)
+                return;
+            if (list.byKeys)
+                every.enter();
+            else
+                every.forceActiveFocus(Qt.PopupFocusReason);
         }
 
         background: Rectangle {
             radius: 8
-            color: root.page?.kit?.flyoutBg ?? "#2c2c2c"
+            color: root.page.kit.flyoutBg
             border.width: 1
-            border.color: root.page?.kit?.inputBorder ?? "#3d3d3d"
+            border.color: root.page.kit.inputBorder
         }
         contentItem: Column {
             spacing: 4
@@ -114,6 +114,14 @@ Rectangle {
             ListView {
                 id: every
 
+                function chosenAt(): int {
+                    return Math.max(0, every.model.findIndex(c => c.value === root.value));
+                }
+
+                function enter(): void {
+                    every.itemAtIndex(every.chosenAt())?.area.forceActiveFocus(Qt.TabFocusReason);
+                }
+
                 function take(value: var): void {
                     list.close();
                     root.picked(value);
@@ -125,6 +133,8 @@ Rectangle {
                 boundsBehavior: Flickable.StopAtBounds
                 model: list.visible ? root.matching(root.long ? search.text.trim().toLowerCase() : "") : []
                 Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                Keys.onUpPressed: every.enter()
+                Keys.onDownPressed: every.enter()
 
                 delegate: Rectangle {
                     id: row
@@ -137,7 +147,7 @@ Rectangle {
                     width: every.width
                     height: 36
                     radius: 4
-                    color: row.chosen || over.containsMouse ? (root.page?.kit?.navHover ?? "#0fffffff") : "transparent"
+                    color: row.chosen || over.containsMouse ? root.page.kit.navHover : "transparent"
 
                     Rectangle {
                         visible: row.chosen
@@ -145,7 +155,7 @@ Rectangle {
                         width: 3
                         height: 16
                         radius: 1.5
-                        color: root.page?.kit?.accent ?? "#4cc2ff"
+                        color: root.page.kit.accent
                     }
                     Label {
                         x: 12

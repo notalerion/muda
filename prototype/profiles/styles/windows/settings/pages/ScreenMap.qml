@@ -12,8 +12,8 @@ ScreenPlaces {
 
         places: root
         radius: 4
-        color: tile.selected ? (root.kit?.accent ?? "#4cc2ff") : (root.kit?.inputBg ?? "#2d2d2d")
-        border.color: root.kit?.inputBottomBorder ?? "#9a9a9a"
+        color: tile.selected ? root.kit.accent : root.kit.inputBg
+        border.color: root.kit.inputBottomBorder
 
         Label {
             page: root.page
@@ -21,7 +21,7 @@ ScreenPlaces {
             text: tile.index + 1
             font.pixelSize: 20
             font.weight: Font.DemiBold
-            color: (tile.selected ? root.kit?.accentFg : root.kit?.fg) ?? "#ffffff"
+            color: tile.selected ? root.kit.accentFg : root.kit.fg
         }
 
         Rectangle {
@@ -32,7 +32,7 @@ ScreenPlaces {
             width: parent.width * 0.4
             height: 3
             radius: 1.5
-            color: (tile.selected ? root.kit?.accentFg : root.kit?.fg) ?? "#ffffff"
+            color: tile.selected ? root.kit.accentFg : root.kit.fg
         }
     }
 }

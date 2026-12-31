@@ -6,7 +6,6 @@ import Quickshell.Services.Mpris
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
-import qs.components.misc
 
 Singleton {
     id: root
@@ -64,6 +63,19 @@ Singleton {
         Toaster.toast(Tr.tr("Now playing"), Tr.trCtx("%1 - %2", "track artist and title").arg(artist).arg(title), "music_note");
     }
 
+    readonly property var allowedBy: ({
+            play: "canPlay",
+            pause: "canPause",
+            togglePlaying: "canTogglePlaying",
+            previous: "canGoPrevious",
+            next: "canGoNext"
+        })
+
+    function tell(what: string): void {
+        if (active?.[allowedBy[what]])
+            active[what]();
+    }
+
     onActiveChanged: lastNowPlayingKey = ""
 
     Connections {
@@ -90,50 +102,6 @@ Singleton {
         reloadableId: "players"
     }
 
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "mediaToggle"
-        description: "Toggle media playback"
-        onPressed: {
-            const active = root.active;
-            if (active && active.canTogglePlaying)
-                active.togglePlaying();
-        }
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "mediaPrev"
-        description: "Previous track"
-        onPressed: {
-            const active = root.active;
-            if (active && active.canGoPrevious)
-                active.previous();
-        }
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "mediaNext"
-        description: "Next track"
-        onPressed: {
-            const active = root.active;
-            if (active && active.canGoNext)
-                active.next();
-        }
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "mediaStop"
-        description: "Stop media playback"
-        onPressed: root.active?.stop()
-    }
-
     InternalIpc.Handler {
         function getActive(prop: string): string {
             const active = root.active;
@@ -145,33 +113,23 @@ Singleton {
         }
 
         function play(): void {
-            const active = root.active;
-            if (active?.canPlay)
-                active.play();
+            root.tell("play");
         }
 
         function pause(): void {
-            const active = root.active;
-            if (active?.canPause)
-                active.pause();
+            root.tell("pause");
         }
 
         function playPause(): void {
-            const active = root.active;
-            if (active?.canTogglePlaying)
-                active.togglePlaying();
+            root.tell("togglePlaying");
         }
 
         function previous(): void {
-            const active = root.active;
-            if (active?.canGoPrevious)
-                active.previous();
+            root.tell("previous");
         }
 
         function next(): void {
-            const active = root.active;
-            if (active?.canGoNext)
-                active.next();
+            root.tell("next");
         }
 
         function stop(): void {

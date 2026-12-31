@@ -42,7 +42,7 @@ Rectangle {
 
     Behavior on color {
         ColorAnimation {
-            duration: 83
+            duration: root.ui.time(83)
         }
     }
 

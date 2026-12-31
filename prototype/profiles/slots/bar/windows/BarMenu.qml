@@ -23,7 +23,11 @@ BarPopup {
             y: 1
             width: implicitWidth
             height: implicitHeight
-            onDone: root.close()
+            onDone: {
+                const flyout = root.nested ? OpenPopup.current : null;
+                root.close();
+                Qt.callLater(() => flyout?.close());
+            }
         }
     }
 }

@@ -21,9 +21,11 @@ ConnectedRect {
     property alias validate: input.validate
     property alias validator: input.validator
     property bool smallField
+    property bool secret
     readonly property alias field: input
 
     readonly property bool useKit: kitLoader.used
+    readonly property string text: root.useKit ? String(kitLoader.item?.currentText ?? "") : input.text
 
     signal valueEdited(value: string)
     signal editingFinished(value: string)
@@ -35,11 +37,19 @@ ConnectedRect {
             kitLoader.item.clear();
     }
 
+    function write(words: string): void {
+        (kitLoader.item?.input ?? input).text = words;
+    }
+
+    function takeKeys(): void {
+        (kitLoader.item?.input ?? input).forceActiveFocus();
+    }
+
     Component.onDestruction: {
         const cur = root.useKit && kitLoader.item && kitLoader.item.currentText !== undefined
             ? String(kitLoader.item.currentText)
             : input.text;
-        if (value !== cur)
+        if (!root.secret && value !== cur)
             editingFinished(cur);
     }
 
@@ -99,6 +109,8 @@ ConnectedRect {
             verticalPadding: Tokens.padding.small
 
             text: root.value
+            echoMode: root.secret ? TextInput.Password : TextInput.Normal
+            inputMethodHints: root.secret ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
 
             onTextEdited: root.valueEdited(text)
             onEditingFinished: root.editingFinished(text)

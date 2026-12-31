@@ -5,6 +5,7 @@
 #                         open versions FILE         the page of `muda care`
 set -euo pipefail
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+. "$here/../twins/kit/launch.sh"
 tool=${1:?usage: open TOOL FILES...}
 shift
 case $tool in
@@ -19,6 +20,5 @@ for f in "$@"; do
     f=${f//%/%25}
     files+=${f//$'\n'/%0A}$'\n'
 done
-export MUDA_TOOL=$tool MUDA_TOOL_FILES=$files QT_QUICK_CONTROLS_STYLE=Basic
-export QML_IMPORT_PATH=$here/../../build/prefix/lib/qt6/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
-exec setsid -f qs -p "$here/tools.qml" >/dev/null 2>&1
+export MUDA_TOOL=$tool MUDA_TOOL_FILES=$files
+launch -p "$here/tools.qml"

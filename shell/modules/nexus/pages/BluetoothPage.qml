@@ -1,24 +1,38 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// New: looked at DevicesPage.qml of the style nothing, whose service carries the codes of pairing
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
-import Quickshell.Bluetooth
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
-import qs.components
-import qs.components.controls
 import qs.utils
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
     id: root
 
-    readonly property BluetoothAdapter adapter: Bluetooth.defaultAdapter
-    readonly property bool btEnabled: adapter?.enabled ?? false
+    readonly property var bt: SettingsKit.services?.bluetooth ?? null
+    readonly property var pairing: root.bt?.pairing ?? null
+    readonly property var own: (root.bt?.devices ?? []).filter(d => d.paired || d.connected)
+    readonly property var around: (root.bt?.devices ?? []).filter(d => d.name !== "" && !d.paired && !d.connected)
 
     title: Tr.tr("Connected devices")
+
+    Component.onCompleted: {
+        root.bt?.clearError();
+        root.bt?.watch(true);
+    }
+    Component.onDestruction: root.bt?.watch(false)
+
+    function state(device: var): string {
+        if (device.disconnecting)
+            return Tr.trCtx("Disconnecting...", "bluetooth device state");
+        if (device.connecting)
+            return Tr.trCtx("Connecting...", "bluetooth device state");
+        return device.connected ? Tr.trCtx("Connected", "bluetooth device state") : Tr.trCtx("Saved", "bluetooth device state");
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -26,204 +40,136 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        ToggleRow {
+        Group {
             first: true
-            text: Tr.tr("Bluetooth")
-            font: Tokens.font.body.medium
-            horizontalPadding: Tokens.padding.largeIncreased
-            checked: root.btEnabled
-            onToggled: {
-                if (root.adapter)
-                    root.adapter.enabled = checked;
+
+            ToggleRow {
+                text: Tr.tr("Bluetooth")
+                subtext: root.bt?.problemText || Tr.tr("Others see this computer as %1").arg(root.bt?.ownName ?? "")
+                disabled: !root.bt?.available || root.bt.busy
+                checked: root.bt?.enabled ?? false
+                onToggled: root.bt.setEnabled(checked)
             }
         }
 
-        ItemList {
-            id: savedList
+        NoteText {
+            bad: true
+            text: root.bt?.error ?? ""
+        }
 
-            showList: root.btEnabled
-            placeholderIcon: root.btEnabled ? "devices_other" : "bluetooth_disabled"
-            placeholderText: root.btEnabled ? Tr.tr("No saved devices") : Tr.tr("Bluetooth disabled")
+        Group {
+            visible: root.pairing !== null
+            title: Tr.tr("Pairing")
 
-            model: ScriptModel {
-                values: Bluetooth.devices.values.filter(d => d.paired || (d.connected && !d.pairing)).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name) || a.address.localeCompare(b.address))
+            InfoRow {
+                icon: "bluetooth_searching"
+                label: root.pairing?.name ?? ""
+                subtext: ({
+                        confirm: root.pairing?.code ? Tr.tr("Does the device show the same code?") : Tr.tr("Allow this device to connect?"),
+                        type: Tr.tr("Type this code on the device, then press Enter there."),
+                        enter: Tr.tr("Enter the code that the device shows.")
+                    })[root.pairing?.step ?? ""] ?? Tr.tr("Connecting...")
+                actions: [
+                    ...(root.pairing?.step === "confirm" ? [{ text: Tr.tr("Yes"), run: () => root.bt.answerPairing(true) }] : []),
+                    { text: root.pairing?.step === "confirm" ? Tr.tr("No") : Tr.tr("Cancel"), run: () => root.bt.answerPairing(false) }
+                ]
             }
 
-            delegate: StyledRect {
-                id: device
+            TextFieldRow {
+                id: code
 
-                required property BluetoothDevice modelData
-                readonly property bool connected: modelData && modelData.state === BluetoothDeviceState.Connected
-                readonly property bool loading: modelData && (modelData.state === BluetoothDeviceState.Connecting || modelData.state === BluetoothDeviceState.Disconnecting)
-                property real textOpacity: loading ? 0.5 : 1
-
-                anchors.left: savedList.list.contentItem.left
-                anchors.right: savedList.list.contentItem.right
-                implicitHeight: deviceLayout.implicitHeight + deviceLayout.anchors.margins * 2
-                radius: Tokens.rounding.extraSmall
-                color: "transparent"
-
-                Behavior on textOpacity {
-                    Anim {
-                        type: Anim.DefaultEffects
-                    }
+                visible: root.pairing?.step === "enter"
+                label: Tr.tr("Code, then Enter")
+                onVisibleChanged: {
+                    if (visible)
+                        code.takeKeys();
                 }
-
-                StateLayer {
-                    disabled: device.loading
-                    onClicked: {
-                        if (!device.modelData || device.loading)
-                            return;
-                        device.modelData.connected = !device.connected;
-                    }
-                }
-
-                RowLayout {
-                    id: deviceLayout
-
-                    anchors.fill: parent
-                    anchors.margins: Tokens.padding.medium
-                    anchors.leftMargin: Tokens.padding.largeIncreased
-                    anchors.rightMargin: Tokens.padding.largeIncreased
-                    spacing: Tokens.spacing.medium
-
-                    StyledRect {
-                        implicitWidth: implicitHeight
-                        implicitHeight: deviceIcon.implicitHeight + Tokens.padding.small * 2
-                        radius: Tokens.rounding.full
-                        color: device.connected ? Colours.palette.primary : Colours.palette.secondaryContainer
-
-                        MaterialIcon {
-                            id: deviceIcon
-
-                            anchors.centerIn: parent
-                            text: Icons.getBluetoothIcon(device.modelData?.icon ?? "")
-                            color: device.connected ? Colours.palette.onPrimary : Colours.palette.onSecondaryContainer
-                            fontStyle: Tokens.font.icon.medium
-                            fill: device.connected ? 1 : 0
-                            opacity: device.textOpacity
-
-                            Behavior on fill {
-                                Anim {}
-                            }
-                        }
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-                        opacity: device.textOpacity
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: device.modelData?.name ?? Tr.trCtx("Unknown", "unknown bluetooth device")
-                            font: Tokens.font.body.small
-                            elide: Text.ElideRight
-                        }
-
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: {
-                                const m = device.modelData;
-                                if (!m)
-                                    return "";
-                                if (m.state === BluetoothDeviceState.Connecting)
-                                    return Tr.trCtx("Connecting...", "bluetooth device state");
-                                if (m.state === BluetoothDeviceState.Disconnecting)
-                                    return Tr.trCtx("Disconnecting...", "bluetooth device state");
-                                if (!device.connected)
-                                    return Tr.trCtx("Saved", "bluetooth device state");
-                                if (m.batteryAvailable)
-                                    // TRANSLATORS: %1 = battery level, already formatted as a percentage
-                                    return Tr.trCtx("Connected • %1", "bluetooth device state with battery").arg(Strings.percentOne(m.battery));
-                                return Tr.trCtx("Connected", "bluetooth device state");
-                            }
-                            color: Colours.palette.onSurfaceVariant
-                            font: Tokens.font.label.small
-                            elide: Text.ElideRight
-                            animate: true
-                        }
-                    }
-
-                    Item {
-                        Layout.fillHeight: true
-                        implicitWidth: height
-
-                        AnimLoader {
-                            anchors.centerIn: parent
-                            sourceComp: device.loading ? loadingComp : btnComp
-
-                            Component {
-                                id: btnComp
-
-                                IconButton {
-                                    icon: "settings"
-                                    type: IconButton.Text
-                                    padding: Tokens.padding.small
-                                    inactiveOnColour: device.connected ? Colours.palette.primary : Colours.palette.onSurfaceVariant
-                                    label.fill: 0
-
-                                    onClicked: {
-                                        root.nState.selectedBtDevice = device.modelData;
-                                        root.nState.openSubPage(1); // Per device info page
-                                    }
-                                }
-                            }
-
-                            Component {
-                                id: loadingComp
-
-                                LoadingIndicator {
-                                    implicitSize: Math.round(Tokens.font.icon.medium.pointSize * 1.3)
-                                }
-                            }
-                        }
-                    }
+                onAccepted: value => {
+                    root.bt.answerPairing(value);
+                    code.clear();
                 }
             }
         }
 
-        RowButton {
-            last: true
-            icon: "add"
-            text: Tr.tr("Pair new device")
-            disabled: !root.btEnabled
-            onClicked: root.nState.openSubPage(2)
+        Headline {
+            visible: text !== ""
+            text: root.pairing?.code ?? ""
         }
 
-        ToggleRow {
-            Layout.topMargin: Tokens.spacing.large - parent.spacing
+        Group {
+            visible: root.bt?.enabled ?? false
+            title: Tr.tr("Your devices")
 
-            first: true
-            // TRANSLATORS: adjective: other devices can find this computer
-            text: Tr.trCtx("Discoverable", "bluetooth setting")
-            subtext: Tr.tr("Allow nearby devices to find this one")
-            disabled: !root.btEnabled
-            checked: root.adapter?.discoverable ?? false
-            onToggled: {
-                if (root.adapter)
-                    root.adapter.discoverable = checked;
+            InfoRow {
+                visible: root.own.length === 0
+                icon: "devices_other"
+                label: Tr.tr("No saved devices")
             }
 
-            Behavior on opacity {
-                Anim {}
+            Repeater {
+                model: root.own.length
+
+                InfoRow {
+                    required property int index
+                    readonly property var device: root.own[index] ?? ({})
+
+                    icon: Icons.getBluetoothIcon(device.icon ?? "")
+                    label: device.name || Tr.tr("Unknown device")
+                    subtext: root.state(device)
+                    value: device.battery >= 0 ? Strings.percentOne(device.battery) : ""
+                    actions: [
+                        {
+                            text: Tr.tr("More"),
+                            run: () => {
+                                root.nState.selectedBtDevice = root.bt.device(device.id);
+                                root.nState.openSubPage("bluetooth/BtDeviceInfo.qml");
+                            }
+                        },
+                        { text: device.connected ? Tr.trCtx("Disconnect", "button") : Tr.trCtx("Connect", "button"), off: Boolean(device.connecting), run: () => root.bt.toggleDevice(device.id) }
+                    ]
+                }
             }
         }
 
-        ToggleRow {
-            last: true
-            // TRANSLATORS: adjective: other devices are allowed to pair with this computer
-            text: Tr.trCtx("Pairable", "bluetooth setting")
-            subtext: Tr.tr("Allow nearby devices to pair with this one")
-            disabled: !root.btEnabled
-            checked: root.adapter?.pairable ?? false
-            onToggled: {
-                if (root.adapter)
-                    root.adapter.pairable = checked;
+        Group {
+            visible: root.bt?.enabled ?? false
+            title: Tr.tr("Around you")
+
+            InfoRow {
+                visible: root.around.length === 0
+                icon: "bluetooth_searching"
+                label: root.bt?.discovering ? Tr.tr("Searching for devices…") : Tr.tr("No devices found")
             }
 
-            Behavior on opacity {
-                Anim {}
+            Repeater {
+                model: root.around.length
+
+                InfoRow {
+                    required property int index
+                    readonly property var device: root.around[index] ?? ({})
+
+                    icon: Icons.getBluetoothIcon(device.icon ?? "")
+                    label: device.name ?? ""
+                    subtext: device.pairing ? Tr.tr("Pairing...") : ""
+                    actions: [{ text: Tr.tr("Pair"), off: root.pairing !== null, run: () => root.bt.pair(device.id) }]
+                }
+            }
+        }
+
+        Group {
+            visible: root.bt?.enabled ?? false
+            title: Tr.tr("Nearby devices may")
+
+            ToggleRow {
+                text: Tr.tr("Find this computer")
+                checked: root.bt?.adapter?.discoverable ?? false
+                onToggled: root.bt.adapter.discoverable = checked
+            }
+
+            ToggleRow {
+                text: Tr.tr("Pair with this computer")
+                checked: root.bt?.adapter?.pairable ?? false
+                onToggled: root.bt.adapter.pairable = checked
             }
         }
     }

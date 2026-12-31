@@ -4,44 +4,18 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import ".." as Store
 import "parts" as Parts
 import "parts/parts" as Dots
 
-FocusScope {
+Store.ProgramPage {
     id: root
 
     property var ui: null
-    readonly property var model: ui.model
-    readonly property var app: model.app
-    readonly property string ident: app?.id ?? ""
-    readonly property var shots: app?.pictures ?? []
     readonly property bool wide: width > 700
-    property int large: -1
-    property bool whole: false
-    property bool others: false
 
-    onIdentChanged: {
-        large = -1;
-        whole = others = false;
-        flick.contentY = 0;
-    }
-
-    Keys.onPressed: event => {
-        const down = ({ [Qt.Key_Down]: 80, [Qt.Key_Up]: -80, [Qt.Key_PageDown]: 400, [Qt.Key_PageUp]: -400 })[event.key];
-        if (root.large >= 0 && event.key === Qt.Key_Escape)
-            root.large = -1;
-        else if (root.large >= 0 && (event.key === Qt.Key_Left || event.key === Qt.Key_Right))
-            root.turn(event.key === Qt.Key_Left ? -1 : 1);
-        else if (down)
-            flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + down));
-        else
-            return;
-        event.accepted = true;
-    }
-
-    function turn(way: int): void {
-        root.large = (root.large + way + root.shots.length) % root.shots.length;
-    }
+    model: ui.model
+    scroller: flick
 
     component Label: Dots.Words {
         ui: root.ui
@@ -135,7 +109,7 @@ FocusScope {
                     layoutDirection: root.wide ? Qt.LeftToRight : Qt.RightToLeft
 
                     Parts.Key {
-                        visible: ["open", "installed", "update"].includes(root.model.actionOf(root.ident).state) && !root.app?.keep
+                        visible: root.model.canRemove(root.ident)
                         height: 44
                         radius: 22
                         ui: root.ui
@@ -285,7 +259,7 @@ FocusScope {
                     Parts.Facts {
                         width: parent.width
                         ui: root.ui
-                        facts: [[root.model.tr("Size"), root.model.sizeText(root.app?.size ?? 0)], [root.model.tr("Download"), root.model.sizeText(root.app?.download ?? 0)], [root.model.tr("Version"), root.app?.version ?? ""], [root.model.tr("Updated"), root.model.dateText(root.app?.released ?? 0)], [root.model.tr("Licence"), root.app?.licence ?? ""], [root.model.tr("Votes"), root.app?.aur ? String(root.app.aur.votes) : ""], [root.model.tr("Comes from"), root.model.sourceName(root.app?.source ?? "")]]
+                        facts: root.model.facts
                     }
 
                     Parts.Tag {

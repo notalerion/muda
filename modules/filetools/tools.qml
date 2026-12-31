@@ -28,35 +28,39 @@ FloatingWindow {
         onActivated: Qt.quit()
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: Style.shape.margin
-        spacing: Style.borders ? 12 : 16
+    Zoomed {
+        least: root.minimumSize
 
-        // Windows has the title in the frame
-        Word {
-            visible: !Style.ownTitle
-            Layout.fillWidth: true
-            text: root.title
-            elide: Text.ElideMiddle
-            font.family: Style.titleFont
-            font.pixelSize: Style.dots ? 34 : 26
-            font.weight: Style.dots ? Font.Black : Font.Medium
-        }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: Style.shape.margin
+            spacing: Style.borders ? 12 : 16
 
-        Word {
-            visible: root.tool?.showsFiles ?? false
-            Layout.fillWidth: true
-            soft: true
-            text: Desk.several ? Desk.tr("%1 files").arg(Desk.files.length) : Desk.first
-        }
+            // Windows has the title in the frame
+            Word {
+                visible: !Style.ownTitle
+                Layout.fillWidth: true
+                text: root.title
+                elide: Text.ElideMiddle
+                font.family: Style.titleFont
+                font.pixelSize: Style.dots ? 34 : 26
+                font.weight: Style.dots ? Font.Black : Font.Medium
+            }
 
-        Loader {
-            id: loader
+            Word {
+                visible: root.tool?.showsFiles ?? false
+                Layout.fillWidth: true
+                soft: true
+                text: Desk.several ? Desk.tr("%1 files").arg(Desk.files.length) : Desk.first
+            }
 
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            source: `tools/${Quickshell.env("MUDA_TOOL")}.qml`
+            Loader {
+                id: loader
+
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                source: `tools/${Quickshell.env("MUDA_TOOL")}.qml`
+            }
         }
     }
 }

@@ -7,6 +7,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 import qs.modules.nexus
+import qs.modules.nexus.common
 
 Item {
     id: root
@@ -38,8 +39,7 @@ Item {
     }
 
     property color blobColour: Colours.tPalette.surfaceContainerLow
-    readonly property url frameUrl: SettingsKit.componentUrl("WindowFrame")
-    readonly property bool useKitFrame: frameUrl.toString() !== "" && frameLoader.status !== Loader.Error
+    readonly property alias useKitFrame: frameLoader.used
 
     signal close
 
@@ -54,13 +54,11 @@ Item {
         onTapped: root.focus = true
     }
 
-    Loader {
+    KitPart {
         id: frameLoader
 
+        name: "WindowFrame"
         anchors.fill: parent
-        active: root.frameUrl.toString() !== ""
-        visible: root.useKitFrame
-        source: root.frameUrl
 
         onLoaded: {
             if (!frameLoader.item)
@@ -68,20 +66,6 @@ Item {
             frameLoader.item.nState = root.nState;
             frameLoader.item.pages = PageRegistry.pages;
             frameLoader.item.pageContent = pagesView;
-        }
-
-        Binding {
-            target: frameLoader.item
-            property: "kit"
-            value: SettingsKit.kit
-            when: frameLoader.item !== null
-        }
-
-        Binding {
-            target: frameLoader.item
-            property: "tokens"
-            value: SettingsKit.tokens
-            when: frameLoader.item !== null
         }
 
         Binding {

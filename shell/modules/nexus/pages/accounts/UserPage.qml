@@ -5,10 +5,6 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
-import qs.components
-import qs.components.controls
-import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -39,66 +35,55 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        UserFace {
-            Layout.alignment: Qt.AlignHCenter
+        PersonHead {
             source: root.user?.picture ? `file://${root.user.picture.split("/").map(encodeURIComponent).join("/")}` : ""
+            detail: root.user?.name ?? ""
         }
 
-        StyledText {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: Tokens.spacing.small
-            Layout.bottomMargin: Tokens.spacing.medium
-            text: root.user?.name ?? ""
-            color: Colours.palette.onSurfaceVariant
-        }
-
-        ToggleRow {
+        Group {
             first: true
-            last: !limits.visible
-            disabled: !root.can
-            text: Tr.tr("Administrator")
-            subtext: Tr.tr("May change this computer and other accounts")
-            checked: root.user?.admin ?? false
-            onToggled: root.accounts.setAdmin(root.user.uid, checked)
-        }
 
-        NavRow {
-            id: limits
+            ToggleRow {
+                disabled: !root.can
+                text: Tr.tr("Administrator")
+                subtext: Tr.tr("May change this computer and other accounts")
+                checked: root.user?.admin ?? false
+                onToggled: root.accounts.setAdmin(root.user.uid, checked)
+            }
 
-            last: true
-            visible: Boolean(root.accounts?.limitsOffered(root.user))
-            icon: "timer"
-            text: Tr.tr("Time limits and programs")
-            subtext: root.accounts?.limited(root.user) ? Tr.tr("On") : Tr.tr("For a child: hours, time per day, chosen programs")
-            onClicked: {
-                root.accounts.editLimits(root.user);
-                root.nState.openSubPage(5);
+            NavRow {
+                visible: Boolean(root.accounts?.limitsOffered(root.user))
+                icon: "timer"
+                text: Tr.tr("Time limits and programs")
+                subtext: root.accounts?.limited(root.user) ? Tr.tr("On") : Tr.tr("For a child: hours, time per day, chosen programs")
+                onClicked: {
+                    root.accounts.editLimits(root.user);
+                    root.nState.openSubPage("accounts/LimitsPage.qml");
+                }
             }
         }
 
-        SectionHeader {
-            text: Tr.tr("Remove")
-        }
+        Group {
+            title: Tr.tr("Remove")
 
-        ToggleRow {
-            id: files
+            ToggleRow {
+                id: files
 
-            first: true
-            disabled: !root.can || root.user.here
-            text: Tr.tr("Delete the files too")
-            subtext: checked ? Tr.tr("Documents, pictures, everything. This cannot be undone") : Tr.tr("The folder of this person stays where it is")
-            onToggled: gone.sure = false
-        }
+                disabled: !root.can || root.user.here
+                text: Tr.tr("Delete the files too")
+                subtext: checked ? Tr.tr("Documents, pictures, everything. This cannot be undone") : Tr.tr("The folder of this person stays where it is")
+                onToggled: gone.sure = false
+            }
 
-        ConfirmRow {
-            id: gone
+            ConfirmRow {
+                id: gone
 
-            last: true
-            action: Tr.tr("Remove the account")
-            question: files.checked ? Tr.tr("Press again to delete the account and all its files") : Tr.tr("Press again to remove the account")
-            subtext: root.user?.here ? Tr.tr("Sign this person out first") : ""
-            disabled: !root.can || root.user.here
-            onConfirmed: root.accounts.remove(root.user.uid, files.checked)
+                action: Tr.tr("Remove the account")
+                question: files.checked ? Tr.tr("Press again to delete the account and all its files") : Tr.tr("Press again to remove the account")
+                subtext: root.user?.here ? Tr.tr("Sign this person out first") : ""
+                disabled: !root.can || root.user.here
+                onConfirmed: root.accounts.remove(root.user.uid, files.checked)
+            }
         }
 
         // Below the buttons, so that it never moves one under the pointer

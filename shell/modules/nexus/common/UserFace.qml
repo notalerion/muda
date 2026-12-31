@@ -12,6 +12,7 @@ ClipRect {
 
     property string source
     property int size: 96
+    property color ink: Colours.palette.onSecondaryContainer
 
     implicitWidth: root.size
     implicitHeight: root.size
@@ -23,7 +24,7 @@ ClipRect {
         visible: picture.status !== Image.Ready
         text: "person"
         fill: 1
-        color: Colours.palette.onSecondaryContainer
+        color: root.ink
         fontStyle: root.size > 60 ? Tokens.font.icon.extraLarge : Tokens.font.icon.medium
     }
 

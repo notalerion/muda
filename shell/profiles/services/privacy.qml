@@ -6,7 +6,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Services.Pam
 import Quickshell.Services.Pipewire
 import Caelestia.I18n
@@ -35,7 +34,7 @@ Scope {
     // The one that can be read now
     property string shownId: ""
     property string shownText: ""
-    readonly property bool checking: pam.active || reader.running
+    readonly property bool checking: pam.active || reader.busy
     readonly property bool busy: helper.busy
     property string error: ""
 
@@ -73,7 +72,7 @@ Scope {
 
     function loadAccess(): void {
         helper.call(["access"], root.takeAccess, null);
-        root.look();
+        root.look(true);
     }
 
     function setOff(kind: string, off: bool): void {
@@ -95,8 +94,10 @@ Scope {
         return [...now.map(u => ({ app: u.app, binary: u.binary, now: true, last: Date.now() })), ...Object.keys(old).filter(a => !now.some(u => u.app === a)).map(a => ({ app: a, binary: old[a].binary, now: false, last: old[a].last })).sort((a, b) => b.last - a.last)];
     }
 
-    function look(): void {
+    function look(aloud = false): void {
         helper.call(["using"], said => {
+            if (aloud && !said.heard)
+                root.error = Tr.tr("Which programs use it now cannot be read: PipeWire does not answer.");
             if (!said.ok)
                 return;
             root.using = said.now;
@@ -151,6 +152,8 @@ Scope {
 
     function hide(): void {
         hiding.stop();
+        pam.wanted = "";
+        reader.stop();
         root.shownId = "";
         root.shownText = "";
     }
@@ -188,35 +191,35 @@ Scope {
         }
         onCompleted: result => {
             buffer = "";
+            const id = wanted;
+            if (id === "")
+                return;
             if (result === PamResult.Success) {
-                reader.command = ["python3", Qt.resolvedUrl("privacy.py").toString().replace(/^file:\/\//, ""), "secret", wanted];
-                reader.running = true;
+                reader.call(["secret", id], said => root.show(id, said), null);
             } else {
                 root.error = result === PamResult.MaxTries ? Tr.tr("Too many wrong passwords. Wait a while.") : Tr.tr("The password is incorrect.");
             }
         }
     }
 
-    // Not through the helper: that one keeps the last answer
-    Process {
+    function show(id: string, said: var): void {
+        if (!said.ok) {
+            root.error = ({
+                    missing: Tr.tr("No program that keeps passwords is running."),
+                    locked: Tr.tr("The keyring is still locked."),
+                    binary: Tr.tr("This entry holds data, not a text.")
+                })[said.error] ?? said.error;
+            return;
+        }
+        root.shownText = said.secret;
+        root.shownId = id;
+        hiding.restart();
+    }
+
+    HelperProcess {
         id: reader
 
-        stdout: SplitParser {
-            onRead: text => {
-                const said = JSON.parse(text);
-                if (!said.ok) {
-                    root.error = ({
-                            missing: Tr.tr("No program that keeps passwords is running."),
-                            locked: Tr.tr("The keyring is still locked."),
-                            binary: Tr.tr("This entry holds data, not a text.")
-                        })[said.error] ?? said.error;
-                    return;
-                }
-                root.shownText = said.secret;
-                root.shownId = pam.wanted;
-                hiding.restart();
-            }
-        }
+        script: helper.script
     }
 
     Timer {

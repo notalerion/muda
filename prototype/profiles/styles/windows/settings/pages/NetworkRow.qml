@@ -20,7 +20,7 @@ Item {
 
     function connectNow(): void {
         root.net.clearError();
-        if (root.item.secured && !root.item.known && !root.item.enterprise && !root.asksKey) {
+        if (root.item.needsKey && !root.asksKey) {
             root.asksKey = true;
             key.input.forceActiveFocus();
             return;
@@ -55,13 +55,13 @@ Item {
     Rectangle {
         width: parent.width
         height: 1
-        color: root.page?.kit?.dividerColor ?? "#323232"
+        color: root.page.kit.dividerColor
     }
     Rectangle {
         y: 1
         width: parent.width
         height: 55
-        color: area.containsMouse ? (root.page?.kit?.rowHover ?? "#08ffffff") : "transparent"
+        color: area.containsMouse ? root.page.kit.rowHover : "transparent"
     }
     // As in the quick settings: weak bars behind the strong ones, and a lock
     FluentIcon {
@@ -69,7 +69,7 @@ Item {
         y: 16
         icon: "wifi-1"
         implicitSize: 24
-        color: root.page?.kit?.subfg ?? "#c5c5c5"
+        color: root.page.kit.subfg
         opacity: 0.4
     }
     FluentIcon {
@@ -77,7 +77,7 @@ Item {
         y: 16
         icon: WIcons.wifiIconForStrength(Number(root.item?.strength ?? 0))
         implicitSize: 24
-        color: root.page?.kit?.fg ?? "#ffffff"
+        color: root.page.kit.fg
     }
     FluentIcon {
         x: 69
@@ -86,7 +86,7 @@ Item {
         icon: "lock-closed"
         filled: true
         implicitSize: 12
-        color: root.page?.kit?.fg ?? "#ffffff"
+        color: root.page.kit.fg
     }
     Column {
         x: 96
@@ -134,7 +134,7 @@ Item {
             width: parent.width
             visible: text !== ""
             wrapMode: Text.Wrap
-            text: root.net?.repairing ? root.net.repairText : root.active ? root.net?.repaired ?? "" : ""
+            text: root.net?.repairOf(root.ssid, root.active) ?? ""
         }
         PushButton {
             page: root.page

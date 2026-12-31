@@ -11,7 +11,6 @@ ListView {
     property var entries: []
     property string current: ""
     property bool flat: false
-    readonly property var glide: [0.25, 1, 0.5, 1, 1, 1]
     readonly property real big: flat ? 40 / 112 : 1
     readonly property real small: flat ? 26 / 112 : 46 / 112
     readonly property int point: flat ? 12 : 26
@@ -36,7 +35,7 @@ ListView {
     highlightRangeMode: ListView.ApplyRange
     preferredHighlightBegin: (flat ? width : height) / 2 - 60
     preferredHighlightEnd: (flat ? width : height) / 2 + 60
-    highlightMoveDuration: 350
+    highlightMoveDuration: root.ui.time(350)
     highlight: Item {}
     Accessible.role: Accessible.PageTabList
     Keys.onPressed: event => {
@@ -68,11 +67,7 @@ ListView {
         Accessible.onPressAction: root.picked(entry.id)
 
         Behavior on height {
-            NumberAnimation {
-                duration: 350
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: root.glide
-            }
+            Glide {}
         }
 
         Rectangle {
@@ -98,11 +93,7 @@ ListView {
             text: word.entry.word
 
             Behavior on scale {
-                NumberAnimation {
-                    duration: 350
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: root.glide
-                }
+                Glide {}
             }
         }
 
@@ -131,5 +122,11 @@ ListView {
                 root.picked(word.entry.id);
             }
         }
+    }
+
+    component Glide: NumberAnimation {
+        duration: root.ui.time(350)
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.25, 1, 0.5, 1, 1, 1]
     }
 }

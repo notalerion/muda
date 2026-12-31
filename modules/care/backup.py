@@ -40,11 +40,12 @@ from datetime import datetime
 from pathlib import Path
 
 from clean import storage
-from common import HOME, RUNTIME, STATE, XDG, Problem, lock, read, tell, wish, wishes, write
+from common import HOME, RUNTIME, STATE, XDG, Problem, hooks, lock, read, tell, wish, wishes, write
 
 TAG = "muda"
 LAST, TEST, PROGRESS = STATE / "backup.json", STATE / "test.json", RUNTIME / "backup.json"
-SECRETS = XDG["STATE"] / "muda" / "care" / "secrets"
+LOOKS = storage.CACHE / "muda" / "care" / "look"
+SECRETS = hooks.Kept(STATE / "secrets", private=True)
 HOST = re.sub(r"[^\w.-]", "-", socket.gethostname()) or "computer"
 WAIT = {"hour": 3600, "day": 86400, "week": 7 * 86400}
 KEEP = {"month": ("--keep-hourly", "24", "--keep-daily", "30"),
@@ -67,14 +68,14 @@ def keep_secret(name, word):
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             done = subprocess.run(["secret-tool", "store", "--label", f"Muda backup ({name})", "service", "muda-care", "name", name], input=word, text=True, capture_output=True, timeout=60)
             if done.returncode == 0 and secret(name) == word:
-                write(SECRETS, {k: v for k, v in read(SECRETS, {}).items() if k != name})
+                SECRETS.write({k: v for k, v in SECRETS.read().items() if k != name})
                 return
-    write(SECRETS, {**read(SECRETS, {}), name: word})
+    SECRETS.write({**SECRETS.read(), name: word})
 
 
 def secret(name):
     # The file first: it only has what the keyring did not take
-    if word := read(SECRETS, {}).get(name):
+    if word := SECRETS.read().get(name):
         return word
     if shutil.which("secret-tool"):
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
@@ -83,7 +84,7 @@ def secret(name):
 
 
 def drop_secrets():
-    SECRETS.unlink(missing_ok=True)
+    SECRETS.forget()
     if shutil.which("secret-tool"):
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(["secret-tool", "clear", "service", "muda-care"], capture_output=True, timeout=30)
@@ -390,6 +391,7 @@ def on_battery():
 
 
 def due():
+    forget_looks()
     plan = wishes()["backup"]
     if not plan["on"] or not plan["target"]:
         return
@@ -487,6 +489,13 @@ def beside(path, words):
     raise Problem("name")
 
 
+def forget_looks():
+    for old in (storage.CACHE / "muda").glob("*/look/.muda-*"):
+        with contextlib.suppress(OSError):
+            if old.stat().st_mtime < time.time() - 86400:
+                shutil.rmtree(old, ignore_errors=True)
+
+
 def restore(copy, path, how):
     path = os.path.abspath(path)
     name, parent = os.path.basename(path), os.path.dirname(path)
@@ -495,18 +504,12 @@ def restore(copy, path, how):
     tool = Restic()
     when = next((c["time"] for c in copies(tool) if c["id"] == copy_id(copy)[:8]), time.time())
     if how == "look":
-        base = RUNTIME / "look"
-        base.mkdir(parents=True, exist_ok=True)
-        cutoff = time.time() - 86400
-        for old in base.glob(".muda-restore-*"):
-            with contextlib.suppress(OSError):
-                if old.stat().st_mtime < cutoff:
-                    shutil.rmtree(old, ignore_errors=True)
-    else:
-        base = Path(parent)
-        base.mkdir(parents=True, exist_ok=True)
+        forget_looks()
+    base = LOOKS if how == "look" else Path(parent)
+    base.mkdir(parents=True, exist_ok=True)
     # On the same disk, so that the last step is only a new name
     folder = Path(tempfile.mkdtemp(prefix=".muda-restore-", dir=base))
+    shown = False
     try:
         tool.run("restore", f"{copy}:{parent}", "--include", f"/{plain(name)}", "--target", str(folder))
         got = folder / name
@@ -516,6 +519,7 @@ def restore(copy, path, how):
         if how == "look":
             if got.is_file() and not got.is_symlink():
                 got.chmod(0o400)
+            shown = True
             return {"ok": True, "path": str(got)}
         goal = Path(path) if how == "here" else beside(path, f"from {day}")
         if how == "here" and os.path.lexists(path):
@@ -525,7 +529,7 @@ def restore(copy, path, how):
     except OSError as error:
         raise Problem("write") from error
     finally:
-        if how != "look":
+        if not shown:
             shutil.rmtree(folder, ignore_errors=True)
 
 
@@ -621,7 +625,7 @@ def status():
         PROGRESS.unlink(missing_ok=True)
     late = bool(plan["on"] and plan["target"] and last.get("tried") and time.time() - last.get("time", 0) > max(7 * 86400, 2 * WAIT.get(plan["every"], 86400)))
     return {"ok": True, "tool": shutil.which("restic") is not None, "share": shutil.which("rclone") is not None, "wishes": plan, "last": last, "test": read(TEST, {}), "late": late,
-            "home": str(HOME), "folders": storage.user_folders(), "keyring": not read(SECRETS, {}), "disks": disks() if shutil.which("lsblk") else []}
+            "home": str(HOME), "folders": storage.user_folders(), "keyring": not SECRETS.read(), "disks": disks() if shutil.which("lsblk") else []}
 
 
 COMMANDS = {"status": status, "setup": setup, "set": change, "skip": skip, "folder": lambda how, path: entry("folders", how, path), "whole": whole, "pattern": lambda how, text: entry("patterns", how, text),

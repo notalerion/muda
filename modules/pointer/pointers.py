@@ -14,9 +14,12 @@ now, for the next login (hypr/variables.lua) and for themes/apply.py.
 import contextlib, hashlib, io, json, os, re, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
+
 HOME = Path.home()
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
-STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "muda/access.json"
+STATE = hooks.Kept(Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "muda/access.json")
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "muda/pointers"
 HERE = Path(__file__).resolve().parent
 ROOTS = [DATA / "icons", HOME / ".icons", DATA / "muda/private/windows-icons/icons", Path("/usr/share/icons")]
@@ -299,20 +302,12 @@ def draw(folder, out):
     sheet.save(out)
 
 
-def stored():
-    try:
-        data = json.loads(STATE.read_text())
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
 def own(style):
     return OWN.get(style, OWN[""])
 
 
 def chosen(style):
-    mine = (stored().get("pointers") or {}).get(style) or {}
+    mine = (STATE.read().get("pointers") or {}).get(style) or {}
     themes, size = own(style)
     return mine.get("theme") or "", int(mine.get("size") or size)
 
@@ -335,7 +330,7 @@ def worn():
 
 def wear(style):
     theme, size = chosen(style)
-    kept = stored()
+    kept = STATE.read()
     last = kept.get("pointerTheme")
     before = drawn(last)
     theme = next((t for t in [theme, *own(style)[0], *LAST] if t and get(t)), "")
@@ -344,7 +339,8 @@ def wear(style):
     # Hyprland put on the last one by itself (hypr/hyprland/execs.lua)
     if (theme, size) == (last, kept.get("pointerSize")) and before and before == drawn(theme) and worn() == [f"'{theme}'", str(size)]:
         return
-    keep(stored() | {"pointerTheme": theme, "pointerSize": size})
+    with contextlib.suppress(hooks.Newer):
+        STATE.write(STATE.read() | {"pointerTheme": theme, "pointerSize": size})
     for command in (["hyprctl", "setcursor", theme, str(size)],
                     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme],
                     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)],
@@ -355,19 +351,6 @@ def wear(style):
             pass
 
 
-def keep(data):
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=STATE.parent, prefix=".access.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(data))
-        os.replace(tmp, STATE)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-
-
 def everything(style):
     mine, size = chosen(style)
     ids = [SMOOTH] * (PRIVATE.is_dir() or bool(find(SMOOTH))) + [*BROUGHT, *FETCH]
@@ -375,8 +358,8 @@ def everything(style):
         for folder in sorted(root.glob("*/cursors")):
             if folder.parent.name not in ids and folder.parent.name not in ("default", "Muda-Windows-Private-dark"):
                 ids.append(folder.parent.name)
-    now = mine or next((t for t in own(style)[0] if find(t)), stored().get("pointerTheme", ""))
-    return {"style": style, "theme": now, "size": size, "changed": style in (stored().get("pointers") or {}),
+    now = mine or next((t for t in own(style)[0] if find(t)), STATE.read().get("pointerTheme", ""))
+    return {"style": style, "theme": now, "size": size, "changed": style in (STATE.read().get("pointers") or {}),
             "all": [{"id": i, "name": NAMES.get(i, i.replace("-", " ").replace("_", " ")), "picture": shown(i), "here": i in BROUGHT or bool(find(i))} for i in ids]}
 
 
@@ -386,13 +369,13 @@ def main():
     if named:
         OWN[style] = (named, 24)
     if what == "set":
-        data = stored()
+        data = STATE.read()
         all_ = data.setdefault("pointers", {})
         if rest[0]:
             all_[style] = {"theme": rest[0], "size": max(16, min(128, int(rest[1])))}
         else:
             all_.pop(style, None)
-        keep(data)
+        STATE.write(data)
     if what in ("set", "wear"):
         wear(style)
     if what in ("set", "wear", "list"):

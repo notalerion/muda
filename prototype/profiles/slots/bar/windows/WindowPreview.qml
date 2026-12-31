@@ -6,7 +6,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell.Wayland
-import ".."
+import qs.pieces
 import "../../../styles/windows"
 
 Button {
@@ -73,7 +73,7 @@ Button {
             : (root.hovered ? Looks.colors.bg2Hover : ColorUtils.transparentize(Looks.colors.bg2))
 
         Behavior on color {
-            animation: Looks.transition.color.createObject(this)
+            ColorFade {}
         }
     }
 

@@ -4,11 +4,11 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
-import Quickshell
+import ".." as Store
 import "kit" as Kit
 import "parts" as Parts
 
-GridView {
+Store.FoundGrid {
     id: root
 
     property var ui: null
@@ -17,19 +17,16 @@ GridView {
     readonly property int side: width >= 700 ? 28 : 16
     readonly property int columns: Math.max(1, Math.floor((width - 2 * side + 12) / 282))
 
+    store: model_
+    topMargin: 0
     leftMargin: side
     rightMargin: side - 12
     cellWidth: Math.floor((width - 2 * side + 12) / columns)
     cellHeight: 104
-    boundsBehavior: Flickable.StopAtBounds
     keyNavigationEnabled: true
-    model: ScriptModel {
-        values: root.model_.shown
-    }
     ScrollBar.vertical: Kit.Bar {
         ui: root.ui
     }
-    onAtYEndChanged: if (atYEnd && count) model_.more()
 
     header: Item {
         width: root.width - 2 * root.side
@@ -41,7 +38,7 @@ GridView {
             ui: root.ui
             size: 24
             strong: true
-            text: root.searches ? root.model_.tr("Results for \"%1\"").arg(root.model_.query.trim()) : root.model_.kindName(root.model_.kind)
+            text: root.model_.title
         }
     }
 
@@ -66,7 +63,7 @@ GridView {
 
     // Programs made by other users: only when asked, because the words go to their server
     footer: Item {
-        readonly property bool offers: root.searches && !root.model_.reading && root.model_.sources.aur === true && !root.model_.askedAur && root.model_.query.trim().length > 1
+        readonly property bool offers: root.model_.offersAur
 
         width: root.width - 2 * root.side
         height: offers ? offer.height + 48 : 32

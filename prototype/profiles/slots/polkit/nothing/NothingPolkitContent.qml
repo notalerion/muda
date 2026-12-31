@@ -43,11 +43,7 @@ PasswordContent {
             scale: contentRoot.shown ? 1 : 0.94
 
             Behavior on scale {
-                NumberAnimation {
-                    duration: Motion.glide
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Motion.enter
-                }
+                Slide {}
             }
 
             width: dialog.dialogWidth
@@ -76,19 +72,19 @@ PasswordContent {
                     target: dialog
                     property: "shakeOffset"
                     to: -9
-                    duration: 45
+                    duration: Motion.time(45)
                 }
                 NumberAnimation {
                     target: dialog
                     property: "shakeOffset"
                     to: 9
-                    duration: 70
+                    duration: Motion.time(70)
                 }
                 NumberAnimation {
                     target: dialog
                     property: "shakeOffset"
                     to: 0
-                    duration: 45
+                    duration: Motion.time(45)
                 }
             }
 

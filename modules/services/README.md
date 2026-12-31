@@ -9,8 +9,8 @@ Opened from the menu, "Open Services" in the task manager, and Settings (Service
 |---|---|
 |`services.py`|Reads and acts: `systemctl`, `journalctl`, `ss`, `/sys/fs/cgroup`. Standard library only. Its head lists the commands|
 |`Services.qml`|Search, order, questions, log, words: shared by the styles, draws nothing|
-|`Look.qml`|Colours and fonts of the style, under the names of `modules/twins/kit`|
-|`shell.qml`|The window; loads `<style>/Face.qml` with `model` (Services.qml) and `look` (Look.qml)|
+|`shell.qml`|The window (`kit/FaceWindow`); loads `<style>/Face.qml` with `model` (Services.qml) and `look` (`kit/Look`)|
+|`<style>/{Skin,Notice,Note,Nobody,Fold}.qml`|Pieces of a style that the store uses too|
 |`default/`, `nothing/`, `windows/`|The faces|
 
 What the engine prints and a face may use: `docs/tasks/70-services-app.md`.

@@ -139,11 +139,7 @@ PanelWindow {
         property var note: null
         readonly property var latest: root.notes[drop.key] ?? null
         readonly property bool critical: Number(drop.note?.urgency ?? 1) === 2
-        readonly property bool acts: Array.from(drop.note?.actions ?? []).some(a => a.identifier === "default")
-        readonly property var choices: {
-            const all = Array.from(drop.note?.actions ?? []).filter(a => a.text);
-            return all.some(a => a.identifier !== "default") ? all.slice(0, 3) : [];
-        }
+        readonly property var choices: drop.note?.buttons.length > 0 ? drop.note.actions.filter(a => a.text).slice(0, 3) : []
 
         property real p: 0
         property real roomShare: 1
@@ -197,7 +193,7 @@ PanelWindow {
                 enabled: !drop.leaving
                 onClicked: mouse => {
                     const service = root.services.notifications;
-                    if (mouse.button === Qt.LeftButton && drop.acts)
+                    if (mouse.button === Qt.LeftButton)
                         service.invokeAction(drop.key, "default");
                     service.dismissPopup(drop.key);
                 }
@@ -255,7 +251,7 @@ PanelWindow {
                         maximumLineCount: 2
                         wrapMode: Text.Wrap
                         textFormat: Text.PlainText
-                        text: Plain.of(drop.note?.body)
+                        text: String(drop.note?.words ?? "")
                         font { family: Theme.ui; pixelSize: 14 }
                         color: Theme.grey
                     }

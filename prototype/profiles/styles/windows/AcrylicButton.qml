@@ -28,11 +28,7 @@ WButton {
         border.color: root.colBackgroundBorder
 
         Behavior on border.color {
-            ColorAnimation {
-                duration: 80
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            ColorFade {}
         }
     }
 }

@@ -341,10 +341,13 @@ def main() -> None:
         print(json.dumps(build(asked.folder), indent=2))
     elif asked.command == "vendor":
         print(vendor(asked.upstream), "files")
-    elif not asked.only_if_active or (icons_folder() / "current").is_symlink():
+    else:
         os.nice(10)
-        choice = Choice.made(icons_folder())
-        print(json.dumps(sync_installed(icons_folder(), choice, own_pictures(choice.style), installed(program_folders()), again=asked.again)))
+        with hooks.locked(hooks.state_dir() / "icons" / "programs.lock"):
+            if asked.only_if_active and not (icons_folder() / "current").is_symlink():
+                return
+            choice = Choice.made(icons_folder())
+            print(json.dumps(sync_installed(icons_folder(), choice, own_pictures(choice.style), installed(program_folders()), again=asked.again)))
 
 
 if __name__ == "__main__":

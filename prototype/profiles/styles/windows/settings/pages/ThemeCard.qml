@@ -67,13 +67,13 @@ Card {
                 PushButton {
                     page: root.page
                     text: root.page?.tr("Light") ?? ""
-                    primary: !(root.page?.kit?.dark ?? true)
+                    primary: !root.page.kit.dark
                     onClicked: root.page.services.profile.setMode("light")
                 }
                 PushButton {
                     page: root.page
                     text: root.page?.tr("Dark") ?? ""
-                    primary: root.page?.kit?.dark ?? true
+                    primary: root.page.kit.dark
                     onClicked: root.page.services.profile.setMode("dark")
                 }
             }

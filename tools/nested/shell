@@ -9,9 +9,9 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 env=$("$root/tools/build/env.sh" "$@")
 eval "$env"
 # The files of the tree and not their copy of the last build
-[[ ! ${MUDA_TREE:-} ]] || { export MUDA_DEV=1 MUDA_SHELL=$root/shell; unset MUDA_LOCAL_QML; }
+[[ ! ${MUDA_TREE:-} ]] || { export MUDA_SHELL=$root/shell; unset MUDA_LOCAL_QML MUDA_DEV; }
 local=${MUDA_SHELL%/etc/*}/lib/qt6/qml-local # as bin/muda starts it, see shell/shell.qml
-if [[ ${MUDA_DEV:-} != 1 && -e $local/qs/start/Main.qml ]]; then
+if [[ ! ${MUDA_TREE:-} && ${MUDA_DEV:-} != 1 && -e $local/qs/start/Main.qml ]]; then
     local=$(realpath "$local")
     export MUDA_LOCAL_QML=$local/qs QML_IMPORT_PATH=$local:$QML_IMPORT_PATH QML2_IMPORT_PATH=$local:$QML_IMPORT_PATH
 fi

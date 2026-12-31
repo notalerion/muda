@@ -77,7 +77,7 @@ Page {
                     icon: "bluetooth"
                     picture: root.devicePicture(`${device.modelData.icon} ${device.modelData.name}`, "")
                     title: device.modelData.name
-                    value: device.modelData.connected ? (device.modelData.battery >= 0 ? Math.round(device.modelData.battery * 100) + "%" : root.tr("Connected")) : root.tr("Not connected")
+                    value: device.modelData.connected ? (device.modelData.percent >= 0 ? device.modelData.percent + "%" : root.tr("Connected")) : root.tr("Not connected")
                     onOpened: root.go(1002, -1)
                 }
             }

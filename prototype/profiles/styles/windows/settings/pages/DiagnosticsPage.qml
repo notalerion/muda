@@ -206,7 +206,7 @@ Page {
                     Rectangle {
                         width: parent.width
                         height: 1
-                        color: root.kit?.dividerColor ?? "#323232"
+                        color: root.kit.dividerColor
                     }
                     Label {
                         page: root
@@ -331,14 +331,14 @@ Page {
                 y: parent.height - 1
                 width: parent.width
                 height: 1
-                color: root.kit?.dividerColor ?? "#323232"
+                color: root.kit.dividerColor
             }
             Rectangle {
                 visible: hover.hovered
                 x: hover.point.position.x
                 width: 1
                 height: parent.height
-                color: root.kit?.subfg ?? "#c5c5c5"
+                color: root.kit.subfg
             }
             Shape {
                 anchors.fill: parent
@@ -346,7 +346,7 @@ Page {
 
                 ShapePath {
                     strokeWidth: 2
-                    strokeColor: root.kit?.accent ?? "#4cc2ff"
+                    strokeColor: root.kit.accent
                     fillColor: "transparent"
                     joinStyle: ShapePath.RoundJoin
                     capStyle: ShapePath.RoundCap

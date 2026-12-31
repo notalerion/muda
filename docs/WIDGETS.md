@@ -94,7 +94,7 @@ changes, until it is dragged. "Add widgets" shows every one alive before it is p
 
 Right click on the desktop, "Edit desktop widgets" (or `ipc call widgets arrange`). Drag; the corner or the wheel changes
 the size; the small bar changes the ground (Card, Glass, Clear). "Layouts" has whole desktops ready: they are the list
-`layouts` in `engine/Engine.qml`, `[widget, size, x, y, ground, zoom]`; x and y up to 1 are a share of the room, above
+`all` in `engine/Layouts.js`, `[widget, size, x, y, ground, zoom]`; x and y up to 1 are a share of the room, above
 that pixels, below 0 from the other side. With `stage` they are pixels of a screen of that size and grow with the real one;
 `upright` is the list for an upright screen. A style names the one it begins with: `desktopWidgets` in the tokens of its profile,
 or `firstWidgets` for one that only somebody new to Muda gets.
@@ -116,7 +116,7 @@ Without a choice an upright screen shows what matters in the picture (`shell/ser
 |`w.trial`|true in the gallery|
 |`w.services`|the services of the shell: `system`, `media`, `audio`, `weather`, `files`, `near`, `care` ...|
 |`w.look`|colours and measures: `fg`, `sub`, `accent`, `tile`, `line`, `dark`, `windows`, `nothing`|
-|`w.tr(text)`, `w.locale`, `w.timeText(ms)`, `w.age(ms)`|words, dates|
+|`w.tr(text)`, `w.locale`, `w.timeText(ms)`, `w.longDate(date)`, `w.age(ms)`|words, dates|
 |`w.openLink(url)`, `w.openFile(path)`|opens it with the usual program|
 |`w.ask([...], seconds, done)`|runs `widgets.py`; an answer younger than `seconds` is used again|
 

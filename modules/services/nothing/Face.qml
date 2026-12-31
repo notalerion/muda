@@ -9,46 +9,18 @@ import QtQuick.Controls.Basic
 import Quickshell
 import "parts" as Parts
 
-FocusScope {
+Skin {
     id: root
 
-    required property var model
-    required property var look
-
-    readonly property bool dark: look.dark
-    readonly property color base: look.base
-    readonly property color card: look.content
-    readonly property color hover: look.hover
-    readonly property color line: look.line
-    readonly property color text: look.text
-    readonly property color soft: dark ? "#bdbdbd" : "#3a3a3a"
-    readonly property color dim: look.dim
-    readonly property color dotOff: look.dotOff
-    readonly property color red: look.bad
-    readonly property color point: look.mark
-    readonly property color quiet: look.quiet
     readonly property alias whole: form.whole
-    readonly property string font: look.font
-    readonly property string monoFont: look.monoFont
-    readonly property string dotFont: look.dotFont
-
-    readonly property bool ports: model.page === "ports"
+    readonly property bool ports: model.portsShown
     readonly property var names: [
         { id: "services", word: root.model.tr("Services"), mark: root.model.services.length ? String(root.model.services.length) : "" },
         { id: "ports", word: root.model.tr("Ports"), mark: root.model.summary.ports ? String(root.model.summary.ports) : "" },
         ...root.model.kinds.map(k => ({ id: k.id, word: root.model.kindNames[k.id], mark: String(k.count) }))
     ]
 
-    function visit(id: string): void {
-        const m = root.model;
-        m.page = id === "ports" ? "ports" : "services";
-        m.kind = ["services", "ports"].includes(id) ? "" : id;
-        m.reach = "";
-        m.show = "all";
-    }
-
     readonly property bool logOpen: model.logId !== ""
-    readonly property string chosen: ports ? model.selectedPort : model.selected
     property string opened: ""             // the line that shows more
     property bool settled: false           // no movement while the window builds itself
     // Which services the search and the groups leave in, for the dots
@@ -59,15 +31,8 @@ FocusScope {
         list.forceActiveFocus();
     }
 
-    function choose(id: string): void {
-        if (root.ports)
-            root.model.selectedPort = id;
-        else
-            root.model.selected = id;
-    }
-
     function use(id: string): void {
-        root.choose(id);
+        root.model.choose(id);
         root.opened = root.opened === id ? "" : id;
     }
 
@@ -85,18 +50,6 @@ FocusScope {
         root.model.goToService(id);
         root.opened = id;
         root.takeKeys();
-    }
-
-    function count(id: string): void {
-        const m = root.model;
-        m.kind = "";
-        if (id === "ports" || id === "outside") {
-            m.reach = id === "outside" && !(root.ports && m.reach === "outside") ? "outside" : "";
-            m.page = "ports";
-        } else {
-            m.show = !root.ports && m.show === id ? "all" : id;
-            m.page = "services";
-        }
     }
 
     focus: true
@@ -134,7 +87,7 @@ FocusScope {
         target: root.model
 
         function onPageChanged(): void {
-            const id = root.chosen;
+            const id = root.model.chosen;
             root.opened = id && (root.ports ? root.model.shownPorts : root.model.shown).includes(id) ? id : "";
             Qt.callLater(list.show);
         }
@@ -143,28 +96,12 @@ FocusScope {
             if (search.text !== root.model.query)
                 search.text = root.model.query;
         }
-
-        function onCopied(what: string): void {
-            notice.said = root.model.tr("Copied");
-            gone.restart();
-        }
     }
 
     Timer {
         running: root.model.ready && !root.settled
         interval: 300
         onTriggered: root.settled = true
-    }
-
-    readonly property var figures: [
-        { id: "running", word: root.model.tr("Running") },
-        { id: "failed", word: root.model.tr("Failed") },
-        { id: "ports", word: root.model.tr("Open ports") },
-        { id: "outside", word: root.model.tr("From outside") }
-    ]
-
-    function isCurrent(id: string): bool {
-        return id === "ports" ? root.ports && model.reach === "" : id === "outside" ? root.ports && model.reach === "outside" : !root.ports && model.show === id;
     }
 
     Parts.Form {
@@ -178,7 +115,7 @@ FocusScope {
         current: root.ports ? "ports" : root.model.kind || "services"
         headline: root.ports ? root.model.tr("Open ports") : root.model.tr("Services")
         deep: root.logOpen || root.opened !== ""
-        onPicked: id => root.visit(id)
+        onPicked: id => root.model.visit(id === "ports" ? id : "services", ["services", "ports"].includes(id) ? "" : id)
         onEntered: root.takeKeys()
         onSearchAsked: search.focusInput()
         onBackAsked: {
@@ -217,18 +154,18 @@ FocusScope {
             width: parent.width
 
             Repeater {
-                model: root.figures
+                model: root.model.figures
 
                 Figure {
                     required property var modelData
 
                     width: band.width / 4
                     ui: root
-                    word: modelData.word
+                    word: modelData.name
                     amount: root.model.summary[modelData.id]
                     alarm: modelData.id === "failed" && amount > 0
-                    current: root.isCurrent(modelData.id)
-                    onClicked: root.count(modelData.id)
+                    current: root.model.isFigure(modelData.id)
+                    onClicked: root.model.pickFigure(modelData.id)
                 }
             }
         }
@@ -236,22 +173,19 @@ FocusScope {
         Flow {
             id: order
 
-            readonly property var m: root.model
-            readonly property string by: root.ports ? m.portSort : m.sortBy
-
             y: band.y + band.height + 20
             width: parent.width
             spacing: 18
 
             Repeater {
-                model: root.ports ? [["port", order.m.tr("Number")], ["name", order.m.tr("Name")], ["program", order.m.tr("Program")], ["reach", order.m.tr("Reach")]] : [["state", order.m.tr("Status")], ["name", order.m.tr("Name")], ["cpu", order.m.tr("CPU")], ["memory", order.m.tr("Memory")], ["since", order.m.tr("Newest")], ["boot", order.m.tr("Start")]]
+                model: root.model.orders
 
                 Tag {
                     required property var modelData
 
                     ui: root
                     text: modelData[1]
-                    current: order.by === modelData[0]
+                    current: root.model.order === modelData[0]
                     mark: current ? root.model.descending ? "↑" : "↓" : ""
                     Accessible.name: root.model.tr("Sort by %1").arg(text)
                     onClicked: root.model.sort(modelData[0])
@@ -271,24 +205,10 @@ FocusScope {
         ListView {
             id: list
 
-            readonly property var ids: {
-                const m = root.model;
-                if (root.ports)
-                    return m.shownPorts;
-                const bad = [], pinned = [], rest = [];
-                for (const id of m.shown) {
-                    const s = m.serviceById[id];
-                    if (s)
-                        (m.inTrouble(s) ? bad : s.pinned ? pinned : rest).push(id);
-                }
-                if (!bad.length && !pinned.length)
-                    return rest;
-                const part = (title, list) => list.length ? [`#${title}`, ...list] : [];
-                return [...part(m.tr("Needs attention"), bad), ...part(m.tr("Favorites"), pinned), ...part(m.tr("Everything else"), rest)];
-            }
+            readonly property var ids: [].concat(...root.model.groups.map(g => g.title ? [`#${g.title}`, ...g.ids] : g.ids))
 
             function show(): void {
-                const at = ids.indexOf(root.chosen);
+                const at = ids.indexOf(root.model.chosen);
                 if (at >= 0)
                     positionViewAtIndex(at, ListView.Contain);
             }
@@ -319,9 +239,9 @@ FocusScope {
                     keyed = true;
                     root.model.move(step);
                     Qt.callLater(show);
-                } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) && root.chosen) {
+                } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) && root.model.chosen) {
                     keyed = true;
-                    root.use(root.chosen);
+                    root.use(root.model.chosen);
                 } else
                     return;
                 event.accepted = true;
@@ -334,17 +254,18 @@ FocusScope {
                 required property int index
                 readonly property bool heading: modelData.startsWith("#")
                 readonly property bool open: root.opened === modelData
-                readonly property bool current: root.chosen === modelData
+                readonly property bool current: root.model.chosen === modelData
+
+                function press(): void {
+                    list.keyed = false;
+                    list.forceActiveFocus();
+                    root.use(row.modelData);
+                }
 
                 width: list.width - 10
                 height: heading ? 40 : content.height + 1
                 Accessible.role: heading ? Accessible.Heading : Accessible.ListItem
-                Accessible.name: {
-                    if (heading)
-                        return modelData.slice(1);
-                    const s = root.model.serviceById[modelData], p = root.model.portById[modelData];
-                    return s ? `${s.name}, ${root.model.stateText(s)}` : p ? `${p.port} ${p.name}, ${root.model.reachText(p)}` : "";
-                }
+                Accessible.name: heading ? modelData.slice(1) : root.model.nameOf(modelData)
                 Accessible.selected: current
                 Accessible.onPressAction: if (!heading) root.use(modelData)
 
@@ -393,11 +314,7 @@ FocusScope {
                         width: row.width
                         ident: row.modelData
                         open: row.open
-                        onUsed: {
-                            list.keyed = false;
-                            list.forceActiveFocus();
-                            root.use(row.modelData);
-                        }
+                        onUsed: row.press()
                     }
                 }
 
@@ -409,152 +326,49 @@ FocusScope {
                         width: row.width
                         ident: row.modelData
                         open: row.open
-                        onUsed: {
-                            list.keyed = false;
-                            list.forceActiveFocus();
-                            root.use(row.modelData);
-                        }
+                        onUsed: row.press()
                     }
                 }
             }
         }
 
         // --- Nothing to show ---
-        Column {
+        Nobody {
             visible: list.count === 0
             anchors.centerIn: list
-            width: Math.min(360, parent.width - 48)
-            spacing: 16
-
-            Parts.Digits {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                ui: root
-                size: 40
-                color: root.dim
-                text: root.model.ready ? "0" : "..."
-            }
-
-            Parts.Words {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                ui: root
-                color: root.dim
-                text: {
-                    const m = root.model;
-                    if (!m.ready)
-                        return m.tr("Reading the services...");
-                    if (m.query)
-                        return m.tr("Nothing here is called \"%1\".").arg(m.query);
-                    if (root.ports)
-                        return m.reach === "outside" ? m.tr("No port can be reached from outside.") : m.tr("No program listens on a port.");
-                    return m.show === "failed" ? m.tr("Everything is fine. No service has failed.") : m.tr("There are no services to show.");
-                }
-            }
+            ui: root
+            mark: root.model.ready ? "0" : "..."
+            says: root.model.emptyText
 
             Key {
-                visible: root.model.ready && (root.model.query !== "" || root.model.kind !== "" || root.model.show !== "all" || root.model.reach !== "")
+                visible: root.model.ready && root.model.narrowed
                 anchors.horizontalCenter: parent.horizontalCenter
                 ui: root
                 text: root.model.tr("Show everything")
-                onClicked: {
-                    root.model.query = root.model.kind = root.model.reach = "";
-                    root.model.show = "all";
-                }
+                onClicked: root.model.showEverything()
             }
         }
 
         over: [
-    Loader {
-        id: log
+            Loader {
+                id: log
 
-        anchors.fill: parent
-        active: root.logOpen
-        onLoaded: (item as Item).forceActiveFocus()
-
-        sourceComponent: Log {
-            ui: root
-        }
-    },
-
-    Rectangle {
-        id: notice
-
-        property string said: ""
-        readonly property bool wrong: root.model.error !== ""
-
-        visible: wrong || said !== ""
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 20
-        width: Math.min(noticeWords.implicitWidth + (wrong ? 58 + close.width : 44), parent.width - 32)
-        height: noticeWords.height + 24
-        radius: 20
-        color: root.text
-        Accessible.role: Accessible.AlertMessage
-        Accessible.name: noticeWords.text
-
-        Timer {
-            id: gone
-
-            interval: 1800
-            onTriggered: notice.said = ""
-        }
-
-        Rectangle {
-            visible: notice.wrong
-            x: 18
-            anchors.verticalCenter: parent.verticalCenter
-            width: 8
-            height: 8
-            radius: 4
-            color: root.red
-        }
-
-        Parts.Words {
-            id: noticeWords
-
-            x: notice.wrong ? 36 : 22
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - x - (notice.wrong ? close.width + 20 : 22)
-            ui: root
-            color: root.base
-            wrapMode: Text.Wrap
-            maximumLineCount: 4
-            text: notice.wrong ? root.model.error : notice.said
-        }
-
-        Parts.Words {
-            id: close
-
-            visible: notice.wrong
-            anchors.right: parent.right
-            anchors.rightMargin: 18
-            anchors.verticalCenter: parent.verticalCenter
-            ui: root
-            color: root.base
-            opacity: 0.6
-            text: root.model.tr("Close")
-            activeFocusOnTab: visible
-            font.underline: activeFocus
-            Accessible.role: Accessible.Button
-            Accessible.name: text
-            Accessible.onPressAction: root.model.error = ""
-            Keys.onReturnPressed: root.model.error = ""
-
-            MouseArea {
                 anchors.fill: parent
-                anchors.margins: -10
-                onClicked: root.model.error = ""
+                active: root.logOpen
+                onLoaded: (item as Item).forceActiveFocus()
+
+                sourceComponent: Log {
+                    ui: root
+                }
+            },
+            Notice {
+                ui: root
+            },
+            Ask {
+                anchors.fill: parent
+                ui: root
+                onDone: root.takeKeys()
             }
-        }
-    },
-    Ask {
-        anchors.fill: parent
-        ui: root
-        onDone: root.takeKeys()
-    }
         ]
     }
 }

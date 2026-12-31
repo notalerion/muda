@@ -34,7 +34,7 @@ PageBase {
             source: root.accounts?.cropper ?? ""
             onLoaded: {
                 item.source = root.nState.newPicture;
-                item.shade = Qt.binding(() => Qt.alpha(Colours.palette.surface, 0.7));
+                item.shade = Qt.binding(() => Qt.alpha(SettingsKit.colorValue("bg", Colours.palette.surface), 0.7));
             }
         }
 

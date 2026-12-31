@@ -9,9 +9,9 @@ Item {
     property var kit: null
     property var tokens: ({})
 
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c8c8c8"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property string fontFamily: root.kit.fontFamily
 
     readonly property string labelText: String(root.control?.label ?? "")
     readonly property string subText: String(root.control?.subtext ?? "")

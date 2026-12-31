@@ -88,7 +88,10 @@ RowLayout {
         tip: root.services.i18n.tr("Show hidden icons")
 
         Behavior on iconRotation {
-            animation: Looks.transition.rotate.createObject(this)
+            Move {
+                ms: 170
+                curve: Motion.even
+            }
         }
 
         press: () => overflowPopup.toggle()

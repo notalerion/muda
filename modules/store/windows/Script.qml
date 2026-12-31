@@ -19,9 +19,9 @@ Ask {
     wide: 680
     risky: true
     shown: script !== null
-    title: (script?.verb === "update" ? ui.model.tr("Update %1?") : ui.model.tr("Install %1?")).arg(script?.name ?? "")
+    title: script?.title ?? ""
     words: `${ui.model.aurWarning} ${script?.first === false ? ui.model.tr("Below is what changed in its build file since last time.") : ui.model.tr("Below is the file that builds it on this computer.")}`
-    accept: script?.verb === "update" ? ui.model.tr("Update") : ui.model.tr("Install")
+    accept: script?.accept ?? ""
     cancel: ui.model.tr("Cancel")
     onScriptChanged: {
         at = 0;

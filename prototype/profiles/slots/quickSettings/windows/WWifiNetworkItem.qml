@@ -32,7 +32,7 @@ ExpandableChoiceButton {
     }
 
     function connectNow(): void {
-        if (root.isSecured && !root.isKnown && !root.wifiNetwork?.enterprise && !root.asksKey) {
+        if (root.wifiNetwork?.needsKey && !root.asksKey) {
             root.asksKey = true;
             keyField.forceActiveFocus();
             return;
@@ -176,7 +176,7 @@ ExpandableChoiceButton {
                 visible: root.expanded && text !== ""
                 font.pixelSize: Looks.font.pixelSize.large
                 wrapMode: Text.Wrap
-                text: root.net?.repairing && root.isConnecting ? root.net.repairText : root.isActive ? String(root.net?.repaired ?? "") : ""
+                text: root.net?.repairOf(String(root.wifiNetwork?.ssid ?? ""), root.isActive) ?? ""
             }
 
             PanelButton {

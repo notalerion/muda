@@ -34,17 +34,19 @@ Never kept: window titles, names of files, networks and people, the arguments of
 import contextlib
 import datetime
 import fcntl
-import getpass
 import glob
 import hashlib
 import json
 import os
-import pwd
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import facts  # noqa: E402
+import hooks  # noqa: E402
+from facts import VERSION, read, run  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 HOME = str(Path.home())
@@ -52,27 +54,18 @@ STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state") / "muda
 STORE = STATE / "diagnostics"
 REPORTS = STATE / "feedback"
 DRAFT = REPORTS / ".draft"
-CONFIG = Path(os.environ.get("MUDA_USER_DIR") or Path(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") / "muda") / "diagnostics.json"
+CHOICES = hooks.Kept(Path(os.environ.get("MUDA_USER_DIR") or Path(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") / "muda") / "diagnostics.json")
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME + "/.cache")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 TRAIL = RUNTIME / "muda-trail.json"
 PICTURE = RUNTIME / "muda-feedback.jpg"
 SHARE = os.environ.get("MUDA_SHARE") or (os.environ.get("XDG_DATA_HOME") or HOME + "/.local/share") + "/muda"
 RELEASES = SHARE + "/releases/"
-VERSION = HERE.parents[1].name if HERE.parents[2].name == "releases" else "dev"
 DAYS = 30
 BYTES = 20 * 1024 * 1024
 CHUNK = 4 * 1024 * 1024  # a log that floods costs no more than this in one run
 WEEK = 7 * 86400
 SLOW_TIMES = 6
-
-
-def read(path, limit=-1):
-    try:
-        with open(path, encoding="utf-8", errors="replace") as file:
-            return file.read(limit)
-    except OSError:
-        return ""
 
 
 def load(path, other):
@@ -83,22 +76,8 @@ def load(path, other):
         return other
 
 
-def write(path, what):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_name(f".{path.name}.new")
-    new.write_text(json.dumps(what))
-    os.replace(new, path)
-
-
-def run(*command):
-    try:
-        return subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=10, check=False).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-
-
 def switched_on():
-    return load(CONFIG, {}).get("on") is not False
+    return CHOICES.read().get("on") is not False
 
 
 # --- Nothing personal ---
@@ -107,24 +86,12 @@ def words(names):
     return [re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.I) for name in sorted({n.strip() for n in names}, key=len, reverse=True) if len(name) > 1]
 
 
-def full_name():
-    try:
-        name = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0]
-    except KeyError:
-        return []
-    return [name, *(part for part in name.split() if len(part) > 3)]
-
-
-NAMES = words([getpass.getuser(), os.uname().nodename, *full_name()])
+NAMES = words(facts.people())
 
 
 def private():
-    """Networks and serial numbers of this computer. They need programs, so only a report of the user asks for them"""
-    found = [re.sub(r"\\(.)", r"\1", line) for line in run("nmcli", "-g", "NAME", "connection", "show").splitlines()]
-    with contextlib.suppress(ValueError, TypeError):
-        found += [str(m.get("serial") or "") for m in json.loads(run("hyprctl", "-j", "monitors", "all"))]
-    found += [read(path).strip() for path in glob.glob("/sys/class/dmi/id/*_serial") + glob.glob("/sys/class/power_supply/*/serial_number")]
-    return words(n for n in found if len(n.strip()) > 2 and n != "lo")
+    """All that may go nowhere. It needs programs, so only a report of the user asks for it"""
+    return words(name for names in facts.told(facts.NOWHERE).values() for name in names if len(name.strip()) > 2)
 
 
 def folder(match):
@@ -272,7 +239,7 @@ def journal(state, name, *what):
     """New entries only; without the right to read them there are none"""
     since = state.setdefault("journal", {}).get(name) or int((time.time() - WEEK) * 1e6)
     out = []
-    for line in run("journalctl", "--no-pager", "--quiet", "--all", "-o", "json", f"--since=@{since // 10**6}", *what).splitlines():
+    for line in run("journalctl", "--no-pager", "--quiet", "--all", "-n", "+2000", "-o", "json", f"--since=@{since // 10**6}", *what).splitlines():
         with contextlib.suppress(ValueError, KeyError):
             entry = json.loads(line)
             entry["at"] = int(entry["__REALTIME_TIMESTAMP"])
@@ -519,7 +486,7 @@ def collect(style=None, keep=True):
             records.append(numbers(style, state))
         if keep:
             store(records)
-        write(STORE / "state.json", state)
+        hooks.write(STORE / "state.json", json.dumps(state))
     if keep and any(r["k"] not in ("sample", "start") for r in records):
         import reports as by_itself
         by_itself.remember(records)
@@ -591,10 +558,8 @@ def as_text(errors):
     return "\n".join(out) or "No errors."
 
 
-def facts(style):
-    cards = {f"{read(c + '/vendor').strip()}:{read(c + '/device').strip()} {os.path.basename(os.path.realpath(c + '/driver'))}" for c in glob.glob("/sys/class/drm/card?/device") if read(c + "/vendor")}
-    return {"Version": VERSION, "Style": style, "Hyprland": (run("Hyprland", "--version").splitlines() or ["unknown"])[0][:60],
-            "Shell": (run("qs", "--version").splitlines() or ["unknown"])[0][:80], "Kernel": os.uname().release, "Graphics": ", ".join(sorted(cards)) or "unknown"}
+def this_computer(style):
+    return {"Version": facts.VERSION, "Style": style, **facts.told(facts.BY_HAND)}
 
 
 def last_error():
@@ -609,7 +574,7 @@ def last_error():
                                                     ("Seen in", ", ".join(e["versions"])), ("Open", ", ".join(context.get("open", [])) or ("nothing" if context else ""))) if value]
     if context:
         lines += ["", "Done just before", *(f"  {step}" for step in context["did"])]
-    lines += ["", "This computer", *(f"  {name:<10}{value}" for name, value in facts(context.get("style") or (samples[-1]["style"] if samples else "unknown")).items())]
+    lines += ["", "This computer", *(f"  {name:<10}{value}" for name, value in this_computer(context.get("style") or (samples[-1]["style"] if samples else "unknown")).items())]
     near = [other for other in errors[1:] if abs(other["last"] - e["last"]) < 60][:5]
     if near:
         lines += ["", "Within the same minute", *(f"  {title(other)}{'  ' + other['where'] if other['where'] else ''}" for other in near)]
@@ -618,7 +583,7 @@ def last_error():
 
 def report():
     errors, samples, starts = gathered()
-    lines = ["Muda report", "", f"Made      {time.strftime('%Y-%m-%d %H:%M')}", *(f"{name:<10}{value}" for name, value in facts(samples[-1]["style"] if samples else "unknown").items()), "",
+    lines = ["Muda report", "", f"Made      {time.strftime('%Y-%m-%d %H:%M')}", *(f"{name:<10}{value}" for name, value in this_computer(samples[-1]["style"] if samples else "unknown").items()), "",
              "How it does, average of each day (MB of memory, % of one processor core)"]
     each = {}
     for s in samples:
@@ -650,7 +615,7 @@ PART, PARTS = 3600, 16  # ntfy: a message has 4096 bytes and stays 12 hours, a f
 
 def address():
     """Where reports go, only https"""
-    url = load(CONFIG, {}).get("address", BOX)
+    url = CHOICES.read().get("address", BOX)
     return url if isinstance(url, str) and re.fullmatch(r"https://[\w.-]+(?::\d+)?(?:/\S*)?", url) else ""
 
 
@@ -676,10 +641,7 @@ def noted():
 
 def private_write(path, text):
     REPORTS.mkdir(parents=True, exist_ok=True, mode=0o700)
-    new = path.with_name(f".{path.name}.new")
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
-        file.write(text)
-    os.replace(new, path)
+    hooks.write(path, text, private=True)
 
 
 SPOKE = re.compile(r"(?i)error|fatal|abort|assert|signal|killed|terminated|invalid|fail|cannot|could not|not found")
@@ -712,8 +674,8 @@ def draft(asked):
     more, trail = private(), load(TRAIL, [])
     body = {"format": 1, "number": os.urandom(4).hex(), "made": time.strftime("%Y-%m-%d %H:%M"), "kind": KINDS.get(asked.get("kind"), KINDS["broken"]),
             "text": hide(str(asked.get("text") or "")[:8000].strip(), more, sentence=True)}
-    known_facts = facts(trail[-1]["style"] if trail else "unknown")
-    body["computer"] = clean(known_facts if asked.get("recent") else {k: known_facts[k] for k in ("Version", "Style")}, more)
+    style = trail[-1]["style"] if trail else "unknown"
+    body["computer"] = clean(this_computer(style) if asked.get("recent") else {"Version": VERSION, "Style": style}, more)
     if asked.get("recent"):
         body["last ten minutes"] = clean(noted(), more)
         logs = {"the shell now": last_words(STATE / "shell.log"), "the shell before": last_words(STATE / "shell-before.log")}
@@ -888,7 +850,7 @@ def main(argv):
             collect(argv[1] if len(argv) > 1 else "")
             by_itself.sample()
         last = INBOX / ".last"
-        if load(CONFIG, {}).get("collect") and (not last.exists() or time.time() - last.stat().st_mtime > 3600):
+        if CHOICES.read().get("collect") and (not last.exists() or time.time() - last.stat().st_mtime > 3600):
             with contextlib.suppress(OSError):
                 inbox()
                 last.touch()
@@ -907,7 +869,7 @@ def main(argv):
     elif action == "switch" and argv[1:] in (["on"], ["off"]):
         if argv[1] == "on" and not switched_on():
             collect(keep=False)  # what happened while it was off stays unknown
-        write(CONFIG, {**load(CONFIG, {}), "format": 1, "on": argv[1] == "on"})
+        CHOICES.write({**CHOICES.read(), "format": 1, "on": argv[1] == "on"})
         answer["on"] = argv[1] == "on"
     elif action == "clear":
         with alone():

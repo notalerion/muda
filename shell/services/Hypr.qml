@@ -46,6 +46,7 @@ Singleton {
     signal configReloaded
     signal screensChanged
     signal screensPlaced
+    signal told(topic: string, text: string)
 
     function dispatch(request: string): void {
         Hyprland.dispatch(request);
@@ -174,12 +175,15 @@ Singleton {
         return toplevels.values.filter(t => isMinimized(t) && !isToplevelIgnored(t, ignoredTags));
     }
 
-    function focusWorkspace(ws: var, mon = ""): void {
-        const cmd = `hl.dsp.focus({ workspace = ${luaString(String(ws))} })`;
+    function dispatchOn(mon: string, request: string): void {
         if (mon && focusedMonitor?.name !== mon)
-            extras.message(`eval hl.dispatch(hl.dsp.focus({ monitor = ${luaString(String(mon))} }))\nhl.dispatch(${cmd})`);
+            extras.message(`eval hl.dispatch(hl.dsp.focus({ monitor = ${luaString(mon)} }))\nhl.dispatch(${request})`);
         else
-            dispatch(cmd);
+            dispatch(request);
+    }
+
+    function focusWorkspace(ws: var, mon = ""): void {
+        dispatchOn(mon, `hl.dsp.focus({ workspace = ${luaString(String(ws))} })`);
     }
 
     // Desktops of a screen, in order, as { id, number, name }. The id is only for the functions
@@ -245,76 +249,57 @@ Singleton {
     }
 
     function toggleSpecial(name: string, mon = ""): void {
-        const cmd = `hl.dsp.workspace.toggle_special(${luaString(trimWsName(name))})`;
-        if (mon && focusedMonitor?.name !== mon)
-            extras.message(`eval hl.dispatch(hl.dsp.focus({ monitor = ${luaString(String(mon))} }))\nhl.dispatch(${cmd})`);
-        else
-            dispatch(cmd);
+        dispatchOn(mon, `hl.dsp.workspace.toggle_special(${luaString(trimWsName(name))})`);
+    }
+
+    // One of the functions of minimize.lua for one window
+    function windowCall(name: string, addr: string): string {
+        const selector = windowAddress(addr);
+        return selector ? `require("hyprland.minimize").${name}(${luaString(selector)})` : "";
+    }
+
+    function evaluate(lua: string): void {
+        if (lua)
+            extras.message(`eval ${lua}`);
     }
 
     // Also from the minimized ones, and from those away for the desktop
     function focusWindow(addr: string): void {
-        const selector = windowAddress(addr);
-        if (selector)
-            extras.message(`eval require("hyprland.minimize").show(${luaString(selector)})`);
+        evaluate(windowCall("show", addr));
     }
 
     // The one in use is minimized, any other comes to the front
     function pressWindow(addr: string): void {
-        const selector = windowAddress(addr);
-        if (selector)
-            extras.message(`eval require("hyprland.minimize").press(${luaString(selector)})`);
+        evaluate(windowCall("press", addr));
     }
 
     function bringWindow(addr: string): void {
-        const selector = windowAddress(addr);
-        if (selector)
-            extras.message(`eval local still = hl.get_config("cursor.no_warps") hl.config({ cursor = { no_warps = true } }) pcall(function() require("hyprland.minimize").show(${luaString(selector)}) end) hl.config({ cursor = { no_warps = still } })`);
+        const show = windowCall("show", addr);
+        if (show)
+            evaluate(`local still = hl.get_config("cursor.no_warps") hl.config({ cursor = { no_warps = true } }) pcall(function() ${show} end) hl.config({ cursor = { no_warps = still } })`);
     }
 
     function minimizeWindow(addr = ""): void {
-        const selector = windowAddress(addr);
-        const arg = selector ? luaString(selector) : "";
-        extras.message(`eval require("hyprland.minimize").minimize(${arg})`);
+        evaluate(windowCall("minimize", addr) || 'require("hyprland.minimize").minimize()');
     }
 
     function restoreWindow(addr = ""): void {
-        const selector = windowAddress(addr);
-        if (selector)
-            extras.message(`eval require("hyprland.minimize").restore(${luaString(selector)})`);
-        else
-            extras.message(`eval require("hyprland.minimize").restore_last()`);
+        evaluate(windowCall("restore", addr) || 'require("hyprland.minimize").restore_last()');
+    }
+
+    function isUsedSpecial(ws: HyprlandWorkspace): bool {
+        return isSpecialWorkspace(ws) && !isMinimizedWorkspace(ws) && ws.lastIpcObject.windows > 0;
     }
 
     function cycleSpecialWorkspace(direction: string): void {
-        const openSpecials = workspaces.values.filter(w => isSpecialWorkspace(w) && !isMinimizedWorkspace(w) && w.lastIpcObject.windows > 0);
-
-        if (openSpecials.length === 0)
+        const used = workspaces.values.filter(isUsedSpecial);
+        if (used.length === 0)
             return;
 
-        const activeSpecial = focusedSpecialWorkspace?.address;
-
-        if (!activeSpecial) {
-            if (lastSpecialWorkspace && !isMinimizedWorkspace(lastSpecialWorkspace) && lastSpecialWorkspace.lastIpcObject.windows > 0) {
-                focusWorkspace(lastSpecialWorkspace.name);
-                return;
-            }
-
-            focusWorkspace(openSpecials[0].name);
-            return;
-        }
-
-        const currentIndex = openSpecials.findIndex(w => w.address === activeSpecial);
-        let nextIndex = 0;
-
-        if (currentIndex !== -1) {
-            if (direction === "next")
-                nextIndex = (currentIndex + 1) % openSpecials.length;
-            else
-                nextIndex = (currentIndex - 1 + openSpecials.length) % openSpecials.length;
-        }
-
-        focusWorkspace(openSpecials[nextIndex].name);
+        const at = used.findIndex(w => w.address === focusedSpecialWorkspace?.address);
+        const step = direction === "next" ? 1 : -1;
+        const next = focusedSpecialWorkspace ? used[at < 0 ? 0 : (at + step + used.length) % used.length] : used.includes(lastSpecialWorkspace) ? lastSpecialWorkspace : used[0];
+        focusWorkspace(next.name);
     }
 
     function monitorFor(screen: ShellScreen): HyprlandMonitor {
@@ -360,30 +345,27 @@ Singleton {
     }
 
     property bool _refreshQueued: false
-    property var _wanted: ({ toplevels: false, workspaces: false, monitors: false })
-
+    property var _wanted: new Set()
     property real _asked: 0
 
     function _refreshWanted(): void {
         _asked = Date.now();
-        if (_wanted.toplevels)
+        if (_wanted.has("windows"))
             Hyprland.refreshToplevels();
-        if (_wanted.workspaces)
+        if (_wanted.has("workspaces"))
             Hyprland.refreshWorkspaces();
-        if (_wanted.monitors)
+        if (_wanted.has("monitors"))
             Hyprland.refreshMonitors();
         if (!settled.running)
-            _wanted = { toplevels: false, workspaces: false, monitors: false };
+            _wanted.clear();
     }
 
     // Once for all events of a moment. The compositor answers between two pictures, so it is asked again only where
     // the first answer can be wrong: a window that still finds its place (moves), or a request so soon after another
     // that Quickshell may have dropped it (up to 300 ms when the shell is busy)
-    function _queueRefresh(top: bool, ws: bool, mon: bool, moves = false): void {
-        _wanted.toplevels = _wanted.toplevels || top;
-        _wanted.workspaces = _wanted.workspaces || ws;
-        _wanted.monitors = _wanted.monitors || mon;
-        if (windowLeaving && !moves && !mon)
+    function _queueRefresh(lists: var, moves = false): void {
+        lists.forEach(list => _wanted.add(list));
+        if (windowLeaving && !moves && !lists.includes("monitors"))
             return;
         if (moves || settled.running || Date.now() - _asked < 300) {
             settled.round = 0;
@@ -399,7 +381,7 @@ Singleton {
     }
 
     function roomChanged(): void {
-        _queueRefresh(false, false, true, true);
+        _queueRefresh(["monitors"], true);
     }
 
     property bool windowLeaving: false
@@ -428,7 +410,7 @@ Singleton {
         interval: 250
         onTriggered: {
             root.windowLeaving = false;
-            root._queueRefresh(true, true, false);
+            root._queueRefresh(["windows", "workspaces"]);
             root._learnLeaveTime();
         }
     }
@@ -443,11 +425,21 @@ Singleton {
             root._refreshWanted();
             round += 1;
             if (round < 10 && root.toplevels.values.some(t => !root.closed[t.address] && !t.lastIpcObject.class)) {
-                root._wanted.toplevels = true;
+                root._wanted.add("windows");
                 restart();
             }
         }
     }
+
+    // What an event makes old, and whether a window still moves after it; the first that fits
+    readonly property var outdated: [
+        [/^(workspace|moveworkspace|activespecial|focusedmon)$/, ["workspaces", "monitors"], false],
+        [/^(openwindow|movewindow)$/, ["windows", "workspaces"], true],
+        [/mon/, ["monitors"], false],
+        [/workspace/, ["workspaces"], false],
+        [/^activewindow$/, ["windows"], false],
+        [/window|group|^(pin|fullscreen|changefloatingmode|minimized?)$/, ["windows"], true]
+    ]
 
     // closewindow arrives after the lists have changed: https://github.com/quickshell-mirror/quickshell/blob/master/src/wayland/hyprland/ipc/connection.cpp
     Connections {
@@ -468,34 +460,36 @@ Singleton {
             if (n.endsWith("v2") || n === "windowtitle")
                 return;
 
-            if (n === "custom" && event.data === "muda-desktops") {
-                desktopFile.reload();
-            } else if (n === "custom" && event.data === "muda-screens") {
-                root._queueRefresh(false, false, true);
-                root.screensChanged();
+            if (n === "custom") {
+                const [, topic, text] = /^muda-(?:shell>>)?(\w+)(?:>>([^]*))?$/.exec(event.data.trim()) ?? [];
+                if (topic)
+                    root.told(topic, text ?? "");
             } else if (n === "configreloaded") {
                 root.configReloaded();
                 root.reloadDynamicConfs();
-            } else if (["workspace", "moveworkspace", "activespecial", "focusedmon"].includes(n)) {
-                root._queueRefresh(false, true, true);
             } else if (n === "openlayer" || n === "closelayer") {
                 const ownPanel = /^(muda|caelestia)-/.test(event.data) && !/-bar-|exclusion/.test(event.data);
                 if (!ownPanel)
                     root.roomChanged();
             } else if (n === "closewindow") {
                 root._windowLeaves();
-            } else if (n === "openwindow" || n === "movewindow") {
-                root._queueRefresh(true, true, false, true);
-            } else if (n.includes("mon")) {
-                root._queueRefresh(false, false, true);
-            } else if (n.includes("workspace")) {
-                root._queueRefresh(false, true, false);
-            } else if (n.includes("window") || n.includes("group") || ["pin", "fullscreen", "changefloatingmode", "minimize", "minimized"].includes(n)) {
-                root._queueRefresh(true, false, false, n !== "activewindow");
+            } else {
+                const [, lists, moves] = root.outdated.find(([names]) => names.test(n)) ?? [];
+                if (lists)
+                    root._queueRefresh(lists, moves);
             }
         }
 
         target: Hyprland
+    }
+
+    onTold: topic => {
+        if (topic === "desktops") {
+            desktopFile.reload();
+        } else if (topic === "screens") {
+            root._queueRefresh(["monitors"]);
+            root.screensChanged();
+        }
     }
 
     FileView {
@@ -515,31 +509,15 @@ Singleton {
 
         path: Quickshell.env("CAELESTIA_XKB_RULES_PATH") || "/usr/share/X11/xkb/rules/base.lst"
         onLoaded: {
-            const layoutMatch = text().match(/! layout\n([\s\S]*?)\n\n/);
-            if (layoutMatch) {
-                const lines = layoutMatch[1].split("\n");
-                for (const line of lines) {
-                    if (!line.trim() || line.trim().startsWith("!"))
-                        continue;
-
-                    const match = line.match(/^\s*([a-z]{2,})\s+([a-zA-Z() ]+)$/);
+            const learn = (section, line, name, code) => {
+                for (const said of (text().split(`! ${section}\n`)[1] ?? "").split("\n\n")[0].split("\n")) {
+                    const match = said.match(line);
                     if (match)
-                        root.kbMap.set(match[2], match[1]);
+                        root.kbMap.set(match[name], match[code]);
                 }
-            }
-
-            const variantMatch = text().match(/! variant\n([\s\S]*?)\n\n/);
-            if (variantMatch) {
-                const lines = variantMatch[1].split("\n");
-                for (const line of lines) {
-                    if (!line.trim() || line.trim().startsWith("!"))
-                        continue;
-
-                    const match = line.match(/^\s*([a-zA-Z0-9_-]+)\s+([a-z]{2,}): (.+)$/);
-                    if (match)
-                        root.kbMap.set(match[3], match[2]);
-                }
-            }
+            };
+            learn("layout", /^\s*([a-z]{2,})\s+([a-zA-Z() ]+)$/, 2, 1);
+            learn("variant", /^\s*([a-zA-Z0-9_-]+)\s+([a-z]{2,}): (.+)$/, 3, 2);
         }
     }
 
@@ -553,7 +531,7 @@ Singleton {
         }
 
         function listSpecialWorkspaces(): string {
-            return root.workspaces.values.filter(w => root.isSpecialWorkspace(w) && !root.isMinimizedWorkspace(w) && w.lastIpcObject.windows > 0).map(w => w.name).join("\n");
+            return root.workspaces.values.filter(root.isUsedSpecial).map(w => w.name).join("\n");
         }
 
         target: "hypr"

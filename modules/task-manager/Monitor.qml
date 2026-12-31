@@ -4,6 +4,8 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "kit"
+import "kit/Find.js" as Find
 
 Scope {
     id: root
@@ -19,8 +21,8 @@ Scope {
     property var tasks: []
     property var startup: []
     property var services: []
-    property string notice: ""        // something was refused
-    property var asking: null         // { name, targets or service, system, accept }: ends only after a yes
+    property string error: ""         // something was refused
+    property var asking: null         // { title, body, accept, send }: sent only after a yes
     property var history: ({})        // name -> the last 61 values
     property int ticks: 0
 
@@ -42,6 +44,43 @@ Scope {
     // --- Startup and services ---
     property string selectedStartup: ""
     property string selectedService: ""
+    readonly property var startupEntry: root.startup.find(s => s.id === root.selectedStartup) ?? null
+    readonly property var unit: root.services.find(s => root.serviceKey(s) === root.selectedService) ?? null
+    readonly property var verbs: [["start", root.tr("Start")], ["stop", root.tr("Stop")], ["restart", root.tr("Restart")]]
+        .map(([verb, word]) => ({ verb, word, can: root.unit !== null && (verb === "start") !== (root.unit.state === "active") }))
+
+    // The rows of these two pages: { key, name, about, state, on, alarm, icon }
+    readonly property bool listsStartup: root.page === "startup"
+    readonly property string listed: root.listsStartup ? root.selectedStartup : root.selectedService
+    readonly property string nothingListed: root.listsStartup ? root.tr("There are no startup apps to show.") : root.tr("There are no services to show.")
+    readonly property var list: root.listsStartup ? root.shownStartup.map(s => ({
+                key: s.id, name: s.name, about: s.comment || s.command, on: s.on, alarm: false, state: root.startupWord(s), icon: root.startupPicture(s)
+            })) : root.page === "services" ? root.shownServices.map(s => ({
+                key: root.serviceKey(s), name: root.shortName(s), about: s.about, on: s.state === "active", alarm: s.state === "failed", state: root.serviceWord(s), icon: ""
+            })) : []
+
+    function choose(key: string): void {
+        if (root.listsStartup)
+            root.selectedStartup = key;
+        else
+            root.selectedService = key;
+    }
+
+    function serviceKey(s: var): string {
+        return `${s.user ? "user" : "system"}|${s.name}`;
+    }
+
+    function shortName(s: var): string {
+        return s.name.replace(/\.service$/, "");
+    }
+
+    function serviceWord(s: var): string {
+        return s.state === "failed" ? root.tr("Failed") : s.sub === "running" ? root.tr("Running") : s.state === "active" ? root.tr("Done") : root.tr("Stopped");
+    }
+
+    function startupWord(s: var): string {
+        return s.on ? root.tr("Enabled") : root.tr("Disabled");
+    }
 
     readonly property alias options: options
 
@@ -58,6 +97,15 @@ Scope {
                 services: root.tr("Services"),
                 settings: root.tr("Settings")
             })[name] ?? "";
+    }
+
+    onErrorChanged: gone.restart()
+
+    Timer {
+        id: gone
+
+        interval: 6000
+        onTriggered: root.error = ""
     }
 
     function send(message: var): void {
@@ -118,11 +166,11 @@ Scope {
         stdout: SplitParser {
             onRead: line => root.take(JSON.parse(line))
         }
-        onExited: code => root.notice = root.tr("The program that reads the numbers stopped (%1).").arg(code)
+        onExited: code => root.error = root.tr("The program that reads the numbers stopped (%1).").arg(code)
         // One that is not there ends without onExited
         onRunningChanged: {
-            if (!running && !root.notice)
-                root.notice = root.tr("The program that reads the numbers stopped (%1).").arg(127);
+            if (!running && !root.error)
+                root.error = root.tr("The program that reads the numbers stopped (%1).").arg(127);
         }
     }
 
@@ -148,10 +196,10 @@ Scope {
             root.services = message.items;
             break;
         case "denied":
-            root.notice = root.tr("Access is denied: %1 belongs to another user.").arg(message.names.join(", "));
+            root.error = root.tr("Access is denied: %1 belongs to another user.").arg(message.names.join(", "));
             break;
         case "error":
-            root.notice = message.text;
+            root.error = message.text;
             break;
         }
     }
@@ -300,27 +348,16 @@ Scope {
         return root.entryCache[key];
     }
 
-    // The shell keeps one list of which picture and desktop entry each program has in this style, and
-    // the title bars read it too. Only read here; without it Qt's own icon lookup answers.
-    property var pictures: ({ classes: {}, icons: {}, apps: {}, ids: {}, generic: "" })
     property var pictureCache: ({})
-    onPicturesChanged: root.pictureCache = ({})
-    property list<string> styles: []   // the style a user's own one is made from, then the style itself
-    property string programIcon: ""    // for programs without a picture, when the owner's import has none
+    Connections {
+        target: Pictures
 
-    FileView {
-        path: `${Quickshell.env("XDG_CACHE_HOME") || `${Quickshell.env("HOME")}/.cache`}/muda/app-icons.json`
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: {
-            try {
-                const list = JSON.parse(text());
-                if (list.classes && list.icons && list.apps && list.ids)
-                    root.pictures = list;
-            } catch (e) {} // half written: the next change brings it
+        function onListChanged(): void {
+            root.pictureCache = ({});
         }
     }
+    property list<string> styles: []   // the style a user's own one is made from, then the style itself
+    property string programIcon: ""    // for programs without a picture, when the owner's import has none
 
     component RoleFile: FileView {
         property var roles: ({})
@@ -364,29 +401,12 @@ Scope {
             if (!spec.name || spec.preserveOriginal)
                 continue;
             for (const key of [...ids, ...(spec.wmClasses ?? []).map(c => c.toLowerCase())]) {
-                const id = ids.includes(key) ? key : root.found("ids", key).toLowerCase();
+                const id = ids.includes(key) ? key : Pictures.idOf(key).toLowerCase();
                 if (id === winner || !ids.includes(id))
                     names[key] = spec.name;
             }
         }
         return names;
-    }
-
-    // One entry of the list, by the ways a name can be written
-    function found(map: string, name: string): string {
-        const low = String(name ?? "").toLowerCase().replace(/\.(desktop|png|svg)$/, "");
-        for (const key of [low, low.slice(low.lastIndexOf(".") + 1), low.replace(/ /g, "-")])
-            if (key && Object.prototype.hasOwnProperty.call(root.pictures[map], key))
-                return root.pictures[map][key];
-        return "";
-    }
-
-    function address(file: string): string {
-        return file.startsWith("/") ? `file://${file.split("/").map(encodeURIComponent).join("/")}` : file;
-    }
-
-    function pictureOf(icon: string): string {
-        return icon.startsWith("/") ? root.address(icon) : icon ? root.address(root.found("icons", icon)) || Quickshell.iconPath(icon, true) : "";
     }
 
     function nameOf(task: var): string {
@@ -398,9 +418,12 @@ Scope {
     function iconOf(task: var): string {
         const key = `${task.class ?? ""}/${task.name}`;
         if (!(key in root.pictureCache))
-            root.pictureCache[key] = root.styled(root.address(root.found("classes", task.class))
-                || root.pictureOf(task.class === "muda-task-manager" ? "utilities-system-monitor" : root.entryOf(task)?.icon ?? ""));
+            root.pictureCache[key] = task.class === "muda-task-manager" ? root.ownIcon : root.styled(Pictures.program(task.class ?? "", root.entryOf(task)?.icon ?? ""));
         return root.pictureCache[key];
+    }
+
+    function startupPicture(entry: var): string {
+        return root.styled(Pictures.program(entry.id, entry.icon));
     }
 
     // A style with an icon set of its own, as nothing, shows no picture from outside it
@@ -409,13 +432,8 @@ Scope {
         return picture && (!set.test(root.genericIcon) || set.test(picture)) ? picture : root.genericIcon;
     }
 
-    readonly property string ownIcon: root.styled(root.address(root.found("classes", "muda-task-manager")) || root.pictureOf("utilities-system-monitor"))
-    readonly property string genericIcon: {
-        const own = root.pictures.generic;
-        if (own.includes("/private/windows-icons/") || !root.programIcon)
-            return root.address(own) || Quickshell.iconPath("application-x-executable", true);
-        return root.programIcon;
-    }
+    readonly property string ownIcon: root.styled(Pictures.program("muda-task-manager", "utilities-system-monitor"))
+    readonly property string genericIcon: Pictures.generic.includes("/private/windows-icons/") || !root.programIcon ? Pictures.generic : root.programIcon
     onGenericIconChanged: root.pictureCache = ({})
 
     // --- Rows of the process list ---
@@ -442,10 +460,12 @@ Scope {
         root.expanded = next;
     }
 
+    readonly property var shownServices: Find.find(root.services, root.filter, s => `${s.name} ${s.about}`)
+    readonly property var shownStartup: Find.find(root.startup, root.filter, s => s.name)
     readonly property var rows: {
-        const wanted = root.filter.trim().toLowerCase();
-        const list = root.tasks.map(t => Object.assign({ key: `${t.pid}:${t.start}`, label: root.nameOf(t) }, t)).filter(t => !wanted
-            || t.label.toLowerCase().includes(wanted) || t.name.toLowerCase().includes(wanted) || t.parts.some(p => String(p.pid) === wanted));
+        const all = root.tasks.map(t => Object.assign({ key: `${t.pid}:${t.start}`, label: root.nameOf(t) }, t));
+        const numbered = all.filter(t => t.parts.some(p => String(p.pid) === root.filter.trim()));
+        const list = [...new Set([...numbered, ...Find.find(all, root.filter, t => `${t.label} ${t.name}`)])];
         const sign = root.descending ? -1 : 1;
         const byName = (a, b) => a.label.toLowerCase() < b.label.toLowerCase() ? -1 : a.label.toLowerCase() > b.label.toLowerCase() ? 1 : a.pid - b.pid;
         list.sort((a, b) => sign * (root.sortBy === "name" ? byName(a, b) : a[root.sortBy] - b[root.sortBy]) || byName(a, b));
@@ -493,16 +513,34 @@ Scope {
             return;
         const members = row.type === "task" ? row.parts : [row];
         const task = root.tasks.find(t => row.key.startsWith(`${t.pid}:${t.start}`)) ?? row;
-        const request = { name: row.label, targets: members.map(p => [p.pid, p.start]), system: !task.mine, accept: root.tr("End process") };
+        const order = { do: "end", tasks: members.map(p => [p.pid, p.start]) };
         if (!task.mine || task.critical)
-            root.asking = request;
+            root.ask(row.label, !task.mine, root.tr("End process"), order);
         else
-            root.end(request);
+            root.send(order);
     }
 
-    function end(request: var): void {
+    function ask(name: string, system: bool, accept: string, order: var): void {
+        root.asking = {
+            title: root.tr("Do you want to end %1?").arg(name),
+            body: system ? root.tr("It belongs to the system. Ending it can make the computer unstable or shut it down.") : root.tr("Your session needs it. Ending it can close the desktop, and you lose what is not saved."),
+            accept: accept,
+            send: order
+        };
+    }
+
+    function answer(yes: bool): void {
+        const order = root.asking?.send;
         root.asking = null;
-        root.send(request.service ?? { do: "end", tasks: request.targets });
+        if (yes && order)
+            root.send(order);
+    }
+
+    function pressed(key: int): bool {
+        const does = root.page !== "processes" ? null : ({ [Qt.Key_Delete]: () => root.endSelected(), [Qt.Key_Down]: () => root.move(1), [Qt.Key_Up]: () => root.move(-1) })[key];
+        if (does)
+            does();
+        return Boolean(does);
     }
 
     function openLocation(row: var): void {
@@ -527,14 +565,14 @@ Scope {
     }
 
     function service(verb: string): void {
-        const [scope, name] = root.selectedService.split("|");
-        if (!name)
+        const s = root.unit;
+        if (!s)
             return;
-        const request = { do: "service", name: name, user: scope === "user", verb: verb };
-        if (verb !== "start" && root.services.find(s => s.name === name && s.user === request.user)?.critical)
-            root.asking = { name: name.replace(/\.service$/, ""), service: request, system: !request.user, accept: verb === "stop" ? root.tr("Stop") : root.tr("Restart") };
+        const order = { do: "service", name: s.name, user: s.user, verb: verb };
+        if (verb !== "start" && s.critical)
+            root.ask(root.shortName(s), !s.user, root.verbs.find(v => v.verb === verb).word, order);
         else
-            root.send(request);
+            root.send(order);
     }
 
     // --- Performance: one description that every style draws ---

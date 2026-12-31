@@ -16,7 +16,7 @@ Rectangle {
     readonly property bool atTop: root.options?.get("place") === "top"
     readonly property real tall: ({ small: 24, large: 40 })[root.options?.get("height")] ?? 32
     readonly property real gap: root.shape === "full" ? 0 : root.options.get("margin") * 0.66
-    readonly property color base: root.page?.kit?.dark === false ? "#f3f3f3" : "#202020"
+    readonly property color base: root.page.kit.dark === false ? "#f3f3f3" : "#202020"
     readonly property color tint: root.look?.color ?? "#000000"
     readonly property real strength: root.look?.strength ?? 0
     readonly property color ground: {
@@ -34,7 +34,7 @@ Rectangle {
         }
         return Qt.rgba(root.base.r, root.base.g, root.base.b, 0.88);
     }
-    readonly property bool darkBar: root.options?.darkOn(root.options.mainScreen, root.look, root.page?.kit?.dark !== false) ?? true
+    readonly property bool darkBar: root.options?.darkOn(root.options.mainScreen, root.look, root.page.kit.dark !== false) ?? true
     readonly property color ink: root.darkBar ? "#ffffff" : "#000000"
     readonly property bool atLeft: root.options?.get("alignment") === "left"
     readonly property real iconWidth: Math.min(root.tall - 8, (root.options?.get("iconSize") ?? 24) * 0.66)
@@ -45,7 +45,7 @@ Rectangle {
 
     width: root.page?.width ?? 0
     height: 190
-    radius: root.page?.kit?.cardRadius ?? 4
+    radius: root.page.kit.cardRadius
     color: "#30435c"
     clip: true
 
@@ -164,7 +164,7 @@ Rectangle {
                         width: app.line === "dot" ? 3 : app.line === "wide" ? app.width + 4 : app.modelData.index === 0 ? 10 : 4
                         height: app.line === "dot" ? 3 : 2
                         radius: height / 2
-                        color: app.modelData.index === 0 ? root.options.get("indicatorColor") || (root.page?.kit?.accent ?? "#4cc2ff") : root.ink
+                        color: app.modelData.index === 0 ? root.options.get("indicatorColor") || root.page.kit.accent : root.ink
                         opacity: app.modelData.index === 0 ? 1 : 0.55
                     }
                 }

@@ -40,11 +40,7 @@ WButton {
 
         Behavior on color {
             enabled: root.animateChoiceHighlight
-            ColorAnimation {
-                duration: 80
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            ColorFade {}
         }
 
         WFadeLoader {
@@ -62,10 +58,8 @@ WButton {
 
                 Behavior on height {
                     enabled: root.animateChoiceHighlight
-                    NumberAnimation {
-                        duration: 120
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
+                    Move {
+                        ms: 120
                     }
                 }
             }

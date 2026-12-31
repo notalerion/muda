@@ -233,10 +233,10 @@ Scope {
     property string cleanError: ""
 
     readonly property var cleanRules: [
-        { key: "thumbnails", title: Tr.tr("Small previews of pictures"), sub: Tr.tr("Not used for this long") },
-        { key: "caches", title: Tr.tr("Temporary files of programs"), sub: Tr.tr("Of programs not used for this long. Downloaded models stay") },
+        { key: "thumbnails", title: Tr.tr("Small previews of pictures"), sub: Tr.tr("Older than this") },
+        { key: "caches", title: Tr.tr("Temporary files of programs"), sub: Tr.tr("Of programs that changed nothing there for this long. Downloaded models stay") },
         { key: "bin", title: Tr.tr("What is in the bin"), sub: Tr.tr("Gone for good after this long") },
-        { key: "downloads", title: Tr.tr("Files in Downloads"), sub: Tr.tr("Not touched for this long: they go to the bin") }
+        { key: "downloads", title: Tr.tr("Files in Downloads"), sub: Tr.tr("Not changed for this long: they go to the bin. Files that were only opened go too") }
     ]
     readonly property var ages: [{ text: Tr.tr("Never"), value: 0 }, { text: Tr.tr("After 14 days"), value: 14 }, { text: Tr.tr("After 30 days"), value: 30 }, { text: Tr.tr("After 60 days"), value: 60 }, { text: Tr.tr("After 180 days"), value: 180 }]
     readonly property var cleanTimes: [{ text: Tr.tr("Every week"), value: "week" }, { text: Tr.tr("Every month"), value: "month" }, { text: Tr.tr("When the disk is almost full"), value: "low" }]
@@ -454,9 +454,14 @@ Scope {
             return;
         root.error = "";
         root.connecting = true;
-        setup.text = JSON.stringify({ target, password, secret });
-        setup.done = done;
-        setup.running = true;
+        setup.call(["setup"], said => {
+            root.connecting = false;
+            root.error = said.ok ? "" : root.explain(said.error ?? "failed");
+            root.copies = null;
+            root.loadBackup();
+            if (said.ok)
+                done?.(said.existing);
+        }, null, JSON.stringify({ target, password, secret }));
     }
 
     // It lives on without the shell
@@ -594,33 +599,10 @@ Scope {
         onLoadFailed: take("")
     }
 
-    Process {
+    HelperProcess {
         id: setup
 
-        property string text: ""
-        property var done: null
-        property var said: null
-
-        command: ["python3", "-B", `${root.folder}/backup.py`, "setup"]
-        stdinEnabled: true
-        onStarted: {
-            setup.said = null;
-            write(setup.text);
-            setup.text = "";
-            stdinEnabled = false;
-        }
-        stdout: SplitParser {
-            onRead: text => setup.said = JSON.parse(text)
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            stdinEnabled = true;
-            root.connecting = false;
-            root.error = setup.said?.ok ? "" : root.explain(setup.said?.error ?? "failed");
-            root.copies = null;
-            root.loadBackup();
-            if (setup.said?.ok)
-                setup.done?.(setup.said.existing);
-        }
+        script: `file://${root.folder}/backup.py`
     }
 
     HelperProcess {

@@ -7,6 +7,7 @@
 local files   = require("utils.files")
 local windows = require("utils.windows")
 local snap    = require("hyprland.snap")
+local zones = require("hyprland.zones")
 
 local M = {}
 
@@ -157,7 +158,7 @@ local function first_place(win, now, area, was_tiled)
     if saved then
         return M.fit_single_screen({ x = area.x + saved.x_rel, y = area.y + saved.y_rel, w = saved.w, h = saved.h }, area)
     elseif was_tiled then
-        local size = snap.default_restore_size(area)
+        local size = zones.default_size(area)
         return windows.centred(size.w, size.h, area)
     elseif is_inside(now, area) and not has_no_place_yet(now, area) then
         return now

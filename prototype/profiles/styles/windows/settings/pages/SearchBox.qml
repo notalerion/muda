@@ -18,6 +18,6 @@ Field {
         anchors.verticalCenter: parent.verticalCenter
         name: "search"
         size: 16
-        color: root.page?.kit?.subfg ?? "#c5c5c5"
+        color: root.page.kit.subfg
     }
 }

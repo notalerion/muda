@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import ".."
+import qs.pieces
 
 Item {
     id: root
@@ -12,25 +13,7 @@ Item {
     property var strings: ({})
     property var entries: []
 
-    readonly property var matches: {
-        if (!root.visible)
-            return [];
-        const query = input.text.trim().toLowerCase().replace(/\s+/g, " ");
-        if (query === "")
-            return root.entries;
-        const words = query.split(" ");
-        const ranked = [];
-        root.entries.forEach((entry, at) => {
-            const name = `${entry.word} ${entry.label}`.toLowerCase();
-            const more = String(entry.description ?? "").toLowerCase();
-            if (!words.every(w => name.includes(w) || more.includes(w)))
-                return;
-            const label = entry.label.toLowerCase();
-            const rank = label === query || entry.word.toLowerCase() === query ? 0 : name.startsWith(query) || label.startsWith(query) ? 1 : name.includes(query) ? 2 : 3;
-            ranked.push({ entry, rank, at });
-        });
-        return ranked.sort((a, b) => a.rank - b.rank || a.at - b.at).map(r => r.entry);
-    }
+    readonly property var matches: root.visible ? Find.findBest(root.entries, input.text, e => [e.word, e.label], e => `${e.word} ${e.label} ${e.description ?? ""}`) : []
 
     signal picked(index: int)
     signal dismissed
@@ -60,7 +43,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Qt.alpha(root.kit?.bg ?? "#000000", (root.kit?.dark ?? true) ? 0.74 : 0.8)
+        color: Qt.alpha(root.kit.bg, root.kit.dark ? 0.74 : 0.8)
 
         MouseArea {
             anchors.fill: parent
@@ -76,9 +59,9 @@ Item {
         width: Math.min(720, parent.width - 64)
         height: content.height + 56
         radius: 34
-        color: root.kit?.plate ?? "#0e0e0e"
+        color: root.kit.plate
         border.width: 1
-        border.color: root.kit?.trackBg ?? "#2a2a2a"
+        border.color: root.kit.trackBg
 
         MouseArea {
             anchors.fill: parent
@@ -96,7 +79,7 @@ Item {
                 width: parent.width
                 height: 64
                 radius: 32
-                color: root.kit?.tile ?? "#1a1a1a"
+                color: root.kit.tile
 
                 SettingsIcon {
                     id: lens
@@ -105,8 +88,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "search"
                     size: 22
-                    color: root.kit?.subfg ?? "#8c8c8c"
-                    accentColor: root.kit?.accent ?? "#d71921"
+                    color: root.kit.subfg
+                    accentColor: root.kit.accent
                 }
                 TextInput {
                     id: input
@@ -116,16 +99,16 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: 22
                     anchors.verticalCenter: parent.verticalCenter
-                    font.family: root.kit?.fontFamily ?? "Space Grotesk"
+                    font.family: root.kit.fontFamily
                     font.pixelSize: 26
-                    color: root.kit?.fg ?? "#f2f2f2"
-                    selectionColor: root.kit?.accent ?? "#d71921"
+                    color: root.kit.fg
+                    selectionColor: root.kit.accent
                     clip: true
                     Accessible.name: hint.text
                     cursorDelegate: Rectangle {
                         width: 2
                         visible: input.activeFocus
-                        color: root.kit?.accent ?? "#d71921"
+                        color: root.kit.accent
                     }
                     Keys.onPressed: event => {
                         if (event.key === Qt.Key_Escape)
@@ -150,7 +133,7 @@ Item {
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         font: input.font
-                        color: root.kit?.subfg ?? "#8c8c8c"
+                        color: root.kit.subfg
                     }
                 }
             }
@@ -173,9 +156,9 @@ Item {
                 GlyphLabel {
                     anchors.centerIn: parent
                     visible: results.count === 0
-                    text: root.kit?.tr("Nothing found. Try another word") ?? ""
+                    text: root.kit.tr("Nothing found. Try another word") ?? ""
                     px: 14
-                    color: root.kit?.subfg ?? "#8c8c8c"
+                    color: root.kit.subfg
                 }
 
                 delegate: Rectangle {
@@ -188,7 +171,7 @@ Item {
                     width: results.width
                     height: 64
                     radius: 18
-                    color: row.selected || over.hovered ? (root.kit?.tile ?? "#1a1a1a") : "transparent"
+                    color: row.selected || over.hovered ? root.kit.tile : "transparent"
 
                     Rectangle {
                         x: 18
@@ -197,7 +180,7 @@ Item {
                         height: 8
                         radius: 4
                         visible: row.selected
-                        color: root.kit?.fg ?? "#f2f2f2"
+                        color: root.kit.fg
                     }
                     Column {
                         x: 42
@@ -210,19 +193,19 @@ Item {
                             text: row.modelData.label
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
-                            font.family: root.kit?.monoFont ?? "Space Mono"
+                            font.family: root.kit.monoFont
                             font.pixelSize: 20
                             font.letterSpacing: 2
-                            color: root.kit?.fg ?? "#f2f2f2"
+                            color: root.kit.fg
                         }
                         Text {
                             width: parent.width
                             text: row.modelData.description
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
-                            font.family: root.kit?.fontFamily ?? "Space Grotesk"
+                            font.family: root.kit.fontFamily
                             font.pixelSize: 16
-                            color: root.kit?.subfg ?? "#8c8c8c"
+                            color: root.kit.subfg
                         }
                     }
                     TapHandler {

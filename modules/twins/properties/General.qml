@@ -85,7 +85,7 @@ Column {
             visible: Boolean(root.item?.opens)
             x: 82
             anchors.verticalCenter: parent.verticalCenter
-            names: [root.item?.opens?.icon, "application-x-executable"]
+            app: root.item?.opens ?? null
         }
 
         Words {

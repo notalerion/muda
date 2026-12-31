@@ -36,65 +36,42 @@ PageBase {
             text: root.updates?.error ?? ""
         }
 
-        Repeater {
-            model: root.updates?.pacnew ?? []
+        Group {
+            Repeater {
+                model: root.updates?.pacnew ?? []
 
-            ColumnLayout {
-                id: file
+                FoldRow {
+                    id: file
 
-                required property string modelData
-                required property int index
-                readonly property bool open: root.shown?.file === modelData
+                    required property string modelData
 
-                Layout.fillWidth: true
-                spacing: Tokens.spacing.extraSmall / 2
-
-                RowButton {
-                    first: file.index === 0
-                    last: file.index === root.updates.pacnew.length - 1 && !file.open
                     icon: "description"
                     text: file.modelData.replace(/\.pacnew$/, "")
-                    subtext: Tr.tr("Show what is different")
-                    trailingIcon: file.open ? "expand_less" : "expand_more"
-                    disabled: root.updates.busy
+                    subtext: file.open ? "" : Tr.tr("Show what is different")
+                    open: root.shown?.file === file.modelData
+                    actions: file.open ? [
+                        { icon: "person", text: Tr.tr("Keep mine"), off: root.updates.busy, run: () => root.updates.settle(file.modelData, false) },
+                        { icon: "new_releases", text: Tr.tr("Take the new one"), off: root.updates.busy, run: () => root.updates.settle(file.modelData, true) }
+                    ] : []
                     onClicked: file.open ? root.updates.difference = null : root.updates.showDifference(file.modelData)
-                }
 
-                ConnectedRect {
-                    visible: file.open
-                    Layout.fillWidth: true
-                    implicitHeight: words.implicitHeight + Tokens.padding.medium * 2
-                    clip: true
+                    ColumnLayout {
+                        spacing: 0
 
-                    StyledText {
-                        id: words
+                        StyledText {
+                            Layout.fillWidth: true
+                            leftPadding: SettingsKit.numberValue("notePadding", Tokens.padding.small)
+                            text: root.shown?.text || Tr.tr("They are the same")
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WrapAnywhere
+                            color: SettingsKit.colorValue("fg", Colours.palette.onSurface)
+                            font: Qt.font({ family: SettingsKit.kit?.monoFont ?? "monospace", pixelSize: 12 })
+                        }
 
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.margins: Tokens.padding.largeIncreased
-                        text: root.shown?.text || Tr.tr("They are the same")
-                        textFormat: Text.PlainText
-                        font.family: "monospace"
-                        wrapMode: Text.WrapAnywhere
+                        NoteText {
+                            text: `${Tr.tr("Keep mine")}: ${Tr.tr("The new version is deleted")}\n${Tr.tr("Take the new one")}: ${Tr.tr("Yours stays beside it, with the date in its name")}`
+                        }
                     }
-                }
-
-                RowButton {
-                    visible: file.open
-                    icon: "person"
-                    text: Tr.tr("Keep mine")
-                    subtext: Tr.tr("The new version is deleted")
-                    onClicked: root.updates.settle(file.modelData, false)
-                }
-
-                RowButton {
-                    visible: file.open
-                    last: true
-                    icon: "new_releases"
-                    text: Tr.tr("Take the new one")
-                    subtext: Tr.tr("Yours stays beside it, with the date in its name")
-                    onClicked: root.updates.settle(file.modelData, true)
                 }
             }
         }

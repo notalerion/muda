@@ -59,13 +59,13 @@ Page {
             width: parent.width - 200
             height: 3
             radius: 1.5
-            color: root.kit?.dividerColor ?? "#323232"
+            color: root.kit.dividerColor
 
             Rectangle {
                 width: parent.width * (root.desk?.buildPart ?? 0)
                 height: parent.height
                 radius: 1.5
-                color: root.kit?.accent ?? "#4cc2ff"
+                color: root.kit.accent
             }
         }
         PushButton {
@@ -126,6 +126,25 @@ Page {
     LinkRow {
         page: root
         arrow: false
+        visible: root.twin && !root.on && root.desk?.built === true && root.desk?.given === true
+        icon: "keyboard"
+        title: root.tr("Take back mouse and keyboard")
+        sub: root.tr("The helper of TwinDesk may still read all keys, though the shared desk is off. Asks for your password")
+
+        PushButton {
+            page: root
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            enabled: !root.desk?.busy
+            text: root.tr("Take back")
+            onClicked: root.desk.takeAccess()
+        }
+    }
+
+    LinkRow {
+        page: root
+        arrow: false
         visible: root.twin && root.on && root.desk?.canOpenWall === true
         icon: "shield"
         title: root.tr("Let your computers in")
@@ -166,10 +185,10 @@ Page {
     Rectangle {
         width: root.width
         height: map.height
-        radius: root.kit?.cardRadius ?? 4
-        color: root.kit?.cardColor ?? "#2b2b2b"
+        radius: root.kit.cardRadius
+        color: root.kit.cardColor
         border.width: 1
-        border.color: root.kit?.cardBorderColor ?? "#353535"
+        border.color: root.kit.cardBorderColor
 
         DeskMap {
             id: map
@@ -179,14 +198,14 @@ Page {
             computers: root.computers
             ways: root.desk?.ways ?? []
             movable: !root.twin || root.on
-            ink: root.kit?.fg ?? "#ffffff"
-            soft: root.kit?.subfg ?? "#c5c5c5"
-            face: root.kit?.inputBg ?? "#2d2d2d"
-            faceLit: root.kit?.cardHover ?? "#323232"
-            line: root.kit?.inputBottomBorder ?? "#9a9a9a"
-            accent: root.kit?.accent ?? "#4cc2ff"
-            myInk: root.kit?.accentFg ?? "#000000"
-            family: root.kit?.fontFamily ?? "Noto Sans"
+            ink: root.kit.fg
+            soft: root.kit.subfg
+            face: root.kit.inputBg
+            faceLit: root.kit.cardHover
+            line: root.kit.inputBottomBorder
+            accent: root.kit.accent
+            myInk: root.kit.accentFg
+            family: root.kit.fontFamily
             hereText: root.tr("This PC")
             onText: root.tr("Connected")
             offText: root.tr("Not connected")
@@ -288,7 +307,7 @@ Page {
         visible: root.twin
         icon: "phone"
         title: root.tr("Phone")
-        sub: root.tr("Lets a phone with the TwinDesk app join, also over Bluetooth")
+        sub: root.tr("Lets a phone with the TwinDesk app join, also over Bluetooth. Computers you paired can then see and use a phone that is connected here")
         on: Boolean(root.desk?.phoneEnabled)
         onMoved: on => root.desk.setSetting("phone", on)
     }

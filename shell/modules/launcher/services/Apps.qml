@@ -1,12 +1,14 @@
 pragma Singleton
 
+import QtQuick
 import Quickshell
 import Caelestia.Config
 import Caelestia.Models
+import qs.pieces
 import qs.services
 import qs.utils
 
-Searcher {
+Singleton {
     id: root
 
     function launch(entry: DesktopEntry): void {
@@ -16,58 +18,24 @@ Searcher {
 
         // Dolphin opens one way everywhere: so it has the look of the style, and follows it
         if (entry.id === "org.kde.dolphin")
-            Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`]);
+            Quickshell.execDetached([`${Paths.modules}/files/open`]);
         else if (entry.runInTerminal)
             AppRun.role("terminal", ["-e", `${Quickshell.shellDir}/assets/wrap_term_launch.sh`, ...entry.command]);
         else
             AppRun.start(entry.command, entry.workingDirectory);
     }
 
-    function setSearchFields(newKeys: list<string>, newWeights: list<real>): void {
-        if (keys.length !== newKeys.length || keys.some((k, i) => k !== newKeys[i]))
-            keys = newKeys;
-        if (weights.length !== newWeights.length || weights.some((w, i) => w !== newWeights[i]))
-            weights = newWeights;
-    }
+    readonly property list<QtObject> list: appDb.apps
+    readonly property var fields: ({ i: "id", c: "categories", d: "comment", e: "execString", w: "startupClass", g: "genericName", k: "keywords", t: "name" })
 
-    function search(search: string): var {
+    function search(typed: string): var {
         const prefix = GlobalConfig.launcher.specialPrefix;
-
-        if (search.startsWith(`${prefix}i `)) {
-            setSearchFields(["id", "name"], [0.9, 0.1]);
-        } else if (search.startsWith(`${prefix}c `)) {
-            setSearchFields(["categories", "name"], [0.9, 0.1]);
-        } else if (search.startsWith(`${prefix}d `)) {
-            setSearchFields(["comment", "name"], [0.9, 0.1]);
-        } else if (search.startsWith(`${prefix}e `)) {
-            setSearchFields(["execString", "name"], [0.9, 0.1]);
-        } else if (search.startsWith(`${prefix}w `)) {
-            setSearchFields(["startupClass", "name"], [0.9, 0.1]);
-        } else if (search.startsWith(`${prefix}g `)) {
-            setSearchFields(["genericName", "name"], [0.9, 0.1]);
-        } else if (search.startsWith(`${prefix}k `)) {
-            setSearchFields(["keywords", "name"], [0.9, 0.1]);
-        } else {
-            setSearchFields(["name"], [1]);
-
-            if (!search.startsWith(`${prefix}t `))
-                return query(search).map(e => e.entry);
-        }
-
-        const results = query(search.slice(prefix.length + 2)).map(e => e.entry);
-        if (search.startsWith(`${prefix}t `))
-            return results.filter(a => a.runInTerminal);
-        return results;
+        const kind = typed.startsWith(prefix) && typed[prefix.length + 1] === " " ? typed[prefix.length] : "";
+        const field = root.fields[kind] ?? "name";
+        const words = root.fields[kind] ? typed.slice(prefix.length + 2) : typed;
+        const found = Find.likest(root.list, words, field === "name" ? a => a.name : a => `${a[field]} ${a.name}`).map(a => a.entry);
+        return kind === "t" ? found.filter(a => a.runInTerminal) : found;
     }
-
-    function selector(item: var): string {
-        if (keys.length === 1)
-            return item[keys[0]] ?? "";
-        return keys.map(k => item[k]).join(" ");
-    }
-
-    list: appDb.apps
-    useFuzzy: GlobalConfig.launcher.useFuzzy.apps
 
     AppDb {
         id: appDb

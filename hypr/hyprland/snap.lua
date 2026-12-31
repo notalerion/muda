@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- Snapping as in Windows: fields at the edges while dragging, Super and the arrows, layouts, Snap Assist.
--- Runs only in a style with loose windows (profiles.lua). The fields themselves are in zones.lua.
+-- Runs only in a style with loose windows (profiles.lua). The fields and the sums are in zones.lua, dragging in drag.lua.
 -- From: Mouse-First (src/js/geometry.js, src/lua/mousefirst.lua, MIT) for restoring under the pointer and the binds,
 -- hyprtoggle (src/edge_action.cpp, MIT) for the edge between two screens, OmaFloat (profile/profile.lua, MIT)
 -- for the room of the title bar.
@@ -10,24 +10,13 @@ local files    = require("utils.files")
 local windows  = require("utils.windows")
 local minimize = require("hyprland.minimize")
 local zones    = require("hyprland.zones")
+local new_drag = require("hyprland.drag")
 
-local clamp, round = windows.clamp, windows.round
+local round = windows.round
 
 local M = {}
 
 local SNAPPED          = "muda-snapped"
-local MIN_W, MIN_H     = 320, 240
-local RESTORE_W        = 0.6
-local RESTORE_H        = 0.65
-local DRAG_THRESHOLD   = 4
-local STILL            = 2
-local TICK_MS          = 16
-local CURSOR_EDGE      = 1
-local CURSOR_CORNER    = 48
-local OWN_TITLE_ROW    = 48
-local TITLEBAR_BUTTONS = 138
-local LAYOUTS_REACH    = 360
-local SEEN_MS          = 160
 local REST_MS          = 400
 local ALREADY_COVERED  = 0.5
 local KEY_PRESSED      = 1
@@ -42,10 +31,6 @@ local state = {
     entries       = {},      -- window -> { mode, zone, target, area, restore, from_snapped, monitor, workspace }
     last_free     = {},      -- window -> rect
     on_free_move  = nil,
-    drag          = nil,
-    timer         = nil,
-    preview       = "clear",
-    layouts       = "clear",
     resting       = nil,     -- { key, shown } while the pointer is on a maximize button
     offer         = nil,     -- { key, zone, rect, mon, others } while the free part shows the other windows
 }
@@ -79,140 +64,27 @@ function M.titlebar_inset_for(win)
     return hl.get_config("plugin.hyprbars.bar_height") or state.titlebar
 end
 
---- mon: a monitor or its rectangle. What bars and panels leave free, without `gap` at each side and the title bar
 function M.usable_area(mon, gap, title_bar)
     local screen = mon.w and mon or windows.screen(mon)
-    if not screen then
-        return nil
-    end
-    local taken = screen.reserved
-    return windows.rect(
-        screen.x + taken.left + gap,
-        screen.y + taken.top + gap + title_bar,
-        screen.w - taken.left - taken.right - 2 * gap,
-        screen.h - taken.top - taken.bottom - 2 * gap - title_bar
-    )
+    return screen and zones.area(screen, gap, title_bar)
 end
 
 local function area_for(win, screen)
     return M.usable_area(screen, state.gap, M.titlebar_inset_for(win))
 end
 
-local function screen_at(screens, x, y)
-    local best, least = nil, math.huge
-    for _, screen in ipairs(screens) do
-        if windows.contains(screen, x, y) then
-            return screen
-        end
-        local dx = math.max(screen.x - x, 0, x - (screen.x + screen.w))
-        local dy = math.max(screen.y - y, 0, y - (screen.y + screen.h))
-        local far = dx * dx + dy * dy
-        if far < least then
-            best, least = screen, far
-        end
-    end
-    return best
-end
-
-local function screen_beside(screen, side, screens, x, y)
-    x, y = x or screen.x + screen.w / 2, y or screen.y + screen.h / 2
-    x = side == "left" and screen.x - 1 or side == "right" and screen.x + screen.w + 1 or x
-    y = side == "top" and screen.y - 1 or y
-    for _, other in ipairs(screens) do
-        if other.name ~= screen.name and windows.contains(other, x, y) then
-            return other
-        end
-    end
-    return nil
-end
-
 function M.snap_zone(screen, cursor, screens)
-    local function at(side, touches)
-        return touches and not screen_beside(screen, side, screens, cursor.x, cursor.y)
-    end
-    local side = at("left", cursor.x <= screen.x + CURSOR_EDGE) and "left"
-        or at("right", cursor.x >= screen.x + screen.w - 1 - CURSOR_EDGE) and "right"
-    if side then
-        if cursor.y <= screen.y + screen.reserved.top + CURSOR_CORNER then
-            return "top-" .. side
-        elseif cursor.y >= screen.y + screen.h - screen.reserved.bottom - CURSOR_CORNER then
-            return "bottom-" .. side
-        end
-        return side
-    end
-    return allows("snapTop") and at("top", cursor.y <= screen.y + CURSOR_EDGE) and "maximize" or nil
+    return zones.at_edge(screen, cursor, screens, allows("snapTop"))
 end
 
---- Whether a window may stand there: its middle on this screen, its title to be seen on one of them
 function M.may_stay(r, bar, mon)
-    local screens = windows.screens()
-    local nearest = screen_at(screens, r.x + r.w / 2, r.y + r.h / 2)
-    if not nearest or not mon or nearest.name ~= mon.name then
-        return false
-    end
-    for _, screen in ipairs(screens) do
-        if r.x < screen.x + screen.w and r.x + r.w > screen.x
-            and r.y - bar < screen.y + screen.h and r.y - bar + OWN_TITLE_ROW > screen.y then
-            return true
-        end
-    end
-    return false
-end
-
-local function title_in_reach(r, bar, screen)
-    local area, taken = M.usable_area(screen, 0, 0), screen.reserved
-    local row = bar > 0 and bar or state.titlebar
-    local top = clamp(r.y - bar, area.y, area.y + area.h - row)
-    local min_x = taken.left > 0 and area.x + TITLEBAR_BUTTONS + OWN_TITLE_ROW - r.w or -math.huge
-    local max_x = taken.right > 0 and area.x + area.w - OWN_TITLE_ROW or math.huge
-    return windows.rect(clamp(r.x, min_x, max_x), top + bar, r.w, r.h)
-end
-
-function M.default_restore_size(area)
-    return { w = round(area.w * RESTORE_W), h = round(area.h * RESTORE_H) }
-end
-
-local function restore_size(remembered, area)
-    local size = remembered or M.default_restore_size(area)
-    return round(clamp(size.w, math.min(MIN_W, area.w), area.w)), round(clamp(size.h, math.min(MIN_H, area.h), area.h))
+    return zones.may_stay(r, bar, mon, windows.screens())
 end
 
 -- ── What the shell draws ──────────────────────────────────────
 
 local function tell(topic, ...)
     hl.dispatch(hl.dsp.event("muda-snap>>" .. topic .. ">>" .. table.concat({ ... }, ",")))
-end
-
-local function tell_changed(topic, key, ...)
-    local text = table.concat({ ... }, ",")
-    if text ~= state[key] then
-        state[key] = text
-        tell(topic, text)
-    end
-end
-
-local function show_preview(screen, zone)
-    if not zone then
-        return tell_changed("preview", "preview", "clear")
-    end
-    local r = zones.rect(zone, M.usable_area(screen, state.gap, 0), state.gap)
-    tell_changed("preview", "preview", screen.name, zone, r.x - screen.x, r.y - screen.y, r.w, r.h)
-end
-
-local function show_layouts(screen, pos, key)
-    local y = pos.y - screen.y - screen.reserved.top
-    if allows("snap") and y <= LAYOUTS_REACH then
-        tell_changed("layouts", "layouts", screen.name, pos.x - screen.x, y, key)
-    else
-        tell_changed("layouts", "layouts", "clear")
-    end
-end
-
-local function hide_layouts(how)
-    if state.layouts ~= "clear" then
-        tell("layouts", how)
-        state.layouts = "clear"
-    end
 end
 
 local function over_maximize(win)
@@ -227,9 +99,9 @@ local function over_maximize(win)
         if not screen then
             return
         end
-        local row = M.titlebar_inset_for(there) > 0 and 0 or OWN_TITLE_ROW
+        local row = M.titlebar_inset_for(there) > 0 and 0 or zones.OWN_TITLE_ROW
         rest.shown = true
-        tell("rest", screen.name, round(there.at.x + there.size.x - TITLEBAR_BUTTONS / 2 - screen.x),
+        tell("rest", screen.name, round(there.at.x + there.size.x - zones.TITLEBAR_BUTTONS / 2 - screen.x),
             round(there.at.y + row - screen.y), rest.key)
     end, { timeout = REST_MS, type = "oneshot" })
 end
@@ -287,34 +159,15 @@ function M.restore_geometry_for(win)
     return state.last_free[key]
 end
 
-local function leave_fullscreen(win)
-    if windows.fullscreen(win) ~= 0 then
-        hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 0, client = 0, window = win }))
-    end
-end
-
 function M.unmaximize(win)
     if windows.fullscreen(win) == windows.MAXIMIZED then
-        leave_fullscreen(win)
+        windows.leave_fullscreen(win)
     end
 end
 
 local function maximize(win)
     if windows.fullscreen(win) ~= windows.MAXIMIZED then
         hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "set", window = win }))
-    end
-end
-
-local function ensure_floating(win)
-    if not win.floating then
-        windows.float(win, true)
-    end
-end
-
-local function bring_to(win, screen)
-    local desktop = screen.monitor.active_workspace
-    if desktop and not (win.monitor and win.monitor.name == screen.name) then
-        windows.to_workspace(win, desktop.addressable_name, true)
     end
 end
 
@@ -326,10 +179,10 @@ end
 local function stand_in(win, zone, screen, area, restore, from_snapped)
     local target, full = zones.rect(zone, area, state.gap), zone == "maximize"
     if not full then
-        leave_fullscreen(win)
+        windows.leave_fullscreen(win)
     end
-    ensure_floating(win)
-    bring_to(win, screen)
+    windows.ensure_floating(win)
+    windows.bring_to(win, screen)
     if full then
         maximize(win)
     else
@@ -364,7 +217,7 @@ function M.snap_zone_to_window(zone, target, mon)
 end
 
 local function carry(win, entry, zone, from, target, area)
-    entry.target = zones.carried(zone, from, target, area, state.gap, MIN_W, MIN_H)
+    entry.target = zones.carried(zone, from, target, area, state.gap)
     entry.area = area
     windows.put(win, entry.target)
 end
@@ -386,8 +239,8 @@ end
 
 --- was: { zone, from_snapped, target, area } of keep_places in floating.lua
 function M.put_back(win, r, was)
-    leave_fullscreen(win)
-    ensure_floating(win)
+    windows.leave_fullscreen(win)
+    windows.ensure_floating(win)
     windows.put(win, r)
     state.last_free[windows.key(win)] = r
     if not was.zone then
@@ -417,7 +270,7 @@ local function to_free_place(win, key, entry)
     local bar, r = M.titlebar_inset_for(win), entry.restore
     if not r or not M.may_stay(r, bar, screen) then
         local area = M.usable_area(screen, 0, bar)
-        local w, h = restore_size(r, area)
+        local w, h = zones.restore_size(r, area)
         r = r and windows.into({ x = r.x, y = r.y, w = w, h = h }, area) or windows.centred(w, h, area)
     end
     windows.put(win, r)
@@ -478,6 +331,15 @@ local function end_assist()
     end
 end
 
+local function assist_is_drawn()
+    for _, layer in ipairs(hl.get_layers()) do
+        if layer.mapped and layer.namespace:find("snap-assist", 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
 -- ── What the user asks for ────────────────────────────────────
 
 function M.snap_by_user(zone, target, mon)
@@ -514,8 +376,8 @@ function M.restore(target)
     if not entry then
         return false
     end
-    leave_fullscreen(win)
-    ensure_floating(win)
+    windows.leave_fullscreen(win)
+    windows.ensure_floating(win)
     to_free_place(win, key, entry)
     return true
 end
@@ -532,7 +394,7 @@ end
 
 local function beside(win, side)
     local screen = win.monitor and windows.screen(win.monitor)
-    local next_screen = screen and screen_beside(screen, side, windows.screens())
+    local next_screen = screen and zones.screen_beside(screen, side, windows.screens())
     return M.snap_zone_to_window(next_screen and zones.OPPOSITE[side] or side, win, next_screen)
 end
 
@@ -568,243 +430,38 @@ function M.arrow(direction, target)
     return done
 end
 
--- ── Drag ──────────────────────────────────────────────────────
+-- ── The left button ───────────────────────────────────────────
 
-local function pointer()
-    local at = hl.get_cursor_pos()
-    return at and { x = round(at.x), y = round(at.y) }
-end
+local drag = new_drag({
+    entries              = M.entries,
+    is_managed           = M.is_managed,
+    restore_geometry_for = M.restore_geometry_for,
+    snap_by_user         = M.snap_by_user,
+    snap_zone            = M.snap_zone,
+    titlebar_inset_for   = M.titlebar_inset_for,
+    usable_area          = M.usable_area,
+    allows               = allows,
+    forget_snapped       = forget_snapped,
+    stands_free          = stands_free,
+    tell                 = tell,
+    gap                  = function() return state.gap end,
+    title_row            = function() return state.titlebar end,
+})
 
-local function is_on_title_bar(win, pos)
-    local bar, r = M.titlebar_inset_for(win), windows.rect_of(win)
-    return bar > 0 and windows.contains({ x = r.x, y = r.y - bar, w = r.w - TITLEBAR_BUTTONS, h = bar }, pos.x, pos.y)
-end
-
--- Hyprland tells Lua nothing of a window that is being dragged: looked at while the button is held
-local function watch(on)
-    if state.timer then
-        state.timer:set_enabled(on)
-    elseif on then
-        state.timer = hl.timer(function() M._on_drag_tick() end, { timeout = TICK_MS, type = "repeat" })
-    end
-end
+M._on_drag_tick, M._on_button_release = drag.tick, drag.release
 
 function M._on_button_press(target)
     if not state.enabled then
         return
     end
-    local pos = pointer()
+    local pos = windows.pointer()
     if state.offer then
-        if pos and windows.contains(state.offer.rect, pos.x, pos.y) then
+        if pos and windows.contains(state.offer.rect, pos.x, pos.y) and assist_is_drawn() then
             return
         end
         end_assist()
     end
-    local win = target or minimize.window_at_cursor(state.titlebar) or hl.get_active_window()
-    state.drag = nil
-    if not win or not pos then
-        return
-    end
-    local r = windows.rect_of(win)
-    local on_title_row = pos.y < r.y + OWN_TITLE_ROW
-    state.drag = {
-        key          = windows.key(win),
-        pressed_at   = pos,
-        from         = r,
-        on_title_row = on_title_row,
-        maximized    = on_title_row and windows.fullscreen(win) == windows.MAXIMIZED,
-        restore      = M.restore_geometry_for(win),
-        neighbours   = nil, -- key -> { from, now } while an edge between snapped windows moves
-        moving       = false,
-        held         = nil, -- { pos, rect } once we move the window and not Hyprland
-        zone         = nil,
-        screen       = nil,
-        field        = nil, -- one zone on one screen, new each time the pointer comes to it
-        seen         = nil, -- the field whose picture stood long enough
-    }
-    watch(true)
-end
-
-local function has_other_size(a, b)
-    return math.abs(a.w - b.w) > STILL or math.abs(a.h - b.h) > STILL
-end
-
-local function has_other_place(a, b)
-    return math.abs(a.x - b.x) >= STILL or math.abs(a.y - b.y) >= STILL
-end
-
--- With extend_border_grab_area Hyprland may resize the snapped window at the other side of the gap
-local function take_the_one_that_resizes(d)
-    for key, entry in pairs(state.entries) do
-        local win = key ~= d.key and entry.mode == "snapped" and windows.find(key)
-        if win and has_other_size(windows.rect_of(win), entry.target) then
-            d.key, d.from = key, entry.target
-            return win
-        end
-    end
-    return nil
-end
-
-local function snapped_beside(key)
-    local own, out = state.entries[key], {}
-    for other, entry in pairs(allows("snapResize") and state.entries or {}) do
-        if other ~= key and entry.mode == "snapped" and entry.monitor == own.monitor and entry.workspace == own.workspace then
-            out[other] = { from = entry.target }
-        end
-    end
-    return out
-end
-
-local function resize_neighbours(d, now)
-    local entry = state.entries[d.key]
-    if not entry or entry.mode ~= "snapped" then
-        return
-    end
-    d.neighbours = d.neighbours or snapped_beside(d.key)
-    for key, each in pairs(d.neighbours) do
-        local r, win = zones.follow_edge(d.from, now, each.from, state.gap), windows.find(key)
-        if r and win then
-            each.now = r
-            windows.put(win, r)
-        end
-    end
-end
-
-local function pull_loose(d, win, size, pos, screen)
-    local bar = M.titlebar_inset_for(win)
-    local w, h = restore_size(size, M.usable_area(screen, 0, bar))
-    local across = clamp((d.pressed_at.x - d.from.x) / d.from.w, 0.1, 0.9)
-    local below = clamp(d.pressed_at.y - d.from.y, -bar, 32)
-    local r = windows.rect(pos.x - w * across, pos.y - below, w, h)
-    hl.dispatch(hl.dsp.window.drag())
-    leave_fullscreen(win)
-    ensure_floating(win)
-    forget_snapped(win, d.key)
-    windows.put(win, r)
-    d.held = { pos = pos, rect = r }
-end
-
--- At the first movement Hyprland makes a maximized window small by itself and puts its middle under the pointer
-local function is_small_by_itself(d, win, far)
-    return d.maximized and far and windows.fullscreen(win) ~= windows.MAXIMIZED
-end
-
-local function begins_to_move(d, win, now, pos)
-    local far = math.sqrt((pos.x - d.pressed_at.x) ^ 2 + (pos.y - d.pressed_at.y) ^ 2) >= DRAG_THRESHOLD
-    local small = is_small_by_itself(d, win, far)
-    if not small and has_other_size(now, d.from) then
-        resize_neighbours(d, now)
-        return false
-    end
-    local moves = small or has_other_place(now, d.from) or far and M.is_managed(win) and is_on_title_bar(win, d.pressed_at)
-    local screen = moves and (small or M.is_managed(win)) and screen_at(windows.screens(), pos.x, pos.y)
-    if screen then
-        pull_loose(d, win, small and now or d.restore, pos, screen)
-    end
-    return moves
-end
-
-local function look_at_field(d, pos)
-    local screens = windows.screens()
-    local screen = screen_at(screens, pos.x, pos.y)
-    if not screen then
-        return
-    end
-    local zone = allows("snap") and M.snap_zone(screen, pos, screens) or nil
-    if zone ~= d.zone or not d.screen or screen.name ~= d.screen.name then
-        local field = {}
-        d.field, d.seen = field, nil
-        hl.timer(function() d.seen = field end, { timeout = SEEN_MS, type = "oneshot" })
-    end
-    d.zone, d.screen = zone, screen
-    show_preview(screen, zone)
-    show_layouts(screen, pos, d.key)
-end
-
-function M._on_drag_tick()
-    local d = state.drag
-    if not d then
-        return watch(false)
-    end
-    local win, pos = windows.find(d.key), pointer()
-    if not win or win.mapped == false then
-        state.drag = nil
-        show_preview(nil, nil)
-        hide_layouts("clear")
-        return watch(false)
-    elseif not pos then
-        return
-    end
-    local now = windows.rect_of(win)
-    if not d.moving and not d.neighbours and not has_other_size(now, d.from) and not has_other_place(now, d.from) then
-        win = take_the_one_that_resizes(d) or win
-        now = windows.rect_of(win)
-    end
-    d.moving = d.moving or begins_to_move(d, win, now, pos)
-    if not d.moving then
-        return
-    end
-    if d.held then
-        windows.move(win, d.held.rect.x + pos.x - d.held.pos.x, d.held.rect.y + pos.y - d.held.pos.y)
-    end
-    look_at_field(d, pos)
-end
-
--- Hyprland keeps the release that ends a drag. kitty then believes the button is still held and drops the next press
-local function tell_released(d, win)
-    if d.on_title_row and windows.has_tag(win, "muda-own-frame") then
-        hl.dispatch(hl.dsp.send_key_state({ mods = "", key = "mouse:272", state = "up", window = win }))
-    end
-end
-
-local function keep_new_sizes(d, win)
-    local function keep(key, r)
-        if r and state.entries[key] then
-            state.entries[key].target = r
-        end
-    end
-    keep(d.key, windows.rect_of(win))
-    for key, each in pairs(d.neighbours) do
-        keep(key, each.now)
-    end
-end
-
-local function let_go(win, key)
-    local screens, was, pos = windows.screens(), windows.rect_of(win), pointer()
-    local bar, r = M.titlebar_inset_for(win), was
-    local under_title = pos and screen_at(screens, clamp(pos.x, r.x, r.x + r.w - 1), r.y - bar)
-    if under_title then
-        r = title_in_reach(r, bar, under_title)
-    end
-    local screen = screen_at(screens, was.x + was.w / 2, was.y + was.h / 2)
-    local goes = screen and not (win.monitor and win.monitor.name == screen.name)
-    if goes then
-        bring_to(win, screen)
-    end
-    if goes or not windows.near(r, was, 0) then
-        windows.put(win, r)
-    end
-    stands_free(win, key, r)
-end
-
-function M._on_button_release()
-    local d = state.drag
-    state.drag = nil
-    watch(false)
-    show_preview(nil, nil)
-    hide_layouts(d and d.moving and not d.zone and "drop" or "clear")
-    local win = d and windows.find(d.key)
-    if not win or win.mapped == false then
-        return
-    end
-    tell_released(d, win)
-    if d.moving and d.zone and d.seen == d.field then
-        M.snap_by_user(d.zone, win, d.screen)
-    elseif d.moving then
-        let_go(win, d.key)
-    elseif d.neighbours then
-        keep_new_sizes(d, win)
-    end
+    drag.press(target or minimize.window_at_cursor(state.titlebar) or hl.get_active_window(), pos)
 end
 
 -- ── Start and end ─────────────────────────────────────────────
@@ -908,10 +565,7 @@ function M.disable()
     end_assist()
     off_maximize("clear")
     state.enabled = false
-    state.drag = nil
-    watch(false)
-    show_preview(nil, nil)
-    hide_layouts("clear")
+    drag.stop()
     listen_to_title_bars(false)
     for _, win in ipairs(hl.get_windows()) do
         if windows.has_tag(win, SNAPPED) then

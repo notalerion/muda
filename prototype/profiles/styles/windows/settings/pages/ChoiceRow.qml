@@ -22,7 +22,7 @@ InnerRow {
     Rectangle {
         anchors.fill: parent
         anchors.topMargin: 1
-        color: area.containsMouse ? (root.page?.kit?.rowHover ?? "#08ffffff") : "transparent"
+        color: area.containsMouse ? root.page.kit.rowHover : "transparent"
     }
     Rectangle {
         x: 18
@@ -30,9 +30,9 @@ InnerRow {
         width: 20
         height: 20
         radius: 10
-        color: root.chosen ? (root.page?.kit?.accent ?? "#4cc2ff") : "transparent"
+        color: root.chosen ? root.page.kit.accent : "transparent"
         border.width: root.chosen ? 0 : 1
-        border.color: root.page?.kit?.switchOffBorder ?? "#9e9e9e"
+        border.color: root.page.kit.switchOffBorder
 
         Rectangle {
             anchors.centerIn: parent
@@ -40,7 +40,7 @@ InnerRow {
             width: area.containsMouse ? 12 : 10
             height: width
             radius: width / 2
-            color: root.page?.kit?.accentFg ?? "#000000"
+            color: root.page.kit.accentFg
         }
     }
     Image {

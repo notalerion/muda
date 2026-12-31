@@ -49,7 +49,7 @@ Item {
     function check() {
         if (!pending || next.status === Image.Loading) return;
         pending = false;
-        if (animate) run.restart();
+        if (animate && Theme.moving) run.restart();
         else swap();
     }
     function swap() {
@@ -59,7 +59,7 @@ Item {
         next.source = "";
     }
 
-    NumberAnimation { id: run; target: fx; property: "wave"; from: 0; to: 1; duration: 1500; easing.type: Easing.InOutSine; onFinished: root.swap() }
+    NumberAnimation { id: run; target: fx; property: "wave"; from: 0; to: 1; duration: Theme.time(1500); easing.type: Easing.InOutSine; onFinished: root.swap() }
 
     Image { id: ia; opacity: 0; asynchronous: true; cache: false; fillMode: Image.PreserveAspectCrop; sourceSize: Qt.size(root.width, root.height); onStatusChanged: if (root.next === ia) root.check() }
     Image { id: ib; opacity: 0; asynchronous: true; cache: false; fillMode: Image.PreserveAspectCrop; sourceSize: ia.sourceSize; onStatusChanged: if (root.next === ib) root.check() }
@@ -86,8 +86,8 @@ Item {
         property real dots: root.look === 0 || root.look === 3 ? 1 : 0
         property real mono: root.look < 2 ? 1 : 0
         property real wave: 0
-        Behavior on dots { NumberAnimation { duration: 700; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
-        Behavior on mono { NumberAnimation { duration: 700 } }
+        Behavior on dots { Glide { duration: Theme.time(700) } }
+        Behavior on mono { NumberAnimation { duration: Theme.fading(700) } }
 
         fragmentShader: Qt.resolvedUrl("shaders/wall.frag.qsb")
     }

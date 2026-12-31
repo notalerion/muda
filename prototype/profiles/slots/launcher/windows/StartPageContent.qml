@@ -10,20 +10,32 @@ import "../../../styles/windows"
 WPanelPageColumn {
     id: root
 
-    required property var services
-    required property var bus
-    required property string screenName
     required property StartPins pins
 
-    // "home" or "recent" (more files)
     property string page: "home"
+    readonly property var services: root.pins.services
+    readonly property int gridColumns: Math.max(3, Math.min(6, Math.round((root.width - 64) / 96)))
+
+    signal leave
+
+    function deed(text: string, sign: string, run: var): var {
+        return { text: text, sign: sign, leaves: true, run: run };
+    }
+
+    function lockDeed(): var {
+        return root.deed(root.services.i18n.tr("Lock"), "lock-closed", () => root.services.session.lock());
+    }
+
+    function leaveDeed(): var {
+        return root.deed(root.services.i18n.tr("Sign out"), "arrow-exit", () => root.services.session.logout());
+    }
 
     function resetForClose(): void {
         root.page = "home";
         scrollArea.contentY = 0;
         categoriesSection.closeFolder();
-        (userMenuLoader.item as WMenu)?.close();
-        (powerMenuLoader.item as WMenu)?.close();
+        userMenu.close();
+        powerMenu.close();
     }
 
     function reset(): void {
@@ -31,14 +43,8 @@ WPanelPageColumn {
         root.services.files?.loadRecent?.();
     }
 
-    onPageChanged: {
-        scrollArea.contentY = 0;
-    }
+    onPageChanged: scrollArea.contentY = 0
     Component.onCompleted: root.services.files?.loadRecent?.()
-
-    readonly property var allEntries: root.pins.allEntries
-
-    readonly property int gridColumns: Math.max(3, Math.min(6, Math.round((root.width - 64) / 96)))
 
     BodyRectangle {
         Layout.fillWidth: true
@@ -64,7 +70,6 @@ WPanelPageColumn {
                 width: scrollArea.width
                 spacing: 30
 
-                // Pinned section
                 ColumnLayout {
                     visible: root.page === "home"
                     Layout.fillWidth: true
@@ -93,10 +98,8 @@ WPanelPageColumn {
 
                                 Layout.fillWidth: true
                                 appEntry: modelData
-                                services: root.services
-                                bus: root.bus
-                                screenName: root.screenName
                                 pins: root.pins
+                                onLeave: root.leave()
                             }
                         }
                     }
@@ -105,8 +108,7 @@ WPanelPageColumn {
                 StartRecommended {
                     Layout.fillWidth: true
                     services: root.services
-                    bus: root.bus
-                    screenName: root.screenName
+                    onLeave: root.leave()
                     everything: root.page === "recent"
                     onMoreClicked: root.page = "recent"
                     onBackClicked: root.page = "home"
@@ -119,11 +121,8 @@ WPanelPageColumn {
                     Layout.fillWidth: true
                     Layout.bottomMargin: 14
                     gridColumns: root.gridColumns
-                    services: root.services
-                    bus: root.bus
-                    screenName: root.screenName
-                    entries: root.allEntries
                     pins: root.pins
+                    onLeave: root.leave()
                     popupParent: root
                 }
             }
@@ -136,7 +135,6 @@ WPanelPageColumn {
         Layout.fillWidth: true
         implicitHeight: 64
 
-        // User account button (brand-free local account menu)
         WBorderlessButton {
             id: userButton
 
@@ -147,7 +145,7 @@ WPanelPageColumn {
             }
             implicitWidth: userRow.implicitWidth + 20
             implicitHeight: 40
-            onClicked: userMenuLoader.active = true
+            onClicked: userMenu.open()
 
             contentItem: RowLayout {
                 id: userRow
@@ -159,7 +157,6 @@ WPanelPageColumn {
                     implicitWidth: 32
                     implicitHeight: 32
                     radius: 16
-                    // The grey person of an account without a picture, as in the settings
                     color: face.visible ? "transparent" : (Looks.dark ? "#4A4A4A" : "#D4D4D4")
 
                     FluentIcon {
@@ -186,48 +183,19 @@ WPanelPageColumn {
                 }
             }
 
-            Loader {
-                id: userMenuLoader
+            WMenuLoader {
+                id: userMenu
 
-                active: false
-
-                sourceComponent: WMenu {
-                    y: -implicitHeight - 4
-                    hasIcons: true
-                    Component.onCompleted: open()
-                    onClosed: userMenuLoader.active = false
-
-                    WMenuItem {
-                        icon.name: "settings"
-                        text: root.services.i18n.tr("Settings")
-                        onTriggered: {
-                            root.bus.close("launcher", root.screenName);
-                            root.services.session.execApp("settings");
-                        }
-                    }
-
-                    WMenuItem {
-                        icon.name: "lock-closed"
-                        text: root.services.i18n.tr("Lock")
-                        onTriggered: {
-                            root.bus.close("launcher", root.screenName);
-                            root.services.session.lock();
-                        }
-                    }
-
-                    WMenuItem {
-                        icon.name: "arrow-exit"
-                        text: root.services.i18n.tr("Sign out")
-                        onTriggered: {
-                            root.bus.close("launcher", root.screenName);
-                            root.services.session.logout();
-                        }
-                    }
-                }
+                up: true
+                rows: () => [
+                    root.deed(root.services.i18n.tr("Settings"), "settings", () => root.services.session.execApp("settings")),
+                    root.lockDeed(),
+                    root.leaveDeed()
+                ]
+                onLeave: root.leave()
             }
         }
 
-        // Power menu button
         WBorderlessButton {
             id: powerButton
 
@@ -238,7 +206,7 @@ WPanelPageColumn {
             }
             implicitWidth: 40
             implicitHeight: 40
-            onClicked: powerMenuLoader.active = true
+            onClicked: powerMenu.open()
 
             contentItem: Item {
                 FluentIcon {
@@ -250,69 +218,23 @@ WPanelPageColumn {
             }
 
             WToolTip {
-                extraVisibleCondition: powerButton.hovered && !powerMenuLoader.active
+                extraVisibleCondition: powerButton.hovered && !powerMenu.active
                 text: root.services.i18n.tr("Power")
             }
 
-            Loader {
-                id: powerMenuLoader
+            WMenuLoader {
+                id: powerMenu
 
-                active: false
-
-                sourceComponent: WMenu {
-                    x: -implicitWidth + powerButton.implicitWidth
-                    y: -implicitHeight - 4
-                    hasIcons: true
-                    Component.onCompleted: open()
-                    onClosed: powerMenuLoader.active = false
-
-                    WMenuItem {
-                        icon.name: "lock-closed"
-                        text: root.services.i18n.tr("Lock")
-                        onTriggered: {
-                            root.bus.close("launcher", root.screenName);
-                            root.services.session.lock();
-                        }
-                    }
-
-                    WMenuItem {
-                        visible: root.services?.session?.canSuspend !== false
-                        height: visible ? implicitHeight : 0
-                        icon.name: "weather-moon"
-                        text: root.services.i18n.tr("Sleep")
-                        onTriggered: {
-                            root.bus.close("launcher", root.screenName);
-                            root.services.session.suspend();
-                        }
-                    }
-
-                    WMenuItem {
-                        icon.name: "arrow-exit"
-                        text: root.services.i18n.tr("Sign out")
-                        onTriggered: {
-                            root.bus.close("launcher", root.screenName);
-                            root.services.session.logout();
-                        }
-                    }
-
-                    WMenuItem {
-                        icon.name: "power"
-                        text: root.services.i18n.tr("Shut down")
-                        onTriggered: {
-                            root.bus.close("launcher", root.screenName);
-                            root.services.session.poweroff();
-                        }
-                    }
-
-                    WMenuItem {
-                        icon.name: "arrow-counterclockwise"
-                        text: root.services.i18n.tr("Restart")
-                        onTriggered: {
-                            root.bus.close("launcher", root.screenName);
-                            root.services.session.reboot();
-                        }
-                    }
-                }
+                up: true
+                fromRight: true
+                rows: () => [
+                    root.lockDeed(),
+                    ...(root.services.session.canSuspend ? [root.deed(root.services.i18n.tr("Sleep"), "weather-moon", () => root.services.session.suspend())] : []),
+                    root.leaveDeed(),
+                    root.deed(root.services.i18n.tr("Shut down"), "power", () => root.services.session.poweroff()),
+                    root.deed(root.services.i18n.tr("Restart"), "arrow-counterclockwise", () => root.services.session.reboot())
+                ]
+                onLeave: root.leave()
             }
         }
     }

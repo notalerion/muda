@@ -20,6 +20,13 @@ Q_LOGGING_CATEGORY(lcAp, "caelestia.services.ap", QtInfoMsg)
 namespace caelestia::shell::services {
 
 #ifdef CAELESTIA_AUDIO_ANALYSIS
+namespace {
+
+constexpr int k_chunkMs = static_cast<int>(ac::k_chunkSize * 1000.0 / ac::k_sampleRate);
+constexpr int k_silentMs = 100;
+
+} // namespace
+
 AudioProcessor::AudioProcessor(QObject* parent)
     : QObject(parent) {}
 
@@ -33,8 +40,15 @@ void AudioProcessor::init() {
     }
 
     m_timer = new QTimer(this);
-    m_timer->setInterval(static_cast<int>(ac::k_chunkSize * 1000.0 / ac::k_sampleRate));
-    connect(m_timer, &QTimer::timeout, this, &AudioProcessor::process);
+    m_timer->setInterval(k_chunkMs);
+    connect(m_timer, &QTimer::timeout, this, &AudioProcessor::tick);
+}
+
+void AudioProcessor::tick() {
+    const int interval = process() ? k_chunkMs : k_silentMs;
+    if (m_timer->interval() != interval) {
+        m_timer->setInterval(interval);
+    }
 }
 
 void AudioProcessor::start() {

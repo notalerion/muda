@@ -9,8 +9,8 @@ Item {
     property var tokens: ({})
     property string text: ""
 
-    readonly property color sectionColor: root.kit?.sectionColor ?? "#ffffff"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property color sectionColor: root.kit.sectionColor
+    readonly property string fontFamily: root.kit.fontFamily
     readonly property string headingText: root.control ? String(root.control.text ?? "") : root.text
 
     implicitWidth: heading.implicitWidth

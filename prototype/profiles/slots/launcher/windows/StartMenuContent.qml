@@ -10,10 +10,9 @@ WPane {
     id: root
 
     required property var services
-    required property var bus
-    required property string screenName
     property bool panelActive: true
 
+    readonly property Item searchInput: searchBar.searchInput
     property string searchQuery: ""
     readonly property bool searching: root.searchQuery.trim().length > 0
 
@@ -21,9 +20,7 @@ WPane {
         services: root.services
     }
 
-    function focusSearch(): void {
-        searchBar.forceFocus();
-    }
+    signal leave
 
     function reset(): void {
         root.searchQuery = "";
@@ -33,7 +30,6 @@ WPane {
     function resetForOpen(): void {
         root.reset();
         startPage.reset();
-        (searchLoader.item as SearchPageContent)?.reset();
     }
 
     function resetForClose(): void {
@@ -46,7 +42,7 @@ WPane {
             root.reset();
             searchBar.forceFocus();
         } else {
-            root.bus.close("launcher", root.screenName);
+            root.leave();
         }
     }
 
@@ -107,10 +103,8 @@ WPane {
 
                     anchors.fill: parent
                     visible: !root.searching
-                    services: root.services
-                    bus: root.bus
-                    screenName: root.screenName
                     pins: root.pins
+                    onLeave: root.leave()
                 }
 
                 Loader {
@@ -121,10 +115,8 @@ WPane {
                     visible: root.searching
 
                     sourceComponent: SearchPageContent {
-                        services: root.services
-                        bus: root.bus
-                        screenName: root.screenName
                         pins: root.pins
+                        onLeave: root.leave()
                         searchQuery: root.searching ? root.searchQuery : ""
                         onClearSearch: {
                             root.reset();

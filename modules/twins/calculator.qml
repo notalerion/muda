@@ -20,6 +20,10 @@ ShellRoot {
         }
     }
 
+    WindowActs {
+        id: acts
+    }
+
     Frame {
         id: window
 
@@ -79,7 +83,7 @@ ShellRoot {
             hint: window.pinned ? window.tr("Back to full view") : window.tr("Keep on top")
             onClicked: {
                 window.pinned = !window.pinned;
-                Quickshell.execDetached(["hyprctl", "eval", `hl.dispatch(hl.dsp.window.pin({ action = '${window.pinned ? "on" : "off"}' }))`]);
+                acts.pin(window.pinned);
             }
         }
 
@@ -226,7 +230,7 @@ ShellRoot {
 
             Behavior on x {
                 NumberAnimation {
-                    duration: 160
+                    duration: window.time(160)
                     easing.type: Easing.OutCubic
                 }
             }

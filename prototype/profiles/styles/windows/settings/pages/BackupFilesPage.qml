@@ -11,6 +11,9 @@ Page {
     readonly property var shown: root.care?.shown ?? null
     readonly property bool atTop: root.shown?.path === root.care?.backup.home || root.shown?.path === "/"
 
+    property int rows: 100
+
+    onShownChanged: root.rows = 100
     Component.onCompleted: root.care?.loadCopies()
 
     Label {
@@ -67,7 +70,7 @@ Page {
         }
     }
     Repeater {
-        model: root.shown?.entries ?? []
+        model: (root.shown?.entries ?? []).slice(0, root.rows)
 
         LinkRow {
             required property var modelData
@@ -85,5 +88,11 @@ Page {
                 }
             }
         }
+    }
+    PushButton {
+        page: root
+        visible: (root.shown?.entries?.length ?? 0) > root.rows
+        text: root.tr("Show more")
+        onClicked: root.rows += 100
     }
 }

@@ -236,7 +236,7 @@ PanelWindow {
                         height: root.vert ? dot.len : 8
                         radius: 4
                         color: dot.on ? tones.fg : root.occupied.includes(dot.desktop) ? tones.grey : tones.s3
-                        Behavior on len { enabled: Theme.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Behavior on len { enabled: Theme.moving; Glide {} }
                         Behavior on color { enabled: Theme.moving; ColorAnimation { duration: Theme.t } }
                         MouseArea {
                             anchors { fill: parent; margins: -6 }

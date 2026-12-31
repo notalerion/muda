@@ -32,19 +32,21 @@ Every control keeps its existing public properties, signals, and critical aliase
 |`ToggleRow` (`common/ToggleRow.qml`)|Core|`text`, `subtext`, `checked`, `enabled`, `first`, `last`, `strings`, `toggled()`|Keeps `alias bg`; kit draws switch + translated On/Off text|
 |`SliderRow` (`common/SliderRow.qml`)|Core|`icon`, `label`, `valueLabel`, `value`, `enabled`, `first`, `last`, `moved(real)`|Wheel scroll + slider|
 |`RowButton` (`common/RowButton.qml`)|Core|`icon`, `text`, `subtext`, `trailingIcon`, `disabled`, `first`, `last`, `clicked(event)`|Covers `NavRow` (`common/NavRow.qml:3`); keeps `alias subLabel`|
-|`OptionRow` (`common/AudioDeviceList.qml`)|Core|`active`, `label`, `icon`, `strings`, `activate()`|Selectable list row (radio button + translated Default badge); fallback uses kit text/accent colors|
+|`OptionRow` (`common/OptionRow.qml`)|Core|`active`, `label`, `icon`, `strings`, `activate()`|Selectable list row (radio button + translated Default badge); fallback uses kit text/accent colors|
 |`ItemList` (`common/ItemList.qml`)|Core|`showList`, `placeholderIcon`, `placeholderText`, `extraHeight`, `model`, `delegate`, `useKitChrome`, `first`, `last`|Keeps `alias list` (`ListView`); placeholder uses `kit.subfg` when `kitStyled`|
 |`InfoRow` (`common/InfoRow.qml`)|Core|`label`, `subtext`, `value`, `icon`, `iconColour`, `leadingComponent`, `first`, `last`|Key/value row (`AboutPage`)|
 |`SelectRow` (`common/SelectRow.qml`)|Core|`label`, `subtext`, `menuItems`, `active`, `fallbackText`, `fallbackIcon`, `menuOnTop`, `selected(item)`|Dropdown/combo row|
 |`StepperRow` (`common/StepperRow.qml`)|Core|`label`, `subtext`, `value`, `from`, `to`, `stepSize`, `moved(real)`|Numeric stepper|
-|`TextFieldRow` (`common/TextFieldRow.qml`)|Core|`label`, `subtext`, `value`, `placeholderText`, `errorText`, `maximumLength`, `validate`, `validator`, `smallField`, `valueEdited(string)`, `editingFinished(string)`|Keeps `alias field`|
-|`FoldRow` (`common/FoldRow.qml`)|Core|`icon`, `text`, `subtext`, `value`, `actions`, `open`, `clicked()`|A row that opens in its place; its child is what is inside|
+|`TextFieldRow` (`common/TextFieldRow.qml`)|Core|`label`, `subtext`, `value`, `placeholderText`, `errorText`, `maximumLength`, `validate`, `validator`, `smallField`, `secret`, `valueEdited(string)`, `accepted(string)`, `editingFinished(string)`|Keeps `alias field`|
+|`FoldRow` (`common/FoldRow.qml`)|Core|`icon`, `text`, `subtext`, `value`, `bad`, `actions`, `acts` (when default shows them), `open`, `trailingIcon`, `clicked()`|A row that opens in its place; its child is what is inside|
 |`Headline` (`common/Headline.qml`)|Optional|`text`, `subtext`|What a page is about, large|
+|`StateHead` (`common/StateHead.qml`)|Optional|`icon`, `mark`, `text`, `subtext`, `level` (-1: no bar), `bad`, `actions` `[{ text, main, off, run }]`|How it stands, large, with what one can do|
+|`DesktopWays` (`common/DesktopWays.qml`)|Optional|`value`, `picked(value)`|How the screens share the desktops, as pictures; only where the kit draws it|
 |`TimesRow` (`common/TimesRow.qml`)|Optional|`events` `[{ key, title, seconds }]`, `picked(key, seconds)`|Several times on one line; without it a `ChoiceRow` for each|
 |`LevelRow`, `LevelBar`, `GraphRow` (`common/`)|Optional|`headline`, `detail`, `level`; `level`, `empty`; `label`, `source`, `which`|How full something is; a course over time|
 |`PopupRow` (`common/PopupRow.qml`)|Core|`icon`, `label`, `status`, `keepPopupAsChild`, `content`|Default uses `BlobPopup`; kit uses standard popup/flyout|
 |`DialogRowButton`, `ListEditor`, `WallItem`, `AnimatedLogo`|Optional|Existing properties/signals (`DialogRowButton` covers `DialogSelectButton`)|Keep Caelestia chrome until kit overrides them|
-|`Group`, `ChoiceRow`, `ChipRow`, `PickRow`, `SearchRow`, `ConfirmRow`, `StackPage`, `NavRow`, `BlobPopup`, `NetworkList`, `EthernetSection`, `DialogSelectButton`|Composed|n/a|Logic or thin wrappers over core controls|
+|`Group`, `ChoiceRow`, `ChipRow`, `PickRow`, `SearchRow`, `ConfirmRow`, `StackPage`, `NavRow`, `BlobPopup`, `NetworkList`, `QrPicture`, `DialogSelectButton`|Composed|n/a|Logic or thin wrappers over core controls|
 
 ## 3. Icons, Translations & the Styles page
 

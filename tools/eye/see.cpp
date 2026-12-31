@@ -147,7 +147,7 @@ QByteArray look() {
     QSet<QString> parts, pictures;
     for (auto* w : QGuiApplication::allWindows()) {
         auto* q = qobject_cast<QQuickWindow*>(w);
-        if (!q || !q->isExposed())
+        if (!q || !q->isVisible() || !q->handle()) // isExposed() is false too while a still screen gets no frame: https://doc.qt.io/qt-6/qwindow.html#isExposed-prop
             continue;
         Walk walk;
         walk.window = q->title();

@@ -21,6 +21,8 @@ PadTest 1.0 PadTest.qml
 ScreenPlaces 1.0 ScreenPlaces.qml
 ScreenTile 1.0 ScreenTile.qml
 WallpaperSurface 1.0 WallpaperSurface.qml
+WallpaperGrid 1.0 WallpaperGrid.qml
+WallpaperTile 1.0 WallpaperTile.qml
 ScreenPanel 1.0 ScreenPanel.qml
 Cutout 1.0 Cutout.qml
 RecordingOverlay 1.0 RecordingOverlay.qml
@@ -28,3 +30,12 @@ RecorderChoices 1.0 RecorderChoices.qml
 PanelView 1.0 PanelView.qml
 PanelSurface 1.0 PanelSurface.qml
 AtOnce 1.0 AtOnce.qml
+SignInForm 1.0 SignInForm.qml
+Snip 1.0 Snip.js
+Find 1.0 Find.js
+Cover 1.0 Cover.js
+DragHold 1.0 DragHold.qml
+OverviewWindow 1.0 OverviewWindow.qml
+OverviewDesktop 1.0 OverviewDesktop.qml
+NameEdit 1.0 NameEdit.qml
+Zoomed 1.0 Zoomed.qml

@@ -39,13 +39,16 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "muda"
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "muda" / "security"
 PROGRAMS = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "applications"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "muda-security"
-MINE = CONFIG / "security.json"
+MINE = hooks.Kept(CONFIG / "security.json", private=True)
 NET, SAID = "/usr/local/lib/muda/muda-net", Path("/run/muda-net/status.json")
 VERSION = 1
 NAME = re.compile(r"[a-z][a-z0-9-]{0,14}")
@@ -82,26 +85,7 @@ def read(path, other):
 
 
 def mine():
-    if MINE.exists() and not read(MINE, {}):
-        # Damaged: put aside, never written over
-        MINE.rename(MINE.with_name(f"security.json.damaged.{int(time.time())}"))
-    return {**START, **read(MINE, {})}
-
-
-def save(c):
-    MINE.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=MINE.parent, prefix=".security.json.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(c, indent=1))
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, MINE)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    return {**START, **MINE.read()}
 
 
 def modes():
@@ -211,7 +195,7 @@ def set_mode(name):
         for unit in SHARING:
             run("systemctl", "--user", "stop", unit)
         run("pkill", "-u", str(os.getuid()), "-x", "kdeconnectd")
-    save(c)
+    MINE.write(c)
     # Only what was started from here; a window that the user opened another way is theirs
     for a in table(c):
         if a["kind"] == "browser" and "only" in mode and a["id"] not in mode["only"]:
@@ -224,7 +208,7 @@ def settle(verb):
     if verb == "back" and c["was"] is not None:
         c["mode"] = c["was"]
     c["was"] = None
-    save(c)
+    MINE.write(c)
 
 
 # ---- Apps ----
@@ -373,7 +357,7 @@ def add(kind, name):
     # A mail account gets a tunnel of its own name: no two accounts share an address
     c["added"].append({"id": ident, "name": name, "kind": kind, "run": [["librewolf"], ["firefox"]], "home": "own",
                        "prefs": "mail" if kind == "mail" else "calls", "tunnel": ident if kind == "mail" else ""})
-    save(c)
+    MINE.write(c)
     if c["menu"]:
         entries(c)
 
@@ -390,7 +374,7 @@ def set_app(ident, key, value):
             del own["tunnel"]
     else:
         raise Problem("Wrong value")
-    save(c)
+    MINE.write(c)
 
 
 def option(key, value):
@@ -406,7 +390,7 @@ def option(key, value):
         raise Problem("Wrong value")
     if key == "links":
         c = own_links(c, value == "on")
-    save(c)
+    MINE.write(c)
     if key == "menu":
         entries(c)
 
@@ -481,7 +465,7 @@ def trust(on):
         raise Problem("offline")
     for u in now:
         c["known"][u] = "home" if on else "other"
-    save(c)
+    MINE.write(c)
     old = set(n["state"]["trusted"])
     if (old | now if on else old - now) != old:
         send_state({**n["state"], "trusted": sorted(old | now if on else old - now)})
@@ -718,7 +702,7 @@ def status():
         if differs(all_modes.get(c["mode"], {}), n):
             c["mode"] = c["was"]
         c["was"] = None
-        save(c)
+        MINE.write(c)
     mode = all_modes.get(c["mode"], {})
     apps = []
     listed = run("systemctl", "--user", "list-units", "--type=scope", "--no-legend", "--plain", "muda-app-*.scope")[1]
@@ -771,7 +755,7 @@ def main(args):
     if verb == "forget" and len(rest) == 1:
         c = mine()
         c["added"] = [a for a in c["added"] if a["id"] != rest[0]]
-        save(c)
+        MINE.write(c)
         if c["menu"]:
             entries(c)
         return {}

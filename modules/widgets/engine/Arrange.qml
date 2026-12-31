@@ -7,6 +7,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../kit"
+import "Places.js" as Places
 
 Variants {
     id: root
@@ -28,9 +29,7 @@ Variants {
             return on === win.name || (win.modelData === Quickshell.screens[0] && !Quickshell.screens.some(s => s.name === on));
         })
         readonly property string mine: win.keys.includes(root.chosen) ? root.chosen : ""
-        property bool adding: false
-        property bool choosing: false
-        property bool placing: false
+        property string open: ""
         property var guides: ({ x: -1, y: -1 })
 
         screen: win.modelData
@@ -46,42 +45,19 @@ Variants {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
-        // Edges and middles of the others and of the screen
-        function near(at: real, length: real, marks: var): var {
-            if (!root.snap)
-                return { at, mark: -1 };
-            for (const m of marks)
-                for (const part of [0, 0.5, 1])
-                    if (Math.abs(at + length * part - m) < 8)
-                        return { at: m - length * part, mark: m };
-            return { at: Math.round(at), mark: -1 };
+        function toggle(panel: string): void {
+            win.open = win.open === panel ? "" : panel;
         }
 
-        function marks(key: string, across: bool): var {
-            const out = across ? [win.width / 2, 24, win.width - 24] : [win.height / 2, 24, win.height - 24];
-            for (let i = 0; i < cards.count; i++) {
-                const c = cards.itemAt(i);
-                if (c && c.modelData !== key)
-                    out.push(...(across ? [c.x, c.x + c.width / 2, c.x + c.width] : [c.y, c.y + c.height / 2, c.y + c.height]));
-            }
-            return out;
+        function others(key: string): var {
+            return Array.from({ length: cards.count }, (_, i) => cards.itemAt(i)).filter(c => c && c.modelData !== key);
         }
 
-        // A free place, from the top left
         function put(id: string, size: string): void {
-            const { width: w, height: h } = root.engine.measure(id, size);
-            const taken = [];
-            for (let i = 0; i < cards.count; i++)
-                taken.push(cards.itemAt(i));
-            let spot = Qt.point(48, 48);
-            search: for (let x = 48; x + w < win.width; x += 24)
-                for (let y = 48; y + h < win.height - 96; y += 24)
-                    if (!taken.some(c => c && x < c.x + c.width + 12 && x + w + 12 > c.x && y < c.y + c.height + 12 && y + h + 12 > c.y)) {
-                        spot = Qt.point(x, y);
-                        break search;
-                    }
+            const own = root.engine.measure(id, size);
+            const at = Places.freePlace(win.others(""), own.width, own.height, win);
             root.engine.remember();
-            root.chosen = root.engine.addToDesktop(id, size, win.name, { x: spot.x, y: spot.y });
+            root.chosen = root.engine.addToDesktop(id, size, win.name, at);
         }
 
         // The wallpaper again, so that no window is in the way
@@ -103,7 +79,7 @@ Variants {
             anchors.fill: parent
             onClicked: {
                 root.chosen = "";
-                win.choosing = false;
+                win.open = "";
             }
         }
 
@@ -116,8 +92,8 @@ Variants {
                 const step = event.modifiers & Qt.ShiftModifier ? 1 : 12;
                 const by = ({ [Qt.Key_Left]: [-step, 0], [Qt.Key_Right]: [step, 0], [Qt.Key_Up]: [0, -step], [Qt.Key_Down]: [0, step] })[event.key];
                 if (event.key === Qt.Key_Escape) {
-                    if (win.adding || win.choosing)
-                        win.adding = win.choosing = false;
+                    if (win.open !== "")
+                        win.open = "";
                     else
                         root.engine.arrange(false);
                 } else if (event.key === Qt.Key_Z && event.modifiers & Qt.ControlModifier) {
@@ -148,36 +124,16 @@ Variants {
                 required property string modelData
                 readonly property var spot: root.engine.item(holder.modelData)?.desktop ?? ({ x: 0, y: 0 })
                 readonly property bool on: root.chosen === holder.modelData
-                property bool held: false
-                property bool sizing: false
-                property real grown: 1
+                readonly property point rest: root.engine.spot(holder.spot, holder.width, holder.height, Qt.size(win.width, win.height))
+                property var to: null
+                property real grown: 0
+                readonly property bool held: holder.to !== null
 
-                function settle(): void {
-                    if (holder.held)
-                        return;
-                    const at = root.engine.spot(holder.spot, holder.width, holder.height, Qt.size(win.width, win.height));
-                    holder.x = at.x;
-                    holder.y = at.y;
-                }
-
+                x: (holder.to ?? holder.rest).x
+                y: (holder.to ?? holder.rest).y
                 width: card.shownWidth
                 height: card.shownHeight
                 z: holder.spot.order ?? 0
-                onSpotChanged: holder.settle()
-                onWidthChanged: holder.settle()
-                onHeightChanged: holder.settle()
-                Component.onCompleted: holder.settle()
-
-                Connections {
-                    target: win
-
-                    function onWidthChanged(): void {
-                        holder.settle();
-                    }
-                    function onHeightChanged(): void {
-                        holder.settle();
-                    }
-                }
 
                 Card {
                     id: card
@@ -189,7 +145,7 @@ Variants {
                     live: true
                     dress: holder.spot.dress ?? "card"
                     wears: holder.spot.effect
-                    zoom: holder.sizing ? holder.grown : holder.spot.zoom ?? 1
+                    zoom: holder.grown || (holder.spot.zoom ?? 1)
                 }
 
                 Rectangle {
@@ -228,12 +184,9 @@ Variants {
                         const p = hand.mapToItem(holder.parent, event.x, event.y);
                         if (!holder.held && Math.hypot(event.x - hand.from.x, event.y - hand.from.y) < 6)
                             return;
-                        holder.held = true;
-                        const x = win.near(p.x - hand.from.x, holder.width, win.marks(holder.modelData, true));
-                        const y = win.near(p.y - hand.from.y, holder.height, win.marks(holder.modelData, false));
-                        holder.x = Math.max(0, Math.min(x.at, win.width - holder.width));
-                        holder.y = Math.max(0, Math.min(y.at, win.height - holder.height));
-                        win.guides = { x: x.mark, y: y.mark };
+                        const { x, y, guides } = Places.snap({ x: p.x - hand.from.x, y: p.y - hand.from.y, width: holder.width, height: holder.height }, root.snap ? win.others(holder.modelData) : null, win);
+                        holder.to = { x, y };
+                        win.guides = guides;
                     }
                     onReleased: drop()
                     onCanceled: drop()
@@ -248,7 +201,7 @@ Variants {
                             return;
                         root.engine.remember();
                         root.engine.place(holder.modelData, holder.x, holder.y);
-                        holder.held = false;
+                        holder.to = null;
                     }
                 }
 
@@ -269,10 +222,7 @@ Variants {
                         anchors.margins: -6
                         preventStealing: true
                         cursorShape: Qt.SizeFDiagCursor
-                        onPressed: {
-                            holder.grown = holder.spot.zoom ?? 1;
-                            holder.sizing = true;
-                        }
+                        onPressed: holder.grown = holder.spot.zoom ?? 1
                         onPositionChanged: event => {
                             if (!pressed)
                                 return;
@@ -282,9 +232,9 @@ Variants {
                         onReleased: {
                             root.engine.remember();
                             root.engine.wear(holder.modelData, { zoom: holder.grown });
-                            holder.sizing = false;
+                            holder.grown = 0;
                         }
-                        onCanceled: holder.sizing = false
+                        onCanceled: holder.grown = 0
                     }
                 }
             }
@@ -361,7 +311,7 @@ Variants {
                 root.engine.wear(win.mine, { zoom: root.engine.fit(tools.info, now + (tools.info?.grid ? Math.sign(by) / tools.info.grid : by)) });
             }
 
-            visible: win.mine !== "" && tools.holder !== null && !tools.holder.held && !win.adding
+            visible: win.mine !== "" && tools.holder !== null && !tools.holder.held && win.open !== "shelf"
             z: 5
             x: Math.max(8, Math.min((tools.holder?.x ?? 0) + (tools.holder?.width ?? 0) / 2 - width / 2, win.width - width - 8))
             y: (tools.holder?.y ?? 0) > 68 ? tools.holder.y - 56 : Math.min((tools.holder?.y ?? 0) + (tools.holder?.height ?? 0) + 14, win.height - 120)
@@ -444,8 +394,8 @@ Variants {
             Btn {
                 icon: "anchor"
                 hint: root.engine.tr("Fix to a side, a corner or the middle")
-                on: win.placing || Boolean(tools.item?.desktop?.fixed)
-                onClicked: win.placing = !win.placing
+                on: win.open === "places" || Boolean(tools.item?.desktop?.fixed)
+                onClicked: win.toggle("places")
             }
 
             Btn {
@@ -482,7 +432,7 @@ Variants {
         // Nine places to fix it to; the same one again, or dragging it, lets it go
         Rectangle {
             z: 6
-            visible: win.placing && tools.visible
+            visible: win.open === "places" && tools.visible
             x: Math.max(8, Math.min(tools.x + (tools.width - width) / 2, win.width - width - 8))
             y: tools.y + 50 + height > win.height - 8 ? tools.y - height - 6 : tools.y + 50
             width: 132
@@ -547,7 +497,7 @@ Variants {
 
         Bar {
             z: 5
-            visible: win.choosing
+            visible: win.open === "layouts"
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: main.bottom
             anchors.topMargin: 8
@@ -587,15 +537,15 @@ Variants {
                 text: root.engine.tr("Add widgets")
                 icon: "add"
                 flat: true
-                onClicked: win.adding = true
+                onClicked: win.open = "shelf"
             }
 
             Btn {
                 text: root.engine.tr("Layouts")
                 icon: "dashboard"
-                flat: !win.choosing
-                on: win.choosing
-                onClicked: win.choosing = !win.choosing
+                flat: !on
+                on: win.open === "layouts"
+                onClicked: win.toggle("layouts")
             }
 
             Btn {
@@ -646,7 +596,7 @@ Variants {
             anchors.centerIn: parent
             width: Math.min(980, win.width - 32)
             height: Math.min(780, win.height - 120)
-            active: win.adding
+            active: win.open === "shelf"
             sourceComponent: Rectangle {
                 radius: win.look.radius
                 color: win.look.board
@@ -659,7 +609,7 @@ Variants {
                     engine: root.engine
                     screen: win.name
                     put: (id, size) => win.put(id, size)
-                    onDone: win.adding = false
+                    onDone: win.open = ""
                 }
             }
         }

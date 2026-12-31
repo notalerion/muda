@@ -261,26 +261,42 @@ static void tellButtons(const SP<CXDGToplevelResource>& toplevel, bool minimize)
 // https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/protocols/XDGDecoration.cpp
 static constexpr int MOST_ANSWERS = 4;
 
+bool CHyprBar::tellDecoration(const SP<CXDGToplevelResource>& toplevel, bool allowed) {
+    auto* deco = decorationOf(toplevel);
+    if (!deco || !deco->good() || deco->m_resource->client() != toplevel->m_resource->client())
+        return false;
+
+    const bool OWN  = allowed && deco->mostRecentlyRequested == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
+    const auto MODE = OWN ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+    if (deco->mostRecentlySent == MODE || (OWN && ++m_toldOwnFrame > MOST_ANSWERS))
+        return false;
+
+    deco->m_resource->sendConfigure(MODE);
+    deco->mostRecentlySent = MODE;
+    return true;
+}
+
 void CHyprBar::tellWhoDrawsFrame() {
     const auto PWINDOW = m_pWindow.lock();
     if (!validMapped(PWINDOW) || PWINDOW->backend().isX11())
         return;
     const auto TOPLEVEL = toplevelOf(PWINDOW);
-    auto*      deco     = decorationOf(TOPLEVEL);
-    if (!deco || !deco->good() || deco->m_resource->client() != TOPLEVEL->m_resource->client())
+    if (!TOPLEVEL || !TOPLEVEL->good())
         return;
 
     const bool ALLOWED = g_pGlobalState->config.ownFrames->value();
     if (!ALLOWED)
         m_toldOwnFrame = 0;
-    const bool OWN  = ALLOWED && m_hidden && deco->mostRecentlyRequested == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
-    const auto MODE = OWN ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
-    if (deco->mostRecentlySent == MODE || (OWN && ++m_toldOwnFrame > MOST_ANSWERS))
+
+    const bool MINIMIZE = ALLOWED && m_hidden && canMinimize();
+    const bool BUTTONS  = MINIMIZE != m_toldMinimize;
+    if (BUTTONS) {
+        tellButtons(TOPLEVEL, MINIMIZE);
+        m_toldMinimize = MINIMIZE;
+    }
+    if (!tellDecoration(TOPLEVEL, ALLOWED && m_hidden) && !BUTTONS)
         return;
 
-    deco->m_resource->sendConfigure(MODE);
-    deco->mostRecentlySent = MODE;
-    tellButtons(TOPLEVEL, OWN && canMinimize());
     // The client takes it over with the next configure of its surface
     if (const auto SURFACE = TOPLEVEL->m_owner.lock())
         SURFACE->scheduleConfigure();

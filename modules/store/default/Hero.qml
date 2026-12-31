@@ -24,7 +24,7 @@ Rectangle {
 
     Behavior on color {
         ColorAnimation {
-            duration: 300
+            duration: root.look.time(300)
         }
     }
 

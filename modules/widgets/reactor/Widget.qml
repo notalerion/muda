@@ -10,15 +10,14 @@ Item {
     id: root
 
     property var w
-    property date time: new Date()
+    readonly property date time: now.date
     readonly property color light: tint.color
 
-    Timer {
-        running: root.w.live
-        triggeredOnStart: true
-        repeat: true
-        interval: 1000
-        onTriggered: root.time = new Date()
+    Now {
+        id: now
+
+        live: root.w.live
+        seconds: true
     }
     Stats {
         id: stats
@@ -178,7 +177,7 @@ Item {
         width: 360
 
         Repeater {
-            model: [[root.w.tr("CPU"), stats.cpu], [root.w.tr("Memory"), stats.memory], [root.w.tr("Disk"), stats.disk]]
+            model: [[root.w.tr("CPU"), "cpu"], [root.w.tr("Memory"), "memory"], [root.w.tr("Disk"), "disk"]]
 
             delegate: Ink {
                 required property var modelData
@@ -188,7 +187,7 @@ Item {
                 face: "tech"
                 px: 14
                 strong: false
-                text: modelData[0] + "  " + Math.round(modelData[1] * 100) + "%"
+                text: modelData[0] + "  " + Math.round(stats[modelData[1]] * 100) + "%"
             }
         }
     }

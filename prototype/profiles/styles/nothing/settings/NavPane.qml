@@ -14,7 +14,7 @@ Item {
 
     readonly property int currentIdx: root.nState ? Number(root.nState.currentPageIdx ?? 0) : 0
     readonly property var entries: {
-        const table = root.kit?.table ?? null;
+        const table = root.kit.table ?? null;
         const own = table?.navPages() ?? [];
         const kinds = ["appearance", "connectivity", "system", "shell", "about"];
         const list = [];
@@ -91,11 +91,7 @@ Item {
             height: word.on ? Math.max(42, 98 * word.big) : 42
 
             Behavior on height {
-                NumberAnimation {
-                    duration: Motion.glide
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Motion.enter
-                }
+                Slide {}
             }
 
             Rectangle {
@@ -104,7 +100,7 @@ Item {
                 width: 26
                 height: 26
                 radius: 13
-                color: root.kit?.accent ?? "#d71921"
+                color: root.kit.accent
             }
 
             GlyphNum {
@@ -117,14 +113,10 @@ Item {
                 font.capitalization: Font.AllUppercase
                 transformOrigin: Item.Left
                 scale: word.on ? word.big : word.small
-                color: (word.on || hover.hovered ? root.kit?.fg : root.kit?.subfg) ?? "#8c8c8c"
+                color: word.on || hover.hovered ? root.kit.fg : root.kit.subfg
 
                 Behavior on scale {
-                    NumberAnimation {
-                        duration: Motion.glide
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Motion.enter
-                    }
+                    Slide {}
                 }
                 Behavior on color {
                     ColorAnimation {
@@ -146,7 +138,7 @@ Item {
 
     component Fade: Rectangle {
         property bool upper: false
-        readonly property color ground: root.kit?.bg ?? "#000000"
+        readonly property color ground: root.kit.bg
 
         anchors.left: list.left
         anchors.right: list.right

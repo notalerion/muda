@@ -24,13 +24,13 @@ Rectangle {
     implicitWidth: root.icon !== "" ? 32 : words.width + 24
     implicitHeight: 32
     radius: 4
-    color: area.pressed || menu.visible ? (root.page?.kit?.cardPressed ?? "#08ffffff") : area.containsMouse ? (root.page?.kit?.navHover ?? "#0fffffff") : "transparent"
+    color: area.pressed || menu.visible ? root.page.kit.cardPressed : area.containsMouse ? root.page.kit.navHover : "transparent"
 
     SettingsIcon {
         anchors.centerIn: parent
         name: root.icon
         size: 16
-        color: root.page?.kit?.fg ?? "#ffffff"
+        color: root.page.kit.fg
     }
 
     Row {
@@ -54,7 +54,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             name: "chevron_down"
             size: 12
-            color: root.page?.kit?.subfg ?? "#c5c5c5"
+            color: root.page.kit.subfg
         }
     }
 
@@ -81,7 +81,9 @@ Rectangle {
 
         onOpened: {
             if (menu.byKeys)
-                lines.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
+                lines.enter();
+            else
+                lines.forceActiveFocus(Qt.PopupFocusReason);
         }
         onClosed: {
             if (menu.byKeys)
@@ -99,13 +101,20 @@ Rectangle {
 
         background: Rectangle {
             radius: 8
-            color: root.page?.kit?.flyoutBg ?? "#2c2c2c"
+            color: root.page.kit.flyoutBg
             border.width: 1
-            border.color: root.page?.kit?.inputBorder ?? "#3d3d3d"
+            border.color: root.page.kit.inputBorder
         }
 
         contentItem: Column {
             id: lines
+
+            function enter(): void {
+                lines.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
+            }
+
+            Keys.onUpPressed: lines.enter()
+            Keys.onDownPressed: lines.enter()
 
             Repeater {
                 model: root.choices
@@ -120,7 +129,7 @@ Rectangle {
                     width: 192
                     height: 34
                     radius: 4
-                    color: choice.selected || (choice.usable && over.containsMouse) ? (root.page?.kit?.navHover ?? "#0fffffff") : "transparent"
+                    color: choice.selected || (choice.usable && over.containsMouse) ? root.page.kit.navHover : "transparent"
 
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
@@ -128,7 +137,7 @@ Rectangle {
                         width: 3
                         height: 16
                         radius: 2
-                        color: root.page?.kit?.accent ?? "#4cc2ff"
+                        color: root.page.kit.accent
                     }
                     Label {
                         x: 12

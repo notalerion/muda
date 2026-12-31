@@ -61,7 +61,9 @@ BodyRectangle {
     visible: height > 0 || !root.collapsed
 
     Behavior on implicitHeight {
-        animation: Looks.transition.enter.createObject(root)
+        Move {
+            ms: 250
+        }
     }
 
     ColumnLayout {
@@ -87,10 +89,10 @@ BodyRectangle {
             spacing: 8
 
             Behavior on opacity {
-                animation: Looks.transition.opacity.createObject(daysPage)
+                Fade {}
             }
             Behavior on scale {
-                animation: Looks.transition.resize.createObject(daysPage)
+                Move {}
             }
 
             DayOfWeekRow {
@@ -149,10 +151,10 @@ BodyRectangle {
         scale: root.level > 0 ? 1 : 1.2
 
         Behavior on opacity {
-            animation: Looks.transition.opacity.createObject(bigCells)
+            Fade {}
         }
         Behavior on scale {
-            animation: Looks.transition.resize.createObject(bigCells)
+            Move {}
         }
 
         Repeater {

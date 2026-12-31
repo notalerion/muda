@@ -3,45 +3,24 @@
 import QtQuick
 import "parts" as Parts
 
-Rectangle {
+Parts.Pressable {
     id: root
 
     property var model: null
-    property var look: null
     property string ident: ""
     readonly property var app: model.appById[ident] ?? null
 
-    function use(): void {
-        root.model.visit("app", root.ident);
-    }
-
     implicitWidth: 280
     implicitHeight: 128
-    radius: mouse.pressed ? 16 : 24
-    color: Qt.tint(look.tone("surfaceContainer", "#1c2024", "#ecedf6"), Qt.alpha(look.text, mouse.containsMouse ? 0.06 : 0))
-    border.width: activeFocus ? 2 : 0
-    border.color: look.accentColor
-    activeFocusOnTab: true
-    Accessible.role: Accessible.Button
-    Accessible.name: `${app?.name ?? ""}. ${app?.summary ?? ""}`
-    Accessible.onPressAction: use()
-    Keys.onReturnPressed: use()
-    Keys.onEnterPressed: use()
-    Keys.onSpacePressed: use()
+    radius: pressed ? 16 : 24
+    color: Qt.tint(look.tone("surfaceContainer", "#1c2024", "#ecedf6"), Qt.alpha(look.text, hovered ? 0.06 : 0))
+    says: `${app?.name ?? ""}. ${app?.summary ?? ""}`
+    onClicked: model.visit("app", ident)
 
     Behavior on radius {
         NumberAnimation {
-            duration: 150
+            duration: root.look.time(150)
         }
-    }
-
-    MouseArea {
-        id: mouse
-
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: root.use()
     }
 
     Picture {

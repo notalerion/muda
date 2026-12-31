@@ -25,7 +25,7 @@ Popup {
             property: "opacity"
             from: 0
             to: 1
-            duration: 83
+            duration: root.ui.time(83)
         }
     }
 

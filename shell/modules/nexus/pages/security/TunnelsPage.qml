@@ -37,86 +37,81 @@ PageBase {
             text: root.security?.error ?? ""
         }
 
-        Repeater {
-            model: root.security?.tunnels ?? []
+        Group {
+            Repeater {
+                model: root.security?.tunnels ?? []
 
-            ConfirmRow {
-                required property var modelData
-                required property int index
+                ConfirmRow {
+                    required property var modelData
 
-                first: index === 0
-                last: index === root.security.tunnels.length - 1
-                icon: modelData.up ? "vpn_key" : "vpn_key_off"
-                iconLabel.color: modelData.up && !modelData.answers ? Colours.palette.error : Colours.palette.onSurfaceVariant
-                action: modelData.name
-                question: Tr.tr("Press again to remove %1").arg(modelData.name)
-                subtext: root.security.wayOfTunnel(modelData)
-                trailingIcon: "delete"
-                onConfirmed: root.security.removeTunnel(modelData.name)
+                    icon: modelData.up ? "vpn_key" : "vpn_key_off"
+                    iconLabel.color: modelData.up && !modelData.answers ? Colours.palette.error : Colours.palette.onSurfaceVariant
+                    action: modelData.name
+                    question: Tr.tr("Press again to remove %1").arg(modelData.name)
+                    subtext: root.security.wayOfTunnel(modelData)
+                    trailingIcon: "delete"
+                    onConfirmed: root.security.removeTunnel(modelData.name)
+                }
             }
         }
 
-        SectionHeader {
-            text: Tr.tr("Add one")
+        Group {
+            title: Tr.tr("Add one")
+
+            TextFieldRow {
+                enabled: root.installed
+                label: Tr.tr("Name")
+                subtext: Tr.tr("Small letters and numbers. For a mail account: mail- and its name")
+                maximumLength: 15
+                onValueEdited: value => root.name = value
+            }
+
+            RowButton {
+                icon: "upload_file"
+                text: Tr.tr("Choose the file of your provider")
+                subtext: Tr.tr("WireGuard, .conf. Mullvad and Proton VPN give it on their site; every file is for one tunnel only")
+                disabled: !root.installed || root.name === "" || root.security.busy
+                onClicked: root.security.pickTunnel(root.name)
+            }
+
+            RowButton {
+                icon: "redeem"
+                text: Tr.tr("Free one without an account")
+                subtext: root.security?.tools.wgcf ? Tr.tr("Cloudflare WARP. By this you accept its terms; Cloudflare sees your address") : Tr.tr("Cloudflare WARP; needs wgcf, which is not installed")
+                disabled: !root.installed || !root.security.tools.wgcf || root.security.busy
+                onClicked: root.security.freeTunnel()
+            }
         }
 
-        TextFieldRow {
-            first: true
-            enabled: root.installed
-            label: Tr.tr("Name")
-            subtext: Tr.tr("Small letters and numbers. For a mail account: mail- and its name")
-            maximumLength: 15
-            onValueEdited: value => root.name = value
-        }
+        Group {
+            title: Tr.tr("How they are used")
 
-        RowButton {
-            icon: "upload_file"
-            text: Tr.tr("Choose the file of your provider")
-            subtext: Tr.tr("WireGuard, .conf. Mullvad and Proton VPN give it on their site; every file is for one tunnel only")
-            disabled: !root.installed || root.name === "" || root.security.busy
-            onClicked: root.security.pickTunnel(root.name)
-        }
+            ChoiceRow {
+                enabled: root.security?.usable.length > 0
+                label: Tr.tr("The usual tunnel")
+                choices: root.security?.tunnelChoices ?? []
+                value: root.security?.tunnel
+                onPicked: value => root.security.setOption("tunnel", value)
+            }
 
-        RowButton {
-            last: true
-            icon: "redeem"
-            text: Tr.tr("Free one without an account")
-            subtext: root.security?.tools.wgcf ? Tr.tr("Cloudflare WARP. By this you accept its terms; Cloudflare sees your address") : Tr.tr("Cloudflare WARP; needs wgcf, which is not installed")
-            disabled: !root.installed || !root.security.tools.wgcf || root.security.busy
-            onClicked: root.security.freeTunnel()
-        }
+            ChoiceRow {
+                enabled: root.installed
+                label: Tr.tr("The whole computer through")
+                subtext: Tr.tr("Then nothing leaves any other way, not even printers of your network")
+                choices: root.security?.everythingChoices ?? []
+                value: root.security?.everything
+                onPicked: value => root.security.setSystem("everything", value)
+            }
 
-        SectionHeader {
-            text: Tr.tr("How they are used")
-        }
-
-        ChoiceRow {
-            first: true
-            enabled: root.security?.usable.length > 0
-            label: Tr.tr("The usual tunnel")
-            choices: root.security?.tunnelChoices ?? []
-            value: root.security?.tunnel
-            onPicked: value => root.security.setOption("tunnel", value)
-        }
-
-        ChoiceRow {
-            enabled: root.installed
-            label: Tr.tr("The whole computer through")
-            subtext: Tr.tr("Then nothing leaves any other way, not even printers of your network")
-            choices: root.security?.everythingChoices ?? []
-            value: root.security?.everything
-            onPicked: value => root.security.setSystem("everything", value)
-        }
-
-        ChoiceRow {
-            last: true
-            enabled: root.security?.tunnels.length > 1
-            menuOnTop: true
-            label: Tr.tr("One more tunnel around all")
-            subtext: Tr.tr("Then the inner one does not see your address. Slower")
-            choices: root.security?.outerChoices ?? []
-            value: root.security?.system.outer || "off"
-            onPicked: value => root.security.setSystem("outer", value)
+            ChoiceRow {
+                enabled: root.security?.tunnels.length > 1
+                menuOnTop: true
+                label: Tr.tr("One more tunnel around all")
+                subtext: Tr.tr("Then the inner one does not see your address. Slower")
+                choices: root.security?.outerChoices ?? []
+                value: root.security?.system.outer || "off"
+                onPicked: value => root.security.setSystem("outer", value)
+            }
         }
     }
 }

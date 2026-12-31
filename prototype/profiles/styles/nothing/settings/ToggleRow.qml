@@ -49,11 +49,7 @@ PillRow {
         color: root.isChecked ? root.fg : root.mute
 
         Behavior on width {
-            NumberAnimation {
-                duration: Motion.glide
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Motion.enter
-            }
+            Slide {}
         }
         Behavior on color {
             ColorAnimation {
@@ -81,11 +77,7 @@ PillRow {
         color: root.isChecked ? root.ink : root.over ? root.fg : root.grey
 
         Behavior on x {
-            NumberAnimation {
-                duration: Motion.glide
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Motion.enter
-            }
+            Slide {}
         }
         Behavior on color {
             ColorAnimation {

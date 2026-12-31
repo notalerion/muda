@@ -10,10 +10,9 @@ Flickable {
     ScrollBar.vertical: StyledScrollBar {}
 
     Behavior on contentY {
-        NumberAnimation {
-            duration: 250
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.scroll
+        Move {
+            ms: 250
+            curve: Motion.scroll
         }
     }
 }

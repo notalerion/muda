@@ -4,6 +4,8 @@
 # What a release of Muda is made of (.github/workflows/release.yml), without the network:
 #   release number patch|minor|major|1.2.3   the next version, from the tags vX.Y.Z; the first one is 0.0.1
 #   release pack 1.2.3 IMAGE FOLDER          the image in parts, the sums and notes.md into FOLDER; takes IMAGE away
+#   release parts 1.2.3 RELEASE FOLDER       what was compiled of it, an archive for each part, and parts.txt with their sums, into
+#                                            FOLDER. Whoever gives the version out commits it as docs/parts.txt (bin/muda, load_part)
 set -euo pipefail
 form='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 part_size=2000M
@@ -71,8 +73,26 @@ pack() {
     notes "$folder" "$image" "${parts[@]}" >"$folder/notes.md"
 }
 
+parts() {
+    local version=$1 from=$2 folder sum name part file id files
+    folder=$(realpath "$3")
+    [[ $version =~ ^$form$ && -e $from/build/ok && -d $folder ]]
+    [[ -s $from/build/parts/shell_plugin.sum && -s $from/build/parts/plugins_muda-core.sum ]] || { echo "release: the parts of the shell are not in $from" >&2; exit 1; }
+    command -v strings >/dev/null || { echo "release: strings is missing (binutils), so nobody can say what stands in the parts" >&2; exit 1; }
+    for sum in "$from"/build/parts/*.sum; do
+        name=$(basename "$sum" .sum) part=${name/_//}
+        id=$(sha256sum <"$from/build/parts/$name" | cut -c1-16) file=muda-part-$id.tar.zst
+        (cd "$from" && sha256sum --quiet -c "build/parts/$name.sum")
+        mapfile -t files < <(cut -c67- "$sum")
+        ! (cd "$from" && strings -a -- "${files[@]}" | grep -E '/home/[A-Za-z0-9._-]{1,32}/') || { echo "release: $part holds the folder of a person" >&2; exit 1; }
+        tar -C "$from" -c --owner=0 --group=0 --numeric-owner -- "build/parts/$name" "build/parts/$name.sum" "${files[@]}" | zstd -q -10 -o "$folder/$file"
+        echo "$id $version $(stat -c %s "$folder/$file") $(sha256sum <"$folder/$file" | cut -d ' ' -f 1) $part" >>"$folder/parts.txt"
+    done
+}
+
 case ${1:-} in
     number) number "${2:?}" ;;
     pack) pack "${2:?}" "${3:?}" "${4:?}" ;;
-    *) sed -n '4,6s/^# *//p' "$0"; exit 2 ;;
+    parts) parts "${2:?}" "${3:?}" "${4:?}" ;;
+    *) sed -n '4,8s/^# *//p' "$0"; exit 2 ;;
 esac

@@ -14,6 +14,7 @@ Scope {
     }
 
     function syncState(enableDisable: bool): void {
+        Sent.hold("gameMode", RuntimeState.gameMode ? root.applyGameMode : null);
         if (RuntimeState.gameMode) {
             root.applyGameMode();
             if (GlobalConfig.utilities.toasts.gameModeChanged)
@@ -33,15 +34,6 @@ Scope {
         }
 
         target: RuntimeState
-    }
-
-    Connections {
-        function onConfigReloaded(): void {
-            if (RuntimeState.gameMode)
-                root.applyGameMode();
-        }
-
-        target: Hypr
     }
 
     InternalIpc.Handler {

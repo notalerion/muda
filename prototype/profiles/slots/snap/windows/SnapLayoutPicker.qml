@@ -243,7 +243,7 @@ Item {
                                     : (Looks.dark ? Looks.colors.bg2Border : Looks.colors.bg0Border)
 
                                 Behavior on color {
-                                    animation: Looks.transition.color.createObject(cellRect)
+                                    ColorFade {}
                                 }
 
                                 MouseArea {

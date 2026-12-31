@@ -18,7 +18,7 @@ Item {
         width: parent.width
         height: 1
         visible: root.line
-        color: root.page?.kit?.dividerColor ?? "#323232"
+        color: root.page.kit.dividerColor
     }
 
     Column {

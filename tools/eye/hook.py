@@ -16,7 +16,7 @@ import outside
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 DIR = f"{ROOT}/build/eye"
-FULL = 300_000  # words of a conversation after which an agent forgets its aim and slows down: a fresh one goes on
+FULL = 400_000  # words of a conversation after which a fresh agent goes on. Claude Code sums up by itself at 367 000, so this only holds where that is off (docs/goals/pace.md)
 LONG = 3  # seconds of pause that nobody may stand and wait for
 
 
@@ -110,7 +110,7 @@ def refusal(cmd, later, cwd=ROOT):
         return ("The line here gives 0.1 to 0.3 MB/s: this is two minutes of standing. Look in build/sources first (Hyprland and what others fetched), "
                 "else send it with run_in_background: true into build/sources/NAME-VERSION, for all, and do the next point.")
     if starts(r"\S*tools/nested/lab\s+start\b"):
-        return ("No lab of your own (AGENTS.md, rule 1): the eye loads what you save, @orq-fido reads it. Write one line into docs/goals/walk.md "
+        return ("No lab of your own (AGENTS.md, rule 1): the eye loads what you save, @think- reads it. Write one line into docs/goals/walk.md "
                 "for the one walk of the release, give, and do the next point. Only if the cause cannot be read out of the code, or a repair "
                 "of this fault has failed before: one run of at most 2 minutes, with `# why: REASON`.")
     if starts(r"find\s+/(\s|$)"):
@@ -210,7 +210,18 @@ def added_comments(path, text, added, removed):
             if added.intersection(range(at, at + note.count("\n") + 1)) and note.split("\n")[0] not in before]
 
 
-def comments_since_trunk(top, paths):
+NOT_IN_QT = re.compile(r"\b(?:flatMap|findLast(?:Index)?|fromEntries|matchAll|structuredClone|toSorted|toReversed|toSpliced)\(|\.at\(-|[\])]\.flat\(|\.replaceAll\([^)]")
+
+
+def not_in_qt(path, text, added):
+    """names of JavaScript that Qt's own does not have: the file loads, and falls when the line runs"""
+    if not path.endswith((".qml", ".js")) or re.search(r"(^|/)tests/", path):
+        return []
+    return [(n, line.strip()) for n, line in enumerate(text.split("\n"), 1) if n in added and NOT_IN_QT.search(line)]
+
+
+def since_trunk(top, paths):
+    """(file, its text, numbers of its new lines, all removed lines)"""
     def git(*args, at=top):
         return subprocess.run(["git", "-C", at, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=2).stdout
 
@@ -224,9 +235,7 @@ def comments_since_trunk(top, paths):
         if p in added or p in untracked:
             with open(f"{top}/{p}", encoding="utf-8", errors="replace") as f:
                 text = f.read()
-            every = range(1, text.count("\n") + 2)
-            if found := added_comments(p, text, set(every) if p in untracked else added[p], removed):
-                yield p, found
+            yield p, text, set(range(1, text.count("\n") + 2)) if p in untracked else added[p], removed
 
 
 def load(path, other):
@@ -288,10 +297,13 @@ def answers(session, text):
             pass
 
 
+LISTS_OF_ALL = {f"docs/goals/{n}.md" for n in ("queue", "next", "walk", "version-2", "pace")}
+
+
 def goals(files, top):
     """rules still open in the pages of goals that this agent works on; a line `Waits: FOR WHOM OR WHAT` in the page lets it stop"""
     for p in files:
-        if re.fullmatch(r"docs/goals/[\w-]+\.md", p):
+        if p not in LISTS_OF_ALL and re.fullmatch(r"docs/goals/[\w-]+\.md", p):
             with open(f"{top}/{p}", encoding="utf-8") as f:
                 text = f.read()
             n = len(re.findall(r"^- \[ \] ", text, re.M))
@@ -357,17 +369,25 @@ def main():
         if time.time() - began > 20:
             notes.append(f"You stood {time.time() - began:.0f} s in front of that command. What takes longer than a few seconds goes "
                          "with run_in_background: true, and you do the next point meanwhile.")
-    for p, found in comments_since_trunk(top, [p for p in written if p not in mine.setdefault("commented", [])]):
+    for p, text, added, removed in since_trunk(top, written):
+        missing = [(at, line) for at, line in not_in_qt(p, text, added) if f"{p} {line}" not in mine.setdefault("not_in_qt", [])]
+        if missing:
+            mine["not_in_qt"] += [f"{p} {line}" for _, line in missing]
+            notes.append(f"Qt's JavaScript does not have this, {p} loads and falls when the line runs. Instead: [].concat(...list.map(f)), "
+                         "v[v.length - 1], reduce, slice().sort(), split().join():\n" + "\n".join(f"{at}: {line[:120]}" for at, line in missing[:5]))
+        found = [] if p in mine.setdefault("commented", []) else added_comments(p, text, added, removed)
+        if not found:
+            continue
         mine["commented"].append(p)
         with open(f"{DIR}/comments.log", "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%H:%M:%S')} {who[:8]} {tree} {p} {len(found)}\n")
         notes.append(f"New comments in {p}: {len(found)}. Our code has none (docs/CODE.md): let a name, a type or a small function say it, "
                      "or delete the line. What a foreign program forces on us stays, with its link. Said once for this file:\n"
                      + "\n".join(f"{at}: {note.splitlines()[0][:100]}" for at, note in found[:5]))
-    faults = [f for f in load(f"{DIR}/faults.json", []) if f["file"] in mine["files"]
+    faults = [f for f in load(f"{DIR}/faults.json", []) if (tree in f["makers"] if f.get("makers") else f["file"] in mine["files"])
               and f.get("tree", "") in ("", tree)]
     new = [f for f in faults if f["id"] not in mine["told"]]
-    text = "\n".join(f"{f['file']}:{f['line']} {f['text']} ({f['style']})" for f in (new or faults)[:8])
+    text = "\n".join(f"{f['file']}:{f['line']} {f['text']} ({f['style']}{', main branch at ' + f['commit'] if f.get('commit') else ''})" for f in (new or faults)[:8])
     used = list(answers(d.get("session_id"), given.get("command") or given.get("file_path") or "")) if event in ("PostToolUse", "Stop") else []
     if used:
         used = ["The bus tried what you left a note for, twice, and it is wrong. Repair it, then leave the note again:\n" + "\n".join(used)]
@@ -388,7 +408,7 @@ def main():
     os.replace(own + ".new", own)
     notes += used
     if new:
-        notes.append("The eye found in files you changed (repair it when your present point is done):\n" + text)
+        notes.append("The eye found in files you changed, or after a commit of yours (repair it when your present point is done):\n" + text)
     if long:
         notes.append("Your conversation is long now, a fresh agent goes on faster. Finish the present point, commit, write into "
                      "your ticket what is done, what is next and what was tried in vain (under 25 lines), tell whoever leads "

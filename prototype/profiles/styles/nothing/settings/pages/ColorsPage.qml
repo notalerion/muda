@@ -14,8 +14,8 @@ Column {
     property var services: null
 
     readonly property var service: root.services?.accent ?? null
-    readonly property string accent: String(root.service?.value ?? "#d71921").toLowerCase()
-    readonly property var colors: root.kit?.accentColors ?? []
+    readonly property string accent: String(root.service?.value ?? "").toLowerCase()
+    readonly property var colors: root.kit.accentColors ?? []
 
     spacing: 18
 
@@ -50,12 +50,13 @@ Column {
 
                 GlyphLabel {
                     text: "nothing"
-                    color: root.kit?.subfg ?? "#8c8c8c"
+                    color: root.kit.subfg
                 }
                 Swatch {
                     kit: root.kit
                     name: root.tr("none")
-                    fill: root.kit?.dark ? "#000000" : "#e9e9e9"
+                    fill: root.kit.dark ? "#000000" : "#e9e9e9"
+                    dot: root.service?.shipped || root.kit.accent
                     now: root.service?.scheme === ""
                     onPicked: root.service.setScheme("", "", {})
                 }
@@ -72,7 +73,7 @@ Column {
 
                     GlyphLabel {
                         text: block.modelData === "more" ? root.tr("more") : block.modelData
-                        color: root.kit?.subfg ?? "#8c8c8c"
+                        color: root.kit.subfg
                     }
                     Row {
                         Repeater {
@@ -142,7 +143,7 @@ Column {
                         radius: 26
                         color: "transparent"
                         border.width: dot.chosen || area.containsMouse ? 2 : 0
-                        border.color: (dot.chosen ? root.kit?.fg : root.kit?.mutedFg) ?? "#f2f2f2"
+                        border.color: dot.chosen ? root.kit.fg : root.kit.mutedFg
 
                         Rectangle {
                             anchors.centerIn: parent
@@ -186,7 +187,7 @@ Column {
 
             kit: root.kit
             title: root.tr("Own color")
-            hint: "#d71921"
+            hint: root.service?.shipped ?? ""
             fieldWidth: 150
             text: root.accent
             input.maximumLength: 7

@@ -17,7 +17,6 @@ ShellRoot {
     id: root
 
     settings.watchFiles: false          // an update of ours must not load it anew under the hands
-    readonly property string style: look.face
 
     Services {
         id: engine
@@ -25,47 +24,15 @@ ShellRoot {
         awake: window.visible && !window.minimized
     }
 
-    Frame {
+    FaceWindow {
         id: window
 
-        fullscreen: face.item?.whole ?? false
-
+        model: engine
+        faceOf: style => Qt.resolvedUrl(`${style}/Face.qml`)
         name: engine.tr("Services")
         iconName: "preferences-system-services"
         // The face draws its own, or the compositor does
         titleShown: false
-        base: look.base
-        implicitWidth: Math.min(1080, (screen?.width ?? 1920) - 80)
-        implicitHeight: Math.min(720, (screen?.height ?? 1080) - 120)
-        minimumSize: Qt.size(420, 360)
-
-        Look {
-            id: look
-
-            frame: window
-        }
-
-        Loader {
-            id: face
-
-            anchors.fill: parent
-            focus: true
-
-            function show(): void {
-                face.setSource(`${root.style}/Face.qml`, { model: engine, look: look });
-            }
-
-            Component.onCompleted: show()
-            onLoaded: (item as Item).forceActiveFocus()
-
-            Connections {
-                target: root
-
-                function onStyleChanged(): void {
-                    face.show();
-                }
-            }
-        }
     }
 
     IpcHandler {

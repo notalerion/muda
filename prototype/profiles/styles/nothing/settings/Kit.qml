@@ -27,16 +27,16 @@ QtObject {
     }
 
     // Its red first, then what goes with black and white. The last one is for no colour at all
-    readonly property var accentColors: ["#d71921", "#ff5a1f", "#f5c518", "#3ba55d", "#2f7de1", "#8c8c8c"]
+    readonly property var accentColors: root.tokens.accents ?? []
 
     // One red accent (Nothing signature red; respects user accent token override)
-    readonly property color accent: root.tokens?.accent ?? "#d71921"
+    readonly property color accent: root.tokens.accent ?? root.fg
     readonly property color accentFg: Tint.textOn(root.accent)
     // Plates and lines only: black stays black
     function tinted(grey) {
         return Tint.tinted(grey, root.accent, Number(root.tokens?.tint ?? 0));
     }
-    readonly property color danger: "#d71921"
+    readonly property color danger: root.dark ? "#ec3b44" : "#c4141c"
 
     readonly property bool schemed: root.tokens?.quiet !== undefined
     function own(name: string, usual: var): color {
@@ -93,6 +93,7 @@ QtObject {
     readonly property int pointWidth: 12
     readonly property int pointHeight: 12
     readonly property bool bareCards: true
+    readonly property bool dottedLines: true
 
     // Layout metrics consumed by shell/modules/nexus/common/*
     readonly property int cardRadius: 16
@@ -120,6 +121,8 @@ QtObject {
         FoldRow: Qt.resolvedUrl("FoldRow.qml"),
         TimesRow: Qt.resolvedUrl("TimesRow.qml"),
         LevelRow: Qt.resolvedUrl("LevelRow.qml"),
+        DesktopWays: Qt.resolvedUrl("DesktopWays.qml"),
+        StateHead: Qt.resolvedUrl("StateHead.qml"),
         LevelBar: Qt.resolvedUrl("LevelBar.qml"),
         GraphRow: Qt.resolvedUrl("GraphRow.qml"),
         SelectRow: Qt.resolvedUrl("SelectRow.qml"),
@@ -133,6 +136,20 @@ QtObject {
             return "";
         const aliases = ({
             laptop: "laptop",
+            restart_alt: "refresh",
+            signal_wifi_0_bar: "wifi",
+            network_wifi_1_bar: "wifi",
+            network_wifi_2_bar: "wifi",
+            network_wifi_3_bar: "wifi",
+            signal_wifi_off: "network_off",
+            vpn_key: "lock",
+            swap_vert: "upload",
+            vpn_key_off: "lock_open",
+            desktop_windows: "monitor",
+            deployed_code: "apps",
+            developer_board: "memory",
+            front_hand: "priority_high",
+            article: "info",
             draft: "draft",
             description: "draft",
             folder_open: "folder",
@@ -167,6 +184,11 @@ QtObject {
             bluetooth: "bluetooth",
             bluetooth_searching: "bluetooth",
             bookmark: "bookmark",
+            sports_esports: "games",
+            photo_camera: "camera",
+            screen_share: "monitor",
+            text_fields: "font",
+            format_size: "text_size",
             build: "build",
             camera: "camera",
             check: "check",
@@ -216,6 +238,8 @@ QtObject {
             mic_off: "mic_off",
             minus: "minus",
             monitor: "monitor",
+            help: "priority_high",
+            brightness_6: "lightbulb",
             mouse: "mouse",
             swipe: "mouse",
             music_note: "music_note",
@@ -241,6 +265,21 @@ QtObject {
             signal_wifi_4_bar: "wifi",
             speaker: "speaker",
             speed: "speed",
+            verified: "check",
+            check_circle: "check",
+            build_circle: "build",
+            cloud_done: "check",
+            sync_problem: "error",
+            backup: "history",
+            settings_backup_restore: "history",
+            restore_page: "history",
+            refresh: "update",
+            usb: "hard_drive",
+            stop: "pause",
+            print: "print",
+            file_copy: "folder_copy",
+            fact_check: "check",
+            share: "send",
             terminal: "terminal",
             text_size: "text_size",
             tune: "tune",

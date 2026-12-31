@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Page {
     id: root
@@ -14,8 +15,7 @@ Page {
         const ids = new Set();
         for (const t of root.types)
             t.apps.forEach(a => ids.add(a));
-        const words = search.text.trim().toLowerCase();
-        return (root.sys?.apps ?? []).filter(a => ids.has(a.id) && (words === "" || a.name.toLowerCase().includes(words)));
+        return Find.find((root.sys?.apps ?? []).filter(a => ids.has(a.id)), search.text, a => a.name);
     }
 
     // The type whose own name was typed comes before those that only share it

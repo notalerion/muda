@@ -4,7 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.services
 import qs.utils
 
 Scope {
@@ -28,11 +28,11 @@ Scope {
 
     // The panel itself, as its key does
     function show(): void {
-        Quickshell.execDetached(["hyprctl", "dispatch", 'hl.dsp.event("muda-shell>>toggle>>shortcuts")']);
+        Hypr.dispatch('hl.dsp.event("muda-shell>>toggle>>shortcuts")');
     }
 
     function refresh(): void {
-        asker.running = true;
+        Hypr.extras.batchRequest(["j/binds"], binds => root.read(binds));
     }
 
     function wait(id: string): void {
@@ -132,7 +132,7 @@ Scope {
     }
 
     function hypr(call: string): void {
-        Quickshell.execDetached(["hyprctl", "eval", `local ok, k = pcall(require, "hyprland.keymap"); if ok then k.${call} end`]);
+        Hypr.extras.message(`eval local ok, k = pcall(require, "hyprland.keymap"); if ok then k.${call} end`);
     }
 
     function read(binds: var): void {
@@ -183,35 +183,13 @@ Scope {
         onTriggered: root.wait("")
     }
 
-    Process {
-        id: asker
-
-        command: ["hyprctl", "-j", "binds"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.read(JSON.parse(text));
-                } catch (e) {
-                    console.warn(`Shortcuts: ${e}`);
-                }
-            }
-        }
-    }
-
-    Timer {
-        id: again
-
-        interval: 150
-        onTriggered: asker.running = true
-    }
-
     Kept {
         id: kept
 
         name: "keys"
         onSaved: {
             root.hypr("read()");
-            again.restart();
+            root.refresh();
         }
     }
 }

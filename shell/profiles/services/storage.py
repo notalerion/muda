@@ -98,7 +98,9 @@ def candidates():
 def bin_now():
     if not shutil.which("gio"):
         return 0, ""
-    done = subprocess.run(["gio", "trash", "--list"], capture_output=True)
+    done = subprocess.run(["gio", "trash", "--list"], capture_output=True, timeout=60)
+    if done.returncode:
+        raise OSError(done.stderr.decode(errors="replace").strip() or "The Recycle Bin cannot be read")
     lines = sorted(line for line in done.stdout.split(b"\n") if line.startswith(b"trash:///"))
     return len(lines), hashlib.sha256(b"\n".join(lines)).hexdigest()
 
@@ -108,8 +110,12 @@ def temporary():
     got = sizes(*found.values())
     items = [{"id": name, "size": got.get(path, 0), "safe": name == "thumbnails"} for name, path in found.items()]
     items = sorted((i for i in items if i["size"] >= 1 << 20), key=lambda i: -i["size"])
-    count, token = bin_now()
-    return {"ok": True, "items": items, "bin": count, "binSize": sizes(trash()).get(str(trash()), 0), "binToken": token,
+    count, token, error = 0, "", ""
+    try:
+        count, token = bin_now()
+    except (OSError, subprocess.TimeoutExpired) as said:
+        error = str(said)
+    return {"ok": True, "error": error, "items": items, "bin": count, "binSize": sizes(trash()).get(str(trash()), 0), "binToken": token,
             "packages": sizes(PACKAGES).get(PACKAGES, 0), "canClean": os.access("/usr/bin/paccache", os.X_OK) and shutil.which("pkexec") is not None}
 
 
@@ -150,6 +156,6 @@ def empty_bin(token):
 if __name__ == "__main__":
     try:
         said = {"usage": usage, "temporary": temporary, "clean": clean, "clean-packages": clean_packages, "empty-bin": empty_bin}[sys.argv[1]](*sys.argv[2:])
-    except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.TimeoutExpired) as error:
         said = {"ok": False, "error": str(error)}
     print(json.dumps(said))

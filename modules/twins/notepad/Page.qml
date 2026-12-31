@@ -4,8 +4,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
-import Quickshell
-import Quickshell.Io
 import "../kit"
 
 Item {
@@ -31,7 +29,7 @@ Item {
     function load(path: string): void {
         root.path = path;
         root.ready = false;
-        run.go(["read", path], null, r => {
+        run.call(["read", path], r => {
             root.ready = true;
             if (r.error) {
                 root.path = "";
@@ -97,7 +95,7 @@ Item {
             return;
         root.ready = false;
         const text = root.raw();
-        run.go(["write", path, root.encoding, root.eol, known, root.path, root.eolPicked ? "1" : "0", String(text.length)], text, r => {
+        run.call(["write", path, root.encoding, root.eol, known, root.path, root.eolPicked ? "1" : "0", String(text.length)], r => {
             root.ready = true;
             if (r.changed)
                 return root.ui.question.ask({
@@ -112,7 +110,7 @@ Item {
             root.settled();
             root.ui.remember(path);
             then?.();
-        });
+        }, null, text);
     }
 
     function goTo(line: int): void {
@@ -124,38 +122,11 @@ Item {
     anchors.fill: parent
     visible: ui.tab === root
 
-    Process {
+    Helper {
         id: run
 
-        property var then: null
-        property string input: ""
-        property string answer: ""
-
-        function go(args: var, input: var, then: var): void {
-            run.then = then;
-            run.input = input ?? "";
-            run.answer = "";
-            run.command = ["python3", "-I", Quickshell.shellPath("notepad/textfile.py")].concat(args);
-            run.stdinEnabled = true;
-            run.running = true;
-        }
-
-        onStarted: {
-            if (run.input)
-                run.write(run.input);
-            run.stdinEnabled = false;
-        }
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let r = {};
-                try {
-                    r = JSON.parse(this.text);
-                } catch (e) {
-                    r = { error: root.ui.tr("the helper program did not answer") };
-                }
-                run.then?.(r);
-            }
-        }
+        script: Qt.resolvedUrl("textfile.py")
+        python: ["python3", "-I"]
     }
 
     ScrollView {

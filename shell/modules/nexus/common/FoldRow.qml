@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
+import Caelestia.Scheme
 import qs.modules.nexus
 
 ColumnLayout {
@@ -17,15 +18,19 @@ ColumnLayout {
     property string value
     property var actions: []
     property bool open: false
+    property bool bad: false
+    property bool acts: root.open
+    property string trailingIcon: root.open ? "expand_less" : "expand_more"
     property bool first: (root.parent as GroupRows)?.firstRow === root
     property bool last: (root.parent as GroupRows)?.lastRow === root
     default property Component body
 
     readonly property bool useKit: kitLoader.used
-    readonly property var openActions: root.open && !root.useKit ? root.actions : []
+    readonly property var openActions: root.acts && !root.useKit ? root.actions : []
 
     signal clicked
 
+    z: contents.z
     Layout.fillWidth: true
     spacing: Tokens.spacing.extraSmall / 2
 
@@ -49,17 +54,22 @@ ColumnLayout {
 
             sourceComponent: RowButton {
                 first: root.first
-                last: root.last && !root.open
+                last: root.last && !root.open && root.openActions.length === 0
                 icon: root.icon
                 text: root.text
+                label.wrapMode: Text.WordWrap
                 subtext: [root.value, root.subtext].filter(Boolean).join("  ·  ")
-                trailingIcon: root.open ? "expand_less" : "expand_more"
+                subLabel.color: root.bad ? Colours.palette.error : Colours.palette.onSurfaceVariant
+                trailingIcon: root.trailingIcon
                 onClicked: root.clicked()
             }
         }
     }
 
     Loader {
+        id: contents
+
+        z: contents.item?.z ?? 0
         Layout.fillWidth: true
         active: root.open
         visible: active

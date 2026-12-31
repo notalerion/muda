@@ -7,7 +7,7 @@ import Caelestia.Scheme
 import qs.components.controls
 import qs.modules.launcher.items
 import qs.modules.nexus
-import qs.modules.launcher.services
+import qs.pieces
 
 PathView {
     id: root
@@ -54,7 +54,7 @@ PathView {
 
         readonly property string search: root.search.text.split(" ").slice(1).join(" ")
 
-        values: [...WallpaperSearch.query(search), ...(SettingsKit.services?.wallpaper?.searchBrought(search) ?? []).filter(w => !w.offered)]
+        values: [...Find.likest(Wallpapers.model.entries, search, w => w.relativePath), ...(SettingsKit.services?.wallpaper?.searchBrought(search) ?? []).filter(w => !w.offered)]
         onValuesChanged: {
             // A file that comes or goes leaves the choice where it is
             const kept = search === root.searched ? root.chosen : "";
@@ -81,7 +81,7 @@ PathView {
     }
 
     // Short, so that a click right after the wheel meets a list at rest
-    highlightMoveDuration: 140
+    highlightMoveDuration: 140 * Tokens.anim.durations.scale
 
     implicitWidth: Math.min(numItems, count) * itemWidth
     pathItemCount: numItems

@@ -24,13 +24,13 @@ ShellRoot {
         readonly property var jobs: [
             { text: host, was: kept.host, good: renaming && hostGood, option: "--static" },
             { text: about, was: kept.about, good: true, option: "--pretty" }
-        ].filter(j => j.good && j.text !== j.was).map(j => ["hostnamectl", "set-hostname", j.option, "--", j.text])
+        ].filter(j => j.good && j.text !== j.was).map(j => ["set-hostname", j.option, "--", j.text])
 
         implicitWidth: 412
         implicitHeight: 466
         name: tr("System Properties")
         dirty: jobs.length > 0
-        busy: writer.running
+        busy: writer.busy
         tab: String(JSON.parse(Quickshell.env("MUDA_TWIN_FILES") || "[]")[0] ?? "").replace("app:", "")
         tabs: [
             { id: "name", text: tr("Computer Name"), page: "ComputerName.qml" },
@@ -47,25 +47,32 @@ ShellRoot {
                 { name: tr("Shared desk"), about: tr("Use one mouse and keyboard, the clipboard and files across your computers."), button: tr("Settings..."), settings: "shared-desk" }
             ] } }
         ]
-        onWrite: writer.next(jobs)
+        onWrite: put(jobs)
+        Component.onCompleted: read()
 
-        Process {
+        function read(): void {
+            reader.call(["--json=short"], said => {
+                kept = { host: said.StaticHostname || said.Hostname || kernelName.text().trim(), about: said.PrettyHostname || "" };
+                host = kept.host;
+                about = kept.about;
+                renaming = false;
+            });
+        }
+
+        function put(jobs: var): void {
+            const [job, ...later] = jobs;
+            if (job)
+                writer.call(job, said => said.ok ? put(later) : tell(name, tr("The name was not changed.")));
+            else if (closing)
+                Qt.quit();
+            else
+                read();
+        }
+
+        Helper {
             id: reader
 
-            running: true
-            command: ["hostnamectl", "--json=short"]
-            stdout: StdioCollector {
-                onStreamFinished: {
-                    let got = {};
-                    try {
-                        got = JSON.parse(text);
-                    } catch (e) {}
-                    window.kept = { host: got.StaticHostname || got.Hostname || kernelName.text().trim(), about: got.PrettyHostname || "" };
-                    window.host = window.kept.host;
-                    window.about = window.kept.about;
-                    window.renaming = false;
-                }
-            }
+            script: "hostnamectl"
         }
 
         FileView {
@@ -76,29 +83,11 @@ ShellRoot {
         }
 
         // hostnamectl asks for the password itself
-        Process {
+        Helper {
             id: writer
 
-            property var left: []
-
-            function next(jobs: var): void {
-                if (jobs.length) {
-                    left = jobs.slice(1);
-                    command = jobs[0];
-                    running = true;
-                } else if (window.closing) {
-                    Qt.quit();
-                } else {
-                    reader.running = true;
-                }
-            }
-
-            onExited: code => { // qmllint disable signal-handler-parameters
-                if (code === 0)
-                    Qt.callLater(next, left);
-                else
-                    window.tell(window.name, window.tr("The name was not changed."));
-            }
+            script: "hostnamectl"
+            text: true
         }
     }
 }

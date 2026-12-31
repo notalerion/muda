@@ -3,11 +3,10 @@
 import QtQuick
 import "parts" as Parts
 
-Rectangle {
+Parts.Pressable {
     id: root
 
     property var model: null
-    property var look: null
     property string icon: ""
     property string title: ""
     property string under: ""
@@ -15,35 +14,16 @@ Rectangle {
     property real part: 0               // of a download, 0 to 1
     property bool first: false
     property bool last: false
-    property bool press: true
     default property alias end: end.data
-    signal clicked
 
     height: 72
     topLeftRadius: first ? 24 : 4
     topRightRadius: topLeftRadius
     bottomLeftRadius: last ? 24 : 4
     bottomRightRadius: bottomLeftRadius
-    color: Qt.tint(look.tone("surfaceContainer", "#1c2024", "#ecedf6"), Qt.alpha(look.text, press && mouse.containsMouse ? 0.06 : 0))
-    border.width: activeFocus ? 2 : 0
-    border.color: look.accentColor
-    activeFocusOnTab: press
+    color: Qt.tint(look.tone("surfaceContainer", "#1c2024", "#ecedf6"), Qt.alpha(look.text, hovered ? 0.06 : 0))
+    says: `${title}. ${under}`
     Accessible.role: Accessible.ListItem
-    Accessible.name: `${title}. ${under}`
-    Accessible.onPressAction: root.clicked()
-    Keys.onReturnPressed: root.clicked()
-    Keys.onEnterPressed: root.clicked()
-    Keys.onSpacePressed: root.clicked()
-
-    MouseArea {
-        id: mouse
-
-        anchors.fill: parent
-        enabled: root.press
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: root.clicked()
-    }
 
     Rectangle {
         visible: root.part > 0

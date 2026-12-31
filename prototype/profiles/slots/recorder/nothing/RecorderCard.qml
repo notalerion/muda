@@ -135,12 +135,13 @@ Rectangle {
 
         // What records the screen now, each with its own stop
         Repeater {
-            model: root.capture.marks
+            model: root.capture.marks.length
 
             RowLayout {
                 id: mark
 
-                required property var modelData
+                required property int index
+                readonly property var now: root.capture.marks[mark.index] ?? null
 
                 Layout.fillWidth: true
                 spacing: 10
@@ -153,13 +154,13 @@ Rectangle {
                 }
                 GlyphLabel {
                     Layout.fillWidth: true
-                    text: mark.modelData.name
+                    text: mark.now?.name ?? ""
                     elide: Text.ElideRight
                     color: root.theme.fg
                 }
                 Word {
                     text: root.tr("Stop")
-                    onClicked: mark.modelData.stop()
+                    onClicked: mark.now?.stop()
                 }
             }
         }
@@ -171,18 +172,19 @@ Rectangle {
             spacing: 16
 
             Repeater {
-                model: [["CPU", root.services.system.cpuPercent], ...(root.capture.hasGpu ? [["GPU", root.capture.gpuPercent]] : []), ["RAM", root.services.system.memPercent]]
+                model: [["CPU", root.services.system, "cpuPercent"], ...(root.capture.hasGpu ? [["GPU", root.capture, "gpuPercent"]] : []), ["RAM", root.services.system, "memPercent"]]
 
                 ColumnLayout {
                     id: meter
 
                     required property var modelData
+                    readonly property real part: meter.modelData[1][meter.modelData[2]]
 
                     Layout.fillWidth: true
                     spacing: 6
 
                     GlyphLabel {
-                        text: `${meter.modelData[0]} ${Math.round(meter.modelData[1] * 100)}`
+                        text: `${meter.modelData[0]} ${Math.round(meter.part * 100)}`
                         color: root.theme.grey
                         px: 11
                     }
@@ -190,7 +192,7 @@ Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 6
                         count: 12
-                        value: meter.modelData[1]
+                        value: meter.part
                         onColor: root.theme.fg
                         offColor: root.theme.s3
                     }
@@ -401,7 +403,7 @@ Rectangle {
 
                 Behavior on x {
                     NumberAnimation {
-                        duration: 120
+                        duration: Motion.time(120)
                     }
                 }
             }

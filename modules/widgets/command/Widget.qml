@@ -33,7 +33,7 @@ Item {
     Process {
         id: run
 
-        command: ["timeout", "-k", "2", "10", "sh", "-c", root.command]
+        command: ["bash", "-o", "pipefail", "-c", 'timeout -k 2 10 sh -c "$1" | head -c 16000', "bash", root.command]
         stdout: StdioCollector {
             // Colours of a terminal are not for us
             onStreamFinished: root.answer = text.slice(0, 4000).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trimEnd()

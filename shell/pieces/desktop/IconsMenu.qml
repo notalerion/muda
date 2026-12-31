@@ -109,14 +109,14 @@ ContextMenu {
     function viewRows(): var {
         const size = String(root.view.iconSize ?? "medium");
         return [
-            { id: "view.large", label: root.tr("Large icons"), icon: "large-icons", radio: size === "large", shortcut: "Ctrl+Shift+2" },
-            { id: "view.medium", label: root.tr("Medium icons"), icon: "medium-icons", radio: size === "medium", shortcut: "Ctrl+Shift+3" },
-            { id: "view.small", label: root.tr("Small icons"), icon: "small-icons", radio: size === "small", shortcut: "Ctrl+Shift+4" },
+            { id: "size.large", label: root.tr("Large icons"), icon: "large-icons", radio: size === "large", shortcut: "Ctrl+Shift+2" },
+            { id: "size.medium", label: root.tr("Medium icons"), icon: "medium-icons", radio: size === "medium", shortcut: "Ctrl+Shift+3" },
+            { id: "size.small", label: root.tr("Small icons"), icon: "small-icons", radio: size === "small", shortcut: "Ctrl+Shift+4" },
             root.line,
-            { id: "view.autoArrange", label: root.tr("Auto arrange icons"), icon: "auto-arrange", checked: Boolean(root.view.autoArrange) },
-            { id: "view.alignGrid", label: root.tr("Align icons to grid"), icon: "align-grid", checked: root.view.alignToGrid !== false },
+            { id: "flip.autoArrange", label: root.tr("Auto arrange icons"), icon: "auto-arrange", checked: Boolean(root.view.autoArrange) },
+            { id: "flip.alignToGrid", label: root.tr("Align icons to grid"), icon: "align-grid", checked: root.view.alignToGrid !== false },
             root.line,
-            { id: "view.showIcons", label: root.tr("Show desktop icons"), icon: "desktop-icons", checked: root.view.showIcons !== false }
+            { id: "flip.showIcons", label: root.tr("Show desktop icons"), icon: "desktop-icons", checked: root.view.showIcons !== false }
         ].concat(root.severalScreens ? root.screenRows() : []);
     }
 
@@ -124,11 +124,11 @@ ContextMenu {
         const on = String(root.files?.iconsOn ?? "own");
         return [
             root.line,
-            { id: "view.on.own", label: root.tr("Icons on every display, each its own"), radio: on === "own" },
-            { id: "view.on.main", label: root.tr("Icons on the main display only"), radio: on === "main" },
-            { id: "view.on.same", label: root.tr("Same icons on all displays"), radio: on === "same" },
+            { id: "on.own", label: root.tr("Icons on every display, each its own"), radio: on === "own" },
+            { id: "on.main", label: root.tr("Icons on the main display only"), radio: on === "main" },
+            { id: "on.same", label: root.tr("Same icons on all displays"), radio: on === "same" },
             root.line,
-            { id: "view.alike", label: root.tr("Same view on all displays"), checked: !root.files?.perScreen }
+            { id: "alike", label: root.tr("Same view on all displays"), checked: !root.files?.perScreen }
         ];
     }
 
@@ -140,13 +140,13 @@ ContextMenu {
 
     function newRows(): var {
         const templates = (root.files?.templates ?? []).map(name => ({
-            id: `new.template.${name}`,
+            id: `template.${name}`,
             label: name.replace(/(.)\.[^.]*$/, "$1"),
             image: root.themed("text-x-generic")
         }));
         return [
             { id: "new.folder", label: root.tr("Folder"), image: root.themed("folder") },
-            { id: "new.shortcut", label: root.tr("Shortcut"), icon: "shortcut" },
+            { id: "shortcut", label: root.tr("Shortcut"), icon: "shortcut" },
             root.line,
             { id: "new.text", label: root.tr("Text Document"), image: root.themed("text-x-generic") },
             { id: "new.zip", label: root.tr("Compressed (zipped) Folder"), image: root.themed("application-zip") || root.themed("package-x-generic") }
@@ -155,7 +155,7 @@ ContextMenu {
 
     function openWithRows(): var {
         return root.apps.map(app => ({ id: `openWith.${app.id}`, label: app.name, image: String(root.services?.apps?.iconFor(app.icon || app.id) ?? "") }))
-            .concat(root.apps.length > 0 ? [root.line] : [], [{ id: "openWith.choose", label: root.tr("Choose another app") }]);
+            .concat(root.apps.length > 0 ? [root.line] : [], [{ id: "chooseApp", label: root.tr("Choose another app") }]);
     }
 
     function openRow(): var {
@@ -169,7 +169,7 @@ ContextMenu {
         if (!root.isDir && !root.target?.isShortcut && !root.several)
             list.push({ id: "openWith", label: root.tr("Open with"), icon: "open-with", submenu: root.openWithRows() });
         if (root.isDir && !root.several)
-            list.push({ id: "openTerminalTarget", label: root.tr("Open in Terminal"), image: root.terminalPicture() });
+            list.push({ id: "openTerminal", label: root.tr("Open in Terminal"), image: root.terminalPicture() });
         list.push(
             { id: "compress", label: root.tr("Compress to"), icon: "zip", submenu: root.compressRows() },
             { id: "copyPath", label: root.tr("Copy as path"), icon: "copy-path", shortcut: "Ctrl+Shift+C" },

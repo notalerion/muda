@@ -9,6 +9,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.pieces
 
 PageBase {
     id: root
@@ -16,10 +17,7 @@ PageBase {
     readonly property var fonts: SettingsKit.services?.fonts ?? null
     property bool own: false
     property int shown: 30
-    readonly property var found: {
-        const wanted = search.text.trim().toLowerCase();
-        return (root.fonts?.list ?? []).filter(f => (!root.own || f.own) && f.family.toLowerCase().includes(wanted));
-    }
+    readonly property var found: Find.find((root.fonts?.list ?? []).filter(f => !root.own || f.own), search.text, f => f.family)
 
     onFoundChanged: root.shown = 30
 

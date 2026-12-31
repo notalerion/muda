@@ -7,6 +7,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.utils
+import qs.pieces
 
 Scope {
     id: root
@@ -44,26 +45,14 @@ Scope {
     readonly property string language: root.locale.split(/[_-]/)[0]
     readonly property var languages: ["en", "es", "pt"]
 
-    function plain(text: string): string {
-        return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    }
-
-    // Every word must begin a word of the name or its keywords; by name first
+    // By name first
     function search(text: string): var {
-        const words = root.plain(text).split(/\s+/).filter(Boolean);
-        if (words.length === 0)
+        if (text.trim() === "")
             return [];
-        const named = [], other = [];
-        for (const group of [...root.emoji, ...root.symbols]) {
-            for (const item of group.items) {
-                const name = ` ${root.plain(item[1])}`;
-                if (words.every(w => name.includes(` ${w}`)))
-                    named.push(item);
-                else if (words.every(w => `${name} ${root.plain(item[2])}`.includes(` ${w}`)))
-                    other.push(item);
-            }
-        }
-        return named.concat(other).slice(0, 160);
+        const all = [].concat(...[...root.emoji, ...root.symbols].map(group => group.items));
+        const found = Find.findBeginning(all, text, item => `${item[1]} ${item[2]}`);
+        const named = new Set(Find.findBeginning(found, text, item => item[1]));
+        return [...named, ...found.filter(item => !named.has(item))].slice(0, 160);
     }
 
     // What a panel shows, as lines of a list: { title } or { items }. tab: "emoji", "kaomoji" or "symbols"
@@ -100,31 +89,21 @@ Scope {
         return { line: line, at: at };
     }
 
-    readonly property bool busy: writer.running
+    readonly property bool busy: writer.busy
 
     // Into the window that has the keyboard once the panel has let it go
     function write(item: var): void {
         kept.put([item, ...root.recent.filter(r => r[0] !== item[0])].slice(0, 36));
-        writer.queue = [...writer.queue, item[0]];
-        writer.next();
+        writer.call(["-c", 'sleep 0.15; if command -v wtype >/dev/null; then exec wtype -- "$1"; fi; printf %s "$1" | wl-copy >/dev/null 2>&1; exec hyprctl dispatch \'hl.dsp.send_shortcut({ mods = "CTRL", key = "V", window = "activewindow" })\'', "sh", item[0]], null, null);
     }
 
     // wtype types it. Without that program: over the clipboard, pasted by Ctrl+V
-    Process {
+    HelperProcess {
         id: writer
 
-        property var queue: []
-
-        function next(): void {
-            if (writer.running || writer.queue.length === 0)
-                return;
-            const text = writer.queue[0];
-            writer.queue = writer.queue.slice(1);
-            writer.command = ["sh", "-c", 'sleep 0.15; if command -v wtype >/dev/null; then exec wtype -- "$1"; fi; printf %s "$1" | wl-copy >/dev/null 2>&1; exec hyprctl dispatch \'hl.dsp.send_shortcut({ mods = "CTRL", key = "V", window = "activewindow" })\'', "sh", text];
-            writer.running = true;
-        }
-
-        onExited: writer.next() // qmllint disable signal-handler-parameters
+        script: "sh"
+        text: true
+        repeats: true
     }
 
     FileView {

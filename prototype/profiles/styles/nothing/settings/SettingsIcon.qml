@@ -9,7 +9,7 @@ Item {
 
     property string name: ""
     property color color: "#f2f2f2"
-    property color accentColor: "#d71921"
+    property color accentColor: root.color
     property real size: 16
 
     implicitWidth: root.size

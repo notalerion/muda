@@ -8,7 +8,6 @@ import Caelestia.I18n
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-// As modules/extras/AgainBody.qml in the other styles, with the rows of this one
 PageBase {
     id: root
 
@@ -22,47 +21,63 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        ChoiceRow {
+        Group {
             first: true
-            last: true
-            z: 2 // its menu lies over the rows below
-            label: Tr.tr("Open again after signing in what was open")
-            subtext: root.again.mode === "ask" ? Tr.tr("A question after signing in") : root.again.mode === "always" ? Tr.tr("On the same screen, desktop and place") : Tr.tr("Nothing is remembered")
-            choices: [
-                { text: Tr.tr("No"), value: "off" },
-                { text: Tr.tr("Ask me"), value: "ask" },
-                { text: Tr.tr("Always"), value: "always" }
-            ]
-            value: root.again.mode
-            onPicked: value => root.again.setMode(value)
+
+            ChoiceRow {
+                label: Tr.tr("Open again after signing in what was open")
+                subtext: root.again.mode === "ask" ? Tr.tr("A question after signing in") : root.again.mode === "always" ? Tr.tr("On the same screen, desktop and place") : Tr.tr("Nothing is remembered")
+                choices: [{ text: Tr.tr("No"), value: "off" }, { text: Tr.tr("Ask me"), value: "ask" }, { text: Tr.tr("Always"), value: "always" }]
+                value: root.again.mode
+                onPicked: value => root.again.setMode(value)
+            }
+
+            NoteText {
+                text: Tr.tr("Programs come back with what they keep themselves, such as tabs. Terminals come back in their folder.")
+            }
         }
 
-        NoteText {
-            text: Tr.tr("Programs come back with what they keep themselves, such as tabs. Terminals come back in their folder.")
-        }
+        Group {
+            title: Tr.tr("Sets")
 
-        SectionHeader {
-            text: Tr.tr("Sets")
-        }
+            NoteText {
+                text: Tr.tr("Programs, places, style and quiet by one click, for Study, Work or Game.")
+            }
 
-        NoteText {
-            text: Tr.tr("Programs, places, style and quiet by one click, for Study, Work or Game.")
+            TextFieldRow {
+                id: name
+
+                label: Tr.tr("Name of a new set")
+                maximumLength: 40
+            }
+
+            RowButton {
+                icon: "add"
+                disabled: name.text.trim() === ""
+                text: Tr.tr("Keep what is open now")
+                onClicked: {
+                    root.again.keepSet(name.text);
+                    name.clear();
+                }
+            }
+
+            NoteText {
+                bad: true
+                text: root.again.error
+            }
         }
 
         Repeater {
             model: root.again.sets
 
-            ColumnLayout {
+            Group {
                 id: set
 
                 required property var modelData
 
-                Layout.fillWidth: true
-                Layout.bottomMargin: Tokens.spacing.medium
-                spacing: Tokens.spacing.extraSmall / 2
+                title: set.modelData.name
 
                 RowButton {
-                    first: true
                     icon: "apps"
                     text: Tr.tr("Open %1").arg(set.modelData.name)
                     subtext: [...new Set(set.modelData.windows.map(w => w.class.split(".").pop()))].join(", ")
@@ -90,7 +105,6 @@ PageBase {
                 }
 
                 ConfirmRow {
-                    last: true
                     action: Tr.tr("Remove")
                     question: Tr.tr("Press again to remove %1").arg(set.modelData.name)
                     onConfirmed: root.again.removeSet(set.modelData.name)
@@ -98,40 +112,14 @@ PageBase {
             }
         }
 
-        TextFieldRow {
-            id: name
+        Group {
+            title: Tr.tr("First start")
 
-            first: true
-            label: Tr.tr("Name of a new set")
-            maximumLength: 40
-        }
-
-        RowButton {
-            last: true
-            icon: "add"
-            disabled: name.field.text.trim() === ""
-            text: Tr.tr("Keep what is open now")
-            onClicked: {
-                root.again.keepSet(name.field.text);
-                name.clear();
+            NavRow {
+                icon: "waving_hand"
+                text: Tr.tr("Ask the questions again")
+                onClicked: SettingsKit.services.firstStart.show()
             }
-        }
-
-        NoteText {
-            bad: true
-            text: root.again.error
-        }
-
-        SectionHeader {
-            text: Tr.tr("First start")
-        }
-
-        NavRow {
-            first: true
-            last: true
-            icon: "waving_hand"
-            text: Tr.tr("Ask the questions again")
-            onClicked: SettingsKit.services.firstStart.show()
         }
     }
 }

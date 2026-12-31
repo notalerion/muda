@@ -12,6 +12,8 @@ InfoRow 1.0 InfoRow.qml
 Headline 1.0 Headline.qml
 FoldRow 1.0 FoldRow.qml
 LevelRow 1.0 LevelRow.qml
+DesktopWays 1.0 DesktopWays.qml
+StateHead 1.0 StateHead.qml
 TimesRow 1.0 TimesRow.qml
 LevelBar 1.0 LevelBar.qml
 GraphRow 1.0 GraphRow.qml

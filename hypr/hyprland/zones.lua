@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- The fields of a screen where windows snap: where each one lies, which go together, where Super and an arrow leads.
+-- The fields of a screen where windows snap: where each one lies, which go together, where Super and an arrow leads,
+-- and the sums about screens. Asks nothing of Hyprland.
 -- From: Mouse-First (src/js/geometry.js, MIT) for follow_edge; the layouts are those of Windows 11.
 
 local windows = require("utils.windows")
@@ -72,6 +73,14 @@ local EDGE_REACH = 12
 local LEAST_W, LEAST_H = 160, 120
 local LIES_UNDER = 0.25
 local CLEARLY_MORE = 1.02
+local MIN_W, MIN_H = 320, 240
+local RESTORE_W, RESTORE_H = 0.6, 0.65
+local CURSOR_EDGE, CURSOR_CORNER = 1, 48
+local OWN_TITLE_ROW, TITLEBAR_BUTTONS = 48, 138
+
+local clamp, round = windows.clamp, windows.round
+
+M.OWN_TITLE_ROW, M.TITLEBAR_BUTTONS = OWN_TITLE_ROW, TITLEBAR_BUTTONS
 
 local function part(from, length, gap, split)
     if not split then
@@ -98,7 +107,7 @@ function M.rect(zone, area, gap)
         return nil
     end
     local x, w = part(area.x, area.w, gap, at.across)
-    local y, h = part(area.y, area.h, gap, at.down)
+    local y, h = part(area.y, area.h, gap + (area.title_bar or 0), at.down)
     return windows.rect(x, y, w, h)
 end
 
@@ -130,13 +139,13 @@ function M.free_beside(zone, area, gap, taken)
     return best
 end
 
-function M.carried(zone, from, target, area, gap, least_w, least_h)
+function M.carried(zone, from, target, area, gap)
     local was, now = M.rect(zone, from, gap), M.rect(zone, area, gap)
     local x, y = now.x + target.x - was.x, now.y + target.y - was.y
     local left, top = math.max(x, area.x), math.max(y, area.y)
     local w = math.min(x + now.w + target.w - was.w, area.x + area.w) - left
     local h = math.min(y + now.h + target.h - was.h, area.y + area.h) - top
-    return w >= least_w and h >= least_h and windows.rect(left, top, w, h) or now
+    return w >= MIN_W and h >= MIN_H and windows.rect(left, top, w, h) or now
 end
 
 function M.follow_edge(before, after, other, gap)
@@ -160,6 +169,95 @@ function M.follow_edge(before, after, other, gap)
     follow("x", "w", "y", "h")
     follow("y", "h", "x", "w")
     return changed and r.w >= LEAST_W and r.h >= LEAST_H and windows.rect(r.x, r.y, r.w, r.h) or nil
+end
+
+function M.area(screen, gap, title_bar)
+    local taken = screen.reserved
+    local area = windows.rect(
+        screen.x + taken.left + gap,
+        screen.y + taken.top + gap + title_bar,
+        screen.w - taken.left - taken.right - 2 * gap,
+        screen.h - taken.top - taken.bottom - 2 * gap - title_bar
+    )
+    area.title_bar = title_bar
+    return area
+end
+
+function M.screen_at(screens, x, y)
+    local best, least = nil, math.huge
+    for _, screen in ipairs(screens) do
+        if windows.contains(screen, x, y) then
+            return screen
+        end
+        local dx = math.max(screen.x - x, 0, x - (screen.x + screen.w))
+        local dy = math.max(screen.y - y, 0, y - (screen.y + screen.h))
+        local far = dx * dx + dy * dy
+        if far < least then
+            best, least = screen, far
+        end
+    end
+    return best
+end
+
+function M.screen_beside(screen, side, screens, x, y)
+    x, y = x or screen.x + screen.w / 2, y or screen.y + screen.h / 2
+    x = side == "left" and screen.x - 1 or side == "right" and screen.x + screen.w + 1 or x
+    y = side == "top" and screen.y - 1 or y
+    for _, other in ipairs(screens) do
+        if other.name ~= screen.name and windows.contains(other, x, y) then
+            return other
+        end
+    end
+    return nil
+end
+
+function M.at_edge(screen, cursor, screens, with_top)
+    local function at(side, touches)
+        return touches and not M.screen_beside(screen, side, screens, cursor.x, cursor.y)
+    end
+    local side = at("left", cursor.x <= screen.x + CURSOR_EDGE) and "left"
+        or at("right", cursor.x >= screen.x + screen.w - 1 - CURSOR_EDGE) and "right"
+    if side then
+        if cursor.y <= screen.y + screen.reserved.top + CURSOR_CORNER then
+            return "top-" .. side
+        elseif cursor.y >= screen.y + screen.h - screen.reserved.bottom - CURSOR_CORNER then
+            return "bottom-" .. side
+        end
+        return side
+    end
+    return with_top and at("top", cursor.y <= screen.y + CURSOR_EDGE) and "maximize" or nil
+end
+
+function M.may_stay(r, bar, mon, screens)
+    local nearest = M.screen_at(screens, r.x + r.w / 2, r.y + r.h / 2)
+    if not nearest or not mon or nearest.name ~= mon.name then
+        return false
+    end
+    for _, screen in ipairs(screens) do
+        if r.x < screen.x + screen.w and r.x + r.w > screen.x
+            and r.y - bar < screen.y + screen.h and r.y - bar + OWN_TITLE_ROW > screen.y then
+            return true
+        end
+    end
+    return false
+end
+
+function M.title_in_reach(r, bar, screen, usual_bar)
+    local area, taken = M.area(screen, 0, 0), screen.reserved
+    local row = bar > 0 and bar or usual_bar
+    local top = clamp(r.y - bar, area.y, area.y + area.h - row)
+    local min_x = taken.left > 0 and area.x + TITLEBAR_BUTTONS + OWN_TITLE_ROW - r.w or -math.huge
+    local max_x = taken.right > 0 and area.x + area.w - OWN_TITLE_ROW or math.huge
+    return windows.rect(clamp(r.x, min_x, max_x), top + bar, r.w, r.h)
+end
+
+function M.default_size(area)
+    return { w = round(area.w * RESTORE_W), h = round(area.h * RESTORE_H) }
+end
+
+function M.restore_size(remembered, area)
+    local size = remembered or M.default_size(area)
+    return round(clamp(size.w, math.min(MIN_W, area.w), area.w)), round(clamp(size.h, math.min(MIN_H, area.h), area.h))
 end
 
 return M

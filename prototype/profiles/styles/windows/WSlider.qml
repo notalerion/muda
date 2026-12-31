@@ -17,7 +17,7 @@ Slider {
 
     Behavior on value {
         SmoothedAnimation {
-            velocity: Looks.transition.velocity
+            velocity: Motion.velocity
         }
     }
 
@@ -86,10 +86,8 @@ Slider {
             color: Looks.colors.accent
 
             Behavior on diameter {
-                NumberAnimation {
-                    duration: 250
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
+                Move {
+                    ms: 250
                 }
             }
         }

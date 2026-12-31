@@ -22,8 +22,4 @@ Singleton {
         t = t.replace(/^ *『[^』]*』/, "");
         return t.trim();
     }
-
-    function toTitleCase(str) {
-        return String(str ?? "").replace(/[-_]/g, " ").replace(/\w\S*/g, txt => txt.charAt(0).toUpperCase() + txt.slice(1).toLowerCase());
-    }
 }

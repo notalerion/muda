@@ -10,21 +10,19 @@ ColumnLayout {
     id: root
 
     required property var services
-    required property var bus
-    required property string screenName
     property bool everything: false
 
     readonly property var files: root.services.files?.recent ?? []
 
-    signal moreClicked()
-    signal backClicked()
+    signal moreClicked
+    signal backClicked
+    signal leave
 
     function iconOf(file: var): string {
         const mime = String(file?.mime ?? "");
         return root.services.apps.iconForAny([mime.replace("/", "-"), `${mime.split("/")[0]}-x-generic`, "text-x-generic"]);
     }
 
-    // As Windows writes it: "5m ago", "1h ago", "Yesterday at 15:10", then the date
     function whenOf(file: var): string {
         const time = new Date(Number(file?.time ?? 0));
         const now = root.services.clock.date;
@@ -106,19 +104,15 @@ ColumnLayout {
                 id: fileButton
 
                 required property var modelData
-                readonly property bool menuOpen: Boolean((fileMenuLoader.item as WMenu)?.visible)
 
                 implicitWidth: 264
                 implicitHeight: 56
                 horizontalPadding: 10
                 onClicked: {
                     root.services.search.open(fileButton.modelData);
-                    root.bus.close("launcher", root.screenName);
+                    root.leave();
                 }
-                altAction: () => {
-                    fileMenuLoader.active = true;
-                    (fileMenuLoader.item as WMenu)?.popup();
-                }
+                altAction: () => fileMenu.popup()
 
                 contentItem: RowLayout {
                     spacing: 12
@@ -149,38 +143,22 @@ ColumnLayout {
                 }
 
                 Loader {
-                    active: fileButton.shouldShowTooltip && !fileButton.menuOpen
+                    active: fileButton.shouldShowTooltip && !fileMenu.shown
 
                     sourceComponent: WToolTip {
                         text: String(fileButton.modelData.path)
-                        extraVisibleCondition: fileButton.shouldShowTooltip && !fileButton.menuOpen
+                        extraVisibleCondition: fileButton.shouldShowTooltip && !fileMenu.shown
                     }
                 }
 
-                Loader {
-                    id: fileMenuLoader
+                WMenuLoader {
+                    id: fileMenu
 
-                    active: false
-
-                    sourceComponent: WMenu {
-                        downDirection: true
-                        hasIcons: true
-
-                        WMenuItem {
-                            icon.name: "open"
-                            text: root.services.i18n.tr("Open")
-                            onTriggered: fileButton.click()
-                        }
-
-                        WMenuItem {
-                            icon.name: "folder"
-                            text: root.services.i18n.tr("Open file location")
-                            onTriggered: {
-                                root.services.search.show(fileButton.modelData);
-                                root.bus.close("launcher", root.screenName);
-                            }
-                        }
-                    }
+                    rows: () => [
+                        { text: root.services.i18n.tr("Open"), sign: "open", run: () => fileButton.click() },
+                        { text: root.services.i18n.tr("Open file location"), sign: "folder", leaves: true, run: () => root.services.search.show(fileButton.modelData) }
+                    ]
+                    onLeave: root.leave()
                 }
             }
         }

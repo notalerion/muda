@@ -2,7 +2,6 @@ singleton ColorUtils 1.0 ColorUtils.qml
 singleton DateUtils 1.0 DateUtils.qml
 singleton Glyphs 1.0 Glyphs.qml
 singleton Looks 1.0 Looks.qml
-singleton NotificationUtils 1.0 NotificationUtils.qml
 singleton StringUtils 1.0 StringUtils.qml
 singleton WIcons 1.0 WIcons.qml
 singleton Motion 1.0 Motion.qml
@@ -44,6 +43,7 @@ WIndeterminateProgressBar 1.0 WIndeterminateProgressBar.qml
 WListView 1.0 WListView.qml
 WMenu 1.0 WMenu.qml
 WMenuItem 1.0 WMenuItem.qml
+WMenuLoader 1.0 WMenuLoader.qml
 WMenuSeparator 1.0 WMenuSeparator.qml
 WMouseAreaButton 1.0 WMouseAreaButton.qml
 WNotificationList 1.0 WNotificationList.qml
@@ -71,6 +71,8 @@ WToolbarSeparator 1.0 WToolbarSeparator.qml
 WToolTip 1.0 WToolTip.qml
 WToolTipContent 1.0 WToolTipContent.qml
 WUserAvatar 1.0 WUserAvatar.qml
-PanelLife 1.0 PanelLife.qml
 WKeyPanel 1.0 WKeyPanel.qml
 WPanel 1.0 WPanel.qml
+Move 1.0 Move.qml
+Fade 1.0 Fade.qml
+ColorFade 1.0 ColorFade.qml

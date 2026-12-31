@@ -4,10 +4,27 @@
 .pragma library
 .import "decimal.js" as D
 
-const Dec = D.module.exports.clone({ precision: 60, toExpNeg: -400, toExpPos: 400, modulo: 1 });
+const EXACT = { precision: 60, rounding: 4, toExpNeg: -400, toExpPos: 400, modulo: 1 };
+const Dec = D.module.exports.clone(EXACT);
 const RANK = { "or": 1, "xor": 2, "and": 3, "lsh": 4, "rsh": 4, "+": 5, "−": 5, "×": 6, "÷": 6, "mod": 6, "^": 7, "root": 7, "log": 7, "exp": 8 };
 const SIGN = { "root": "yroot", "log": "log base", "and": "AND", "or": "OR", "xor": "XOR", "lsh": "Lsh", "rsh": "Rsh", "mod": "Mod", "exp": ".e+" };
 const FULL = new Dec(10).pow(-45);
+// Numbers end at 1e10000, as in Windows
+const LARGEST = 10000;
+// decimal.js knows π to 1025 digits, its hyperbolic series grows with the value until the memory is full,
+// and what throws inside it leaves its precision raised
+const LARGEST_ANGLE = new Dec(10).pow(900);
+const SERIES_ENDS = 100;
+const ONE_IS_NOTHING = new Dec(10).pow(50);
+
+function upTo(limit, f, large) {
+    return v => v.abs().lte(limit) ? f(v) : large(v);
+}
+const sinh = upTo(SERIES_ENDS, v => v.sinh(), v => v.abs().exp().div(v.isNeg() ? -2 : 2));
+const cosh = upTo(SERIES_ENDS, v => v.cosh(), v => v.abs().exp().div(2));
+const tanh = upTo(SERIES_ENDS, v => v.tanh(), v => new Dec(v.isNeg() ? -1 : 1));
+const asinh = upTo(ONE_IS_NOTHING, v => v.asinh(), v => v.abs().times(2).ln().times(v.isNeg() ? -1 : 1));
+const acosh = upTo(ONE_IS_NOTHING, v => v.acosh(), v => v.times(2).ln());
 
 function fail(text) {
     throw { said: text };
@@ -15,9 +32,9 @@ function fail(text) {
 
 // Without the last digits, where sin(π) would leave a tiny rest
 function clean(v) {
-    if (!v.isFinite())
+    if (!v.isFinite() || v.e >= LARGEST)
         fail(v.isNaN() ? "Invalid input" : "Overflow");
-    return v.abs().lt(FULL) ? new Dec(0) : v;
+    return v.abs().lt(FULL) ? new Dec(0) : v.toSignificantDigits(Dec.precision);
 }
 
 function Calculator() {
@@ -247,9 +264,8 @@ Calculator.prototype = {
         try {
             what.call(this);
         } catch (e) {
-            if (!e || !e.said)
-                throw e;
-            this.error = e.said;
+            Dec.set(EXACT);
+            this.error = e?.said ?? "Invalid input";
             this.typing = false;
         }
     },
@@ -375,6 +391,8 @@ Calculator.prototype = {
             // Brackets of the label itself are enough: sin₀((1+2)) reads badly
             const t = "( " + a.t.replace(/^\( (.*) \)$/, "$1") + " )";
             const turn = f => {
+                if (v.abs().gt(LARGEST_ANGLE))
+                    fail("Invalid input");
                 const r = f(this.toRadians(v)).toSignificantDigits(45);
                 return r.abs().lt(FULL.times(1000)) ? new Dec(0) : r;
             };
@@ -438,11 +456,11 @@ Calculator.prototype = {
                 "asec": () => [inv(x => x.acos(), one.div(nonzero(v))), "sec" + unit + "⁻¹" + t],
                 "acsc": () => [inv(x => x.asin(), one.div(nonzero(v))), "csc" + unit + "⁻¹" + t],
                 "acot": () => [v.isZero() ? this.fromRadians(Dec.acos(0)) : inv(x => x.atan(), one.div(v)), "cot" + unit + "⁻¹" + t],
-                "sinh": () => [v.sinh(), "sinh" + t],
-                "cosh": () => [v.cosh(), "cosh" + t],
-                "tanh": () => [v.tanh(), "tanh" + t],
-                "asinh": () => [v.asinh(), "sinh⁻¹" + t],
-                "acosh": () => [v.acosh(), "cosh⁻¹" + t],
+                "sinh": () => [sinh(v), "sinh" + t],
+                "cosh": () => [cosh(v), "cosh" + t],
+                "tanh": () => [tanh(v), "tanh" + t],
+                "asinh": () => [asinh(v), "sinh⁻¹" + t],
+                "acosh": () => [acosh(v), "cosh⁻¹" + t],
                 "atanh": () => [v.atanh(), "tanh⁻¹" + t],
                 "not": () => [this.wrap(v.neg().minus(1)), "NOT" + t]
             };
@@ -507,7 +525,9 @@ Calculator.prototype = {
         try {
             const v = new Dec(n);
             this.startNumber();
-            this.put(v);
+            this.guard(function () {
+                this.put(v);
+            });
         } catch (e) {}
     },
 

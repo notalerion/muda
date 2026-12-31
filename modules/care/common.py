@@ -3,7 +3,7 @@
 
 CONFIG  ~/.config/muda/care.json         what the user wants, format 1
 STATE   ~/.local/state/muda/care/        what happened: clean.json, backup.json, test.json
-RUNTIME $XDG_RUNTIME_DIR/muda-care/      progress of a running backup, previews
+RUNTIME $XDG_RUNTIME_DIR/muda-care/      progress of a running backup
 """
 
 import contextlib
@@ -12,14 +12,16 @@ import json
 import os
 import shutil
 import subprocess
-import tempfile
-import time
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
 XDG = {name: Path(os.environ.get(f"XDG_{name}_HOME") or HOME / other) for name, other in (("CONFIG", ".config"), ("STATE", ".local/state"), ("DATA", ".local/share"))}
-CONFIG = Path(os.environ.get("MUDA_USER_DIR") or XDG["CONFIG"] / "muda") / "care.json"
+WISHES = hooks.Kept(Path(os.environ.get("MUDA_USER_DIR") or XDG["CONFIG"] / "muda") / "care.json", private=True)
 STATE = XDG["STATE"] / "muda" / "care"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "muda-care"
 UNITS = XDG["CONFIG"] / "systemd" / "user"
@@ -44,38 +46,24 @@ def read(path, other):
         return other
 
 
-def write(path, what, mode=0o600):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    try:
-        with os.fdopen(handle, "w") as file:
-            json.dump(what, file, indent=1)
-        os.chmod(name, mode)
-        os.replace(name, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(name)
-        raise
+def write(path, what):
+    hooks.write(Path(path), json.dumps(what, indent=1), private=True)
 
 
 def wishes():
-    got = read(CONFIG, {})
+    got = WISHES.read()
     return {"format": 1, **{part: {**START[part], **(got.get(part) if isinstance(got.get(part), dict) else {})} for part in ("clean", "backup")}}
 
 
 def wish(part, **changes):
     """Changes some wishes, one program at a time, and sets the clock to them."""
     with lock("wishes", True):
-        if CONFIG.exists():
-            got = read(CONFIG, {})
-            if not got:  # damaged: put aside, never written over
-                CONFIG.rename(CONFIG.with_name(f"care.json.damaged.{int(time.time())}"))
-            elif got.get("format", 1) > 1:
-                raise Problem("newer")
         now = wishes()
         now[part].update(changes)
-        write(CONFIG, now)
+        try:
+            WISHES.write(now)
+        except hooks.Newer:
+            raise Problem("newer") from None
     clock()
     return now
 

@@ -29,7 +29,7 @@ BarButton {
     SystemClock {
         id: secondClock
 
-        enabled: root.seconds
+        enabled: root.seconds && root.visible && !root.services.session.locked
         precision: SystemClock.Seconds
     }
 

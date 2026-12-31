@@ -8,7 +8,7 @@
    - `models::FileSystemEntry` (`shell/plugin/src/Caelestia/Models/filesystemmodel.hpp:18-68`) exposes `path`, `relativePath`, `name`, `baseName`, `parentDir`, `suffix`, `isImage`, `mimeType`.
 
 2. **Search**
-   - `shell/modules/launcher/services/WallpaperSearch.qml` wraps `Searcher` over `Wallpapers.model.entries` (`key: "relativePath"`, fuzzy or substring per `GlobalConfig.launcher.useFuzzy.wallpapers`).
+   - `Find.likest` (`shell/pieces/Find.js`) over `Wallpapers.model.entries`, by `relativePath`.
 
 3. **Preview, commit, random & colour extraction**
    - `Wallpapers::setWallpaper(path, commit)` (`wallpapers.cpp:92-98`) and `Wallpapers::setRandom(commit)` (`wallpapers.cpp:81-90`) stage (`commit = false`) or persist (`commit = true`) via `caelestia::wallpaper::set(path, smart)` and watch `caelestia::wallpaper::statePath()`.

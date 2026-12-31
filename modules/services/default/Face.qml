@@ -14,7 +14,6 @@ FocusScope {
     required property var look
 
     readonly property bool wide: width >= 820
-    readonly property bool onPorts: model.page === "ports"
     readonly property var symbols: ({ network: "lan", media: "graphic_eq", development: "code", databases: "database", desktop: "desktop_windows", system: "settings", other: "deployed_code" })
     property string opened: ""          // the row that shows more
     property bool byKeys: false
@@ -25,19 +24,10 @@ FocusScope {
         Qt.callLater(face.toTop);
     }
 
-    function filter(show: string): void {
-        face.visit("services");
-        face.model.kind = "";
-        face.model.show = show;
-    }
-
     function toggle(id: string, keys: bool): void {
         face.keysUsed = keys;
         face.opened = face.opened === id ? "" : id;
-        if (face.onPorts)
-            face.model.selectedPort = id;
-        else
-            face.model.selected = id;
+        face.model.choose(id);
         list.forceActiveFocus();
     }
 
@@ -49,7 +39,7 @@ FocusScope {
         if (m.inTrouble(s))
             return m.tr("Needs attention");
         if (s.pinned)
-            return m.tr("Favourites");
+            return m.tr("Favorites");
         if (m.sortBy !== "state")
             return m.tr("All");
         return s.state === "stopped" ? m.tr("Stopped") : m.tr("Running");
@@ -57,7 +47,7 @@ FocusScope {
 
     // The list gets its rows first, and only then what makes them higher or lower: a ListView whose rows
     // change their height while it takes in and drops others keeps ghosts of them
-    readonly property var wanted: onPorts ? model.shownPorts : model.shown
+    readonly property var wanted: model.portsShown ? model.shownPorts : model.shown
     property var ids: []
     property var marks: ({})            // id -> { heading, top, first, last }
     onWantedChanged: arrange()
@@ -66,7 +56,7 @@ FocusScope {
         const next = {}, ids = face.wanted;
         let before = null;
         ids.forEach((id, i) => {
-            const group = face.onPorts ? "" : face.group(id);
+            const group = face.model.portsShown ? "" : face.group(id);
             const first = i === 0 || group !== before;
             next[id] = { heading: first ? group : "", top: i === 0, first: first, last: true };
             if (!first)
@@ -104,6 +94,14 @@ FocusScope {
             Qt.callLater(face.show, face.model.selectedPort);
         }
 
+        function onPageChanged(): void {
+            Qt.callLater(face.toTop);
+        }
+
+        function onKindChanged(): void {
+            Qt.callLater(face.toTop);
+        }
+
         function onQueryChanged(): void {
             Qt.callLater(face.toTop);
         }
@@ -117,22 +115,13 @@ FocusScope {
             if (!face.model.asking)
                 list.forceActiveFocus();
         }
-
-        function onCopied(what: string): void {
-            note.say(face.model.tr("Copied"), false);
-        }
-
-        function onErrorChanged(): void {
-            if (face.model.error)
-                note.say(face.model.error, true);
-        }
     }
 
     Keys.onPressed: event => {
         const m = face.model;
         const page = Math.max(1, Math.floor(list.height / 66) - 1);
         const step = ({ [Qt.Key_Down]: 1, [Qt.Key_Up]: -1, [Qt.Key_PageDown]: page, [Qt.Key_PageUp]: -page, [Qt.Key_Home]: -100000, [Qt.Key_End]: 100000 })[event.key];
-        const at = face.onPorts ? m.selectedPort : m.selected;
+        const at = m.chosen;
         if (event.modifiers & Qt.ControlModifier) {
             if (event.key === Qt.Key_F)
                 (face.wide ? search : topSearch).take();
@@ -140,9 +129,9 @@ FocusScope {
                 face.visit("services");
             else if (event.key === Qt.Key_2)
                 face.visit("ports");
-            else if (event.key === Qt.Key_L && !face.onPorts && at)
+            else if (event.key === Qt.Key_L && !face.model.portsShown && at)
                 m.openLog(at);
-            else if (event.key === Qt.Key_C && face.onPorts && at)
+            else if (event.key === Qt.Key_C && face.model.portsShown && at)
                 m.copyAddress(at);
             else
                 return;
@@ -207,11 +196,8 @@ FocusScope {
                     icon: "widgets"
                     text: face.model.tr("Services")
                     count: face.model.ready ? face.model.services.length : ""
-                    chosen: !face.onPorts && face.model.kind === ""
-                    onClicked: {
-                        face.model.kind = "";
-                        face.visit("services");
-                    }
+                    chosen: !face.model.portsShown && face.model.kind === ""
+                    onClicked: face.model.visit("services", "")
                 }
 
                 Place {
@@ -220,11 +206,8 @@ FocusScope {
                     icon: "settings_ethernet"
                     text: face.model.tr("Open ports")
                     count: face.model.ready ? face.model.summary.ports : ""
-                    chosen: face.onPorts
-                    onClicked: {
-                        face.model.reach = "";
-                        face.visit("ports");
-                    }
+                    chosen: face.model.portsShown
+                    onClicked: face.model.visit("ports", "")
                 }
             }
 
@@ -257,11 +240,8 @@ FocusScope {
                         icon: face.symbols[modelData]
                         text: kind?.name ?? ""
                         count: kind?.count ?? ""
-                        chosen: !face.onPorts && face.model.kind === modelData
-                        onClicked: {
-                            face.model.kind = modelData;
-                            face.visit("services");
-                        }
+                        chosen: !face.model.portsShown && face.model.kind === modelData
+                        onClicked: face.model.visit("services", modelData)
                     }
                 }
             }
@@ -318,7 +298,7 @@ FocusScope {
                         icon: "widgets"
                         says: face.model.tr("Services")
                         tonal: true
-                        chosen: !face.onPorts
+                        chosen: !face.model.portsShown
                         onClicked: face.visit("services")
                     }
 
@@ -328,7 +308,7 @@ FocusScope {
                         icon: "settings_ethernet"
                         says: face.model.tr("Open ports")
                         tonal: true
-                        chosen: face.onPorts
+                        chosen: face.model.portsShown
                         onClicked: face.visit("ports")
                     }
                 }
@@ -338,7 +318,7 @@ FocusScope {
                     width: parent.width
                     look: face.look
                     font.pixelSize: 28
-                    text: face.onPorts ? face.model.tr("Open ports") : face.model.kind ? face.model.kindNames[face.model.kind] : face.model.tr("Services")
+                    text: face.model.portsShown ? face.model.tr("Open ports") : face.model.kind ? face.model.kindNames[face.model.kind] : face.model.tr("Services")
                     Accessible.role: Accessible.Heading
                 }
 
@@ -350,50 +330,20 @@ FocusScope {
                     width: parent.width
                     spacing: 8
 
-                    Tile {
-                        width: tiles.part
-                        look: face.look
-                        icon: "check_circle"
-                        count: face.model.summary.running
-                        text: face.model.tr("Running")
-                        chosen: !face.onPorts && face.model.show === "running"
-                        onClicked: face.filter("running")
-                    }
+                    Repeater {
+                        model: face.model.figures
 
-                    Tile {
-                        width: tiles.part
-                        look: face.look
-                        icon: "error"
-                        count: face.model.summary.failed
-                        text: face.model.tr("Failed")
-                        alarm: count > 0
-                        chosen: !face.onPorts && face.model.show === "failed"
-                        onClicked: face.filter("failed")
-                    }
+                        Tile {
+                            required property var modelData
 
-                    Tile {
-                        width: tiles.part
-                        look: face.look
-                        icon: "settings_ethernet"
-                        count: face.model.summary.ports
-                        text: face.model.tr("Open ports")
-                        chosen: face.onPorts && face.model.reach === ""
-                        onClicked: {
-                            face.model.reach = "";
-                            face.visit("ports");
-                        }
-                    }
-
-                    Tile {
-                        width: tiles.part
-                        look: face.look
-                        icon: "public"
-                        count: face.model.summary.outside
-                        text: width < 216 ? face.model.tr("From outside") : face.model.tr("Reachable from outside")
-                        chosen: face.onPorts && face.model.reach === "outside"
-                        onClicked: {
-                            face.model.reach = "outside";
-                            face.visit("ports");
+                            width: tiles.part
+                            look: face.look
+                            icon: ({ running: "check_circle", failed: "error", ports: "settings_ethernet", outside: "public" })[modelData.id]
+                            count: face.model.summary[modelData.id]
+                            text: modelData.id === "outside" && width >= 216 ? face.model.tr("Reachable from outside") : modelData.name
+                            alarm: modelData.id === "failed" && count > 0
+                            chosen: face.model.isFigure(modelData.id)
+                            onClicked: face.model.pickFigure(modelData.id)
                         }
                     }
                 }
@@ -416,7 +366,7 @@ FocusScope {
                             spacing: 6
 
                             Repeater {
-                                model: face.onPorts ? ["", "computer", "outside"] : ["all", "running", "failed", "stopped"]
+                                model: face.model.portsShown ? ["", "computer", "outside"] : ["all", "running", "failed", "stopped"]
 
                                 Press {
                                     required property string modelData
@@ -424,13 +374,13 @@ FocusScope {
                                     implicitHeight: 36
                                     look: face.look
                                     tonal: true
-                                    chosen: (face.onPorts ? face.model.reach : face.model.show) === modelData
+                                    chosen: (face.model.portsShown ? face.model.reach : face.model.show) === modelData
                                     text: {
                                         const m = face.model;
                                         return ({ "": m.tr("All"), computer: m.tr("Only this computer"), outside: m.tr("From outside"), all: m.tr("All"), running: m.tr("Running"), failed: m.tr("Failed"), stopped: m.tr("Stopped") })[modelData];
                                     }
                                     onClicked: {
-                                        if (face.onPorts)
+                                        if (face.model.portsShown)
                                             face.model.reach = modelData;
                                         else
                                             face.model.show = modelData;
@@ -441,7 +391,7 @@ FocusScope {
 
                             // In a narrow window the kinds have no pane of their own
                             Repeater {
-                                model: face.wide || face.onPorts ? [] : Object.keys(face.symbols)
+                                model: face.wide || face.model.portsShown ? [] : Object.keys(face.symbols)
 
                                 Press {
                                     required property string modelData
@@ -465,18 +415,14 @@ FocusScope {
                     Press {
                         id: order
 
-                        readonly property var names: {
-                            const m = face.model;
-                            return face.onPorts ? ({ port: m.tr("Number"), name: m.tr("Name"), program: m.tr("Program"), reach: m.tr("Who can reach it") }) : ({ state: m.tr("State"), name: m.tr("Name"), cpu: m.tr("Processor"), memory: m.tr("Memory"), since: m.tr("Newest"), boot: m.tr("Start") });
-                        }
-                        readonly property string column: face.onPorts ? face.model.portSort : face.model.sortBy
+                        readonly property string name: face.model.orders.find(o => o[0] === face.model.order)?.[1] ?? ""
 
                         anchors.right: parent.right
                         implicitHeight: 36
                         look: face.look
                         icon: "sort"
-                        text: face.wide ? names[column] ?? "" : ""
-                        says: face.model.tr("Order: %1").arg(names[column] ?? "")
+                        text: face.wide ? name : ""
+                        says: face.model.tr("Order: %1").arg(name)
                         onClicked: menu.open()
 
                         Popup {
@@ -486,7 +432,7 @@ FocusScope {
                             y: order.height + 4
                             width: 220
                             padding: 8
-                            onOpened: choices.itemAt(Math.max(0, Object.keys(order.names).indexOf(order.column)))?.forceActiveFocus()
+                            onOpened: choices.itemAt(Math.max(0, face.model.orders.findIndex(o => o[0] === face.model.order)))?.forceActiveFocus()
                             onClosed: list.forceActiveFocus()
 
                             background: Rectangle {
@@ -500,21 +446,21 @@ FocusScope {
                                 Repeater {
                                     id: choices
 
-                                    model: Object.keys(order.names)
+                                    model: face.model.orders
 
                                     Press {
-                                        required property string modelData
+                                        required property var modelData
                                         required property int index
 
                                         width: parent.width
                                         look: face.look
-                                        chosen: order.column === modelData
+                                        chosen: face.model.order === modelData[0]
                                         icon: chosen ? face.model.descending ? "arrow_upward" : "arrow_downward" : " "
-                                        text: order.names[modelData] ?? ""
+                                        text: modelData[1]
                                         KeyNavigation.down: choices.itemAt(index + 1)
                                         KeyNavigation.up: choices.itemAt(index - 1)
                                         onClicked: {
-                                            face.model.sort(modelData);
+                                            face.model.sort(modelData[0]);
                                             menu.close();
                                             Qt.callLater(face.toTop);
                                         }
@@ -606,17 +552,8 @@ FocusScope {
                 anchors.fill: list
                 visible: list.count === 0
                 look: face.look
-                icon: !face.model.ready ? "hourglass_top" : face.model.query ? "search_off" : face.model.show === "failed" && !face.onPorts ? "check_circle" : "inbox"
-                text: {
-                    const m = face.model;
-                    if (!m.ready)
-                        return m.tr("Looking at what runs");
-                    if (m.query)
-                        return m.tr("Nothing here is called “%1”").arg(m.query);
-                    if (face.onPorts)
-                        return m.reach === "outside" ? m.tr("Nothing on this computer can be reached from outside") : m.tr("No port is open");
-                    return m.show === "failed" ? m.tr("Everything works") : m.tr("There is nothing of this kind");
-                }
+                icon: !face.model.ready ? "hourglass_top" : face.model.query ? "search_off" : face.model.show === "failed" && !face.model.portsShown ? "check_circle" : "inbox"
+                text: face.model.emptyText
             }
         }
 
@@ -632,73 +569,14 @@ FocusScope {
         }
     }
 
-    // --- Short notes: what failed, what was copied ---
-
-    Rectangle {
-        id: note
-
-        property bool bad: false
-
-        function say(what: string, wrong: bool): void {
-            words.text = what;
-            note.bad = wrong;
-            note.opacity = 1;
-            fade.restart();
-        }
-
-        function hide(): void {
-            note.opacity = 0;
-            face.model.error = "";
-        }
-
-        anchors.horizontalCenter: sheet.horizontalCenter
-        anchors.bottom: sheet.bottom
+    Note {
+        parent: sheet
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
-        width: Math.min(words.implicitWidth + 40 + (bad ? 40 : 0), sheet.width - 40)
-        height: words.height + 28
-        radius: 16
-        visible: opacity > 0
-        opacity: 0
-        color: face.look.tone("inverseSurface", "#e0e3e8", "#2d3135")
-        Accessible.role: Accessible.AlertMessage
-        Accessible.name: words.text
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: 200
-            }
-        }
-
-        Timer {
-            id: fade
-
-            interval: note.bad ? 9000 : 1800
-            onTriggered: note.hide()
-        }
-
-        Words {
-            id: words
-
-            x: 20
-            anchors.verticalCenter: parent.verticalCenter
-            width: note.width - 40 - (note.bad ? 40 : 0)
-            look: face.look
-            wrapMode: Text.Wrap
-            color: face.look.tone("inverseOnSurface", "#2d3135", "#eff1f6")
-        }
-
-        Press {
-            visible: note.bad
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            implicitHeight: 32
-            look: face.look
-            ink: words.color
-            icon: "close"
-            says: face.model.tr("Close")
-            onClicked: note.hide()
-        }
+        z: 1
+        look: face.look
+        model: face.model
     }
 
     Ask {

@@ -2,6 +2,7 @@
 // What takes the space, and cleaning what the user ticked (storage.py). Only when a page asks.
 import QtQuick
 import Quickshell
+import Caelestia.I18n
 
 Scope {
     id: root
@@ -21,7 +22,7 @@ Scope {
         if (usage.busy)
             return;
         root.parts = [];
-        usage.call(["usage"], null, said => {
+        usage.call(["usage"], root.complain, said => {
             if (said.total !== undefined) {
                 root.total = said.total;
                 root.free = said.free;
@@ -31,13 +32,23 @@ Scope {
         });
     }
 
+    function complain(said: var): void {
+        root.error = said.error || root.error;
+    }
+
     // The page was closed
     function rest(): void {
         usage.stop();
     }
 
     function look(): void {
+        root.error = "";
+        root.read();
+    }
+
+    function read(): void {
         helper.call(["temporary"], said => {
+            root.complain(said);
             if (said.ok)
                 root.temporary = said;
         }, null);
@@ -46,9 +57,9 @@ Scope {
     function clean(ids: var): void {
         root.error = "";
         helper.call(["clean", ...ids], said => {
-            root.error = said.error ?? "";
+            root.error = said.error ? `${Tr.tr("Not everything could be removed")}: ${said.error}` : "";
             root.freed = said.freed ?? 0;
-            root.look();
+            root.read();
         }, null);
     }
 
@@ -56,7 +67,7 @@ Scope {
         root.error = "";
         helper.call(["empty-bin", root.temporary?.binToken ?? ""], said => {
             root.error = said.error ?? "";
-            root.look();
+            root.read();
         }, null);
     }
 
@@ -65,7 +76,7 @@ Scope {
         root.error = "";
         helper.call(["clean-packages"], said => {
             root.error = said.error ?? "";
-            root.look();
+            root.read();
         }, null);
     }
 

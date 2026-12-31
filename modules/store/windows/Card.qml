@@ -94,6 +94,6 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.margins: 9
         ui: root.ui
-        app: root.app
+        ident: root.app
     }
 }

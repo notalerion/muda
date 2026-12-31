@@ -56,7 +56,7 @@ Item {
 
         Behavior on color {
             ColorAnimation {
-                duration: 167
+                duration: Motion.fading(167)
             }
         }
     }

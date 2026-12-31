@@ -4,7 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import ".."
+import qs.pieces
 import "../../../styles/windows"
 
 // qmllint disable uncreatable-type
@@ -17,7 +17,7 @@ PopupWindow {
     property var allTaskEntries: []
     property string activeAppId: ""
     readonly property var appEntry: root.allTaskEntries.find(e => e.appId === root.activeAppId) ?? null
-    readonly property var windows: root.appEntry?.toplevels ?? []
+    readonly property var windows: root.appEntry?.windows ?? []
     property Item anchorItem: null
     property bool barAtBottom: Looks.tokens?.bottom !== false
     property real visualMargin: 12
@@ -36,7 +36,7 @@ PopupWindow {
     }
 
     function show(entry: var, button: Item): void {
-        if (!entry || !entry.toplevels || entry.toplevels.length === 0) {
+        if (!entry?.windows.length) {
             root.close();
             return;
         }

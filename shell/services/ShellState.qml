@@ -13,34 +13,29 @@ Singleton {
         return states.instances.some(s => s.sidebar);
     }
 
+    function ofScreen(all: var, screen: ShellScreen): var {
+        return all.instances.find(s => s.modelData === screen) ?? null;
+    }
+
+    function ofFocused(all: var): var {
+        const mon = Hypr.focusedMonitor;
+        return all.instances.find(s => Hypr.monitorFor(s.modelData) === mon) ?? null;
+    }
+
     function forScreen(screen: ShellScreen): ScreenState {
-        for (const s of states.instances)
-            if (s.modelData === screen)
-                return s;
-        return null;
+        return ofScreen(states, screen);
     }
 
     function forActive(): ScreenState {
-        const mon = Hypr.focusedMonitor;
-        for (const s of states.instances)
-            if (Hypr.monitorFor(s.modelData) === mon)
-                return s;
-        return null;
+        return ofFocused(states);
     }
 
     function componentsFor(screen: ShellScreen): Components {
-        for (const c of components.instances)
-            if (c.modelData === screen)
-                return c;
-        return null;
+        return ofScreen(components, screen);
     }
 
     function componentsForActive(): Components {
-        const mon = Hypr.focusedMonitor;
-        for (const c of components.instances)
-            if (Hypr.monitorFor(c.modelData) === mon)
-                return c;
-        return null;
+        return ofFocused(components);
     }
 
     Variants {

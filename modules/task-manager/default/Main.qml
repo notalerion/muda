@@ -6,16 +6,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import ".."
 import "parts"
 
 FocusScope {
     id: main
 
-    property var monitor: null
-    property var win: null
-    property bool dark: true            // the palette says it itself
-    readonly property alias look: look
+    required property var model
+    required property var look
+    readonly property var monitor: model
     readonly property bool wide: width >= 860
     readonly property bool lists: monitor?.page !== "performance" && monitor?.page !== "settings"
     readonly property var symbols: ({ processes: "list_alt", performance: "speed", startup: "rocket_launch", services: "build", settings: "settings" })
@@ -25,7 +23,7 @@ FocusScope {
     }
 
     function say(text: string): string {
-        return main.monitor?.tr(text) ?? "";
+        return main.monitor.tr(text);
     }
 
     focus: true
@@ -36,12 +34,8 @@ FocusScope {
             (main.wide ? search : low).take();
         else if (event.modifiers & Qt.ControlModifier && event.key >= Qt.Key_1 && event.key <= Qt.Key_4)
             m.page = m.pages[event.key - Qt.Key_1];
-        else if (list && event.key === Qt.Key_Delete)
-            m.endSelected();
-        else if (list && event.key === Qt.Key_Down)
-            m.move(1);
-        else if (list && event.key === Qt.Key_Up)
-            m.move(-1);
+        else if (m.pressed(event.key))
+            return void (event.accepted = true);
         else if (list && event.key === Qt.Key_Right && m.selectedRow?.canOpen && !m.selectedRow.open || list && event.key === Qt.Key_Left && m.selectedRow?.open)
             m.toggle(m.selected);
         else if (!list && page.item?.move && (event.key === Qt.Key_Down || event.key === Qt.Key_Up))
@@ -49,12 +43,6 @@ FocusScope {
         else
             return;
         event.accepted = true;
-    }
-
-    Look {
-        id: look
-
-        frame: main.win
     }
 
     Rectangle {
@@ -71,7 +59,7 @@ FocusScope {
 
         MouseArea {
             anchors.fill: parent
-            onPressed: main.win.startSystemMove()
+            onPressed: main.look.win.startSystemMove()
         }
 
         Row {
@@ -81,7 +69,7 @@ FocusScope {
             spacing: 4
 
             Repeater {
-                model: main.monitor ? [...main.monitor.pages, "settings"] : []
+                model: [...main.monitor.pages, "settings"]
 
                 Press {
                     required property string modelData
@@ -122,7 +110,7 @@ FocusScope {
         implicitHeight: 40
         look: main.look
         hint: main.say("Search")
-        text: main.monitor?.filter ?? ""
+        text: main.monitor.filter
         onEdited: value => main.monitor.filter = value
         onLeave: main.takeKeys()
     }
@@ -155,9 +143,6 @@ FocusScope {
             id: bar
 
             readonly property bool acts: main.lists
-            readonly property var entry: main.monitor?.startup.find(s => s.id === main.monitor.selectedStartup) ?? null
-            readonly property var unit: main.monitor?.services.find(s => `${s.user ? "user" : "system"}|${s.name}` === main.monitor.selectedService) ?? null
-
             x: 16
             y: acts ? 12 : 0
             width: parent.width - 32
@@ -170,7 +155,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 look: main.look
                 font.pixelSize: 22
-                text: main.monitor?.pageTitle(main.monitor.page) ?? ""
+                text: main.monitor.pageTitle(main.monitor.page)
             }
 
             Find {
@@ -188,8 +173,8 @@ FocusScope {
 
                 Press {
                     look: main.look
-                    visible: main.monitor?.page === "processes"
-                    enabled: main.monitor?.canEnd ?? false
+                    visible: main.monitor.page === "processes"
+                    enabled: main.monitor.canEnd
                     filled: true
                     text: main.say("End task")
                     onClicked: main.monitor.endSelected()
@@ -197,32 +182,32 @@ FocusScope {
 
                 Press {
                     look: main.look
-                    visible: main.monitor?.page === "startup"
-                    enabled: bar.entry !== null
+                    visible: main.monitor.page === "startup"
+                    enabled: main.monitor.startupEntry !== null
                     tonal: true
-                    text: bar.entry?.on === false ? main.say("Enable") : main.say("Disable")
-                    onClicked: main.monitor.setStartup(bar.entry.id, !bar.entry.on)
+                    text: main.monitor.startupEntry?.on === false ? main.say("Enable") : main.say("Disable")
+                    onClicked: main.monitor.setStartup(main.monitor.selectedStartup, !main.monitor.startupEntry.on)
                 }
 
                 Repeater {
-                    model: main.monitor?.page === "services" ? [["start", main.say("Start"), "play_arrow"], ["stop", main.say("Stop"), "stop"], ["restart", main.say("Restart"), "refresh"]] : []
+                    model: main.monitor.page === "services" ? main.monitor.verbs : []
 
                     Press {
                         required property var modelData
 
                         look: main.look
                         tonal: true
-                        icon: modelData[2]
-                        text: main.wide ? modelData[1] : ""
-                        says: modelData[1]
-                        enabled: bar.unit !== null && (modelData[0] === "start") !== (bar.unit.state === "active")
-                        onClicked: main.monitor.service(modelData[0])
+                        icon: ({ start: "play_arrow", stop: "stop", restart: "refresh" })[modelData.verb]
+                        text: main.wide ? modelData.word : ""
+                        says: modelData.word
+                        enabled: modelData.can
+                        onClicked: main.monitor.service(modelData.verb)
                     }
                 }
 
                 Press {
                     look: main.look
-                    visible: main.monitor?.page === "services"
+                    visible: main.monitor.page === "services"
                     icon: "open_in_new"
                     text: main.wide ? main.say("Open Services") : ""
                     says: main.say("Open Services")
@@ -236,68 +221,22 @@ FocusScope {
 
             anchors.fill: parent
             anchors.topMargin: bar.y + bar.height
-            source: main.monitor ? ({ processes: "Processes.qml", performance: "Performance.qml", settings: "Settings.qml" })[main.monitor.page] ?? "Table.qml" : ""
+            source: ({ processes: "Processes.qml", performance: "Performance.qml", settings: "Settings.qml" })[main.monitor.page] ?? "Table.qml"
             onLoaded: item.ui = main
         }
     }
 
-    // A toast of Caelestia
-    Rectangle {
-        id: note
-
-        readonly property string message: main.monitor?.notice ?? ""
-
-        visible: message !== ""
+    Note {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 28
-        width: Math.min(noteText.implicitWidth + 40, parent.width - 48)
-        height: 48
-        radius: 16
-        color: look.tone("inverseSurface", "#e0e3e8", "#2d3135")
-        onMessageChanged: gone.restart()
-
-        Words {
-            id: noteText
-
-            x: 20
-            width: parent.width - 40
-            anchors.verticalCenter: parent.verticalCenter
-            look: main.look
-            color: look.tone("inverseOnSurface", "#2d3135", "#eff1f6")
-            text: note.message
-        }
-
-        Timer {
-            id: gone
-
-            interval: 6000
-            onTriggered: main.monitor.notice = ""
-        }
+        look: main.look
+        model: main.monitor
     }
 
-    // The question of modules/services, which speaks of title, body and answer()
     Ask {
         anchors.fill: parent
         look: main.look
-        model: QtObject {
-            readonly property var asked: main.monitor?.asking ?? null
-            readonly property var asking: asked === null ? null : {
-                title: main.say("Do you want to end %1?").arg(asked.name),
-                body: asked.system ? main.say("It belongs to the system. Ending it can make the computer unstable or shut it down.") : main.say("Your session needs it. Ending it can close the desktop, and you lose what is not saved."),
-                accept: asked.accept
-            }
-
-            function tr(text: string): string {
-                return main.say(text);
-            }
-
-            function answer(yes: bool): void {
-                if (yes && asked)
-                    main.monitor.end(asked);
-                else
-                    main.monitor.asking = null;
-            }
-        }
+        model: main.monitor
     }
 }

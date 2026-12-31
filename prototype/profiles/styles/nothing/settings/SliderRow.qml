@@ -13,14 +13,14 @@ Item {
     property var kit: null
     property var tokens: ({})
 
-    readonly property color fg: root.kit?.fg ?? "#f2f2f2"
-    readonly property color grey: root.kit?.subfg ?? "#8c8c8c"
-    readonly property color off: root.kit?.trackBg ?? "#262626"
+    readonly property color fg: root.kit.fg
+    readonly property color grey: root.kit.subfg
+    readonly property color off: root.kit.trackBg
     readonly property real value: Math.max(0, Math.min(1, Number(root.control?.value ?? 0)))
     readonly property bool usable: root.control?.enabled ?? true
     readonly property string iconKey: {
         const raw = String(root.control?.icon ?? "");
-        return raw === "" ? "" : String(root.kit?.icon(raw) ?? raw);
+        return raw === "" ? "" : String(root.kit.icon(raw) ?? raw);
     }
 
     function move(next: real): void {
@@ -38,7 +38,7 @@ Item {
         name: root.iconKey
         size: 18
         color: root.fg
-        accentColor: root.kit?.accent ?? "#d71921"
+        accentColor: root.kit.accent
     }
     GlyphLabel {
         id: label

@@ -8,12 +8,12 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.modules.overlays
 import qs.services
+import "services"
 
 Scope {
     id: root
@@ -36,22 +36,24 @@ Scope {
             return;
         if (mode.startsWith("record") && (root.capture.recording || root.capture.counting > 0)) {
             root.capture.stopRecording();
-        } else if (mode === "screen") {
+            return;
+        }
+        if (sound && !root.capture.sound)
+            root.capture.set("sound", true);
+        if (mode === "screen") {
             root.capture.screenshotArea(screen.x, screen.y, screen.width, screen.height, false, null);
         } else if (mode === "record") {
-            root.capture.startRecording(screen.name, sound);
+            root.capture.startRecording(screen.name);
         } else if (mode === "replay") {
             root.capture.saveReplay();
         } else if (mode === "color") {
             root.picking = true;
         } else if (root.hasPanel) {
             root.capture.startWithVideo = mode === "record-region";
-            root.capture.startWithSound = sound;
             root.bus.open("screenshot", screen.name);
         } else if (mode === "region") {
             picture.open = true;
         } else if (mode === "record-region") {
-            area.sound = sound;
             area.open = true;
         }
     }
@@ -177,19 +179,13 @@ Scope {
     }
 
     Connections {
-        target: Hyprland
+        target: Hypr
 
-        function onRawEvent(event: HyprlandEvent): void {
-            if (event.name === "custom" && String(event.data).trim() === "muda-shell>>toggle>>recorder" && !root.hasRecorder) {
+        function onTold(topic: string, text: string): void {
+            if (topic === "toggle" && text === "recorder" && !root.hasRecorder)
                 own.toggle();
-                return;
-            }
-            const start = "muda-shell>>capture>>";
-            const data = event.name === "custom" ? String(event.data ?? "") : "";
-            if (!data.startsWith(start))
-                return;
-            const mode = data.slice(start.length).trim();
-            root.ask(mode === "record-sound" ? "record" : mode, mode === "record-sound");
+            else if (topic === "capture")
+                root.ask(text === "record-sound" ? "record" : text, text === "record-sound");
         }
     }
 
@@ -198,10 +194,8 @@ Scope {
 
         // Opened in another way, the panel starts with pictures
         function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (slot === "screenshot" && !isOpen) {
+            if (slot === "screenshot" && !isOpen)
                 root.capture.startWithVideo = false;
-                root.capture.startWithSound = false;
-            }
         }
     }
 
@@ -224,8 +218,6 @@ Scope {
     RegionSelectOverlay {
         id: area
 
-        property bool sound: false
-
         // The overlay fades out first, or it would be in the video
         onSelected: region => {
             wait.region = region;
@@ -239,7 +231,13 @@ Scope {
         property rect region
 
         interval: 600
-        onTriggered: root.capture.recordArea(region.x, region.y, region.width, region.height, area.sound)
+        onTriggered: root.capture.recordArea(region.x, region.y, region.width, region.height, false)
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Color picker")
     }
 
     LazyLoader {
@@ -265,7 +263,7 @@ Scope {
                 root.capture.copyText(colour);
                 root.capture.colorPicked(colour);
                 root.picking = false;
-                Quickshell.execDetached(["notify-send", "-a", Tr.tr("Color picker"), "-i", "color-picker", Tr.tr("Color copied"), colour]);
+                notices.tell(Tr.tr("Color copied"), String(colour), "color-picker");
             }
         }
     }

@@ -16,8 +16,8 @@ ScreenPanel {
 
     content: WRegionSelectionPanel {
         services: root.services
-        targetScreen: root.screen
-        onCloseRequested: root.close()
-        onDeferredActionRequested: action => root.closeAndRun(0, action)
+        screen: root.screen
+        onCancelled: root.close()
+        onFired: action => root.closeAndRun(0, action)
     }
 }

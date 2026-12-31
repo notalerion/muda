@@ -5,9 +5,6 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
-import qs.components
-import qs.components.controls
 import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
@@ -51,14 +48,10 @@ PageBase {
             onPicked: value => root.shown = value
         }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.spacing.large - parent.spacing
+        Group {
             visible: root.node !== null
-            spacing: parent.spacing
 
             SliderRow {
-                first: true
                 icon: root.output ? "volume_up" : "mic"
                 label: Tr.tr("Volume")
                 valueLabel: `${Math.round(value * 100)}%`
@@ -105,7 +98,6 @@ PageBase {
             }
 
             RowButton {
-                last: !deny.visible
                 readonly property bool current: root.node === (root.output ? Audio.sink : Audio.source)
 
                 icon: "check_circle"
@@ -115,10 +107,7 @@ PageBase {
             }
 
             RowButton {
-                id: deny
-
                 visible: Boolean(root.fact?.card)
-                last: true
                 icon: "block"
                 text: Tr.tr("Do not use this device")
                 subtext: Tr.tr("All of the same sound card go together")
@@ -126,24 +115,21 @@ PageBase {
             }
         }
 
-        SectionHeader {
+        Group {
             visible: root.off.length > 0
-            text: Tr.tr("Not in use")
-        }
+            title: Tr.tr("Not in use")
 
-        Repeater {
-            model: root.off
+            Repeater {
+                model: root.off
 
-            RowButton {
-                required property var modelData
-                required property int index
+                RowButton {
+                    required property var modelData
 
-                first: index === 0
-                last: index === root.off.length - 1
-                icon: modelData.kind === "in" ? "mic_off" : "volume_off"
-                text: modelData.name
-                subtext: Tr.tr("Click to use it again")
-                onClicked: root.sound.allow(modelData.card, modelData.kind, true)
+                    icon: modelData.kind === "in" ? "mic_off" : "volume_off"
+                    text: modelData.name
+                    subtext: Tr.tr("Click to use it again")
+                    onClicked: root.sound.allow(modelData.card, modelData.kind, true)
+                }
             }
         }
 

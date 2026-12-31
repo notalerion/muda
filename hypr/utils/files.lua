@@ -53,9 +53,17 @@ function M.text(path)
     return text
 end
 
-function M.read(path)
+local function decoded(path)
     local ok, data = pcall(json.decode, M.text(path))
-    return ok and type(data) == "table" and data or {}
+    return ok and type(data) == "table" and data or nil
+end
+
+local function last_good(path)
+    return M.exists(path) and decoded((path:gsub("[^/]+$", "good/%0"))) or {}
+end
+
+function M.read(path)
+    return decoded(path) or last_good(path)
 end
 
 local function shell_quoted(text)

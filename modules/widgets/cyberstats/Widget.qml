@@ -62,13 +62,14 @@ Item {
         spacing: 9
 
         Repeater {
-            model: [[root.w.tr("CPU"), stats.cpu, root.system?.cpuTemp ?? 0], [root.w.tr("GPU"), stats.gpu, root.system?.gpuTemp ?? 0], [root.w.tr("Memory"), stats.memory, 0], [root.w.tr("Disk"), stats.disk, 0]].filter(r => r[0] !== root.w.tr("GPU") || root.system?.hasGpu)
+            model: [[root.w.tr("CPU"), "cpu", "cpuTemp"], ...(root.system?.hasGpu ? [[root.w.tr("GPU"), "gpu", "gpuTemp"]] : []), [root.w.tr("Memory"), "memory", ""], [root.w.tr("Disk"), "disk", ""]]
 
             delegate: Item {
                 id: line
 
                 required property var modelData
-                readonly property bool hot: line.modelData[1] > 0.85
+                readonly property real part: stats[line.modelData[1]]
+                readonly property bool hot: line.part > 0.85
 
                 width: 308
                 height: 32
@@ -83,7 +84,7 @@ Item {
                     x: 200
                     width: 40
                     horizontalAlignment: Text.AlignRight
-                    value: line.modelData[2]
+                    value: stats[line.modelData[2]] ?? 0
                 }
                 Ink {
                     x: 248
@@ -91,7 +92,7 @@ Item {
                     horizontalAlignment: Text.AlignRight
                     face: "tech"
                     px: 18
-                    text: Math.round(line.modelData[1] * 100) + "%"
+                    text: Math.round(line.part * 100) + "%"
                 }
                 Row {
                     y: 22
@@ -105,7 +106,7 @@ Item {
 
                             width: 5
                             height: 7
-                            color: index < Math.round(line.modelData[1] * 44) ? (line.hot ? night.second : night.main) : night.dim
+                            color: index < Math.round(line.part * 44) ? (line.hot ? night.second : night.main) : night.dim
                         }
                     }
                 }
@@ -118,7 +119,7 @@ Item {
         spacing: 24
 
         Repeater {
-            model: [["↓", root.system?.netDown ?? 0], ["↑", root.system?.netUp ?? 0]]
+            model: [["↓", "netDown"], ["↑", "netUp"]]
 
             delegate: Ink {
                 required property var modelData
@@ -127,7 +128,7 @@ Item {
                 face: "tech"
                 px: 18
                 tone: night.second
-                text: modelData[0] + "  " + stats.speed(modelData[1])
+                text: modelData[0] + "  " + stats.speed(root.system?.[modelData[1]] ?? 0)
             }
         }
     }

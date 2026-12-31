@@ -4,37 +4,20 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
-import Quickshell
+import ".." as Base
 
 FocusScope {
     id: root
 
     property var model: null
     property var look: null
-    property bool atEnd: true
-
-    function toEnd(): void {
-        root.atEnd = true;
-        lines.positionViewAtEnd();
-    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape)
             root.model.closeLog();
         else if (event.key === Qt.Key_F && event.modifiers & Qt.ControlModifier)
             search.take();
-        else if (event.key === Qt.Key_End)
-            root.toEnd();
-        else if (event.key === Qt.Key_Home) {
-            root.atEnd = false;
-            lines.positionViewAtBeginning();
-        } else if (event.key === Qt.Key_Up || event.key === Qt.Key_PageUp) {
-            root.atEnd = false;
-            lines.contentY = Math.max(lines.originY, lines.contentY - (event.key === Qt.Key_Up ? 40 : lines.height));
-        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_PageDown) {
-            lines.contentY = Math.max(lines.originY, Math.min(lines.originY + lines.contentHeight - lines.height, lines.contentY + (event.key === Qt.Key_Down ? 40 : lines.height)));
-            root.atEnd = lines.atYEnd;
-        } else
+        else if (!lines.press(event.key))
             return;
         event.accepted = true;
     }
@@ -118,25 +101,18 @@ FocusScope {
         radius: 24
         color: root.look.tone("surfaceContainer", "#1c2024", "#ecedf6")
 
-        ListView {
+        Base.LogView {
             id: lines
 
             anchors.fill: parent
             anchors.margins: 14
-            clip: true
-            model: ScriptModel {
-                values: root.model.shownLog
-            }
-            reuseItems: true
-            boundsBehavior: Flickable.StopAtBounds
-            onMovementEnded: root.atEnd = atYEnd
-            onCountChanged: if (root.atEnd) Qt.callLater(positionViewAtEnd)
-            onHeightChanged: if (root.atEnd) Qt.callLater(positionViewAtEnd)
+            lines: root.model.shownLog
 
             delegate: Row {
                 id: line
 
-                required property var modelData
+                required property int index
+                readonly property var entry: lines.lineAt(index)
 
                 width: ListView.view.width - 12
                 spacing: 12
@@ -149,7 +125,7 @@ FocusScope {
                     color: root.look.off
                     font.family: root.look.monoFont
                     font.pixelSize: 12
-                    text: root.model.logTime(line.modelData)
+                    text: root.model.logTime(line.entry)
                 }
 
                 TextEdit {
@@ -159,12 +135,12 @@ FocusScope {
                     selectByMouse: true
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
-                    color: line.modelData.level === "error" ? root.look.bad : line.modelData.level === "warning" ? root.look.tone("tertiary", "#d0bfe8", "#655a7c") : root.look.text
+                    color: line.entry.level === "error" ? root.look.bad : line.entry.level === "warning" ? root.look.tone("tertiary", "#d0bfe8", "#655a7c") : root.look.text
                     selectionColor: root.look.accentColor
                     selectedTextColor: root.look.accentInk
                     font.family: root.look.monoFont
                     font.pixelSize: 12
-                    text: line.modelData.text
+                    text: line.entry.text
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                 }
@@ -172,7 +148,7 @@ FocusScope {
 
             ScrollBar.vertical: Scroller {
                 look: root.look
-                onPressedChanged: if (!pressed) root.atEnd = lines.atYEnd
+                onPressedChanged: if (!pressed) lines.follow = lines.atYEnd
             }
         }
 
@@ -181,11 +157,11 @@ FocusScope {
             visible: root.model.shownLog.length === 0
             look: root.look
             icon: root.model.logLoading ? "hourglass_top" : root.model.logError ? "lock" : root.model.logQuery ? "search_off" : "article"
-            text: root.model.logLoading ? root.model.tr("Reading the log") : root.model.logError || (root.model.logQuery ? root.model.tr("No line has these words") : root.model.tr("Nothing in the log yet"))
+            text: root.model.logEmpty
         }
 
         Press {
-            visible: !root.atEnd && root.model.shownLog.length > 0
+            visible: !lines.follow && root.model.shownLog.length > 0
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: 16
@@ -193,7 +169,7 @@ FocusScope {
             filled: true
             icon: "arrow_downward"
             text: root.model.tr("Newest")
-            onClicked: root.toEnd()
+            onClicked: lines.follow = true
         }
     }
 
@@ -201,9 +177,9 @@ FocusScope {
     WheelHandler {
         onWheel: event => {
             if (event.angleDelta.y > 0)
-                root.atEnd = false;
+                lines.follow = false;
             else
-                Qt.callLater(() => root.atEnd = lines.atYEnd);
+                Qt.callLater(() => lines.follow = lines.atYEnd);
         }
         blocking: false
         target: null

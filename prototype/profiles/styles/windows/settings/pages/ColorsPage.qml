@@ -52,7 +52,7 @@ Page {
         radius: 4
         color: swatch.modelData
         border.width: swatch.chosen || area.containsMouse ? 2 : 0
-        border.color: (swatch.chosen ? root.kit?.fg : root.kit?.mutedFg) ?? "#ffffff"
+        border.color: swatch.chosen ? root.kit.fg : root.kit.mutedFg
 
         Rectangle {
             anchors.right: parent.right
@@ -61,14 +61,14 @@ Page {
             height: 18
             radius: 4
             visible: swatch.chosen
-            color: root.kit?.fg ?? "#ffffff"
+            color: root.kit.fg
 
             Label {
                 anchors.centerIn: parent
                 page: root
                 text: "\u2713"
                 font.pixelSize: 12
-                color: root.kit?.dark ? "#000000" : "#ffffff"
+                color: root.kit.dark ? "#000000" : "#ffffff"
             }
         }
         Tap {
@@ -84,7 +84,7 @@ Page {
         icon: "palette"
         title: root.tr("Choose your mode")
         sub: root.tr("Change the colors that appear in Windows and your apps")
-        value: root.kit?.dark ? "dark" : "light"
+        value: root.kit.dark ? "dark" : "light"
         choices: [
             {
                 text: root.tr("Light"),
@@ -289,7 +289,7 @@ Page {
                     spacing: 2
 
                     Repeater {
-                        model: root.kit?.accentColors ?? []
+                        model: root.kit.accentColors ?? []
 
                         Swatch {}
                     }
@@ -383,9 +383,9 @@ Page {
     SwitchRow {
         page: root
         title: root.tr("Show accent color on Start and taskbar")
-        sub: root.kit?.dark ? "" : root.tr("This option is available in dark mode")
-        enabled: Boolean(root.kit?.dark)
-        on: Boolean(root.service?.onBars) && Boolean(root.kit?.dark)
+        sub: root.kit.dark ? "" : root.tr("This option is available in dark mode")
+        enabled: Boolean(root.kit.dark)
+        on: Boolean(root.service?.onBars) && Boolean(root.kit.dark)
         onMoved: v => root.service.setOnBars(v)
     }
     SwitchRow {

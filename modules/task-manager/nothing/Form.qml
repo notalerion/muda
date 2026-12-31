@@ -5,7 +5,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 
 Item {
     id: root
@@ -32,6 +31,10 @@ Item {
 
     function typed(event: var): bool {
         return root.searches && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier)) && /[^\s\x00-\x1f\x7f-\x9f]/.test(event.text);
+    }
+
+    WindowActs {
+        id: acts
     }
 
     Rectangle {
@@ -139,7 +142,7 @@ Item {
             Hint {
                 visible: !root.whole
                 text: root.tr("minimize")
-                press: () => Quickshell.execDetached(["hyprctl", "eval", "require('hyprland.minimize').minimize()"])
+                press: () => acts.minimize()
             }
             Hint {
                 text: "esc " + (root.deep ? root.tr("back") : root.tr("close"))

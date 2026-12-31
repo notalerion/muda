@@ -23,47 +23,28 @@ MouseArea {
     readonly property var services: root.bar.services
     readonly property string screenName: root.bar.screenName
     readonly property bool barAtBottom: root.bar.barAtBottom
-    readonly property var options: root.services.taskbar ?? null
-    // With one taskbar there is nothing to divide
-    readonly property string appsOn: Quickshell.screens.length > 1 && root.options?.get("allScreens") ? root.options.get("appsOn") : "all"
-    readonly property bool currentOnly: root.services.multitasking?.get("taskbarWindows") === "current"
-    readonly property bool showPins: root.mainBar || root.appsOn === "all"
-    readonly property var windows: (root.services.wm.toplevels ?? []).filter(t => t && (root.appsOn === "all"
-            || (root.appsOn === "main" && root.mainBar) || (t.monitor ? t.monitor === root.screenName : root.mainBar))
-        && (!root.currentOnly || t.workspaceId === (root.services.wm.activeWorkspaceFor?.(t.monitor) ?? t.workspaceId)))
-
-    readonly property int gap: root.options?.get("spacing") ?? 0
-    readonly property string combine: root.options?.get(root.mainBar ? "combine" : "combineOther") ?? "always"
+    readonly property var options: root.services.taskbar
+    readonly property int gap: root.options.get("spacing")
+    readonly property string combine: root.options.get(root.mainBar ? "combine" : "combineOther")
     readonly property var sizes: ({ cell: root.bar.cell, wide: 160, gap: root.gap })
 
-    readonly property var programs: Buttons.table((root.services.apps.entries ?? []).filter(e => e?.id), e => String(e.id).toLowerCase())
-    readonly property var groups: Buttons.groups(root.windows, root.services.apps.pinnedBar ?? [], root.showPins, root.options?.order ?? [], root.programOf)
-    readonly property var single: root.combine === "always" ? [] : Buttons.separate(root.groups, w => String(root.services.apps.formatTitle?.(w.appId, w.title) || w.title))
+    readonly property var groups: root.options.buttonsOn(root.screenName, root.mainBar)
+    readonly property var single: root.combine === "always" ? [] : root.options.windowButtonsOn(root.screenName, root.groups)
     readonly property bool labels: root.combine === "never" || (root.combine === "full" && root.single.length * root.sizes.wide <= root.maxAvailableWidth)
     readonly property var buttons: root.labels ? root.single : root.groups
-    readonly property var places: Buttons.arrange(root.dragOrder.length > 0 ? Buttons.ranked(root.buttons, b => root.dragOrder.indexOf(b.key)) : root.buttons, root.maxAvailableWidth, root.sizes)
-
-    readonly property var byKey: Buttons.table(root.buttons, b => b.key)
+    readonly property var byKey: root.buttons.reduce((all, b) => {
+        all[b.key] = b;
+        return all;
+    }, {})
+    readonly property var inOrder: root.dragOrder.length === 0 ? root.buttons
+        : [...root.dragOrder.map(k => root.byKey[k]).filter(Boolean), ...root.buttons.filter(b => !root.dragOrder.includes(b.key))]
+    readonly property var places: Buttons.arrange(root.inOrder, root.maxAvailableWidth, root.sizes)
 
     property string dragKey: ""
     property real dragX: 0
     property var dragOrder: []
     property bool settled: false
     property Item draggedButton: null
-
-    function programOf(name: string): var {
-        const apps = root.services.apps;
-        const own = name.trim();
-        const id = root.programs[own.toLowerCase()] ? own : apps.desktopId?.(own) || own;
-        const known = root.programs[id.toLowerCase()];
-        const appId = String(known?.id ?? id);
-        return {
-            key: id.toLowerCase(),
-            appId: appId,
-            displayName: Looks.appName(appId, String(known?.name || StringUtils.toTitleCase(own))),
-            iconName: apps.iconFor(own) || appId
-        };
-    }
 
     function carry(key: string, x: real): void {
         const own = root.places.shown.find(b => b.key === key);
@@ -74,18 +55,10 @@ MouseArea {
         root.dragOrder = Buttons.carried(root.places.shown, root.places.hidden, own, root.dragX, root.sizes);
     }
 
-    // Apps that only another screen shows keep their place
     function drop(): void {
-        const keys = [...root.places.shown, ...root.places.hidden].map(b => b.group).filter((k, i, all) => all.indexOf(k) === i);
-        if (root.options)
-            root.options.order = keys.concat((root.options.order ?? []).filter(k => !keys.includes(k)));
+        root.options.orderButtons([...root.places.shown, ...root.places.hidden].map(b => b.group));
         root.dragKey = "";
         root.dragOrder = [];
-        const pins = root.services.apps.pinnedBar ?? [];
-        const place = Buttons.placeIn(keys);
-        const sorted = Buttons.ranked([...pins], p => place(root.programOf(p).key));
-        if (sorted.join("\n") !== pins.join("\n"))
-            root.services.apps.setBarPins(sorted);
     }
 
     Layout.fillHeight: true
@@ -95,7 +68,10 @@ MouseArea {
 
     Behavior on implicitWidth {
         enabled: root.settled
-        animation: Looks.transition.move.createObject(this)
+        Move {
+            ms: 170
+            curve: Motion.even
+        }
     }
 
     // The first buttons are simply there; later ones come in
@@ -109,8 +85,8 @@ MouseArea {
         wm: root.services.wm
         screenName: root.screenName
         origin: Qt.point(0, root.barAtBottom ? (root.QsWindow.window?.screen?.height ?? 0) - (root.QsWindow.window?.height ?? 0) : 0)
-        movedBy: [root.windows, root.places, root.x, root.width]
-        buttons: () => root.places.shown.map((b, i) => ({ item: taskButtons.itemAt(i), windows: b.toplevels }))
+        movedBy: [root.groups, root.places, root.x, root.width]
+        buttons: () => root.places.shown.map((b, i) => ({ item: taskButtons.itemAt(i), windows: b.windows }))
     }
 
     readonly property alias keys: keyRow
@@ -139,7 +115,7 @@ MouseArea {
             z: taskBtn.held ? 1 : 0
             appEntry: root.byKey[taskBtn.modelData] ?? null
             bar: root.bar
-            draggable: !root.options?.get("locked")
+            draggable: !root.options.get("locked")
 
             onDragMoved: (x, y) => {
                 previewPopup.close();
@@ -180,16 +156,14 @@ MouseArea {
                 properties: "opacity,scale"
                 from: 0
                 to: 1
-                duration: 200
+                duration: Motion.fading(200)
                 easing.type: Easing.OutCubic
             }
 
             Behavior on x {
                 enabled: taskBtn.placed && !taskBtn.held
-                NumberAnimation {
-                    duration: 200
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: [0, 0, 0, 1, 1, 1]
+                Move {
+                    curve: Motion.enter
                 }
             }
         }
@@ -240,7 +214,7 @@ MouseArea {
                         onClicked: {
                             root.appClicked();
                             // More windows than one: their previews open over the button of the flyout
-                            if (hiddenBtn.toplevels.length < 2)
+                            if (hiddenBtn.windowCount < 2)
                                 morePopup.close();
                         }
                         onHoverPreviewRequested: previewPopup.show(hiddenBtn.appEntry, moreButton)

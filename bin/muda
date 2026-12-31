@@ -60,6 +60,8 @@ log_most=4000000 log_keeps=1000000 # bytes of shell.log
 need_gb=6
 version_tags='v[0-9]*.[0-9]*.[0-9]*'
 whole='' # set: nothing compiled is taken over from another release
+tip='' # the branch this computer follows: its docs/parts.txt says which compiled parts were published
+part_most=100000000 # bytes of a packed part; all eight together have 22 MB
 parts=${MUDA_PARTS:-} # a folder of releases of another computer or trial, only read: compiled parts may come from there too
 system=${MUDA_SYSTEM:-/usr/lib/muda} # there on a computer that was installed with Muda
 helpers_only=$system/helpers-only # muda root-copy made it: the system itself is not Muda's
@@ -186,12 +188,14 @@ LIST
 # Compiled parts (shell/plugin, each of plugins/*) go from release to release for as long as nothing they are made of changes.
 # build/parts/NAME: all of that; build/parts/NAME.sum: the files of the part. Written when the part is whole
 made_of() { # release part
+    local files
     local -a of=("$2" tools/build)
     [[ $2 != shell/plugin ]] || of+=(shell/CMakeLists.txt shell/scripts)
     git -C "$1" rev-parse --verify -q HEAD >/dev/null && git -C "$1" rev-parse "${of[@]/#/HEAD:}" 2>/dev/null || return 1
     built_for "$1"
     g++ --version | head -n1
-    rustc --version
+    files=$(git -C "$1" ls-tree -r --name-only HEAD "$2") || return 1
+    [[ ! $'\n'$files$'\n' =~ (/|$'\n')Cargo\.toml$'\n' ]] || rustc --version
 }
 
 keep_part() { # release part; its files, a line each, come in
@@ -205,8 +209,8 @@ keep_part() { # release part; its files, a line each, come in
 take_part() { # release part
     local name=${2//\//_} key from
     [[ ! $whole ]] && key=$(made_of "$1" "$2") || return 1
-    for from in "${1%/*}"/*/ ${parts:+"$parts"/*/}; do
-        from=$(realpath "$from")
+    for from in "${1%/*}"/*/ ${parts:+"$parts"/*/} "$1"/build/loaded/*/; do
+        from=$(realpath -e "$from" 2>/dev/null) || continue
         [[ $from != "$1" ]] && is_ok "$from" && [[ $(cat "$from/build/parts/$name" 2>/dev/null) == "$key" ]] || continue
         if (
             set -o pipefail
@@ -224,27 +228,82 @@ take_part() { # release part
     return 1
 }
 
+# docs/parts.txt, a line each: ID VERSION SIZE SHA256 PART. ID is the sum of made_of, so a line fits exactly or not at all.
+# os/iso/release parts writes it; it is committed after the build, and is believed as the source is: the tip has to be signed
+published_part() { # release part; prints version, size, sum, file
+    local key id
+    key=$(made_of "$1" "$2") || return 1
+    id=$(sha256sum <<<"$key" | cut -c1-16)
+    git -C "$share/repo" cat-file blob "$tip:docs/parts.txt" 2>/dev/null |
+        awk -v id="$id" -v part="$2" '$1 == id && $5 == part && NF == 5 && !n++ { print $2, $3, $4, "muda-part-" $1 ".tar.zst" } END { exit !n }'
+}
+
+# Into a folder that take_part reads like any other release. After the first one that does not come nothing more is asked for
+load_part() { # release part; says on 3 why not
+    local line version size sum file url why='' into=$1/build/loaded/${2//\//_} packed
+    [[ $tip && ! $whole && $EUID != 0 ]] || return 1
+    packed=$into.tar.zst
+    url=$(git -C "$share/repo" remote get-url origin 2>/dev/null) || url=''
+    [[ $url == *://* ]] || url=file://$url
+    if ! git -C "$share/repo" cat-file -e "$tip:docs/parts.txt" 2>/dev/null; then
+        why="this version has no list of published parts"
+    elif ! line=$(published_part "$1" "$2"); then
+        echo "$2 was not published for this source and these packages"
+        return 1
+    elif [[ $(signed "$tip") != yes ]]; then
+        why="the list of the published parts is not signed"
+    elif read -r version size sum file <<<"$line"
+        ! [[ $version =~ ^[0-9]+(\.[0-9]+){2}$ && $size =~ ^[1-9][0-9]{0,9}$ && $size -le $part_most && $sum =~ ^[0-9a-f]{64}$ ]]; then
+        why="the line of $2 in the list cannot be read"
+    elif ! mkdir -p "$into" || ! curl -fsSL --proto '=https,http,file' --proto-redir '=https' --connect-timeout 20 --speed-limit 1000 --speed-time 30 \
+        --max-filesize "$size" -o "$packed" "${url%.git}/releases/download/v$version/$file"; then
+        why="$2 could not be loaded"
+    elif [[ $(stat -c %s "$packed") != "$size" || $(sha256sum <"$packed" | cut -d ' ' -f 1) != "$sum" ]]; then
+        why="$2 is not the one that was published"
+    elif ! (set -o pipefail; zstd -dcq "$packed" | python3 -I "$tree/tools/unpack-part.py" "$into" "$2") || ! touch "$into/build/ok"; then
+        why="$2 could not be unpacked"
+    fi
+    rm -f "$packed"
+    [[ $why ]] || return 0
+    tip=''
+    rm -rf "$into"
+    say "compiling here, nothing more is taken ready made: $why" >&3
+    return 1
+}
+
+ready_part() { # release part
+    take_part "$@" || { load_part "$@" && take_part "$@"; }
+}
+
+within_memory() { # command, on as many processors as there are free GB
+    local processors
+    processors=$(python3 -c 'import os, re
+free = int(re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read())[1]) // 1_000_000
+print(*sorted(os.sched_getaffinity(0))[:max(1, free)], sep=",")') || return 1
+    nice taskset -c "$processors" "$@"
+}
+
 # Everything of a release that is compiled. Says on 3 what it goes on without
 compile() { # release
     local plugin part mark=$1/build/part.mark
     local -a make
     if ! grep -q -- '--qml)' "$1/tools/build/build.sh"; then # a release from before
-        nice "$1/tools/build/build.sh" || return 1
+        within_memory "$1/tools/build/build.sh" || return 1
         find "$1/build/prefix" -name '*.so*' -type f -exec strip -g {} + || true
-    elif take_part "$1" shell/plugin; then
-        nice "$1/tools/build/build.sh" --qml || return 1
+    elif ready_part "$1" shell/plugin; then
+        within_memory "$1/tools/build/build.sh" --qml || return 1
     else
-        nice "$1/tools/build/build.sh" --shell || return 1
+        within_memory "$1/tools/build/build.sh" --shell || return 1
         find "$1/build/prefix" -name '*.so*' -type f -exec strip -g {} + || true
         (cd "$1" && find build/prefix \( -path build/prefix/etc -o -path build/prefix/lib/qt6/qml-local \) -prune -o ! -type d -print) |
             keep_part "$1" shell/plugin
     fi
     for plugin in "$1"/plugins/*/; do
         part=plugins/$(basename "$plugin")
-        ! take_part "$1" "$part" || continue
+        ! ready_part "$1" "$part" || continue
         if [[ -e $plugin/build.sh ]]; then make=(bash "$plugin/build.sh"); else make=(make -C "$plugin"); fi
         touch "$mark"
-        if nice "${make[@]}"; then
+        if within_memory "${make[@]}"; then
             (cd "$1" && find build/plugins "$part" -type f -newer "$mark") | keep_part "$1" "$part"
         elif [[ $part == plugins/muda-core ]]; then
             return 1 # the shell needs it
@@ -252,7 +311,7 @@ compile() { # release
             say "optional plugin ${part#*/} does not build here, going on without it" >&3
         fi
     done
-    rm -rf "$1/build/obj" "$1/build/tmp" "$mark"
+    rm -rf "$1/build/obj" "$1/build/tmp" "$1/build/loaded" "$mark"
     helpers "$1"
 }
 
@@ -305,7 +364,7 @@ build() { # commit
     say "building ${dir##*/}; log: $log"
     compile "$dir" 3>&1 >"$log" 2>&1 9>&- || {
         tail -n 20 "$log" >&2
-        rm -rf "$dir/build/obj" # some GB; the log stays
+        rm -rf "$dir/build/obj" "$dir/build/loaded" # some GB; the log stays
         die "the build failed, nothing changed; log: $log"
     }
     if [[ $sandbox ]]; then
@@ -492,6 +551,7 @@ fetch() { # sets `wanted` to the newest commit of the channel
     from=${from:-$(git --git-dir="$share/repo" remote get-url origin 2>/dev/null || git -C "$tree" remote get-url origin 2>/dev/null || echo "$tree")}
     take_in "$from" || die "cannot fetch from $from"
     wanted=$(git -C "$share/repo" rev-parse -q --verify "refs/heads/$branch") || die "the source has no '$branch' branch (channel $channel)"
+    tip=$wanted
     git -C "$share/repo" config remote.origin.url "$from"
 }
 
@@ -736,6 +796,7 @@ rebuild() {
     local now built
     now=$(current) || die "nothing is installed"
     lock
+    [[ $(cat "$share/channel" 2>/dev/null) == dev ]] && tip=refs/heads/main || tip=refs/heads/stable
     build "$(commit_of "$now")"
     [[ $(realpath "$built") == "$now" ]] || { activate "$built"; prune; }
     tell 5 "rebuilt for the updated system. Log out and in to use it."
@@ -1007,15 +1068,29 @@ shell_runs() { qs -p "$(shell_dir "$1")" list -j 2>/dev/null | grep -q '"pid"'; 
 shell_dir() { echo "$1/build/prefix/etc/xdg/quickshell/caelestia"; }
 
 # A message that comes while no shell runs makes D-Bus start any other notification program there is, which then keeps the
-# place. It is ended, not disabled: another desktop may want it
+# place. It is ended, not disabled: another desktop may want it. What shows on another screen of the same user stays
+screen_of() { # process; the socket of its Wayland
+    local line run='' name=''
+    while IFS= read -r -d '' line; do
+        case $line in XDG_RUNTIME_DIR=*) run=${line#*=} ;; WAYLAND_DISPLAY=*) name=${line#*=} ;; esac
+    done 2>/dev/null <"/proc/$1/environ"
+    [[ -z $name || $name == /* ]] || name=$run/$name
+    echo "$name"
+}
+screen_lives() { # process, socket: whoever draws there holds the lock beside it
+    local lock=/proc/$1/root$2.lock
+    [[ -e $lock ]] && ! flock -n "$lock" true 2>/dev/null
+}
 own_notices() { # process of the shell
-    local at owner unit
+    local at owner unit screen
     for at in 2 4 12; do
         sleep "$at"
         kill -0 "$1" 2>/dev/null || return 0
         owner=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s org.freedesktop.Notifications 2>/dev/null) || continue
         owner=${owner#u }
         [[ $owner =~ ^[0-9]+$ && $owner != "$1" ]] || continue
+        screen=$(screen_of "$owner") || screen=''
+        [[ -z $screen || $screen == "$(screen_of "$1")" ]] || ! screen_lives "$owner" "$screen" || continue
         unit=$(grep -oE '[^/]+\.service$' "/proc/$owner/cgroup" 2>/dev/null | tail -1) || unit=''
         say "notifications were held by $(cat "/proc/$owner/comm" 2>/dev/null)"
         case $unit in '' | user@*) kill "$owner" 2>/dev/null || true ;; *) systemctl --user stop "$unit" || true ;; esac

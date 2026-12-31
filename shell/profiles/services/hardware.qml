@@ -5,11 +5,11 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import Caelestia.I18n
 import Caelestia.Services
+import qs.services
 import qs.utils
 import "hardware.js" as Sums
 
@@ -110,8 +110,29 @@ Scope {
         }
     }
 
-    function heard(said: var): void {
+    // What the user changed and the device has not taken yet: { light id, "mode" or "curves": puts back what was there }
+    property var untaken: ({})
+
+    function changing(what: string, back: var): void {
+        if (!root.untaken[what])
+            root.untaken[what] = back;
+    }
+
+    // An older choice was taken while a newer one is on its way: from now on that one is what was there
+    function takenBefore(what: string, said: var, back: var): void {
+        if (said.ok && root.untaken[what])
+            root.untaken[what] = back;
+    }
+
+    // Shown at once, and back again when the device says no. What only comes back at a start or after a sleep stays chosen
+    function heard(what: string, said: var): void {
+        const back = root.untaken[what];
+        delete root.untaken[what];
         root.error = said.ok ? "" : said.error;
+        if (said.ok || !back)
+            return;
+        back();
+        root.tell(Tr.tr(root.lightOf(what)?.name ?? "Fan mode"), said.error, "dialog-warning");
     }
 
     // --- Lights
@@ -167,6 +188,22 @@ Scope {
             root.change({ looks });
     }
 
+    function wearAgain(id: string, look: var): void {
+        const kept = Object.assign({}, root.looks, { [id]: look });
+        if (!look)
+            delete kept[id];
+        root.keepLooks(kept);
+    }
+
+    function wear(looks: var, ids: var): void {
+        for (const id of ids) {
+            const before = root.looks[id];
+            root.changing(id, () => root.wearAgain(id, before));
+        }
+        root.keepLooks(looks);
+        root.show(ids);
+    }
+
     function setLook(id: string, part: var): void {
         const ids = root.together ? root.lights.filter(l => l.usable).map(l => l.id) : [id];
         const looks = Object.assign({}, root.looks);
@@ -178,8 +215,7 @@ Scope {
                 next.effect = effects.some(e => e.id === "static") ? "static" : "";
             looks[each] = next;
         }
-        root.keepLooks(looks);
-        root.show(ids);
+        root.wear(looks, ids);
     }
 
     function setZone(id: string, zone: string, color: string): void {
@@ -261,6 +297,61 @@ Scope {
         root.setLook(id, Object.assign({ effect, on: true }, usual.length > 1 ? { color: usual[0], color2: usual[1], zones: ({}), accent: false, palette: false } : {}));
     }
 
+    // What a page of the lights offers, for every style. The first usable one stands for all when they are set together
+    readonly property var lightsShown: root.together ? root.lights.filter(l => l.usable).slice(0, 1) : root.lights
+    readonly property var speeds: [{ text: Tr.tr("Slow"), value: "low" }, { text: Tr.tr("Medium"), value: "med" }, { text: Tr.tr("Fast"), value: "high" }]
+    readonly property var darkTimes: [0, 1, 2, 5, 10, 30].map(n => ({ text: n === 0 ? Tr.tr("Never") : n === 1 ? Tr.tr("After 1 minute") : Tr.tr("After %1 minutes").arg(n), value: n }))
+    readonly property var reactions: !root.canDraw ? [] : [
+        { key: "keys", title: Tr.tr("Typed keys glow"), sub: root.keysWhy || Tr.tr("Only where a key was pressed, never which one; nothing is kept") },
+        { key: "heat", title: Tr.tr("Heat of the processor as a bar"), sub: "" },
+        { key: "volume", title: Tr.tr("Volume as a bar while it changes"), sub: "" },
+        { key: "brightness", title: Tr.tr("Screen brightness as a bar while it changes"), sub: "" },
+        { key: "jobs", title: Tr.tr("A colour when a job ends"), sub: Tr.tr("In a terminal: make; muda device job $?") }
+    ]
+
+    function presetChoices(id: string): var {
+        return root.presetsFor(id).map(p => ({ text: p.name, value: p }));
+    }
+
+    function effectChoices(id: string): var {
+        return (root.lightOf(id)?.effects ?? []).map(e => ({ text: Tr.tr(e.name), value: e.id }));
+    }
+
+    function sourceChoices(id: string): var {
+        return [{ text: Tr.tr("Own"), value: "own" }, { text: Tr.tr("Accent colour"), value: "accent" }, ...(root.lightOf(id)?.draws ? [{ text: Tr.tr("Colours of the style"), value: "palette" }] : [])];
+    }
+
+    function sourceOf(id: string): string {
+        const look = root.look(id);
+        return look.accent ? "accent" : look.palette ? "palette" : "own";
+    }
+
+    // Those with a list to choose from, and those with a range. By the effect, not the light: a value that changes leaves the rows alone
+    function listSettings(effect: var): var {
+        return (effect?.settings ?? []).filter(s => s.choices.length > 0).map(s => Object.assign({}, s, { name: Tr.tr(s.name), choices: s.choices.map(c => ({ text: Tr.tr(c.name), value: c.value })) }));
+    }
+
+    function rangeSettings(effect: var): var {
+        return (effect?.settings ?? []).filter(s => s.choices.length === 0).map(s => Object.assign({}, s, { name: Tr.tr(s.name) }));
+    }
+
+    // part: 0 to 1, how far along its range
+    function settingPart(id: string, setting: var): real {
+        return (root.settingOf(id, setting) - setting.min) / (setting.max - setting.min);
+    }
+
+    function setSettingPart(id: string, setting: var, part: real): void {
+        root.setSetting(id, setting.id, Math.round((setting.min + part * (setting.max - setting.min)) * 100) / 100);
+    }
+
+    // part: 0 to 1; the device has only some steps, the lowest is not dark
+    function setLevelPart(id: string, part: real): void {
+        const steps = Math.min(100, root.lightOf(id)?.steps ?? 100);
+        const level = Math.round(Math.max(1, Math.round(part * steps)) * 100 / steps);
+        if (level !== root.look(id).level)
+            root.setLook(id, { level, on: true });
+    }
+
     // source: own, accent or palette
     function setSource(id: string, source: string): void {
         root.setLook(id, { accent: source === "accent", palette: source === "palette", zones: ({}) });
@@ -311,8 +402,7 @@ Scope {
         const chosen = root.profiles.find(p => p.name === name);
         if (!chosen)
             return;
-        root.keepLooks(chosen.looks);
-        root.show(Object.keys(chosen.looks));
+        root.wear(chosen.looks, Object.keys(chosen.looks));
     }
 
     function dropProfile(name: string): void {
@@ -410,23 +500,32 @@ Scope {
 
     // What the device itself was last told to show
     property var applied: ({})
+    // { light id: "all" or "level" }
     property var waiting: ({})
+    // Lights the device has been told and has not answered yet
+    property int unanswered: 0
     property bool started: false
 
     // Not at once: a slider that moves would write many times, and some devices keep each one on disk
     function show(ids: var): void {
         for (const id of ids)
-            root.waiting[id] = true;
+            root.waiting[id] = "all";
         soon.restart();
     }
 
-    function showNow(levelOnly: bool): void {
-        const ids = Object.keys(root.waiting);
+    // A slow device gets the newest when it has answered, not all that was in between
+    function showNow(): void {
+        if (root.unanswered > 0)
+            return;
+        const waiting = root.waiting;
         root.waiting = {};
-        for (const id of ids) {
+        for (const id of Object.keys(waiting)) {
             const light = root.lightOf(id);
-            if (!light?.usable)
+            if (!light?.usable) {
+                delete root.untaken[id];
                 continue;
+            }
+            const chosen = root.looks[id];
             const look = root.look(id);
             const sent = Object.assign({}, look, { color: root.shownColor(look) });
             if (look.accent)
@@ -435,12 +534,14 @@ Scope {
             if (root.dark)
                 sent.on = false;
             // Pictures lie over a colour that stands still. It is written once, not with each change
-            if (drawn && root.applied[id] === "static" && light.scaled)
+            if (drawn && root.applied[id] === "static" && light.scaled) {
+                delete root.untaken[id];
                 continue;
+            }
             if (drawn)
                 sent.effect = root.applied[id] === "static" ? "" : "static";
             // The device remembers its effect: only the light goes on again
-            else if (levelOnly && !light.scaled)
+            else if (waiting[id] === "level" && !light.scaled)
                 sent.effect = "";
             if (drawn)
                 sent.zones = {};
@@ -448,12 +549,21 @@ Scope {
                 root.applied[id] = drawn || light.scaled && root.dark ? "static" : sent.effect;
             else if (light.scaled && !sent.on)
                 root.applied[id] = "";
-            helper.call(["light", id, JSON.stringify(sent)], said => {
-                root.heard(said);
+            root.unanswered++;
+            setter.call(["light", id, JSON.stringify(sent)], said => {
+                root.unanswered--;
+                if (!said.ok)
+                    delete root.applied[id];
+                if (root.waiting[id])
+                    root.takenBefore(id, said, () => root.wearAgain(id, chosen));
+                else
+                    root.heard(id, said);
                 if (said.unsupported)
                     root.refuse(id, said.unsupported);
                 if (drawn)
                     root.toGlow('{"again":true}');
+                if (!soon.running)
+                    root.showNow();
             }, null);
         }
     }
@@ -488,16 +598,18 @@ Scope {
         if (!root.started)
             return;
         for (const id of Object.keys(root.looks))
-            root.waiting[id] = true;
-        root.showNow(true);
+            root.waiting[id] = root.waiting[id] ?? "level";
+        root.showNow();
     }
     onAccentChanged: {
         if (root.started)
             root.show(Object.keys(root.looks).filter(id => root.looks[id].accent));
     }
     onStyleChanged: {
-        if (root.started && root.perStyle)
-            root.restore();
+        if (!root.started || !root.perStyle)
+            return;
+        root.lights.forEach(l => delete root.untaken[l.id]);
+        root.restore();
     }
 
     // For a key: the first keyboard, else the first light with steps
@@ -546,17 +658,23 @@ Scope {
 
     // --- Fans
 
+    property string newestMode: ""
+
     function setFanMode(mode: string): void {
         if (!root.fans.modes.includes(mode))
             return;
+        root.newestMode = mode;
         const before = root.fans.mode;
+        const back = to => () => root.fans = Object.assign({}, root.fans, { mode: to });
+        root.changing("mode", back(before));
         root.fans = Object.assign({}, root.fans, { mode });
-        helper.call(["mode", mode], said => {
-            root.heard(said);
-            if (!said.ok) {
-                root.fans = Object.assign({}, root.fans, { mode: before });
-                root.tell(Tr.tr("Fan mode"), said.error, "dialog-warning");
+        setter.call(["mode", mode], said => {
+            if (mode !== root.newestMode) {
+                root.takenBefore("mode", said, back(mode));
+                return;
             }
+            root.fans = Object.assign({}, root.fans, { mode });
+            root.heard("mode", said);
             root.readCurves();
         }, null);
     }
@@ -618,14 +736,22 @@ Scope {
                 first[1] = Math.max(0, first[1] - 5);
             all[mode] = own;
         }
-        root.change({ curves: all });
-        root.holdCurves();
+        root.keepCurves(all);
     }
 
     function setCurve(mode: string, fan: string, points: var): void {
         const all = Object.assign({}, root.curves);
         all[mode] = Object.assign({}, all[mode], { [fan]: root.safe(points) });
-        root.change({ curves: all });
+        root.keepCurves(all);
+    }
+
+    function keepCurves(curves: var): void {
+        const before = root.curves;
+        root.changing("curves", () => {
+            root.change({ curves: before });
+            root.holdCurves();
+        });
+        root.change({ curves });
         root.holdCurves();
     }
 
@@ -704,7 +830,13 @@ Scope {
     }
 
     function tell(title: string, text: string, icon: string): void {
-        Quickshell.execDetached(["notify-send", "-e", "-u", "low", "-t", "1800", "-a", Tr.tr("Devices"), "-i", icon, "-h", "string:x-canonical-private-synchronous:muda-hardware", "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")]);
+        notices.tell(title, text, icon, { options: ["-e", "-u", "low", "-t", "1800", "-h", "string:x-canonical-private-synchronous:muda-hardware"] });
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Devices")
     }
 
     readonly property string engine: `${Paths.modules}/devices/devices.py`
@@ -713,6 +845,14 @@ Scope {
         id: helper
 
         script: `file://${root.engine}`
+    }
+
+    HelperProcess {
+        id: setter
+
+        script: `file://${root.engine}`
+        repeats: true
+        limit: 30
     }
 
     HelperProcess {
@@ -758,14 +898,13 @@ Scope {
                     root.holding = false;
                     root.holdCurves();
                 } else if (said.what === "curves") {
-                    root.heard(said);
+                    root.heard("curves", said);
                 } else if (said.what === "mode") {
-                    const mode = ({ "low-power": "quiet", cool: "quiet", quiet: "quiet", balanced: "balanced", "balanced-performance": "performance", performance: "performance" })[said.value];
-                    if (!mode || mode === root.fans.mode)
+                    if (said.value === "" || said.value === root.fans.mode || root.untaken.mode)
                         return;
-                    root.fans = Object.assign({}, root.fans, { mode });
+                    root.fans = Object.assign({}, root.fans, { mode: said.value });
                     if (root.fans.own)
-                        root.sayMode(mode);
+                        root.sayMode(said.value);
                 } else if (said.what === "light") {
                     root.keyPressed(Number(said.value));
                 }
@@ -798,7 +937,7 @@ Scope {
         id: soon
 
         interval: 200
-        onTriggered: root.showNow(false)
+        onTriggered: root.showNow()
     }
 
     Timer {
@@ -830,13 +969,10 @@ Scope {
 
     // Keys: hyprctl dispatch event muda-shell>>event>>hardware.fansNext
     Connections {
-        target: Hyprland
+        target: Hypr
 
-        function onRawEvent(event: HyprlandEvent): void {
-            const name = event.name === "custom" ? /^muda-shell>>event>>hardware\.(\w+)$/.exec(event.data)?.[1] : "";
-            if (!name)
-                return;
-            const act = root.acts[name]; // two steps: Qt 6.12 crashes on a call straight on the look-up
+        function onTold(topic: string, text: string): void {
+            const act = topic === "event" && text.startsWith("hardware.") ? root.acts[text.slice(9)] : null; // two steps: Qt 6.12 crashes on a call straight on the look-up
             if (act)
                 act();
         }

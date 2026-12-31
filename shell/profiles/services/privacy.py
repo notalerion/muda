@@ -31,6 +31,9 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
+
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 RECENT = DATA / "recently-used.xbel"
 EMPTY = """<?xml version="1.0" encoding="UTF-8"?>
@@ -45,7 +48,7 @@ KINDS = ("camera", "microphone")
 
 
 def run(*args):
-    done = subprocess.run(args, capture_output=True, text=True, errors="replace")
+    done = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=20)
     if done.returncode:
         raise OSError(done.stderr.strip() or "missing")
     return done.stdout.strip()
@@ -83,14 +86,6 @@ def recent_on(on):
     return recent()
 
 
-def write(text):
-    RECENT.parent.mkdir(parents=True, exist_ok=True)
-    part = RECENT.with_name(f".{RECENT.name}.part")
-    part.touch(mode=0o600)
-    part.write_text(text, encoding="utf-8")
-    part.replace(RECENT)
-
-
 def kde_entries():
     """KDE keeps a small file for each opened file."""
     return [f for f in (DATA / "RecentDocuments").glob("*.desktop") if f.is_file() and not f.is_symlink()]
@@ -109,7 +104,7 @@ def recent_days(days):
             times = [mark.get(k) for k in ("visited", "modified", "added") if mark.get(k)]
             if times and datetime.fromisoformat(max(times)) < oldest:
                 root.remove(mark)
-        write('<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode"))
+        hooks.write(RECENT, '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode"), private=True)
         for file in kde_entries():
             if file.stat().st_mtime < oldest.timestamp():
                 file.unlink()
@@ -117,7 +112,7 @@ def recent_days(days):
 
 
 def recent_clear():
-    write(EMPTY)
+    hooks.write(RECENT, EMPTY, private=True)
     for file in kde_entries():
         file.unlink()
     return recent()
@@ -195,11 +190,11 @@ def target(link):
 
 
 def using():
-    found = []
+    found, heard = [], True
     try:
         dump = json.loads(run("pw-dump"))
-    except (OSError, ValueError):
-        dump = []
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        dump, heard = [], False
     nodes = {o["id"]: (o.get("info") or {}).get("props") or {} for o in dump if o.get("type", "").endswith(":Node")}
     sources = {}
     for o in dump:
@@ -231,7 +226,7 @@ def using():
     once = {}
     for f in found:
         once.setdefault((f["kind"], f["binary"] or f["app"]), f)
-    return {"ok": True, "now": list(once.values())}
+    return {"ok": True, "now": list(once.values()), "heard": heard}
 
 
 # ---- Saved passwords ----

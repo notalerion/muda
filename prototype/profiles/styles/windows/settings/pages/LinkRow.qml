@@ -19,7 +19,7 @@ RowButton {
 
     width: root.page?.width ?? 0
     drawCard: true
-    kit: root.page?.kit ?? null
+    kit: root.page.kit
     control: QtObject {
         readonly property string text: root.title
         readonly property string subtext: root.sub

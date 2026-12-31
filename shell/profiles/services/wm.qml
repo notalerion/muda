@@ -13,16 +13,6 @@ QtObject {
     readonly property bool liveWindows: Hypr.liveWindows
     // How the compositor blurs behind the bar: "on", "low" (also behind very clear parts) or "off". See hypr/profiles/windows.lua
     property string barBlur: "on"
-    readonly property Connections barBlurAgain: Connections {
-        target: Hypr
-
-        // A reload of the compositor forgets it
-        function onConfigReloaded(): void {
-            root.sendBarBlur();
-            for (const [screenName, lua] of Object.entries(root.placesSent))
-                root.sendPlaces(screenName, lua);
-        }
-    }
 
     property var placesSent: ({})
 
@@ -33,19 +23,19 @@ QtObject {
         if (root.placesSent[screenName] === lua)
             return;
         root.placesSent[screenName] = lua;
-        root.sendPlaces(screenName, lua);
-    }
-
-    function sendPlaces(screenName: string, lua: string): void {
-        Hypr.extras.message(`eval require("hyprland.minimize").set_places(${Hypr.luaString(screenName)}, ${lua})`);
+        const send = () => Hypr.extras.message(`eval require("hyprland.minimize").set_places(${Hypr.luaString(screenName)}, ${lua})`);
+        send();
+        Sent.hold(`places ${screenName}`, send);
     }
 
     function sendBarBlur(): void {
-        if (root.active)
-            Hypr.extras.message(`eval _G._muda_bar_blur = ${Hypr.luaString(root.barBlur)}; if _G._muda_bar_blur_apply then _G._muda_bar_blur_apply() end`);
+        Hypr.extras.message(`eval _G._muda_bar_blur = ${Hypr.luaString(root.barBlur)}; if _G._muda_bar_blur_apply then _G._muda_bar_blur_apply() end`);
     }
 
-    onBarBlurChanged: root.sendBarBlur()
+    onBarBlurChanged: {
+        root.sendBarBlur();
+        Sent.hold("barBlur", root.sendBarBlur);
+    }
     onActiveChanged: {
         root.sendBarBlur();
         root._rebuildToplevels();

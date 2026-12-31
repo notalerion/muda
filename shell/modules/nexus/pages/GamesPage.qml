@@ -8,7 +8,6 @@ import Caelestia.I18n
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-// As modules/extras/GamesBody.qml in the other styles, with the rows of this one
 PageBase {
     id: root
 
@@ -22,45 +21,40 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        NavRow {
+        Group {
             first: true
-            last: true
-            icon: "stadia_controller"
-            text: Tr.tr("Show all games")
-            onClicked: root.games.show()
+
+            NavRow {
+                icon: "stadia_controller"
+                text: Tr.tr("Show all games")
+                onClicked: root.games.show()
+            }
         }
 
-        SectionHeader {
-            text: Tr.tr("While a game runs")
+        Group {
+            title: Tr.tr("While a game runs")
+
+            Repeater {
+                model: [
+                    { key: "quiet", text: Tr.tr("No notifications"), sub: Tr.tr("They wait in the list") },
+                    { key: "fast", text: Tr.tr("Full speed"), sub: Tr.tr("The power mode Performance, if this computer has it") },
+                    { key: "awake", text: Tr.tr("The screen stays on"), sub: "" },
+                    { key: "effects", text: Tr.tr("Game mode"), sub: Tr.tr("No animations, blur, shadows and gaps") }
+                ]
+
+                ToggleRow {
+                    required property var modelData
+
+                    text: modelData.text
+                    subtext: modelData.sub
+                    checked: Boolean(root.games.during[modelData.key])
+                    onToggled: root.games.setDuring(modelData.key, checked)
+                }
+            }
         }
 
-        ToggleRow {
-            first: true
-            text: Tr.tr("No notifications")
-            subtext: Tr.tr("They wait in the list")
-            checked: root.games.during.quiet
-            onToggled: root.games.setDuring("quiet", checked)
-        }
-
-        ToggleRow {
-            text: Tr.tr("Full speed")
-            subtext: Tr.tr("The power mode Performance, if this computer has it")
-            checked: root.games.during.fast
-            onToggled: root.games.setDuring("fast", checked)
-        }
-
-        ToggleRow {
-            text: Tr.tr("The screen stays on")
-            checked: root.games.during.awake
-            onToggled: root.games.setDuring("awake", checked)
-        }
-
-        ToggleRow {
-            last: true
-            text: Tr.tr("Game mode")
-            subtext: Tr.tr("No animations, blur, shadows and gaps")
-            checked: root.games.during.effects
-            onToggled: root.games.setDuring("effects", checked)
+        NoteText {
+            text: root.games.playing ? Tr.tr("A game runs now.") : Tr.tr("Everything goes back to how it was after the game.")
         }
     }
 }

@@ -3,9 +3,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia.Config
-import qs.components.misc
+import qs.profiles.services
 import qs.services
 
 Singleton {
@@ -25,44 +24,41 @@ Singleton {
         return monitors.find(m => m.modelData === screen);
     }
 
+    // "active", "model:", "serial:" or "id:" with its value, or the name of the output
     function getMonitor(query: string): var {
-        if (query === "active") {
-            return monitors.find(m => Hypr.monitorFor(m.modelData)?.focused);
-        }
+        const [, kind, value] = query.match(/^(model|serial|id):(.*)$/) ?? [null, query === "active" ? query : "name", query];
+        const fits = ({
+                active: m => Hypr.monitorFor(m.modelData)?.focused,
+                model: m => m.modelData.model === value,
+                serial: m => m.modelData.serialNumber === value,
+                id: m => Hypr.monitorFor(m.modelData)?.id === parseInt(value, 10),
+                name: m => m.modelData.name === value
+            })[kind];
+        return monitors.find(fits);
+    }
 
-        if (query.startsWith("model:")) {
-            const model = query.slice(6);
-            return monitors.find(m => m.modelData.model === model);
-        }
-
-        if (query.startsWith("serial:")) {
-            const serial = query.slice(7);
-            return monitors.find(m => m.modelData.serialNumber === serial);
-        }
-
-        if (query.startsWith("id:")) {
-            const id = parseInt(query.slice(3), 10);
-            return monitors.find(m => Hypr.monitorFor(m.modelData)?.id === id);
-        }
-
-        return monitors.find(m => m.modelData.name === query);
+    function step(by: real): void {
+        const monitor = getMonitor("active");
+        monitor?.setBrightness(monitor.brightness + by);
     }
 
     function increaseBrightness(): void {
-        const monitor = getMonitor("active");
-        if (monitor)
-            monitor.setBrightness(monitor.brightness + GlobalConfig.services.brightnessIncrement);
+        step(GlobalConfig.services.brightnessIncrement);
     }
 
     function decreaseBrightness(): void {
-        const monitor = getMonitor("active");
-        if (monitor)
-            monitor.setBrightness(monitor.brightness - GlobalConfig.services.brightnessIncrement);
+        step(-GlobalConfig.services.brightnessIncrement);
     }
 
     onMonitorsChanged: {
         ddcMonitors = [];
-        ddcProc.running = true;
+        // One screen that does not say all of it must not hide the others
+        screens.call(["ddcutil", "detect", "--brief"], said => {
+            root.ddcMonitors = said.text.trim().split("\n\n").filter(d => d.startsWith("Display ")).map(d => ({
+                        busNum: d.match(/I2C bus:[ ]*\/dev\/i2c-([0-9]+)/)?.[1],
+                        connector: d.match(/DRM connector:\s+(.*)/)?.[1].replace(/^card\d+-/, "") // strip "card1-"
+                    })).filter(m => m.busNum && m.connector);
+        });
     }
 
     Variants {
@@ -73,41 +69,12 @@ Singleton {
         Monitor {}
     }
 
-    Process {
-        running: true
-        command: ["sh", "-c", "asdbctl get"] // To avoid warnings if asdbctl is not installed
-        stdout: StdioCollector {
-            onStreamFinished: root.appleDisplayPresent = text.trim().length > 0
-        }
-    }
+    HelperProcess {
+        id: screens
 
-    Process {
-        id: ddcProc
-
-        command: ["ddcutil", "detect", "--brief"]
-        stdout: StdioCollector {
-            onStreamFinished: root.ddcMonitors = text.trim().split("\n\n").filter(d => d.startsWith("Display ")).map(d => ({
-                        // One screen that does not say all of it must not hide the others
-                        busNum: d.match(/I2C bus:[ ]*\/dev\/i2c-([0-9]+)/)?.[1],
-                        connector: d.match(/DRM connector:\s+(.*)/)?.[1].replace(/^card\d+-/, "") // strip "card1-"
-                    })).filter(m => m.busNum && m.connector)
-        }
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "brightnessUp"
-        description: "Increase brightness"
-        onPressed: root.increaseBrightness()
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "brightnessDown"
-        description: "Decrease brightness"
-        onPressed: root.decreaseBrightness()
+        script: "env"
+        text: true
+        Component.onCompleted: call(["asdbctl", "get"], said => root.appleDisplayPresent = said.text.trim().length > 0)
     }
 
     InternalIpc.Handler {
@@ -130,32 +97,12 @@ Singleton {
             if (!monitor)
                 return "Invalid monitor: " + query;
 
-            let targetBrightness;
-            if (value.endsWith("%-")) {
-                const percent = parseFloat(value.slice(0, -2));
-                targetBrightness = monitor.brightness - (percent / 100);
-            } else if (value.startsWith("+") && value.endsWith("%")) {
-                const percent = parseFloat(value.slice(1, -1));
-                targetBrightness = monitor.brightness + (percent / 100);
-            } else if (value.endsWith("%")) {
-                const percent = parseFloat(value.slice(0, -1));
-                targetBrightness = percent / 100;
-            } else if (value.startsWith("+")) {
-                const increment = parseFloat(value.slice(1));
-                targetBrightness = monitor.brightness + increment;
-            } else if (value.endsWith("-")) {
-                const decrement = parseFloat(value.slice(0, -1));
-                targetBrightness = monitor.brightness - decrement;
-            } else if (value.includes("%") || value.includes("-") || value.includes("+")) {
+            const [, plus, number, percent, minus] = value.match(/^(\+?)(\d*\.?\d+)(%?)(-?)$/) ?? [];
+            if (number === undefined || plus && minus)
                 return `Invalid brightness format: ${value}\nExpected: 0.1, +0.1, 0.1-, 10%, +10%, 10%-`;
-            } else {
-                targetBrightness = parseFloat(value);
-            }
 
-            if (isNaN(targetBrightness))
-                return `Failed to parse value: ${value}\nExpected: 0.1, +0.1, 0.1-, 10%, +10%, 10%-`;
-
-            monitor.setBrightness(targetBrightness);
+            const amount = parseFloat(number) / (percent ? 100 : 1);
+            monitor.setBrightness(plus ? monitor.brightness + amount : minus ? monitor.brightness - amount : amount);
 
             return `Set monitor ${monitor.modelData.name} brightness to ${+monitor.brightness.toFixed(2)}`;
         }
@@ -174,18 +121,9 @@ Singleton {
         property real brightness
         property real queuedBrightness: NaN
 
-        readonly property Process initProc: Process {
-            stdout: StdioCollector {
-                onStreamFinished: {
-                    if (monitor.isAppleDisplay) {
-                        const val = parseInt(text.trim());
-                        monitor.brightness = val / 101;
-                    } else {
-                        const [, , , cur, max] = text.split(" ");
-                        monitor.brightness = parseInt(cur) / parseInt(max);
-                    }
-                }
-            }
+        readonly property HelperProcess asker: HelperProcess {
+            script: "env"
+            text: true
         }
 
         readonly property Timer timer: Timer {
@@ -226,13 +164,12 @@ Singleton {
 
         function initBrightness(): void {
             if (isAppleDisplay)
-                initProc.command = ["asdbctl", "get"];
-            else if (isDdc)
-                initProc.command = ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"];
+                asker.call(["asdbctl", "get"], said => monitor.brightness = parseInt(said.text) / 101);
             else
-                initProc.command = ["sh", "-c", "echo a b c $(brightnessctl g) $(brightnessctl m)"];
-
-            initProc.running = true;
+                asker.call(isDdc ? ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"] : ["sh", "-c", "echo a b c $(brightnessctl g) $(brightnessctl m)"], said => {
+                    const [, , , cur, max] = said.text.split(" ");
+                    monitor.brightness = parseInt(cur) / parseInt(max);
+                });
         }
 
         onBusNumChanged: initBrightness()

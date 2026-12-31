@@ -24,22 +24,16 @@ Item {
 
     signal activateRequested()
 
+    readonly property OverviewWindow win: OverviewWindow {
+        services: winCard.services
+        window: winCard.toplevel
+    }
+
     readonly property int headerHeight: 52
-    readonly property string address: String(winCard.toplevel?.address ?? "")
-    readonly property string title: String(winCard.toplevel?.title ?? "")
-    readonly property string appId: String(winCard.toplevel?.appId ?? "")
-    readonly property string role: String(winCard.services?.apps?.identity?.(winCard.appId)?.role ?? "")
-    readonly property bool isMinimized: Boolean(winCard.toplevel?.isMinimized)
-    readonly property bool isFloating: Boolean(winCard.toplevel?.floating)
-    readonly property bool isPinned: Boolean(winCard.toplevel?.pinned)
+    readonly property string role: String(winCard.services?.apps?.identity?.(winCard.win.appId)?.role ?? "")
 
     function tr(text: string): string {
         return winCard.services?.i18n ? winCard.services.i18n.tr(text) : text;
-    }
-
-    function closeWindow(): void {
-        if (winCard.address !== "" && winCard.services?.wm?.closeWindow)
-            winCard.services.wm.closeWindow(winCard.address);
     }
 
     implicitWidth: Math.max(Math.round(winCard.previewSize.width) + 2, 150)
@@ -51,7 +45,7 @@ Item {
 
     Behavior on scale {
         NumberAnimation {
-            duration: 180
+            duration: Motion.time(180)
             easing.type: Easing.OutExpo
         }
     }
@@ -76,7 +70,7 @@ Item {
                 if (event.button === Qt.LeftButton) {
                     winCard.activateRequested();
                 } else if (event.button === Qt.MiddleButton) {
-                    winCard.closeWindow();
+                    winCard.win.close();
                     event.accepted = true;
                 } else if (event.button === Qt.RightButton) {
                     contextMenuLoader.active = true;
@@ -113,7 +107,7 @@ Item {
                         anchors.centerIn: parent
                         width: 21
                         height: 21
-                        names: [winCard.appId]
+                        names: [winCard.win.appId]
                         role: winCard.role
                         active: winCard.panelVisible
                     }
@@ -125,8 +119,8 @@ Item {
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     maximumLineCount: 1
-                    text: winCard.title || winCard.appId
-                    color: winCard.lit ? Theme.ink : winCard.isMinimized ? Theme.grey : Theme.fg
+                    text: winCard.win.title || winCard.win.appId
+                    color: winCard.lit ? Theme.ink : winCard.win.minimized ? Theme.grey : Theme.fg
                     font {
                         family: Theme.ui
                         weight: Font.Medium
@@ -135,7 +129,7 @@ Item {
                 }
 
                 Rectangle {
-                    visible: winCard.isMinimized
+                    visible: winCard.win.minimized
                     Layout.alignment: Qt.AlignVCenter
                     radius: 8
                     color: winCard.theme.bg
@@ -181,7 +175,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: event => {
                             event.accepted = true;
-                            winCard.closeWindow();
+                            winCard.win.close();
                         }
                     }
                 }
@@ -192,7 +186,7 @@ Item {
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                opacity: winCard.isMinimized ? 0.72 : 1.0
+                opacity: winCard.win.minimized ? 0.72 : 1.0
                 clip: true
 
                 Rectangle {
@@ -219,7 +213,7 @@ Item {
 
                         AppSign {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            names: [winCard.appId]
+                            names: [winCard.win.appId]
                             role: winCard.role
                             active: winCard.panelVisible
                         }
@@ -230,7 +224,7 @@ Item {
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
                             maximumLineCount: 1
-                            text: winCard.title || winCard.appId
+                            text: winCard.win.title || winCard.win.appId
                             px: 10
                             color: winCard.theme.grey
                         }
@@ -260,11 +254,8 @@ Item {
             MenuItem {
                 id: pinItem
 
-                text: winCard.isPinned ? winCard.tr("Unpin window") : winCard.tr("Pin on all workspaces")
-                onTriggered: {
-                    if (winCard.address !== "" && winCard.services?.wm?.pinWindow)
-                        winCard.services.wm.pinWindow(winCard.address);
-                }
+                text: winCard.win.pinned ? winCard.tr("Unpin window") : winCard.tr("Pin on all workspaces")
+                onTriggered: winCard.win.pin()
                 background: Rectangle {
                     radius: 20
                     color: pinItem.highlighted ? winCard.theme.s2 : "transparent"
@@ -282,8 +273,8 @@ Item {
             MenuItem {
                 id: programItem
 
-                text: winCard.services?.wm?.isProgramPinned?.(winCard.appId) ? winCard.tr("Unpin program") : winCard.tr("Pin program on all workspaces")
-                onTriggered: winCard.services.wm.pinProgram(winCard.address)
+                text: winCard.win.programPinned ? winCard.tr("Unpin program") : winCard.tr("Pin program on all workspaces")
+                onTriggered: winCard.win.pinProgram()
                 background: Rectangle {
                     radius: 20
                     color: programItem.highlighted ? winCard.theme.s2 : "transparent"
@@ -301,15 +292,8 @@ Item {
             MenuItem {
                 id: minItem
 
-                text: winCard.isMinimized ? winCard.tr("Restore") : winCard.tr("Minimize")
-                onTriggered: {
-                    if (winCard.address === "")
-                        return;
-                    if (winCard.isMinimized && winCard.services?.wm?.restoreWindow)
-                        winCard.services.wm.restoreWindow(winCard.address);
-                    else if (winCard.services?.wm?.minimizeWindow)
-                        winCard.services.wm.minimizeWindow(winCard.address);
-                }
+                text: winCard.win.minimized ? winCard.tr("Restore") : winCard.tr("Minimize")
+                onTriggered: winCard.win.minimizeOrRestore()
                 background: Rectangle {
                     radius: 20
                     color: minItem.highlighted ? winCard.theme.s2 : "transparent"
@@ -328,7 +312,7 @@ Item {
                 id: closeItem
 
                 text: winCard.tr("Close")
-                onTriggered: winCard.closeWindow()
+                onTriggered: winCard.win.close()
                 background: Rectangle {
                     radius: 20
                     color: closeItem.highlighted ? winCard.theme.s2 : "transparent"

@@ -14,7 +14,6 @@ OverviewContent {
     id: contentRoot
 
     required property GlyphTheme theme
-    property int sel: -1
 
     readonly property bool portrait: contentRoot.width < contentRoot.height
     readonly property int topBarHeight: 48
@@ -26,63 +25,10 @@ OverviewContent {
     maxWindowWidth: Math.min(660, contentRoot.room)
     smallestWindow: Qt.size(150, 96)
     motion: way
-    onOpening: {
-        contentRoot.sel = -1;
-        windowListView.contentY = 0;
-    }
+    list: windowListView
 
     function tr(text: string): string {
         return contentRoot.services?.i18n ? contentRoot.services.i18n.tr(text) : text;
-    }
-
-    function step(by: int): void {
-        const n = contentRoot.visibleToplevels.length;
-        if (n > 0)
-            contentRoot.sel = contentRoot.sel < 0 ? (by > 0 ? 0 : n - 1) : (contentRoot.sel + by + n) % n;
-        contentRoot.follow();
-    }
-
-    function stepRow(by: int): void {
-        const rows = contentRoot.arrangedToplevels;
-        const at = contentRoot.rowOfSel();
-        if (contentRoot.sel < 0 || !rows[at.row + by])
-            return contentRoot.sel < 0 ? contentRoot.step(by) : undefined;
-        contentRoot.sel = rows.slice(0, at.row + by).reduce((n, r) => n + r.length, 0) + Math.min(at.col, rows[at.row + by].length - 1);
-        contentRoot.follow();
-    }
-
-    function rowOfSel(): var {
-        let left = contentRoot.sel;
-        for (let row = 0; row < contentRoot.arrangedToplevels.length; row++) {
-            if (left < contentRoot.arrangedToplevels[row].length)
-                return { row: row, col: left };
-            left -= contentRoot.arrangedToplevels[row].length;
-        }
-        return { row: 0, col: 0 };
-    }
-
-    function follow(): void {
-        if (contentRoot.sel >= 0)
-            windowListView.positionViewAtIndex(contentRoot.rowOfSel().row, ListView.Contain);
-    }
-
-    onVisibleToplevelsChanged: contentRoot.sel = Math.min(contentRoot.sel, contentRoot.visibleToplevels.length - 1)
-    Keys.onPressed: event => {
-        const key = event.key;
-        const chosen = contentRoot.visibleToplevels[contentRoot.sel] ?? null;
-        if (key === Qt.Key_Right || key === Qt.Key_Tab)
-            contentRoot.step(1);
-        else if (key === Qt.Key_Left || key === Qt.Key_Backtab)
-            contentRoot.step(-1);
-        else if (key === Qt.Key_Down || key === Qt.Key_Up)
-            contentRoot.stepRow(key === Qt.Key_Down ? 1 : -1);
-        else if (chosen && (key === Qt.Key_Return || key === Qt.Key_Enter))
-            contentRoot.enterWindow(chosen);
-        else if (chosen && key === Qt.Key_Delete)
-            contentRoot.services.wm.closeWindow(chosen.address);
-        else
-            return;
-        event.accepted = true;
     }
 
     PanelMotion {
@@ -230,7 +176,7 @@ OverviewContent {
                         theme: contentRoot.theme
                         toplevel: clientGridArea.modelData
                         panelVisible: contentRoot.panelVisible
-                        selected: contentRoot.visibleToplevels[contentRoot.sel]?.address === clientGridArea.modelData.address
+                        selected: contentRoot.isChosen(clientGridArea.modelData)
                         previewSize: clientGridArea.scaledSize
                         droppable: contentRoot.hoveredWorkspace !== null
                         x: dragHandler.active ? dragHandler.xAxis.activeValue : 0
@@ -307,30 +253,18 @@ OverviewContent {
 
                 required property int index
 
-                services: contentRoot.services
+                desk: OverviewDesktop {
+                    view: contentRoot
+                    index: workspaceItem.index
+                }
                 theme: contentRoot.theme
-                panelVisible: contentRoot.panelVisible
-                readonly property var desktop: contentRoot.desktops[workspaceItem.index] ?? null
 
-                workspace: workspaceItem.desktop?.id ?? 0
-                number: workspaceItem.desktop?.number ?? 0
-                name: workspaceItem.desktop?.name ?? ""
-                screenLabel: contentRoot.overview.allScreens && !workspaceItem.newWorkspace ? workspaceItem.desktop?.screen ?? "" : ""
-                canClose: !contentRoot.overview.isLast(workspaceItem.desktop, contentRoot.desktops)
-                onCloseRequested: contentRoot.services.wm.closeDesktop(workspaceItem.workspace, workspaceItem.desktop?.screen ?? contentRoot.screenName)
-                onRenamed: name => contentRoot.services.wm.renameDesktop(workspaceItem.workspace, name)
-                isActiveWorkspace: contentRoot.overview.isShown(workspaceItem.desktop)
-                newWorkspace: workspaceItem.index >= contentRoot.desktops.length
-                droppable: contentRoot.hoveredWorkspace === workspaceItem
-                screenWidth: contentRoot.screenWidth
-                screenHeight: contentRoot.screenHeight
                 cardHeight: workspaceListView.height
                 cardWidth: {
                     const count = Math.max(1, contentRoot.workspaceSlotCount);
                     const avail = Math.max(124, wsDock.width - 32 - (count - 1) * 10);
                     return Math.max(124, Math.min(220, Math.floor(avail / count)));
                 }
-                workspaceToplevels: workspaceItem.newWorkspace ? [] : contentRoot.overview.windowsOn(workspaceItem.workspace)
 
                 z: deskDrag.active ? 5 : 0
                 transform: Translate {
@@ -342,17 +276,17 @@ OverviewContent {
                 CarryHandler {
                     id: deskDrag
 
-                    enabled: contentRoot.overview.manyScreens && !workspaceItem.newWorkspace
-                    onDropped: at => contentRoot.dropDesktop(workspaceItem.desktop, at, workspaceListView)
+                    enabled: contentRoot.overview.manyScreens && !workspaceItem.desk.newWorkspace
+                    onDropped: at => contentRoot.dropDesktop(workspaceItem.desk.desktop, at, workspaceListView)
                 }
 
                 DropArea {
                     anchors.fill: parent
-                    onEntered: contentRoot.hoveredWorkspace = workspaceItem
-                    onExited: contentRoot.leaveDesktop(workspaceItem)
+                    onEntered: contentRoot.hoveredWorkspace = workspaceItem.desk
+                    onExited: contentRoot.leaveDesktop(workspaceItem.desk)
                 }
 
-                onClicked: contentRoot.enterDesktop(workspaceItem.desktop)
+                onClicked: contentRoot.enterDesktop(workspaceItem.desk.desktop)
             }
         }
     }

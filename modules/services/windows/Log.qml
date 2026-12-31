@@ -4,80 +4,38 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import ".." as Base
 import "../kit" as Kit
 
 Item {
     id: root
 
     property var ui: null
-    property bool follow: true
+    property alias follow: list.follow
     readonly property var model: ui.model
-    readonly property var lines: model.shownLog
     signal menuAsked(line: var, item: var, x: real, y: real)
 
-    function toEnd(): void {
-        if (root.follow)
-            list.positionViewAtEnd();
-    }
-
-    onFollowChanged: toEnd()
-    onLinesChanged: {
-        const n = root.lines.length;
-        while (rows.count > n)
-            rows.remove(rows.count - 1);
-        const more = [];
-        for (let i = rows.count; i < n; i++)
-            more.push({});
-        if (more.length)
-            rows.append(more);
-        Qt.callLater(root.toEnd);
-    }
     activeFocusOnTab: true
     Accessible.role: Accessible.List
     Accessible.name: model.tr("Log")
-    Keys.onUpPressed: { root.follow = false; list.flick(0, 600); }
-    Keys.onDownPressed: list.flick(0, -600)
-    Keys.onPressed: event => {
-        if (event.key === Qt.Key_End)
-            root.follow = true;
-        else if (event.key === Qt.Key_Home) {
-            root.follow = false;
-            list.positionViewAtBeginning();
-        } else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
-            root.follow = false;
-            list.contentY = Math.max(list.originY, Math.min(list.originY + list.contentHeight - list.height, list.contentY + (event.key === Qt.Key_PageUp ? -1 : 1) * list.height * 0.9));
-        } else
-            return;
-        event.accepted = true;
-    }
+    Keys.onPressed: event => event.accepted = list.press(event.key)
 
-    ListModel {
-        id: rows
-    }
-
-    ListView {
+    Base.LogView {
         id: list
 
         anchors.fill: parent
         anchors.topMargin: 8
         anchors.bottomMargin: 8
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        reuseItems: true
-        model: rows
+        lines: root.model.shownLog
         ScrollBar.vertical: Kit.Bar {
             ui: root.ui
         }
-        // Scrolling up lets go of the end, scrolling back to it holds on again
-        onMovementEnded: root.follow = atYEnd
-        onHeightChanged: Qt.callLater(root.toEnd)
-        onContentHeightChanged: if (root.follow) Qt.callLater(root.toEnd)
 
         delegate: Rectangle {
             id: row
 
             required property int index
-            readonly property var line: root.lines[index] ?? ({ time: 0, level: "info", text: "" })
+            readonly property var line: list.lineAt(index)
 
             width: list.width
             height: Math.max(20, words.height + 4)
@@ -132,7 +90,7 @@ Item {
 
     Column {
         anchors.centerIn: parent
-        visible: root.lines.length === 0
+        visible: list.count === 0
         width: Math.min(420, parent.width - 48)
         spacing: 8
 
@@ -151,7 +109,7 @@ Item {
             ui: root.ui
             size: 14
             color: root.ui.dim
-            text: root.model.logError || (root.model.logLoading ? root.model.tr("Reading the log...") : root.model.logQuery ? root.model.tr("No line has \"%1\" in it.").arg(root.model.logQuery) : root.model.tr("This service has not written anything yet."))
+            text: root.model.logEmpty
         }
     }
 }

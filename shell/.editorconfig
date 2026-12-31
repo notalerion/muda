@@ -22,6 +22,3 @@ indent_size = 2
 
 [{.clang-format,.clang-tidy}]
 indent_size = 2
-
-[utils/scripts/fzf.js]
-indent_size=2

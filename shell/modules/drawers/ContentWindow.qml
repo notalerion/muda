@@ -8,6 +8,7 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import Caelestia.Config
 import Caelestia.Scheme
+import Caelestia.Services
 import Caelestia.State
 import qs.components
 import qs.components.containers
@@ -67,6 +68,17 @@ StyledWindow {
         return Math.max(...thresholds);
     }
 
+    function closePanels(): void {
+        root.screenState.launcher = false;
+        root.screenState.session = false;
+        root.screenState.sidebar = false;
+        if (interactions.utilitiesKeys)
+            root.screenState.utilities = false;
+        root.screenState.dashboard = false;
+        panels.popouts.hasCurrent = false;
+        bar.closeTray();
+    }
+
     onHasFullscreenChanged: {
         screenState.launcher = false;
         screenState.session = false;
@@ -118,30 +130,43 @@ StyledWindow {
         win: root
     }
 
+    readonly property bool wantsGrab: {
+        const s = root.screenState;
+        const conf = root.contentItem.Config;
+        if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled) || (interactions.utilitiesKeys && conf.utilities.enabled))
+            return true;
+        if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
+            return true;
+        return panels.popouts.currentName.startsWith("traymenu") && (panels.popouts.current as StackView)?.depth > 1;
+    }
+    property bool keyboardSent: false
+    onWantsGrabChanged: root.keyboardSent = false
+
+    // keyboardFocus reaches Hyprland with the next frame, a grab at once: the "None" of a panel that just closed would end the grab of
+    // the next one. https://github.com/quickshell-mirror/quickshell/blob/v0.3.2/src/wayland/wlr_layershell/wlr_layershell.cpp#L115
+    Connections {
+        target: root.contentItem.Window.window
+        enabled: root.wantsGrab && !root.keyboardSent
+
+        function onFrameSwapped(): void {
+            root.keyboardSent = true;
+        }
+    }
+
     HyprlandFocusGrab {
         id: focusGrab
 
-        active: {
-            const s = root.screenState;
-            const conf = root.contentItem.Config;
-            if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled) || (interactions.utilitiesKeys && conf.utilities.enabled))
-                return true;
-            if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
-                return true;
-            if (panels.popouts.currentName.startsWith("traymenu") && (panels.popouts.current as StackView)?.depth > 1)
-                return true;
-            return false;
-        }
+        active: root.wantsGrab && root.keyboardSent
         windows: [root]
-        onCleared: {
-            root.screenState.launcher = false;
-            root.screenState.session = false;
-            root.screenState.sidebar = false;
-            if (interactions.utilitiesKeys)
-                root.screenState.utilities = false;
-            root.screenState.dashboard = false;
-            panels.popouts.hasCurrent = false;
-            bar.closeTray();
+        onCleared: root.closePanels()
+    }
+
+    Connections {
+        target: SessionManager
+
+        function onLockedChanged(): void {
+            if (SessionManager.locked)
+                root.closePanels();
         }
     }
 

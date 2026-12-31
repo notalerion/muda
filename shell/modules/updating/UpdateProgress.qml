@@ -109,7 +109,7 @@ Column {
 
                 Behavior on width {
                     NumberAnimation {
-                        duration: 250
+                        duration: Look.time(250)
                         easing.type: Easing.OutCubic
                     }
                 }

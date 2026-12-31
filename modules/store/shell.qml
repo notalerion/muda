@@ -18,7 +18,6 @@ ShellRoot {
     id: root
 
     settings.watchFiles: false          // an update of ours must not load it anew under the hands
-    readonly property string style: look.face
 
     Store {
         id: engine
@@ -31,26 +30,17 @@ ShellRoot {
             } })
     }
 
-    Frame {
+    FaceWindow {
         id: window
 
-        fullscreen: face.item?.whole ?? false
-
+        model: engine
+        faceOf: style => Qt.resolvedUrl(`${style}/Face.qml`)
         name: engine.tr("Store")
         iconName: "muda-store"
         askClose: () => engine.askClose()
         // The other styles have the title bar of the compositor, or none
-        titleShown: look.ownTitle
-        base: look.base
-        implicitWidth: Math.min(1200, (screen?.width ?? 1920) - 80)
-        implicitHeight: Math.min(800, (screen?.height ?? 1080) - 120)
-        minimumSize: Qt.size(420, 360)
-
-        Look {
-            id: look
-
-            frame: window
-        }
+        titleShown: window.wears.ownTitle
+        room: Qt.size(1200, 800)
 
         // Inside the window: without one it belongs to, the dialog does not open. Loaded when it is needed
         Loader {
@@ -58,28 +48,6 @@ ShellRoot {
 
             active: false
             source: "kit/Files.qml"
-        }
-
-        Loader {
-            id: face
-
-            anchors.fill: parent
-            focus: true
-
-            function show(): void {
-                face.setSource(`${root.style}/Face.qml`, { model: engine, look: look });
-            }
-
-            Component.onCompleted: show()
-            onLoaded: (item as Item).forceActiveFocus()
-
-            Connections {
-                target: root
-
-                function onStyleChanged(): void {
-                    face.show();
-                }
-            }
         }
     }
 

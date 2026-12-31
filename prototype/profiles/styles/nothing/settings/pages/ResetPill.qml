@@ -18,7 +18,7 @@ Item {
 
         y: 10
         kit: root.kit
-        text: root.kit?.tr("Reset") ?? "Reset"
+        text: root.kit.tr("Reset") ?? "Reset"
         enabled: root.usable
         onClicked: root.clicked()
     }

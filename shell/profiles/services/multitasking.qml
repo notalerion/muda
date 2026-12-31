@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Settings > System > Multitasking. hypr/hyprland/snap.lua and desktops.lua read the same file.
 import QtQuick
-import Quickshell
+import qs.services
 import qs.utils
 
 QtObject {
@@ -25,7 +25,7 @@ QtObject {
             desktops: "separate", // or linked, shared, main: see hypr/hyprland/desktops.lua
             taskViewScreens: "current" // or "all"
         })
-        onSaved: Quickshell.execDetached(["hyprctl", "eval", 'local ok, s = pcall(require, "hyprland.snap"); if ok and s.read_options then s.read_options() end; local found, d = pcall(require, "hyprland.desktops"); if found then d.read_options() end'])
+        onSaved: Hypr.extras.message('eval local ok, s = pcall(require, "hyprland.snap"); if ok and s.read_options then s.read_options() end; local found, d = pcall(require, "hyprland.desktops"); if found then d.read_options() end')
     }
 
     function get(key: string): var {

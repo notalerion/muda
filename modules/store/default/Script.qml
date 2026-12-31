@@ -53,7 +53,7 @@ FocusScope {
                 width: parent.width
                 look: root.look
                 font.pixelSize: 22
-                text: (root.script?.verb === "update" ? root.model.tr("Update %1?") : root.model.tr("Install %1?")).arg(root.script?.name ?? "")
+                text: root.script?.title ?? ""
             }
 
             Parts.Words {
@@ -100,7 +100,7 @@ FocusScope {
                 look: root.look
                 color: root.look.dim
                 font.pixelSize: 13
-                text: root.script?.first ? root.model.tr("What will be run on this computer") : root.open?.diff ? root.model.tr("What changed since last time") : root.model.tr("Nothing changed since last time")
+                text: root.model.scriptAbout(root.open)
             }
         }
 
@@ -156,7 +156,7 @@ FocusScope {
             Parts.Press {
                 look: root.look
                 filled: true
-                text: root.script?.verb === "update" ? root.model.tr("Update") : root.model.tr("Install")
+                text: root.script?.accept ?? ""
                 onClicked: root.model.answerScript(true)
             }
         }

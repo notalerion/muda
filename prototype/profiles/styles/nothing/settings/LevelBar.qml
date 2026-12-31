@@ -13,7 +13,7 @@ Rectangle {
     clip: true
     color: "transparent"
     border.width: 1
-    border.color: root.kit?.inputBorder ?? "#2a2a2a"
+    border.color: root.kit.inputBorder
 
     Dots {
         x: 9

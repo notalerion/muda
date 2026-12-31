@@ -69,14 +69,14 @@ Page {
             y: 36
             services: root.services
             tr: text => root.tr(text)
-            nameFont: Qt.font({ family: root.kit?.fontFamily ?? "Noto Sans", pixelSize: 12 })
-            keyFont: Qt.font({ family: root.kit?.fontFamily ?? "Noto Sans", pixelSize: 14 })
-            fg: root.kit?.fg ?? "#ffffff"
-            soft: root.kit?.subfg ?? "#ffffff"
-            accent: root.kit?.accent ?? "#4cc2ff"
+            nameFont: Qt.font({ family: root.kit.fontFamily, pixelSize: 12 })
+            keyFont: Qt.font({ family: root.kit.fontFamily, pixelSize: 14 })
+            fg: root.kit.fg
+            soft: root.kit.subfg
+            accent: root.kit.accent
             lit: test.accent
-            litInk: root.kit?.accentFg ?? "#ffffff"
-            line: root.kit?.switchOffBorder ?? "#9e9e9e"
+            litInk: root.kit.accentFg
+            line: root.kit.switchOffBorder
             keyRadius: 4
             gauge: Rectangle {
                 id: track
@@ -86,13 +86,13 @@ Page {
                 width: 160
                 height: 8
                 radius: 4
-                color: root.kit?.trackBg ?? "#545454"
+                color: root.kit.trackBg
 
                 Rectangle {
                     width: parent.width * track.level
                     height: 8
                     radius: 4
-                    color: root.kit?.accent ?? "#4cc2ff"
+                    color: root.kit.accent
                 }
             }
         }

@@ -12,15 +12,15 @@ Item {
     property var tokens: ({})
     property bool expanded: false
 
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c8c8c8"
-    readonly property color inputBg: root.kit?.inputBg ?? "#2a2a2a"
-    readonly property color inputBorder: root.kit?.inputBorder ?? "#3d3d3d"
-    readonly property color cardBg: root.kit?.cardColor ?? "#2b2b2b"
-    readonly property color cardHover: root.kit?.cardHover ?? "#323232"
-    readonly property color navActive: root.kit?.navActive ?? "#2d2d2d"
-    readonly property color accentColor: root.kit?.accent ?? "#4cc2ff"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property color inputBg: root.kit.inputBg
+    readonly property color inputBorder: root.kit.inputBorder
+    readonly property color cardBg: root.kit.cardColor
+    readonly property color cardHover: root.kit.cardHover
+    readonly property color navActive: root.kit.navActive
+    readonly property color accentColor: root.kit.accent
+    readonly property string fontFamily: root.kit.fontFamily
 
     readonly property string labelText: String(root.control?.label ?? "")
     readonly property string subText: String(root.control?.subtext ?? "")
@@ -66,7 +66,7 @@ Item {
 
         SettingsIcon {
             visible: name !== ""
-            name: String(root.kit?.icon(root.control?.icon ?? "") ?? "")
+            name: String(root.kit.icon(root.control?.icon ?? "") ?? "")
             size: 20
             Layout.leftMargin: 2
             color: root.fgColor
@@ -173,7 +173,7 @@ Item {
                 anchors.right: parent.right
                 y: root.openAbove ? -(height + 4) : (comboBtn.height + 4)
                 radius: 6
-                color: root.kit?.flyoutBg ?? "#2c2c2c"
+                color: root.kit.flyoutBg
                 border.width: 1
                 border.color: root.inputBorder
                 clip: true

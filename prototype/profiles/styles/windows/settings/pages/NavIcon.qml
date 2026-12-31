@@ -10,7 +10,7 @@ Item {
     property string name: ""
     property int size: 20
 
-    readonly property string picture: typeof root.page?.kit?.navPicture === "function" ? String(root.page.kit.navPicture(root.name) ?? "") : ""
+    readonly property string picture: typeof root.page.kit.navPicture === "function" ? String(root.page.kit.navPicture(root.name) ?? "") : ""
 
     width: root.size
     height: root.size
@@ -27,8 +27,8 @@ Item {
     SettingsIcon {
         anchors.centerIn: parent
         opacity: root.picture === "" ? 1 : 0
-        name: root.page?.kit?.icon(root.name === "network" ? "wifi" : root.name) ?? ""
+        name: root.page.kit.icon(root.name === "network" ? "wifi" : root.name) ?? ""
         size: root.size
-        color: root.page?.kit?.accent ?? "#4cc2ff"
+        color: root.page.kit.accent
     }
 }

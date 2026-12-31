@@ -1,3 +1,4 @@
+import QtQuick
 import Quickshell
 import Caelestia.Services
 import qs.components.misc
@@ -20,6 +21,18 @@ Scope {
         name: "unlock"
         description: "Unlock the current session"
         onPressed: SessionManager.unlockRequested()
+    }
+
+    Connections {
+        target: SessionManager
+
+        function onLockedChanged(): void {
+            if (!SessionManager.locked)
+                Hypr.extras.batchRequest(["j/locked"], now => {
+                    if (!now.locked)
+                        Hypr.extras.message('eval require("hyprland.handover").after_unlock()');
+                });
+        }
     }
 
     InternalIpc.Handler {

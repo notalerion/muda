@@ -25,18 +25,10 @@ Switch {
         border.color: root.checked ? root.checkedColor : root.borderColor
 
         Behavior on color {
-            ColorAnimation {
-                duration: 80
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            ColorFade {}
         }
         Behavior on border.color {
-            ColorAnimation {
-                duration: 80
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            ColorFade {}
         }
     }
 
@@ -50,32 +42,18 @@ Switch {
         anchors.leftMargin: root.checked ? (24 - ((root.pressed || root.down) ? root.indicatorPressedWidthDiff : 0)) : ((root.pressed || root.down) ? 3 : 4)
 
         Behavior on anchors.leftMargin {
-            NumberAnimation {
-                duration: 250
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
+            Move {
+                ms: 250
             }
         }
         Behavior on implicitWidth {
-            NumberAnimation {
-                duration: 200
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            Move {}
         }
         Behavior on implicitHeight {
-            NumberAnimation {
-                duration: 200
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            Move {}
         }
         Behavior on color {
-            ColorAnimation {
-                duration: 80
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            ColorFade {}
         }
     }
 }

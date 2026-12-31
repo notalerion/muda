@@ -8,22 +8,17 @@ Item {
     id: root
 
     property var w
-    property date now: new Date()
+    readonly property date now: clock.date
     readonly property string heading: root.w.locale.toString(root.now, "dddd")
     readonly property string face: root.w.small && root.w.settings.face === "stack" ? "line" : root.w.settings.face ?? "line"
     readonly property string hours: root.w.settings.twelve ? String((root.now.getHours() + 11) % 12 + 1) : Qt.formatTime(root.now, "HH")
     readonly property string minutes: Qt.formatTime(root.now, "mm")
     readonly property real dateRoom: root.w.settings.date ? 24 : 0
 
-    Timer {
-        running: root.w.live
-        triggeredOnStart: true
-        repeat: true
-        interval: 60000 - Date.now() % 60000 + 30
-        onTriggered: {
-            root.now = new Date();
-            interval = 60000 - Date.now() % 60000 + 30;
-        }
+    Now {
+        id: clock
+
+        live: root.w.live
     }
 
     Item {
@@ -118,6 +113,6 @@ Item {
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         font.pixelSize: 15
-        text: root.w.locale.toString(root.now, root.w.locale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM")
+        text: root.w.longDate(root.now)
     }
 }

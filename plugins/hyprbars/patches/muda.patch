@@ -359,7 +359,7 @@ index 5b6a35e..cde4112 100644
  
      WP<CHyprBar>                       m_self;
  
-@@ -86,7 +93,42 @@ class CHyprBar : public IHyprWindowDecoration {
+@@ -86,7 +93,44 @@ class CHyprBar : public IHyprWindowDecoration {
      void renderBarButtonsText(Render::CRenderContext& ctx, CBox* barBox, const float scale, const float a);
      void damageOnButtonHover();
  
@@ -368,7 +368,9 @@ index 5b6a35e..cde4112 100644
 +    std::string forThisWindow(std::string cmd);
 +    bool        clientDrawsFrame();
 +    void        tellWhoDrawsFrame();
++    bool        tellDecoration(const SP<class CXDGToplevelResource>& toplevel, bool allowed);
 +    int         m_toldOwnFrame = 0;
++    bool        m_toldMinimize = false;
 +    size_t      fluentButtonCount();
 +    int         fluentButtonAt(const Vector2D& coords);
 +    void        fluentHover();

@@ -71,22 +71,25 @@ Scope {
     property bool menu: false
 
     onLoadedChanged: {
-        menuFile.exec([`${root.folder}/menu`, root.stored.menu === false ? "status" : "on"]);
+        root.writeMenu(root.stored.menu === false ? "status" : "on");
         if (root.stored.phone === true && !root.shut)
             helper.call(["start"], null, null);
     }
 
     function setMenu(on: bool): void {
         root.save({ menu: on });
-        menuFile.exec([`${root.folder}/menu`, on ? "on" : "off"]);
+        root.writeMenu(on ? "on" : "off");
     }
 
-    Process {
+    function writeMenu(word: string): void {
+        menuFile.call([word], said => root.menu = said.text === "on", null);
+    }
+
+    HelperProcess {
         id: menuFile
 
-        stdout: SplitParser {
-            onRead: line => root.menu = line === "on"
-        }
+        script: `file://${root.folder}/menu`
+        text: true
     }
 
     // ---- The window: "" (closed), "phone" or "send" ----
@@ -102,14 +105,20 @@ Scope {
     }
 
     function openSend(files: var): void {
-        root.files = (files ?? []).map(f => String(f)).map(f => f.startsWith("file://") ? decodeURIComponent(f.slice(7)) : f);
+        root.files = [];
         root.text = "";
+        root.add(files ?? []);
         root.jobs = root.jobs.filter(j => j.state === "moving" || j.state === "waiting");
         root.open("send");
     }
 
+    // Paths or file:// addresses
+    function add(files: var): void {
+        root.files = [...root.files, ...files.map(f => String(f)).map(f => f.startsWith("file://") ? decodeURIComponent(f.slice(7)) : f)];
+    }
+
     function pickFiles(): void {
-        NetworkSignIn.pick(Tr.tr("A file to send"), [], f => root.files = [...root.files, String(f)]);
+        NetworkSignIn.pick(Tr.tr("A file to send"), [], f => root.add([f]));
     }
 
     function close(): void {
@@ -295,7 +304,7 @@ Scope {
     property var around: []
     // [{ id, name }]
     property var known: []
-    // [{ id, name, way, state: waiting | moving | done | error, done, total, files, path, word }]
+    // Every transfer, the newest first: [{ id, name, way: in | out, state: waiting | moving | done | error, done, total, files, word }]
     property var jobs: []
     // { id, name, type, known, files, size, names, text } or null
     property var question: null
@@ -328,10 +337,8 @@ Scope {
     }
 
     function restart(): void {
-        if (!server.running)
-            return;
-        again.wanted = true;
-        server.running = false;
+        again.renew = server.running;
+        again.restart();
     }
 
     function forget(id: string): void {
@@ -344,6 +351,12 @@ Scope {
             return;
         const id = `out-${Date.now()}`;
         server.tell(root.text !== "" ? { do: "send", id: id, to: to, text: root.text } : { do: "send", id: id, to: to, files: root.files });
+    }
+
+    // KDE Connect takes the files and shows on the phone how far they are
+    function sendPhone(device: var): void {
+        const id = `ph-${Date.now()}`, files = root.files;
+        helper.call(["share", device.id, ...files], said => root.put({ id, name: device.name, way: "out", files: files.length, state: said.ok ? "done" : "error", word: root.explain(said.error ?? "") }), null);
     }
 
     function sendBluetooth(device: var): void {
@@ -406,22 +419,16 @@ Scope {
                 root.question = null;
             notices.takeBack(said.id);
             break;
-        case "progress":
-            root.put(said);
-            break;
-        case "done":
-            root.put({ id: said.id, name: said.name, way: said.way, state: "done", files: said.files, path: said.path ?? "", folder: said.folder ?? "" });
-            if (said.way === "in")
+        case "job":
+            root.put(Object.assign({}, said, { word: root.explain(said.word ?? "") }));
+            if (said.state === "done" && said.way === "in")
                 root.tellFiles(said);
             break;
         case "text":
             root.tellText(said);
             break;
         case "error":
-            if (said.id === "")
-                root.error = root.explain(said.word);
-            else
-                root.put({ id: said.id, name: said.name, way: said.way, state: "error", word: root.explain(said.word) });
+            root.error = root.explain(said.word);
             break;
         }
     }
@@ -499,8 +506,8 @@ Scope {
             for (const j of root.jobs)
                 if ((j.state === "moving" || j.state === "waiting") && !j.id.startsWith("bt-"))
                     root.put({ id: j.id, state: "error", word: root.explain("lost") });
-            if (again.wanted) {
-                again.wanted = false;
+            if (again.renew) {
+                again.renew = false;
                 again.restart();
             }
         }
@@ -521,14 +528,15 @@ Scope {
     Timer {
         id: again
 
-        property bool wanted: false
+        // It has a new name or folder; what is on its way ends first
+        property bool renew: false
 
         interval: 50
         onTriggered: {
             if (server.wanted && !server.running) {
                 server.command = ["python3", `${root.folder}/nearby.py`, "--visible", root.visible, "--name", root.name, "--folder", root.saveFolder, ...(root.looking ? ["--look"] : [])];
                 server.running = true;
-            } else if (!server.wanted && server.running && !root.moving) {
+            } else if (server.running && (!server.wanted || again.renew) && !root.moving) {
                 server.running = false;
             }
         }

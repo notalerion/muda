@@ -25,6 +25,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import time
 import unicodedata
@@ -34,14 +35,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import diagnostics as d
+import facts
+from facts import SYS, driver, value
 
-SYS = Path("/sys")
 SIGNS = {"fact": " ", "works": "+", "fault": "!", "unknown": "?"}
 SOFTWARE = ("llvmpipe", "swrast", "softpipe", "kms_swrast")
 SMBIOS_PORTABLE = {"8", "9", "10", "14", "30", "31", "32"}
-PLACEHOLDER = re.compile(r"(?i)to be filled|default string|system (product|manufacturer|version)|not (applicable|specified)|^(o\.?e\.?m\.?|none|n/?a|x+|0+)$")
-NEEDS_DRIVER = {"01": "Disk controller", "02": "Network card", "03": "Graphics card", "04": "Sound or video card", "0c03": "USB controller", "0d": "Wireless card"}
-RUNS_WITHOUT = ("05", "06", "08", "0b", "0c05", "11", "13")
 ERRORS = 5000
 KERNEL_TELLS = r"error, dev \w+|remapped NVMe devices|Direct firmware load for"
 SHOWN = 12
@@ -56,10 +55,6 @@ STICK_FORMATS = ("vfat", "exfat", "ntfs", "ext4", "btrfs")
 
 def line(part, state, text, name=""):
     return {"part": part, "name": name, "state": state, "text": text}
-
-
-def value(path):
-    return d.read(path).strip()
 
 
 def number(path):
@@ -88,16 +83,6 @@ def catalogue(kind):
     return names
 
 
-def driver(device):
-    link = device / "driver"
-    return link.resolve().name if link.exists() else ""
-
-
-def pci_devices():
-    return [{"path": path.resolve(), "class": value(path / "class")[2:], "id": f"{value(path / 'vendor')[2:]}:{value(path / 'device')[2:]}", "driver": driver(path)}
-            for path in sorted((SYS / "bus/pci/devices").glob("*"))]
-
-
 def title(names, ident):
     maker = re.sub(r",? \(?(Inc|Corporation|Corp|Co|Ltd|Limited|Semiconductor|Technology)\b.*", "", names.get(ident[:4], ""))
     return f"{maker} {names.get(ident, 'unknown part')} [{ident}]".strip()
@@ -119,8 +104,8 @@ def udev(device):
 
 
 def machine(_):
-    dmi = SYS / "class/dmi/id"
-    told = [text for name in ("sys_vendor", "product_name", "product_version", "board_vendor", "board_name") if (text := value(dmi / name)) and not PLACEHOLDER.search(text)]
+    dmi = facts.DMI
+    told = [text for text in facts.maker().values() if text and not facts.NOT_FILLED_IN.search(text)]
     yield line("Model", "fact", " / ".join(dict.fromkeys(plain_names(text) for text in told)) or "The maker did not write it down")
     yield line("Kind", "fact", "laptop or tablet" if portable() else "desktop")
     cpu = re.search(r"^model name\s*:\s*(.+)", d.read("/proc/cpuinfo"), re.M)
@@ -139,7 +124,7 @@ def plain_names(text):
 
 
 def portable():
-    return value(SYS / "class/dmi/id/chassis_type") in SMBIOS_PORTABLE
+    return value(facts.DMI / "chassis_type") in SMBIOS_PORTABLE
 
 
 def secure_boot():
@@ -342,11 +327,7 @@ def disks(seen):
 
 def without_driver(seen):
     names = seen["names"]
-    for card in seen["pci"]:
-        kind = card["class"]
-        if card["driver"] or kind.startswith(RUNS_WITHOUT):
-            continue
-        need = next((text for code, text in NEEDS_DRIVER.items() if kind.startswith(code)), "")
+    for card, need in facts.without_driver(seen["pci"]):
         yield line("Without a driver", "fault" if need else "unknown", need or "nobody knows whether it needs one", title(names["pci"], card["id"]))
     for path in sorted((SYS / "bus/usb/devices").glob("*")):
         faces = [face for face in path.glob(f"{path.name}:*") if face.is_dir()]
@@ -403,7 +384,7 @@ PARTS = (machine, graphics, network, bluetooth, sound, inputs, cooling, power, d
 
 def look():
     with ThreadPoolExecutor() as pool:
-        asked = {"pci": pool.submit(pci_devices), "private": pool.submit(d.private), "kernel": pool.submit(journal, "-k", "-o", "short-iso", "-g", KERNEL_TELLS), "readable": pool.submit(journal, "-k", "-o", "cat", "-n", "1"),
+        asked = {"pci": pool.submit(facts.pci_devices), "private": pool.submit(d.private), "kernel": pool.submit(journal, "-k", "-o", "short-iso", "-g", KERNEL_TELLS), "readable": pool.submit(journal, "-k", "-o", "cat", "-n", "1"),
                  "errors": pool.submit(journal, "-p", "3", "-o", "json", "--output-fields=MESSAGE,SYSLOG_IDENTIFIER")}
         names = {kind: pool.submit(catalogue, kind) for kind in ("pci", "usb")}
         seen = {**{key: job.result() for key, job in asked.items()}, "names": {kind: job.result() for kind, job in names.items()}}
@@ -419,7 +400,7 @@ def as_text(told):
 
 
 def keep(told):
-    d.write(KEPT, told)
+    d.hooks.write(KEPT, json.dumps(told))
     return told
 
 
@@ -439,7 +420,7 @@ def play():
     with wave.open(str(TONE), "wb") as file:
         file.setparams((2, 2, RATE, 0, "NONE", ""))
         file.writeframes(frames.tobytes())
-    done = d.subprocess.run(["pw-play", str(TONE)], capture_output=True, timeout=10, check=False).returncode
+    done = subprocess.run(["pw-play", str(TONE)], capture_output=True, timeout=10, check=False).returncode
     TONE.unlink()
     if done:
         raise OSError(0, "The sound could not be played")

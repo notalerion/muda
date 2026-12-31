@@ -11,6 +11,7 @@ import qs.components.controls
 import qs.modules.launcher.items
 import qs.modules.launcher.services
 import qs.modules.nexus
+import qs.pieces
 
 StyledListView {
     id: root
@@ -86,7 +87,7 @@ StyledListView {
 
     // The answer to a sum, the programs with these words in their name, pages of Settings, other programs, files
     function everything(words: string, apps: var): var {
-        const named = apps.filter(a => a.name.toLowerCase().includes(words.toLowerCase()));
+        const named = Find.find(apps, words, a => a.name);
         return [...root.sum, ...named, ...root.pages, ...apps.filter(a => !named.includes(a)), ...root.files];
     }
 

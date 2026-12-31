@@ -63,7 +63,10 @@ Item {
     clip: true
 
     Behavior on weekDiff {
-        animation: Looks.transition.scroll.createObject(root)
+        Move {
+            ms: 250
+            curve: Motion.scroll
+        }
     }
 
     Timer {

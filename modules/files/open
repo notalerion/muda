@@ -67,7 +67,7 @@ def refresh(now):
     note = STATE / "muda" / "files-state.json"
     try:
         have = json.loads(note.read_text())
-        newest = max(f.stat().st_mtime for f in [*HERE.rglob("*"), HERE.parent / "hooks.py", PLUGIN] if f.is_file() and "__pycache__" not in f.parts)
+        newest = max(f.stat().st_mtime for f in [*HERE.rglob("*"), HERE.parent / "hooks.py", HERE.parent / "ini.py", PLUGIN] if f.is_file() and "__pycache__" not in f.parts)
         if (have.get("active"), have.get("mode")) == (now, mode()) and note.stat().st_mtime > newest and (CONFIG / "muda/files/launch").is_file():
             return
     except (OSError, ValueError):

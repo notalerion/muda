@@ -20,7 +20,12 @@ QtObject {
     property int editingVpnIndex: -1
     property string selectedNetworkSsid
     property string selectedEthernetInterface
-    property bool networkDetailsFromSaved
+
+    function openNetwork(ssid: string, card: string): void {
+        selectedNetworkSsid = ssid;
+        selectedEthernetInterface = card;
+        openSubPage("network/ConnectionPage.qml");
+    }
     property int selectedUser: -1
     property string newPicture
     property string selectedSecret

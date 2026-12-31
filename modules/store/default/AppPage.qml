@@ -4,39 +4,16 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import ".." as Store
 import "parts" as Parts
 
-FocusScope {
+Store.ProgramPage {
     id: root
 
-    property var model: null
     property var look: null
-    readonly property var app: model.app
-    readonly property string ident: app?.id ?? ""
     readonly property bool wide: width > 620
     readonly property string warning: app?.source === "aur" ? model.aurWarning : ""
-    readonly property var shots: app?.pictures ?? []
-    property int large: -1              // the picture that fills the window
-    property bool whole: false          // all of the description
-    property bool others: false         // the other sources
-
-    onIdentChanged: {
-        large = -1;
-        whole = others = false;
-        flick.contentY = 0;
-    }
-
-    Keys.onPressed: event => {
-        if (root.large >= 0 && event.key === Qt.Key_Escape)
-            root.large = -1;
-        else if (root.large >= 0 && (event.key === Qt.Key_Left || event.key === Qt.Key_Right))
-            root.large = (root.large + (event.key === Qt.Key_Left ? root.shots.length - 1 : 1)) % root.shots.length;
-        else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up)
-            flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + (event.key === Qt.Key_Down ? 80 : -80)));
-        else
-            return;
-        event.accepted = true;
-    }
+    scroller: flick
 
     component Heading: Parts.Words {
         look: root.look
@@ -143,7 +120,7 @@ FocusScope {
                     spacing: 8
 
                     Parts.Press {
-                        visible: ["open", "installed", "update"].includes(root.model.actionOf(root.ident)?.state) && !root.app?.keep
+                        visible: root.model.canRemove(root.ident)
                         implicitHeight: 48
                         look: root.look
                         icon: "delete"
@@ -172,7 +149,7 @@ FocusScope {
 
             // --- Made by other users: said before anything else ---
             Rectangle {
-                visible: (root.warning) !== ""
+                visible: root.warning !== ""
                 width: parent.width
                 height: warning.height + 32
                 radius: 20
@@ -323,7 +300,7 @@ FocusScope {
                         Parts.Facts {
                             width: parent.width
                             look: root.look
-                            facts: [[root.model.tr("Size"), root.model.sizeText(root.app?.size ?? 0)], [root.model.tr("Download"), root.model.sizeText(root.app?.download ?? 0)], [root.model.tr("Version"), root.app?.version ?? ""], [root.model.tr("Licence"), root.app?.licence ?? ""], [root.model.tr("Updated"), root.model.dateText(root.app?.released ?? 0)], [root.model.tr("Votes"), root.app?.aur ? String(root.app.aur.votes) : ""], [root.model.tr("Comes from"), root.model.sourceName(root.app?.source ?? "")]].filter(f => f[1])
+                            facts: root.model.facts
                         }
 
                         Parts.Press {
@@ -400,7 +377,7 @@ FocusScope {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: 150
+                duration: root.look.time(150)
             }
         }
 
@@ -436,7 +413,7 @@ FocusScope {
                 tonal: true
                 icon: "chevron_left"
                 says: root.model.tr("Back")
-                onClicked: root.large = (root.large + root.shots.length - 1) % root.shots.length
+                onClicked: root.turn(-1)
             }
 
             Parts.Press {
@@ -452,7 +429,7 @@ FocusScope {
                 tonal: true
                 icon: "chevron_right"
                 says: root.model.tr("More")
-                onClicked: root.large = (root.large + 1) % root.shots.length
+                onClicked: root.turn(1)
             }
         }
     }

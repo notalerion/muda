@@ -2,7 +2,6 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
@@ -19,8 +18,6 @@ Singleton {
     property list<var> hourlyForecast
 
     property bool ipApiRequestPending: false
-    property bool citiesLoaded: false
-    property string pendingCoords
     // Somebody shows the weather, and when it was last read
     property bool asked: false
     property double readAt: 0
@@ -36,12 +33,26 @@ Singleton {
     readonly property string sunrise: cc ? Tr.formatDateTime(new Date(cc.sunrise), Units.twelveHourClock ? "h:mm A" : "h:mm") : "--:--"
     readonly property string sunset: cc ? Tr.formatDateTime(new Date(cc.sunset), Units.twelveHourClock ? "h:mm A" : "h:mm") : "--:--"
 
-    readonly property var cachedCities: new Map()
-
     function formatTemp(temp: var, compact = false): string {
         const unit = GlobalConfig.services.weatherUnits;
         const value = temp !== undefined ? Math.round(Units.toTemperature(temp, unit)) : "--";
         return Units.formatTemp(value, unit, compact);
+    }
+
+    function ask(who: string, url: string, done: var, lost: var, headers: var): void {
+        const fail = why => {
+            console.warn(lc, `${who}: ${why}`);
+            lost?.();
+        };
+        Requests.get(url, text => {
+            let said;
+            try {
+                said = JSON.parse(text);
+            } catch (error) {
+                return fail(error);
+            }
+            done(said);
+        }, fail, headers);
     }
 
     // Without a network at login there is no place yet: ask for that first
@@ -66,37 +77,26 @@ Singleton {
         } else if ((!loc || timer.elapsed() > 900) && !ipApiRequestPending) {
             ipApiRequestPending = true;
 
-            Requests.get("http://ip-api.com/json?fields=status,message,city,lat,lon", text => {
+            ask("ipwho.is", "https://ipwho.is/?fields=success,message,city,latitude,longitude", said => {
                 ipApiRequestPending = false;
 
-                // Protect against stale responses overwriting the manually-set location,
-                // in case the config was updated while this request was in-flight.
-                if (GlobalConfig.services.weatherLocation)
+                const chosenMeanwhile = GlobalConfig.services.weatherLocation;
+                if (chosenMeanwhile)
                     return;
 
-                let response;
-                try {
-                    response = JSON.parse(text);
-                } catch (error) {
-                    console.warn(lc, `Unable to parse response from ip-api: ${error}`);
+                const lat = Number(said.latitude ?? NaN);
+                const lon = Number(said.longitude ?? NaN);
+                if (said.success !== true || !Number.isFinite(lat) || !Number.isFinite(lon)) {
+                    console.warn(lc, `ipwho.is: ${said.message ?? "invalid response"}`);
                     return;
                 }
 
-                const lat = Number(response.lat);
-                const lon = Number(response.lon);
-
-                if (response.status !== "success" || !Number.isFinite(lat) || !Number.isFinite(lon)) {
-                    console.warn(lc, `ip-api lookup failed: ${response.message ?? "invalid response"}`);
-                    return;
-                }
-
-                city = fixCityName(response.city ?? "");
+                city = fixCityName(said.city ?? "");
                 timer.restart();
                 loc = `${lat},${lon}`;
-            }, error => {
+            }, () => {
                 ipApiRequestPending = false;
                 failed = true;
-                console.warn(lc, `ip-api request failed: ${error}`);
             });
         }
     }
@@ -150,70 +150,38 @@ Singleton {
         return mapping[cityName] || cityName;
     }
 
-    function cacheCity(coords: string, cityName: string): void {
-        cachedCities.set(coords, cityName);
-        const data = {};
-        cachedCities.forEach((name, at) => data[at] = name);
-        citiesStorage.setText(JSON.stringify(data));
-    }
-
     function fetchCityFromCoords(coords: string): void {
-        if (cachedCities.has(coords)) {
-            city = cachedCities.get(coords);
-            return;
-        }
-
-        // Defer until cache is loaded
-        if (!citiesLoaded) {
-            pendingCoords = coords;
+        if (!cities.settled)
+            cities.waitForJob();
+        if (cities.stored[coords]) {
+            city = cities.stored[coords];
             return;
         }
 
         const [lat, lon] = coords.split(",").map(s => s.trim());
-        const lang = Tr.locale.name.split("_")[0] || "en";
-
-        const nominatimUrl = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=geocodejson&accept-language=${lang}`;
-        const nominatimHeaders = {
+        const unknown = () => city = Tr.trCtx("Unknown city", "weather location unavailable");
+        ask("nominatim", `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=geocodejson&accept-language=${language}`, said => {
+            const geo = said.features?.[0]?.properties.geocoding;
+            const found = geo?.type === "city" ? geo.name : geo?.city;
+            if (!found)
+                return unknown();
+            city = fixCityName(found);
+            cities.change({
+                [coords]: city
+            });
+        }, unknown, {
             "User-Agent": `caelestia-shell/${CUtils.version} (+https://github.com/caelestia-dots/shell)`
-        };
-
-        Requests.get(nominatimUrl, text => {
-            let geo;
-            try {
-                geo = JSON.parse(text).features?.[0]?.properties.geocoding;
-            } catch (error) {
-                console.warn(lc, `Unable to parse response from nominatim: ${error}`);
-                city = Tr.trCtx("Unknown city", "weather location unavailable");
-                return;
-            }
-
-            if (geo) {
-                const geoCity = geo.type === "city" ? geo.name : geo.city;
-                if (geoCity) {
-                    city = fixCityName(geoCity);
-                    cacheCity(coords, city);
-                    return;
-                }
-            }
-
-            console.warn(lc, "No locality in nominatim response");
-            city = Tr.trCtx("Unknown city", "weather location unavailable");
-        }, error => {
-            console.warn(lc, `Nominatim request failed: ${error}`);
-            city = Tr.trCtx("Unknown city", "weather location unavailable");
-        }, nominatimHeaders);
+        });
     }
 
-    function fetchCoordsFromCity(cityName: string): void {
-        const lang = Tr.locale.name.split("_")[0] || "en";
-        const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=${lang}&format=json`;
+    readonly property string language: Tr.locale.name.split("_")[0] || "en"
 
-        Requests.get(url, text => {
-            const json = JSON.parse(text);
-            if (json.results && json.results.length > 0) {
-                const result = json.results[0];
-                loc = result.latitude + "," + result.longitude;
-                city = fixCityName(result.name);
+    function fetchCoordsFromCity(cityName: string): void {
+        ask("geocoding", `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=${language}&format=json`, said => {
+            const place = said.results?.[0];
+            if (place) {
+                loc = `${place.latitude},${place.longitude}`;
+                city = fixCityName(place.name);
             } else {
                 loc = "";
                 reload();
@@ -226,8 +194,7 @@ Singleton {
         if (url === "")
             return;
 
-        Requests.get(url, text => {
-            const json = JSON.parse(text);
+        ask("open-meteo", url, json => {
             if (!json.current || !json.daily)
                 return;
 
@@ -243,35 +210,29 @@ Singleton {
                 sunset: json.daily.sunset[0].replace("T", " ")
             };
 
-            const forecastList = [];
-            for (let i = 0; i < json.daily.time.length; i++)
-                forecastList.push({
-                    date: json.daily.time[i].replace(/-/g, "/"),
-                    maxTempC: json.daily.temperature_2m_max[i],
-                    minTempC: json.daily.temperature_2m_min[i],
-                    weatherCode: json.daily.weather_code[i],
-                    icon: Icons.getWeatherIcon(json.daily.weather_code[i])
-                });
-            forecast = forecastList;
+            const daily = json.daily;
+            forecast = daily.time.map((date, i) => ({
+                        date: date.replace(/-/g, "/"),
+                        maxTempC: daily.temperature_2m_max[i],
+                        minTempC: daily.temperature_2m_min[i],
+                        weatherCode: daily.weather_code[i],
+                        icon: Icons.getWeatherIcon(daily.weather_code[i])
+                    }));
 
-            const hourlyList = [];
+            const hourly = json.hourly;
             const now = new Date();
-            for (let i = 0; i < json.hourly.time.length; i++) {
-                const time = new Date(json.hourly.time[i].replace("T", " "));
-
-                if (time < now)
-                    continue;
-
-                hourlyList.push({
-                    timestamp: json.hourly.time[i],
-                    hour: time.getHours(),
-                    tempC: Math.round(json.hourly.temperature_2m[i]),
-                    precipChance: json.hourly.precipitation_probability[i],
-                    weatherCode: json.hourly.weather_code[i],
-                    icon: Icons.getWeatherIcon(json.hourly.weather_code[i])
-                });
-            }
-            hourlyForecast = hourlyList;
+            hourlyForecast = hourly.time.map((timestamp, i) => ({
+                        timestamp,
+                        at: new Date(timestamp.replace("T", " ")),
+                        i
+                    })).filter(h => h.at >= now).map(({ timestamp, at, i }) => ({
+                        timestamp,
+                        hour: at.getHours(),
+                        tempC: Math.round(hourly.temperature_2m[i]),
+                        precipChance: hourly.precipitation_probability[i],
+                        weatherCode: hourly.weather_code[i],
+                        icon: Icons.getWeatherIcon(hourly.weather_code[i])
+                    }));
         });
     }
 
@@ -286,8 +247,7 @@ Singleton {
         return baseUrl + "?" + params.join("&");
     }
 
-    function getWeatherCondition(code: string): string {
-        const conditions = {
+    readonly property var conditions: ({
             "0": Tr.tr("Clear"),
             "1": Tr.tr("Clear"),
             "2": Tr.tr("Partly cloudy"),
@@ -316,19 +276,13 @@ Singleton {
             "95": Tr.tr("Thunderstorm"),
             "96": Tr.tr("Thunderstorm with hail"),
             "99": Tr.tr("Thunderstorm with hail")
-        };
-        return conditions[code] || Tr.trCtx("Unknown", "weather condition");
+        })
+
+    function getWeatherCondition(code: string): string {
+        return conditions[code] ?? Tr.trCtx("Unknown", "weather condition");
     }
 
     onLocChanged: fetchWeatherData()
-    onCitiesLoadedChanged: {
-        if (!citiesLoaded || !pendingCoords)
-            return;
-
-        const coords = pendingCoords;
-        pendingCoords = "";
-        fetchCityFromCoords(coords);
-    }
 
     Connections {
         function onWeatherLocationChanged(): void {
@@ -358,30 +312,11 @@ Singleton {
         id: timer
     }
 
-    FileView {
-        id: citiesStorage
+    Kept {
+        id: cities
 
-        printErrors: false
-        path: `${Paths.cache}/cities.json`
-        onLoaded: {
-            try {
-                const data = JSON.parse(text());
-                for (const [coords, cityName] of Object.entries(data))
-                    if (!root.cachedCities.has(coords))
-                        root.cachedCities.set(coords, cityName);
-            } catch (error) {
-                console.warn(lc, `Unable to parse cached cities: ${error}`);
-            }
-
-            root.citiesLoaded = true;
-        }
-        onLoadFailed: err => {
-            root.citiesLoaded = true;
-            if (err === FileViewError.FileNotFound)
-                Qt.callLater(() => setText("{}"));
-            else
-                console.warn(lc, `Unable to load cached cities: ${err}`);
-        }
+        name: "cities"
+        folder: Paths.cache
     }
 
     LoggingCategory {

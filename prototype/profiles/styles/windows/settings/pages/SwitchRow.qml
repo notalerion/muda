@@ -16,7 +16,7 @@ ToggleRow {
     width: root.page?.width ?? 0
     drawCard: true
     interactive: true
-    kit: root.page?.kit ?? null
+    kit: root.page.kit
     iconName: root.icon !== "" && root.kit ? root.kit.icon(root.icon) : ""
     strings: ({
             on: root.page?.tr("On") ?? "",

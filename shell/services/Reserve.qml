@@ -39,8 +39,6 @@ Singleton {
     readonly property bool enabled: root.stored.enabled !== false
     readonly property bool showReal: root.stored.showReal === true
     readonly property bool on: root.settled && root.stored.on === true
-    // How everything was before; only ReserveMode writes it
-    readonly property var before: root.stored.before ?? null
     readonly property alias stored: kept.stored
     readonly property bool settled: kept.settled
 
@@ -91,9 +89,21 @@ Singleton {
         return more >= 1 ? more : -1;
     }
 
-    // What was switched off, in words, from ReserveMode
-    property var saving: []
-    property bool wifiOff: false
+    // The screen, percent
+    readonly property int dim: 15
+    readonly property var changed: Holds.by("reserve")
+    readonly property bool wifiOff: root.changed.includes("wifi")
+    // What was switched off, in words
+    readonly property var saving: !root.on ? [] : [
+        [root.changed.some(t => t.startsWith("backlight ")), Tr.tr("Screen at %1%").arg(root.dim)],
+        [Saver.slowed, Tr.tr("%1 Hz").arg(Math.round(Saver.slowed?.set ?? 0))],
+        [root.changed.some(t => t.startsWith("leds ")), Tr.tr("Keyboard light off")],
+        [Power.hasProfiles, Tr.tr("Processor at its lowest")],
+        [root.changed.includes("bluetooth"), Tr.tr("Bluetooth off")],
+        [root.wifiOff, Tr.tr("Wi-Fi off")],
+        [true, Tr.tr("Effects off")],
+        [true, Tr.tr("Updates and backups wait")]
+    ].filter(([done]) => done).map(([, words]) => words)
     signal turnWifiOff
 
     // The change happened just now, not before a restart of the shell

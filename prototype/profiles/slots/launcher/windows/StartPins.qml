@@ -4,155 +4,85 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../../../styles/windows"
 
-// What is pinned to Start: the user's own choice, and until there is one the everyday apps
 QtObject {
     id: root
 
     required property var services
 
-    readonly property var preparedCatalog: {
-        const rev = Number(root.services?.apps?.identityRevision ?? 0);
-        void rev;
-        const rawList = Array.from(root.services?.apps?.entries ?? []);
-        const appsSvc = root.services?.apps ?? null;
-        const byLowerId = ({});
-        const filtered = [];
+    readonly property var signs: ({ open: "open", properties: "wrench", uninstall: "delete" })
+    readonly property var everydayKinds: [
+        ["web-browser", ["WebBrowser"]],
+        ["files", ["FileManager"]],
+        ["settings", []],
+        ["terminal", ["TerminalEmulator"]],
+        ["text-editor", ["TextEditor"]],
+        ["calculator", ["Calculator"]],
+        ["photos", ["Graphics", "Viewer"]],
+        ["video", ["AudioVideo", "Player"]],
+        ["mail", ["Email"]],
+        ["calendar", ["Calendar"]],
+        ["store", ["PackageManager"]]
+    ]
 
-        for (let i = 0; i < rawList.length; i++) {
-            const e = rawList[i];
-            if (!e)
-                continue;
-            const id = String(e.id ?? "");
-            const idLower = id.toLowerCase();
-            const rawName = String(e.name ?? "");
-            const displayName = Looks.appName(id, rawName);
-            const iconSource = String(e.iconPath || (appsSvc?.iconFor ? appsSvc.iconFor(id) : "") || e.icon || id);
-            const role = String(e.role ?? (appsSvc?.identity ? appsSvc.identity(id)?.role : "") ?? "");
-            const words = Array.from(e.categories ?? []);
-            const item = {
-                id: id,
-                idLower: idLower,
-                name: rawName,
-                displayName: displayName,
-                sortKey: displayName.toLowerCase(),
-                icon: String(e.icon ?? ""),
-                iconPath: iconSource,
-                iconSource: iconSource,
-                role: role,
-                categories: words,
-                frequency: Number(e.frequency ?? 0)
-            };
-            if (idLower !== "")
-                byLowerId[idLower] = item;
+    readonly property var allEntries: root.services.apps.entries.filter(e => !root.isSettingsPage(e)).map(e => ({ entry: e, key: e.name.toLowerCase() })).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : a.entry.name.localeCompare(b.entry.name)).map(e => e.entry)
 
-            // Settings pages of KDE, XFCE and GNOME are found by searching, as single pages are in Windows
-            const isDePage = words.some(w => /^(DesktopSettings|X-(XFCE|GNOME)-.*Settings.*)$/.test(w));
-            if (!/^kcm_/.test(id) && !(isDePage && !words.some(w => /^(System|AudioVideo|Audio)$/.test(w))))
-                filtered.push(item);
-        }
-
-        filtered.sort((a, b) => {
-            if (a.sortKey < b.sortKey)
-                return -1;
-            if (a.sortKey > b.sortKey)
-                return 1;
-            return a.displayName.localeCompare(b.displayName);
-        });
-
-        return {
-            filtered: filtered,
-            byLowerId: byLowerId
-        };
-    }
-
-    readonly property var allEntries: root.preparedCatalog.filtered
-
-    // Before the user pins anything: the everyday apps that are installed, in the order of Windows,
-    // then the ones opened most. Of several browsers or players, the one opened most
     readonly property var everydayEntries: {
         const byUse = root.allEntries.slice().sort((a, b) => b.frequency - a.frequency);
-        // Role of the app map, else all of these freedesktop categories
-        const wanted = [
-            ["web-browser", ["WebBrowser"]],
-            ["files", ["FileManager"]],
-            ["settings", []],
-            ["terminal", ["TerminalEmulator"]],
-            ["text-editor", ["TextEditor"]],
-            ["calculator", ["Calculator"]],
-            ["photos", ["Graphics", "Viewer"]],
-            ["video", ["AudioVideo", "Player"]],
-            ["mail", ["Email"]],
-            ["calendar", ["Calendar"]],
-            ["store", ["PackageManager"]]
-        ];
-        const everyday = [];
-        for (const [role, categories] of wanted) {
-            const found = byUse.find(e => e.role === role || (role === "settings" && e.id === "muda-settings"))
+        const everyday = new Set();
+        for (const [role, categories] of root.everydayKinds) {
+            const found = byUse.find(e => e.role === role || role === "settings" && root.isSettings(e))
                 ?? byUse.find(e => categories.length > 0 && categories.every(c => e.categories.includes(c)));
-            if (found && !everyday.includes(found))
-                everyday.push(found);
+            if (found)
+                everyday.add(found);
         }
-        const used = byUse.filter(e => e.frequency > 0 && !everyday.includes(e));
-        return everyday.concat(used).slice(0, 18);
+        return [...new Set([...everyday, ...byUse.filter(e => e.frequency > 0)])].slice(0, 18);
     }
 
     readonly property var entries: {
-        const own = Array.from(root.services?.apps?.favourites ?? []).map(id => String(id ?? "")).filter(id => id !== "");
+        const own = Array.from(root.services.apps.favourites ?? []).map(String).filter(id => id !== "");
         if (own.length === 0)
             return root.everydayEntries;
-        const byLower = root.preparedCatalog.byLowerId;
-        const appsSvc = root.services?.apps ?? null;
-        return own.map(id => {
-            const hit = byLower[id.toLowerCase()];
-            if (hit)
-                return hit;
-            const fallbackName = StringUtils.toTitleCase(id);
-            return {
-                id: id,
-                idLower: id.toLowerCase(),
-                name: fallbackName,
-                displayName: Looks.appName(id, fallbackName),
-                iconSource: String((appsSvc?.iconFor ? appsSvc.iconFor(id) : "") || id)
-            };
-        });
+        const known = new Map(root.services.apps.entries.map(e => [e.id.toLowerCase(), e]));
+        return own.map(id => known.get(id.toLowerCase()) ?? { id: id, name: root.services.taskbar.programOf(id, true).name });
     }
 
-    readonly property var pinnedIdMap: {
-        const map = ({});
-        const list = root.entries;
-        for (let i = 0; i < list.length; i++) {
-            const key = String(list[i]?.id ?? "").toLowerCase();
-            if (key !== "")
-                map[key] = true;
-        }
-        return map;
+    readonly property var pinnedIds: new Set(root.entries.map(e => e.id.toLowerCase()))
+
+    function isSettings(entry: var): bool {
+        return entry.role === "settings" || entry.id === "muda-settings";
     }
 
-    readonly property var barPinnedIdMap: {
-        const map = ({});
-        const list = root.services?.apps?.pinnedBar ?? [];
-        for (let i = 0; i < list.length; i++) {
-            const key = String(list[i] ?? "");
-            if (key !== "")
-                map[key] = true;
-        }
-        return map;
+    function isSettingsPage(entry: var): bool {
+        return /^kcm_/.test(entry.id)
+            || entry.categories.some(w => /^(DesktopSettings|X-(XFCE|GNOME)-.*Settings.*)$/.test(w))
+            && !entry.categories.some(w => /^(System|AudioVideo|Audio)$/.test(w));
     }
 
     function has(appId: string): bool {
-        return Boolean(root.pinnedIdMap[appId.toLowerCase()]);
+        return root.pinnedIds.has(appId.toLowerCase());
     }
 
-    function isBarPinned(appId: string): bool {
-        return Boolean(root.barPinnedIdMap[appId]);
-    }
-
-    // The first change turns the everyday apps into the user's own list, so that the others stay
     function toggle(appId: string): void {
-        if ((root.services.apps.favourites ?? []).length === 0) {
-            for (const id of root.everydayEntries.map(e => String(e?.id ?? "")))
-                root.services.apps.toggleFavourite(id);
-        }
-        root.services.apps.toggleFavourite(appId);
+        const apps = root.services.apps;
+        if ((apps.favourites ?? []).length === 0)
+            root.everydayEntries.map(e => e.id).forEach(id => apps.toggleFavourite(id));
+        apps.toggleFavourite(appId);
+    }
+
+    function menu(appId: string): var {
+        const on = root.has(appId);
+        const startPin = {
+            id: "favourite",
+            on: on,
+            text: on ? root.services.i18n.tr("Unpin from Start") : root.services.i18n.tr("Pin to Start"),
+            run: () => root.toggle(appId)
+        };
+        return root.services.apps.menu(appId, ["favourite", "bar"]).map(e => e.id === "favourite" ? startPin : e).map(e => ({
+            id: e.id,
+            text: e.text,
+            sign: ["favourite", "bar"].includes(e.id) ? (e.on ? "pin-off" : "pin") : root.signs[e.id] ?? "",
+            leaves: Boolean(e.leaves),
+            run: e.run
+        }));
     }
 }

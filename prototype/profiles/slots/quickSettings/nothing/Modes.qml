@@ -32,7 +32,7 @@ Rectangle {
         radius: height / 2
         color: Theme.fg
 
-        Behavior on x { enabled: Theme.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+        Behavior on x { enabled: Theme.moving; Glide {} }
     }
 
     Repeater {

@@ -24,6 +24,7 @@ Variants {
 
         required property ShellScreen modelData
         property bool covered: false
+        readonly property Component styleCover: SettingsKit.services?.wallpaper?.covers?.[win.modelData.name] ?? null
 
         Binding {
             target: win
@@ -45,13 +46,6 @@ Variants {
         anchors.bottom: true
         anchors.left: true
         anchors.right: true
-
-        IdleMonitor {
-            id: nobody
-
-            timeout: 180
-            respectInhibitors: false // the screen stays on, the wallpaper needs not move
-        }
 
         ShellState.ComponentRef {
             screen: win.screen
@@ -116,17 +110,17 @@ Variants {
                     }
                     playing: {
                         // A film takes far more than all the rest together
-                        if (SessionManager.locked || nobody.isIdle || Power.onBattery || Saver.on)
+                        if (SessionManager.locked || Films.rest)
                             return false;
 
-                        return !win.covered;
+                        return !win.covered && !win.styleCover;
                     }
                 }
             }
 
             Loader {
                 anchors.fill: parent
-                sourceComponent: SettingsKit.services?.wallpaper?.covers?.[win.modelData.name] ?? null
+                sourceComponent: win.styleCover
             }
 
             Loader {

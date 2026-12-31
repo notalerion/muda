@@ -5,6 +5,7 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.modules.nexus
+import qs.pieces
 import qs.services
 
 // The window of Settings. WindowFactory makes it
@@ -64,14 +65,18 @@ FloatingWindow {
         ? String(SettingsKit.strings.appTitle ?? Tr.tr("Settings"))
         : Tr.tr("Settings — %1").arg(PageRegistry.pages[nexus.nState.currentPageIdx]?.label ?? "")
 
-    Nexus {
-        id: nexus
+    Zoomed {
+        least: win.minimumSize
 
-        anchors.fill: parent
-        initialPage: win.initialPage
-        nState.screen: win.screen
-        nState.isWindow: true
-        onClose: win.destroy()
+        Nexus {
+            id: nexus
+
+            anchors.fill: parent
+            initialPage: win.initialPage
+            nState.screen: win.screen
+            nState.isWindow: true
+            onClose: win.destroy()
+        }
     }
 
     Behavior on color {

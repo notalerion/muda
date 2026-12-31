@@ -16,9 +16,9 @@ Rectangle {
     implicitWidth: 240
     implicitHeight: 32
     radius: 4
-    color: root.page?.kit?.inputBg ?? "#2a2a2a"
+    color: root.page.kit.inputBg
     border.width: 1
-    border.color: root.wrong ? "#c42b1c" : root.page?.kit?.inputBorder ?? "#3d3d3d"
+    border.color: root.wrong ? "#c42b1c" : root.page.kit.inputBorder
 
     // Windows marks the field that has the focus with a line of the accent below
     Rectangle {
@@ -26,7 +26,7 @@ Rectangle {
         x: 2
         width: parent.width - 4
         height: field.activeFocus ? 2 : 1
-        color: (field.activeFocus ? root.page?.kit?.accent : root.page?.kit?.mutedFg) ?? "#9a9a9a"
+        color: field.activeFocus ? root.page.kit.accent : root.page.kit.mutedFg
     }
     Label {
         anchors.fill: field
@@ -45,9 +45,9 @@ Rectangle {
         verticalAlignment: TextInput.AlignVCenter
         clip: true
         maximumLength: 100
-        color: root.page?.kit?.fg ?? "#ffffff"
-        selectionColor: root.page?.kit?.accent ?? "#4cc2ff"
-        font.family: root.page?.kit?.fontFamily ?? "Noto Sans"
+        color: root.page.kit.fg
+        selectionColor: root.page.kit.accent
+        font.family: root.page.kit.fontFamily
         font.pixelSize: 14
         onAccepted: root.accepted()
 

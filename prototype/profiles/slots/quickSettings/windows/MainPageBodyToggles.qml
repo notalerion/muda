@@ -56,8 +56,7 @@ Item {
             return root.tr("Bluetooth");
         if (bt.connectedCount === 0)
             return root.tr("Not connected");
-        const first = bt.devices.find(d => d.connected);
-        return bt.connectedCount === 1 && first?.name ? String(first.name) : `${bt.connectedCount} ${root.tr("connected")}`;
+        return bt.connectedCount === 1 && bt.connectedName ? bt.connectedName : `${bt.connectedCount} ${root.tr("connected")}`;
     }
     readonly property string profileName: {
         const names = { "power-saver": root.tr("Power Saver"), performance: root.tr("Performance") };

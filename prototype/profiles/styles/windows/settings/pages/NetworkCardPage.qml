@@ -13,6 +13,7 @@ Page {
     readonly property var card: root.cards.find(c => c.connected) ?? root.cards[0] ?? null
     readonly property string uuid: String(root.card?.uuid ?? "")
     readonly property var ap: root.kind === "wifi" ? ((root.net?.networks ?? []).find(n => n.active) ?? null) : null
+    readonly property string repair: root.net?.repairOf(String(root.card?.id ?? ""), Boolean(root.card?.connected)) ?? ""
     property var address: null
     property bool editing: false
     property string saveError: ""
@@ -50,7 +51,7 @@ Page {
     }
     Card {
         page: root
-        visible: root.card !== null && root.net.connectErrorSsid === root.card.id || Boolean(root.net?.repairing)
+        visible: root.card !== null && (root.net.connectErrorSsid === root.card.id || root.repair !== "")
 
         Column {
             width: parent.width
@@ -64,7 +65,7 @@ Page {
             Label {
                 page: root
                 visible: text !== ""
-                text: root.net?.repairText ?? ""
+                text: root.repair
             }
             PushButton {
                 page: root
@@ -141,7 +142,7 @@ Page {
                     onClicked: {
                         ip.text = root.address.address || (root.card.ip ? `${root.card.ip}/${root.card.prefix}` : "");
                         gateway.text = root.address.gateway || root.card.gateway;
-                        dns.text = root.address.dns || root.card.dns.join(", ");
+                        dns.text = root.address.dns || root.card.dns.filter(root.net.isAddress).join(", ");
                         manual.on = root.address.method === "manual";
                         root.saveError = "";
                         root.editing = true;
@@ -192,10 +193,7 @@ Page {
                 Field {
                     id: ip
 
-                    readonly property bool good: {
-                        const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(text.trim());
-                        return m !== null && m.slice(1, 5).every(n => Number(n) <= 255) && Number(m[5]) >= 1 && Number(m[5]) <= 32;
-                    }
+                    readonly property bool good: root.net.isPlace(text.trim())
 
                     page: root
                     visible: manual.on
@@ -206,7 +204,7 @@ Page {
                 Field {
                     id: gateway
 
-                    readonly property bool good: root.isAddress(text.trim())
+                    readonly property bool good: root.net.isAddress(text.trim())
 
                     page: root
                     visible: manual.on
@@ -218,7 +216,7 @@ Page {
                     id: dns
 
                     readonly property var list: text.split(/[,; ]+/).filter(d => d !== "")
-                    readonly property bool good: list.every(root.isAddress)
+                    readonly property bool good: list.every(root.net.isAddress)
 
                     page: root
                     visible: manual.on
@@ -349,10 +347,5 @@ Page {
         HoverHandler {
             cursorShape: Qt.IBeamCursor
         }
-    }
-
-    function isAddress(text: string): bool {
-        const parts = text.split(".");
-        return parts.length === 4 && parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255) || /^[0-9a-fA-F:]+:[0-9a-fA-F:]*$/.test(text);
     }
 }

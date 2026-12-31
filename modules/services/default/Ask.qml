@@ -25,7 +25,7 @@ FocusScope {
 
     Behavior on opacity {
         NumberAnimation {
-            duration: 150
+            duration: root.look.time(150)
         }
     }
 
@@ -53,7 +53,7 @@ FocusScope {
 
         Behavior on scale {
             NumberAnimation {
-                duration: 200
+                duration: root.look.time(200)
                 easing.type: Easing.OutCubic
             }
         }

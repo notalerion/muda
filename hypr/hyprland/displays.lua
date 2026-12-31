@@ -5,10 +5,12 @@
 -- closed, at the place that hyprland/floating.lua gives it there.
 --
 -- Settings > Display writes STATE/caelestia/displays.json (shell/profiles/services/displays.qml,
--- which has the same rule for the main screen).
+-- which has the same rule for the main screen). A screen nobody has set gets its resolution, rate
+-- and scale here (set_up); the shell only asks what it is for and puts it beside the main one.
 
 local files = require("utils.files")
 local windows = require("utils.windows")
+local keys = require("utils.screens")
 local snap = require("hyprland.snap")
 local floating = require("hyprland.floating")
 
@@ -32,14 +34,9 @@ local function option(key)
     return options[key] ~= false
 end
 
--- The shell may put a checksum behind the description; here the description is enough
-local function plain_key(key)
-    return (tostring(key):gsub("#%x+$", ""):gsub("#%x+@", "@"))
-end
-
 local function plain_set(key)
     local out = {}
-    for part in (key .. " + "):gmatch("(.-) %+ ") do out[#out + 1] = plain_key(part) end
+    for part in (key .. " + "):gmatch("(.-) %+ ") do out[#out + 1] = keys.without_sum(part) end
     table.sort(out)
     return table.concat(out, " + ")
 end
@@ -51,18 +48,18 @@ function M.main()
         local text = mon.description or ""
         count[text] = (count[text] or 0) + 1
     end
-    local keys, by_key = {}, {}
+    local names, by_key = {}, {}
     for _, mon in ipairs(all) do
         local text = mon.description or ""
         local key  = text == "" and mon.name or "desc:" .. text .. (count[text] > 1 and "@" .. mon.name or "")
-        keys[#keys + 1], by_key[key], by_key[mon.name] = key, mon, mon
+        names[#names + 1], by_key[key], by_key[mon.name] = key, mon, mon
     end
-    table.sort(keys)
-    local together, set = table.concat(keys, " + "), nil
+    table.sort(names)
+    local together, set = table.concat(names, " + "), nil
     for key, value in pairs(type(kept.sets) == "table" and kept.sets or {}) do
         if type(value) == "table" and value.main and plain_set(key) == together then set = value end
     end
-    local mon = set and by_key[plain_key(set.main)] or kept.main and by_key[plain_key(kept.main)]
+    local mon = set and by_key[keys.without_sum(set.main)] or kept.main and by_key[keys.without_sum(kept.main)]
     if mon then return mon end
 
     local best, score
@@ -242,16 +239,17 @@ local function set_by_user(mon)
         if output == "" or output == mon.name or text and mon.description:sub(1, #text) == text then return true end
     end
     for key in pairs(type(kept.screens) == "table" and kept.screens or {}) do
-        local plain = plain_key(key):gsub("@[%w-]+$", "")
-        if plain == mon.name or plain == "desc:" .. mon.description then return true end
+        local screen = keys.parts(key).screen
+        if screen == mon.name or screen == "desc:" .. mon.description then return true end
     end
 end
 
 local DPI_AT_100 = 112
 local ASPECT_NOT_SIZE_MM = 160
+local WIDTH_4K, SCALE_4K_WITHOUT_SIZE = 3840, 1.5
 
 function M.scale_for(width, height, mm)
-    if mm <= ASPECT_NOT_SIZE_MM then return 1 end
+    if mm <= ASPECT_NOT_SIZE_MM then return width >= WIDTH_4K and SCALE_4K_WITHOUT_SIZE or 1 end
     local want, best = math.floor(width * 25.4 / mm / DPI_AT_100 * 4 + 0.5) * 30, 120
     for n = 120, 480 do
         if width * 120 % n == 0 and height * 120 % n == 0 and math.abs(n - want) < math.abs(best - want) then best = n end

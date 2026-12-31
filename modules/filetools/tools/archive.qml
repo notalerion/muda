@@ -43,6 +43,8 @@ Tool {
         Desk.ask("look", { password: archive.password }, a => {
             archive.asks = Boolean(a.locked) && !a.ok;
             archive.locked = Boolean(a.locked);
+            if (archive.asks)
+                key.take();
             archive.items = a.items ?? [];
             archive.loaded = a.ok;
         });

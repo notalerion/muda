@@ -6,7 +6,7 @@ import colorsys
 import re
 from collections.abc import Iterable, Sequence
 
-import ini
+from give_back import ini
 
 RGB = tuple[int, ...]
 Scheme = dict[str, dict[str, str]]

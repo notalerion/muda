@@ -3,61 +3,39 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import ".." as Store
 import "parts/parts" as Dots
 
-Rectangle {
+Store.ProgramButton {
     id: root
 
     property var ui: null
-    property string ident: ""
-    property bool big: false
-    readonly property var what: ui.model.actionOf(ident)
-    readonly property string state_: what?.state ?? ""
-    readonly property bool busy: ["waiting", "working", "removing"].includes(state_)
-    readonly property real part: busy ? what.progress ?? -1 : 0
-    readonly property bool strong: state_ === "update" || big && state_ === "get"
     readonly property color ink: strong ? ui.base : ui.text
+    readonly property bool stops: busy && hovered && !still
 
-    readonly property bool still: state_ === "installed" || busy && !what.cancel
-
-    function use(): void {
-        if (root.still)
-            return;
-        if (root.busy)
-            root.ui.model.cancel(root.ident);
-        else
-            root.ui.model.act(root.ident);
-    }
-
+    store: ui.model
     implicitWidth: Math.max(big ? 148 : 78, busy ? row.width + 36 : words.implicitWidth + (big ? 48 : 30))
     implicitHeight: big ? 44 : 32
     radius: height / 2
-    color: strong ? ui.text : mouse.containsMouse && !still ? ui.hover : "transparent"
-    border.width: activeFocus ? 2 : strong || state_ === "installed" ? 0 : 1
+    color: strong ? ui.text : hovered && !still ? ui.hover : "transparent"
+    border.width: activeFocus ? 2 : strong || now.state === "installed" ? 0 : 1
     border.color: activeFocus ? ui.dim : ui.line
-    activeFocusOnTab: !still
-    Accessible.role: Accessible.Button
-    Accessible.name: `${what?.text ?? ""}, ${ui.model.appById[ident]?.name ?? ""}`
-    Accessible.onPressAction: use()
-    Keys.onReturnPressed: use()
-    Keys.onEnterPressed: use()
-    Keys.onSpacePressed: use()
 
     Dots.Words {
         id: words
 
-        visible: !root.busy || mouse.containsMouse && !root.still
+        visible: !root.busy || root.stops
         anchors.centerIn: parent
         ui: root.ui
         size: root.big ? 15 : 13
-        color: root.state_ === "installed" ? root.ui.dim : root.ink
-        text: root.busy ? root.ui.model.tr("Cancel") : root.what?.text ?? ""
+        color: root.now.state === "installed" ? root.ui.dim : root.ink
+        text: root.busy ? root.ui.model.tr("Cancel") : root.now.text
     }
 
     Row {
         id: row
 
-        visible: root.busy && !(mouse.containsMouse && !root.still)
+        visible: root.busy && !root.stops
         anchors.centerIn: parent
         spacing: 3
 
@@ -97,13 +75,5 @@ Rectangle {
                 }
             }
         }
-    }
-
-    MouseArea {
-        id: mouse
-
-        anchors.fill: parent
-        hoverEnabled: true
-        onClicked: root.use()
     }
 }

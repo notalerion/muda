@@ -12,14 +12,13 @@ Item {
     required property var entry
     property var services: null
     required property DesktopSkin skin
-    required property int iconPx
-    required property int tileWidth
-    required property int tileHeight
-    required property bool selected
-    required property bool focused
-    required property bool renaming
-    required property bool dropHighlight
-    required property bool dragging
+    required property var metrics
+    property bool selected: false
+    property bool focused: false
+    property bool renaming: false
+    property bool dropHighlight: false
+    property bool dragging: false
+    readonly property int iconPx: root.metrics.iconPx
 
     property bool hovered: tileMouse.containsMouse
     property bool pressed: tileMouse.pressed && tileMouse.pressedButtons === Qt.LeftButton
@@ -34,12 +33,8 @@ Item {
     signal dragStarted(real canvasX, real canvasY)
     // Let go. The way in between belongs to the drag and drop of the compositor (DesktopIcons.qml)
     signal dragEnded()
-    signal commitRename(string newName)
-    signal cancelRename()
 
-    readonly property string entryId: String(root.entry?.id ?? "")
     readonly property string displayName: String(root.entry?.displayName ?? root.entry?.name ?? "")
-    readonly property string rawName: String(root.entry?.name ?? root.displayName)
     readonly property bool isDir: Boolean(root.entry?.isDir)
     readonly property bool isShortcut: Boolean(root.entry?.isShortcut)
     readonly property string iconName: String(root.entry?.iconName ?? "text-x-generic")
@@ -56,8 +51,8 @@ Item {
         return Quickshell.iconPath(root.iconName, true);
     }
 
-    width: root.tileWidth
-    height: root.tileHeight
+    width: root.metrics.cellW
+    height: root.metrics.cellH
     opacity: root.dragging ? 0.42 : 1.0
 
     // Windows 11 selection / hover plate (4 px radius, translucent light tint over wallpaper)
@@ -103,7 +98,7 @@ Item {
         height: root.iconPx
         anchors {
             top: parent.top
-            topMargin: root.iconPx >= 96 ? 8 : 6
+            topMargin: root.metrics.top
             horizontalCenter: parent.horizontalCenter
         }
 
@@ -176,52 +171,15 @@ Item {
             bottomMargin: 2
         }
 
-        Text {
-            x: 0
+        Caption {
             y: 1
-            width: parent.width
-            height: parent.height
-            text: root.displayName
-            textFormat: Text.PlainText
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignTop
-            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-            maximumLineCount: root.selected ? 3 : 2
-            elide: Text.ElideRight
-            font {
-                family: root.skin.font
-                capitalization: root.skin.capitals ? Font.AllUppercase : Font.MixedCase
-                pixelSize: root.skin.capitals ? 11 : 12
-                weight: Font.Normal
-            }
-            lineHeight: 16
-            lineHeightMode: Text.FixedHeight
             color: root.skin.nameShadow
         }
 
-        Text {
-            anchors.fill: parent
-            text: root.displayName
-            textFormat: Text.PlainText
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignTop
-            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-            maximumLineCount: root.selected ? 3 : 2
-            elide: Text.ElideRight
-            font {
-                family: root.skin.font
-                capitalization: root.skin.capitals ? Font.AllUppercase : Font.MixedCase
-                pixelSize: root.skin.capitals ? 11 : 12
-                weight: Font.Normal
-            }
-            lineHeight: 16
-            lineHeightMode: Text.FixedHeight
+        Caption {
             color: root.skin.name
         }
     }
-
-    // Inline rename is hosted on WlrLayer.Overlay (DesktopIcons.qml) so it always receives Exclusive keyboard focus.
-    // Hide the static label underneath while renaming so the overlay TextInput sits cleanly in its place.
 
     MouseArea {
         id: tileMouse
@@ -290,5 +248,23 @@ Item {
                 root.activatedTile();
             }
         }
+    }
+
+    component Caption: Text {
+        width: parent.width
+        height: parent.height
+        text: root.displayName
+        textFormat: Text.PlainText
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        maximumLineCount: root.selected ? 3 : 2
+        elide: Text.ElideRight
+        font {
+            family: root.skin.font
+            capitalization: root.skin.capitals ? Font.AllUppercase : Font.MixedCase
+            pixelSize: root.skin.capitals ? 11 : 12
+        }
+        lineHeight: 16
+        lineHeightMode: Text.FixedHeight
     }
 }

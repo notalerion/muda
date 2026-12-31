@@ -35,6 +35,6 @@ Item {
         visible: root.picture === ""
         size: 20
         name: root.line
-        color: root.page?.kit?.fg ?? "#ffffff"
+        color: root.page.kit.fg
     }
 }

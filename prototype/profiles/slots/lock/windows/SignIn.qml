@@ -358,14 +358,14 @@ FocusScope {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: 200
+                duration: 200 * (root.pace || 1)
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: root.easeIn
             }
         }
         Behavior on scale {
             NumberAnimation {
-                duration: 350
+                duration: 350 * root.pace
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: root.easeIn
             }
@@ -377,7 +377,7 @@ FocusScope {
 
         Behavior on color {
             ColorAnimation {
-                duration: 200
+                duration: 200 * (root.pace || 1)
             }
         }
     }
@@ -393,14 +393,14 @@ FocusScope {
 
         Behavior on y {
             NumberAnimation {
-                duration: 333
+                duration: 333 * root.pace
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: root.decelerate
             }
         }
         Behavior on opacity {
             NumberAnimation {
-                duration: 180
+                duration: 180 * (root.pace || 1)
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: root.easeIn
             }
@@ -423,7 +423,7 @@ FocusScope {
 
             Behavior on scale {
                 NumberAnimation {
-                    duration: 167
+                    duration: 167 * root.pace
                 }
             }
 
@@ -636,14 +636,14 @@ FocusScope {
 
         Behavior on y {
             NumberAnimation {
-                duration: 333
+                duration: 333 * root.pace
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: root.decelerate
             }
         }
         Behavior on opacity {
             NumberAnimation {
-                duration: 200
+                duration: 200 * (root.pace || 1)
             }
         }
 

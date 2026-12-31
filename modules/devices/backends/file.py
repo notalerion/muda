@@ -85,9 +85,12 @@ def write(way):
             except OSError as problem:
                 raise Failed(f"{path[len(ROOT):]}: {problem.strerror}") from None
         elif light_name(path) and not ROOT:
-            done = subprocess.run(["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
-                                   "org.freedesktop.login1.Session", "SetBrightness", "ssu", *light_name(path), value],
-                                  capture_output=True, text=True, timeout=5)
+            try:
+                done = subprocess.run(["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+                                       "org.freedesktop.login1.Session", "SetBrightness", "ssu", *light_name(path), value],
+                                      capture_output=True, text=True, timeout=5)
+            except (OSError, subprocess.TimeoutExpired) as problem:
+                raise Failed(f"The light was not changed: {problem}") from None
             if done.returncode:
                 raise Failed(done.stderr.strip() or f"{path} was not changed")
         else:

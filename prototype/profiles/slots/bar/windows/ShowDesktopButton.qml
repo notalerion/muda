@@ -44,7 +44,7 @@ MouseArea {
         opacity: root.containsMouse ? 1 : 0
 
         Behavior on opacity {
-            animation: Looks.transition.opacity.createObject(this)
+            Fade {}
         }
     }
 

@@ -4,7 +4,8 @@
 
   updates.py status                 what is known now, without the network
   updates.py look                   asks everybody for new versions; writes found.json. A line for each answer: { waits: [who did not answer yet] }
-  updates.py run [undo | back ID | point | muda]   does it, in the background of the caller; how far: run.json
+  updates.py run [undo | back ID | point | muda [alone]]   does it, in the background of the caller; how far: run.json
+                                    alone: without a password, so without the copy of Muda for root
   updates.py follow                 goes on with a run whose program ended
   updates.py set KEY VALUE          one setting (JSON)
   updates.py read ID...             these news were read
@@ -12,13 +13,14 @@
   updates.py points                 looks for restore points (password)
   updates.py pacnew show|keep|take FILE | bootmenu | prepare
   updates.py history                the last updates of the system
-  updates.py muda                   installs the newest Muda without a password, so without its copy for root; `muda-back` goes back to the one before
+  updates.py muda-back              goes back to the Muda before
   updates.py check                  whether every part of Muda loads
   updates.py checked                the same after an update, once
 
 Every answer is one line of JSON. An error is a word that the service translates, or the text of the program.
 """
 
+import fcntl
 import importlib.machinery
 import importlib.util
 import json
@@ -29,14 +31,17 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
 HERE = Path(__file__).resolve().parent
 TREE = HERE.parent.parent
 HOME = Path.home()
-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "muda" / "updates.json"
+CONFIG = hooks.Kept(Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "muda" / "updates.json")
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "muda" / "updates"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "muda" / "updates"
 FOUND, RUN, AFTER = STATE / "found.json", STATE / "run.json", STATE / "after"
@@ -122,16 +127,11 @@ def read(path):
 
 
 def write(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_name(f".{path.name}.{os.getpid()}")
-    new.write_text(json.dumps(data))
-    new.replace(path)
+    hooks.write(path, json.dumps(data))
 
 
 def settings():
-    mine = read(CONFIG)
-    if CONFIG.exists() and not mine:
-        CONFIG.rename(CONFIG.with_name(f"updates.json.damaged.{int(time.time())}"))
+    mine = CONFIG.read()
     # Only what has the right shape
     return {**START, **{k: v for k, v in mine.items() if k not in START or type(v) is type(START[k])}}
 
@@ -506,28 +506,54 @@ def do_fit(r):
             raise Problem("rebuild", err[-600:])
 
 
+def muda_waits(found):
+    new = found.get("muda", {})
+    return bool(new.get("new")) and new.get("signed") != "no"
+
+
+def only_apps(s, found):
+    of_system = found.get("system") or "system" in found.get("errors", {}) or s["aur"] and found.get("aur") or muda_waits(found)
+    return bool(s["flatpak"] and found.get("flatpak")) and not of_system
+
+
 def blocked(s, found):
     """A lock of pacman is not looked at here: only root sees whether somebody holds it or a power cut left it, and mends that"""
     if battery_low():
         return "battery"
-    if any(n["hand"] and n["id"] not in s["read"] for n in found.get("news", [])):
+    if not only_apps(s, found) and any(n["hand"] and n["id"] not in s["read"] for n in found.get("news", [])):
         return "news"
     return ""
 
 
-def steps_for(kind, s, found):
+def steps_for(kind, s, found, alone):
     if kind == "muda":
-        return ["muda", *(["system"] if OF_ROOT.exists() else [])]
+        return ["muda", *(["system"] if OF_ROOT.exists() and not alone else [])]
     if kind == "install":
-        new = found.get("muda", {})
-        names = [*(["muda"] if new.get("new") and new.get("signed") != "no" else []), "system"]
+        if only_apps(s, found):
+            return ["flatpak"]
+        names = [*(["muda"] if muda_waits(found) else []), "system"]
         names += ["aur"] if s["aur"] and helper() and found.get("aur") else []
         names += ["flatpak"] if s["flatpak"] and found.get("flatpak") else []
         return names + ["fit", "check"]
     return ["system", "fit", "check"] if kind == "undo" else ["system"]
 
 
-def start(kind="install", ident=""):
+@contextmanager
+def one_at_a_time():
+    """Two that begin in the same moment: the second one sees the first in run.json"""
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "run.lock", "w") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        yield
+
+
+def start(kind="install", more=""):
+    with one_at_a_time():
+        r = begin(kind, more)
+    go(r)
+
+
+def begin(kind, more):
     old = read(RUN)
     if old.get("state") == "working" and alive(old):
         raise Problem("busy")
@@ -535,17 +561,21 @@ def start(kind="install", ident=""):
     if word := blocked(s, found) if kind in ("install", "undo") else "":
         if not (kind == "undo" and word == "news"):
             raise Problem(word)
-    r = Run({"format": 1, "id": int(time.time()), "kind": kind, "back": ident, "pid": os.getpid(), "state": "working", "error": "", "detail": "", "at": int(time.time()),
+    alone = more == "alone"
+    r = Run({"format": 1, "id": int(time.time()), "kind": kind, "alone": alone, "back": more, "pid": os.getpid(), "state": "working", "error": "", "detail": "", "at": int(time.time()),
              "done": 0, "total": 0, "name": "", "phase": "", "point": "", "changed": False,
-             "steps": [{"name": n, "state": "waiting", "error": ""} for n in steps_for(kind, s, found)]})
-    go(r)
+             "steps": [{"name": n, "state": "waiting", "error": ""} for n in steps_for(kind, s, found, alone)]})
+    r.tell()
+    return r
 
 
 def follow():
-    data = read(RUN)
-    if data.get("state") == "working" and (data.get("pid") == os.getpid() or not alive(data)):
-        data["pid"] = os.getpid()
-        go(Run(data))
+    with one_at_a_time():
+        r = Run(read(RUN))
+        if r.data.get("state") != "working" or r.data.get("pid") != os.getpid() and alive(r.data):
+            return
+        r.tell(pid=os.getpid())
+    go(r)
 
 
 def go(r):
@@ -647,7 +677,7 @@ def set_(key, value):
         raise Problem("verb")
     if key in ("quietFrom", "quietTo") and not 0 <= value <= 23 or key == "every" and value not in (0, 1, 7):
         raise Problem("verb")
-    write(CONFIG, {**s, key: value})
+    CONFIG.write({**s, key: value})
     return {}
 
 
@@ -657,7 +687,7 @@ def main(args):
             return status()
         case ["look"]:
             return look()
-        case ["run", *rest] if rest in ([], ["undo"], ["point"], ["muda"]) or rest[:1] == ["back"] and len(rest) == 2:
+        case ["run", *rest] if rest in ([], ["undo"], ["point"], ["muda"], ["muda", "alone"]) or rest[:1] == ["back"] and len(rest) == 2:
             return start(*(rest or ["install"]))
         case ["follow"]:
             return follow()
@@ -665,7 +695,7 @@ def main(args):
             return set_(key, value)
         case ["read", *ids]:
             s = settings()
-            write(CONFIG, {**s, "read": [*s["read"], *(i for i in ids if i not in s["read"])][-100:]})
+            CONFIG.write({**s, "read": [*s["read"], *(i for i in ids if i not in s["read"])][-100:]})
         case ["firmware", device] if re.fullmatch(r"[0-9a-f]{40}", device):
             if battery_low():
                 raise Problem("battery")
@@ -681,12 +711,10 @@ def main(args):
             return root("pacnew", verb, name)
         case ["history"]:
             return history()
-        case ["muda" | "muda-back" as verb]:
-            code, out, err = muda("update" if verb == "muda" else "rollback", wait=3600)
+        case ["muda-back"]:
+            code, out, err = muda("rollback", wait=3600)
             if code:
                 raise Problem("muda", (err or out)[-600:])
-            if verb == "muda":
-                mark("muda")
             found = read(FOUND)
             write(FOUND, {**found, "muda": {**found.get("muda", {}), "new": False}})
         case ["check"]:

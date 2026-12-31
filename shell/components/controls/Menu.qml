@@ -125,7 +125,9 @@ MouseArea {
             let off = root.attachSideY === Menu.Top ? 0 : item.height;
             if (root.thisSideY === Menu.Bottom)
                 off -= height;
-            return item.mapToItem(root.parent, 0, off).y + root.marginY;
+            const wanted = item.mapToItem(root.parent, 0, off).y + root.marginY;
+            const edge = Tokens.padding.small;
+            return Math.max(edge, Math.min(wanted, root.height - height - edge));
         }
 
         radius: Tokens.rounding.large

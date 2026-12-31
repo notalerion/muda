@@ -17,7 +17,7 @@ ScrollBar {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: 200
+                duration: root.look.time(200)
             }
         }
     }

@@ -18,7 +18,7 @@ cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 
 mkdir -p "$tmp/shipped" "$tmp/cfg" "$tmp/data" "$tmp/state" "$tmp/home" "$tmp/stub-bin"
-cp -r "$root/modules/files" "$root/modules/hooks.py" "$tmp/shipped/"
+cp -r "$root/modules/files" "$root/modules/hooks.py" "$root/modules/ini.py" "$tmp/shipped/"
 
 export HOME="$tmp/home"
 export XDG_CONFIG_HOME="$tmp/cfg"

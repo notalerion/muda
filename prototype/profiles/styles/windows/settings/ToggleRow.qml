@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import ".." as Style
 import "pages"
 
 Rectangle {
@@ -14,18 +15,18 @@ Rectangle {
     property bool interactive: false
     property string iconName: ""
 
-    readonly property color cardBg: root.kit?.cardColor ?? "#2b2b2b"
-    readonly property color cardHover: root.kit?.cardHover ?? "#323232"
-    readonly property color rowHover: root.kit?.rowHover ?? "#08ffffff"
-    readonly property color cardBorder: root.kit?.cardBorderColor ?? "#353535"
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c8c8c8"
-    readonly property color accentColor: root.kit?.accent ?? "#4cc2ff"
-    readonly property color accentFg: root.kit?.accentFg ?? "#000000"
-    readonly property color offBg: root.kit?.switchOffBg ?? "#202020"
-    readonly property color offBorder: root.kit?.switchOffBorder ?? "#9e9e9e"
-    readonly property color offKnob: root.kit?.switchOffKnob ?? "#d0d0d0"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property color cardBg: root.kit.cardColor
+    readonly property color cardHover: root.kit.cardHover
+    readonly property color rowHover: root.kit.rowHover
+    readonly property color cardBorder: root.kit.cardBorderColor
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property color accentColor: root.kit.accent
+    readonly property color accentFg: root.kit.accentFg
+    readonly property color offBg: root.kit.switchOffBg
+    readonly property color offBorder: root.kit.switchOffBorder
+    readonly property color offKnob: root.kit.switchOffKnob
+    readonly property string fontFamily: root.kit.fontFamily
 
     readonly property bool isChecked: Boolean(root.control?.checked ?? false)
     readonly property bool rowEnabled: root.control ? Boolean(root.control.enabled) : true
@@ -37,8 +38,8 @@ Rectangle {
     color: root.drawCard
         ? (root.hovered ? root.cardHover : root.cardBg)
         : (root.hovered ? root.rowHover : "transparent")
-    radius: root.kit?.cardRadius ?? 4
-    border.width: root.drawCard ? (root.kit?.cardBorderWidth ?? 1) : 0
+    radius: root.kit.cardRadius
+    border.width: root.drawCard ? root.kit.cardBorderWidth : 0
     border.color: root.drawCard ? root.cardBorder : "transparent"
 
     implicitWidth: 360
@@ -124,7 +125,7 @@ Rectangle {
 
             Behavior on color {
                 ColorAnimation {
-                    duration: 110
+                    duration: Style.Motion.fading(110)
                 }
             }
 
@@ -138,7 +139,7 @@ Rectangle {
 
                 Behavior on x {
                     NumberAnimation {
-                        duration: 110
+                        duration: Style.Motion.time(110)
                         easing.type: Easing.OutCubic
                     }
                 }

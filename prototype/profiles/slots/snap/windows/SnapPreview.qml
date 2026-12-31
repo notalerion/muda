@@ -30,31 +30,31 @@ Item {
 
         Behavior on x {
             NumberAnimation {
-                duration: 140
+                duration: Motion.time(140)
                 easing.type: Easing.OutCubic
             }
         }
         Behavior on y {
             NumberAnimation {
-                duration: 140
+                duration: Motion.time(140)
                 easing.type: Easing.OutCubic
             }
         }
         Behavior on width {
             NumberAnimation {
-                duration: 140
+                duration: Motion.time(140)
                 easing.type: Easing.OutCubic
             }
         }
         Behavior on height {
             NumberAnimation {
-                duration: 140
+                duration: Motion.time(140)
                 easing.type: Easing.OutCubic
             }
         }
         Behavior on opacity {
             NumberAnimation {
-                duration: 120
+                duration: Motion.fading(120)
                 easing.type: Easing.OutCubic
             }
         }

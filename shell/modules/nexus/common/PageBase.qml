@@ -18,8 +18,7 @@ ColumnLayout {
     readonly property int maxContentW: SettingsKit.active ? SettingsKit.numberValue("maxContentWidth", Tokens.sizes.nexus.maxContentWidth) : Tokens.sizes.nexus.maxContentWidth
     readonly property int cappedWidth: Math.min(root.maxContentW, root.useKitHeader ? flickable.width : width)
     readonly property alias flickable: flickable
-    readonly property url kitHeaderUrl: SettingsKit.componentUrl("PageBase")
-    readonly property bool useKitHeader: kitHeaderUrl.toString() !== "" && kitHeaderLoader.status !== Loader.Error
+    readonly property alias useKitHeader: kitHeaderLoader.used
 
     default property Item contentChild
 
@@ -51,33 +50,13 @@ ColumnLayout {
         Layout.bottomMargin: -flickable.topMargin // Extra height to block clicks on flickable top margin
         onClicked: focus = true
 
-        Loader {
+        KitPart {
             id: kitHeaderLoader
 
+            name: "PageBase"
+            given: ({ control: root })
             anchors.left: parent.left
             anchors.right: parent.right
-            active: root.kitHeaderUrl.toString() !== ""
-            visible: root.useKitHeader
-            source: root.kitHeaderUrl
-            onLoaded: {
-                if (!kitHeaderLoader.item)
-                    return;
-                kitHeaderLoader.item.control = root;
-            }
-
-            Binding {
-                target: kitHeaderLoader.item
-                property: "kit"
-                value: SettingsKit.kit
-                when: kitHeaderLoader.item !== null
-            }
-
-            Binding {
-                target: kitHeaderLoader.item
-                property: "tokens"
-                value: SettingsKit.tokens
-                when: kitHeaderLoader.item !== null
-            }
         }
 
         RowLayout {

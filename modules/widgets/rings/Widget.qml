@@ -9,43 +9,31 @@ Row {
     id: root
 
     property var w
-    readonly property var system: root.w.services.system
-    property bool holding: false
-
-    function hold(on: bool): void {
-        if (on === root.holding)
-            return;
-        root.holding = on;
-        root.system?.setStatsActive(on);
-    }
 
     spacing: 24
-    Component.onCompleted: root.hold(root.w.live)
-    Component.onDestruction: root.hold(false)
 
-    Connections {
-        target: root.w
+    Stats {
+        id: stats
 
-        function onLiveChanged(): void {
-            root.hold(root.w.live);
-        }
+        system: root.w.services.system
+        live: root.w.live
     }
 
     Repeater {
-        model: [["CPU", "cpuPercent"], ["RAM", "memPercent"], ["DISK", "storagePercent"]]
+        model: [["CPU", "cpu"], ["RAM", "memory"], ["DISK", "disk"]]
 
         delegate: Item {
             id: ring
 
             required property var modelData
-            property real value: Math.max(0, Math.min(1, Number(root.system?.[ring.modelData[1]]) || 0))
+            property real value: stats[ring.modelData[1]]
 
             width: 144
             height: 176
 
             Behavior on value {
                 NumberAnimation {
-                    duration: 400
+                    duration: Kit.look.time(400)
                     easing.type: Easing.OutCubic
                 }
             }

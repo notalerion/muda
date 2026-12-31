@@ -1,10 +1,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import qs.profiles.services
+import qs.services
 
 // TODO: handle this better later
 
@@ -18,18 +19,50 @@ Item {
     property bool _notifiedLimit: false
 
     function start() {
-        xkbXmlBase.running = true;
-        getKbLayoutOpt.running = true;
+        readNames(["base", "evdev"]);
+        _read();
     }
 
     function refresh() {
         _notifiedLimit = false;
-        getKbLayoutOpt.running = true;
+        _read();
     }
 
     function switchTo(idx) {
-        switchProc.command = ["hyprctl", "switchxkblayout", "all", String(idx)];
-        switchProc.running = true;
+        Hypr.extras.batchRequest([`switchxkblayout all ${idx}`, "j/devices"], (done, devices) => _setActive(devices));
+    }
+
+    function _keyboard(devices) {
+        return devices.keyboards?.find(k => k.main) ?? devices.keyboards?.[0];
+    }
+
+    function _read() {
+        Hypr.extras.batchRequest(["j/getoption input:kb_layout", "j/devices"], (option, devices) => {
+            const raw = String(option.str || option.value || _keyboard(devices)?.layout || "").trim();
+            if (raw.length)
+                _setLayouts(raw);
+            _setActive(devices);
+        });
+    }
+
+    function _readActive() {
+        Hypr.extras.batchRequest(["j/devices"], devices => _setActive(devices));
+    }
+
+    function _setActive(devices) {
+        activeIndex = Math.max(-1, _keyboard(devices)?.active_layout_index ?? -1);
+        activeLabel = activeIndex >= 0 && activeIndex < layoutsModel.count ? layoutsModel.get(activeIndex).label : "";
+        _rebuildVisible();
+    }
+
+    function readNames(rules) {
+        const [rule, ...others] = rules;
+        names.call(["--xpath", "//layout/configItem[name and description]", `/usr/share/X11/xkb/rules/${rule}.xml`], said => {
+            if (said.ok)
+                _buildXmlMap(said.text);
+            else if (others.length > 0)
+                readNames(others);
+        });
     }
 
     function _buildXmlMap(xml) {
@@ -63,7 +96,7 @@ Item {
             }
             layoutsModel.clear();
             tmp.forEach(t => layoutsModel.append(t));
-            fetchActiveLayouts.running = true;
+            _readActive();
         }
     }
 
@@ -135,92 +168,10 @@ Item {
         id: layoutsModel
     }
 
-    Process {
-        id: xkbXmlBase
+    HelperProcess {
+        id: names
 
-        command: ["xmllint", "--xpath", "//layout/configItem[name and description]", "/usr/share/X11/xkb/rules/base.xml"]
-        stdout: StdioCollector {
-            onStreamFinished: model._buildXmlMap(text)
-        }
-        onExited: exitCode => {
-            if (exitCode !== 0)
-                xkbXmlEvdev.running = true;
-        }
-    }
-
-    Process {
-        id: xkbXmlEvdev
-
-        command: ["xmllint", "--xpath", "//layout/configItem[name and description]", "/usr/share/X11/xkb/rules/evdev.xml"]
-        stdout: StdioCollector {
-            onStreamFinished: model._buildXmlMap(text)
-        }
-    }
-
-    Process {
-        id: getKbLayoutOpt
-
-        command: ["hyprctl", "-j", "getoption", "input:kb_layout"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const j = JSON.parse(text);
-                    const raw = (j?.str || j?.value || "").toString().trim();
-                    if (raw.length) {
-                        model._setLayouts(raw);
-                        fetchActiveLayouts.running = true;
-                        return;
-                    }
-                } catch (e) {}
-                fetchLayoutsFromDevices.running = true;
-            }
-        }
-    }
-
-    Process {
-        id: fetchLayoutsFromDevices
-
-        command: ["hyprctl", "-j", "devices"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const dev = JSON.parse(text);
-                    const kb = dev?.keyboards?.find(k => k.main) || dev?.keyboards?.[0];
-                    const raw = (kb?.layout || "").trim();
-                    if (raw.length)
-                        model._setLayouts(raw);
-                } catch (e) {}
-                fetchActiveLayouts.running = true;
-            }
-        }
-    }
-
-    Process {
-        id: fetchActiveLayouts
-
-        command: ["hyprctl", "-j", "devices"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const dev = JSON.parse(text);
-                    const kb = dev?.keyboards?.find(k => k.main) || dev?.keyboards?.[0];
-                    const idx = kb?.active_layout_index ?? -1;
-
-                    model.activeIndex = idx >= 0 ? idx : -1;
-                    model.activeLabel = (idx >= 0 && idx < layoutsModel.count) ? layoutsModel.get(idx).label : "";
-                } catch (e) {
-                    model.activeIndex = -1;
-                    model.activeLabel = "";
-                }
-
-                model._rebuildVisible();
-            }
-        }
-    }
-
-    Process {
-        id: switchProc
-
-        onExited: fetchActiveLayouts.running = true
+        script: "xmllint"
+        text: true
     }
 }

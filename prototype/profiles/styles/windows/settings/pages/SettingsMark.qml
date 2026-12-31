@@ -12,7 +12,7 @@ Item {
     property var page: null
     property string name: ""
     property string picture: ""
-    readonly property string source: root.picture === "" ? "" : String(root.page?.kit?.devicePicture(root.picture) ?? "")
+    readonly property string source: root.picture === "" ? "" : String(root.page.kit.devicePicture(root.picture) ?? "")
 
     width: 20
     height: parent?.height ?? 20
@@ -29,7 +29,7 @@ Item {
         anchors.centerIn: parent
         opacity: root.source === "" ? 1 : 0
         size: 16
-        name: root.page?.kit?.icon(root.name) ?? ""
-        color: root.page?.kit?.fg ?? "#ffffff"
+        name: root.page.kit.icon(root.name) ?? ""
+        color: root.page.kit.fg
     }
 }

@@ -5,16 +5,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
+import Caelestia.State
 import qs.services
 import qs.utils
 
 Scope {
     id: root
-
-    property var system: null
-    property var power: null
-    // Starts a program: start(command, folder)
 
     property bool open: false
     property bool loading: false
@@ -36,7 +32,11 @@ Scope {
         const kind = String(o?.initialClass || o?.class || "");
         return o?.contentType === "game" || /^(steam_app_\w+|gamescope.*|Minecraft.*)$/.test(kind) || (kind !== "" && root.found.some(g => g.class === kind));
     })
-    readonly property bool settled: kept.settled
+    readonly property bool settled: kept.settled && Holds.settled
+    onSettledChanged: {
+        root.takeFromOlderMuda();
+        steady.restart();
+    }
 
     function show(): void {
         root.open = true;
@@ -44,8 +44,14 @@ Scope {
     }
 
     function refresh(): void {
-        if (!finder.running)
-            finder.running = root.loading = true;
+        root.loading = true;
+        finder.call([], said => {
+            root.loading = false;
+            if (!said.ok)
+                return;
+            root.found = said.games;
+            root.detector = said.detector;
+        }, null);
     }
 
     function save(part: var): void {
@@ -87,68 +93,66 @@ Scope {
         onTriggered: root.playing ? root.begin() : root.end()
     }
 
-    // `before` is on the disk, so a shell that ends in between still puts everything back. Only what
-    // this changed is in it
+    readonly property var ways: Object.assign({
+            gameMode: { now: () => RuntimeState.gameMode, set: on => RuntimeState.gameMode = on },
+            awake: { now: () => Power.awakeUntil || Power.byHand, set: on => Power.keepAwake(on ? 0 : -1) }
+        }, Power.modeWay)
+
     function begin(): void {
-        if (root.stored.before || !root.settled)
+        if (!root.settled || Holds.entered("games"))
             return;
-        const before = {};
-        if (root.during.effects && root.system && !root.system.gameMode) {
-            before.effects = true;
-            root.system.toggleGameMode();
-        }
-        if (root.during.fast && root.power?.hasPerformanceProfile && root.power.profile !== "performance") {
-            before.profile = root.power.profile;
-            root.power.setProfile("performance");
-        }
-        if (root.during.awake && root.power && !root.power.awake) {
-            before.awake = true;
-            root.power.keepAwake(0);
-        }
-        root.save({ before });
+        Holds.hold("games", root.ways, Object.assign({},
+            root.during.effects && !RuntimeState.gameMode ? { gameMode: true } : {},
+            root.during.fast && Power.canPerform && Power.mode !== "performance" ? { mode: "performance" } : {},
+            root.during.awake && !Power.awake ? { awake: true } : {}));
     }
 
     function end(): void {
-        const before = root.stored.before;
-        if (!before || !root.settled)
-            return;
-        if (before.effects && root.system?.gameMode)
-            root.system.toggleGameMode();
-        if (before.profile && root.power?.profile === "performance")
-            root.power.setProfile(before.profile);
-        if (before.awake)
-            root.power?.keepAwake(-1);
-        root.save({ before: null });
+        if (root.settled)
+            Holds.giveAll("games", root.ways);
     }
 
-    Process {
+    function takeFromOlderMuda(): void {
+        const old = root.stored.before;
+        if (old === undefined)
+            return;
+        if (old) {
+            Holds.enter("games");
+            if (old.effects)
+                Holds.take("games", "gameMode", false, true);
+            if (old.profile)
+                Holds.take("games", "mode", old.profile, "performance");
+            if (old.awake)
+                Holds.take("games", "awake", false, true);
+        }
+        root.save({ before: undefined });
+    }
+
+    HelperProcess {
         id: finder
 
-        command: ["python3", `${Paths.modules}/games/games.py`]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                root.loading = false;
-                try {
-                    const said = JSON.parse(text);
-                    root.found = said.games;
-                    root.detector = said.detector;
-                } catch (e) {}
-            }
-        }
+        script: `file://${Paths.modules}/games/games.py`
     }
 
     Kept {
         id: kept
 
         name: "games"
-        onRead: steady.restart()
     }
 
     Connections {
-        target: Hyprland
+        target: Power
 
-        function onRawEvent(event: HyprlandEvent): void {
-            if (event.name === "custom" && event.data === "muda-shell>>event>>games.open")
+        function onHasModesChanged(): void {
+            steady.restart();
+        }
+    }
+
+    Connections {
+        target: Hypr
+
+        function onTold(topic: string, text: string): void {
+            if (topic === "event" && text === "games.open")
                 root.show();
         }
     }

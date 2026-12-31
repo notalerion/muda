@@ -5,23 +5,16 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
-import qs.components
-import qs.components.controls
-import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.pieces
 
-// What programs keep in the keyring: names only
 PageBase {
     id: root
 
     readonly property var privacy: SettingsKit.services?.privacy ?? null
     property int shown: 40
-    readonly property var found: {
-        const wanted = search.text.trim().toLowerCase();
-        return (root.privacy?.secrets ?? []).filter(s => `${s.label} ${s.user} ${s.where}`.toLowerCase().includes(wanted));
-    }
+    readonly property var found: Find.find(root.privacy?.secrets, search.text, s => `${s.label} ${s.user} ${s.where}`)
 
     onFoundChanged: root.shown = 40
 
@@ -56,50 +49,45 @@ PageBase {
             text: root.privacy?.error ?? ""
         }
 
-        SearchBar {
+        SearchRow {
             id: search
 
-            Layout.fillWidth: true
-            Layout.bottomMargin: Tokens.spacing.medium
             visible: (root.privacy?.secrets?.length ?? 0) > 8
+            label: Tr.tr("Search")
             placeholderText: Tr.tr("Search")
         }
 
-        InfoRow {
-            visible: root.found.length === 0 && !root.privacy?.noKeyring
-            first: true
-            last: true
-            label: root.privacy?.secrets ? Tr.tr("No saved passwords") : Tr.tr("One moment...")
-            value: ""
+        NoteText {
+            text: root.found.length > 0 || root.privacy?.noKeyring ? "" : root.privacy?.secrets ? Tr.tr("No saved passwords") : Tr.tr("One moment...")
         }
 
-        Repeater {
-            model: root.found.slice(0, root.shown)
+        Group {
+            first: true
 
-            NavRow {
-                id: entry
+            Repeater {
+                model: root.found.slice(0, root.shown)
 
-                required property var modelData
-                required property int index
+                NavRow {
+                    id: entry
 
-                first: entry.index === 0
-                last: entry.index === root.found.length - 1
-                icon: "key"
-                text: entry.modelData.label || Tr.tr("Without a name")
-                subtext: [entry.modelData.user, entry.modelData.where].filter(Boolean).join(" • ")
-                onClicked: {
-                    root.nState.selectedSecret = entry.modelData.id;
-                    root.nState.openSubPage(3);
+                    required property var modelData
+
+                    icon: "key"
+                    text: entry.modelData.label || Tr.tr("Without a name")
+                    subtext: [entry.modelData.user, entry.modelData.where].filter(Boolean).join("  ·  ")
+                    onClicked: {
+                        root.nState.selectedSecret = entry.modelData.id;
+                        root.nState.openSubPage("privacy/CredentialPage.qml");
+                    }
                 }
             }
-        }
 
-        RowButton {
-            visible: root.found.length > root.shown
-            last: true
-            icon: "expand_more"
-            text: Tr.tr("Show more")
-            onClicked: root.shown += 60
+            RowButton {
+                visible: root.found.length > root.shown
+                icon: "expand_more"
+                text: Tr.tr("Show more")
+                onClicked: root.shown += 60
+            }
         }
     }
 }

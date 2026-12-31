@@ -1,3 +1,4 @@
 Surface 1.0 Surface.qml
 WRegionSelectionPanel 1.0 WRegionSelectionPanel.qml
 WRectangularSelection 1.0 WRectangularSelection.qml
+SnipToolbar 1.0 SnipToolbar.qml

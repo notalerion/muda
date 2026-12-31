@@ -22,6 +22,6 @@ Item {
         width: parent.width
         text: root.headingText
         elide: Text.ElideRight
-        color: root.kit?.subfg ?? "#8c8c8c"
+        color: root.kit.subfg
     }
 }

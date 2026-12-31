@@ -23,6 +23,7 @@ SAID, LOG = f"{MAIN}/build/eye/watch.json", f"{MAIN}/build/eye/watch.log"
 MIN = 60
 KEEP = 25 * MIN  # how far back a conversation is read
 SHARED = {"docs/goals/version-2.md"}  # everybody adds a line there
+COMMON = SHARED | {"docs/goals/walk.md", "docs/goals/security.md", "docs/goals/191-elegant-ticket.md"}  # more than one writes there, each its own lines
 FREE, BIG, MACHINE = 4, 3, 7  # GB: so much stays available; more for one process of ours is a fault; a virtual machine has 6
 CAP = f"{MAIN}/.agents-out/cap.log"  # what cap.py beside it has ended at 6 GB, often before a round here sees it
 
@@ -93,7 +94,9 @@ class Agent:
         self.name, self.state = self.id[:12] if self.sub else self.id[:8], ""
         with open(path, "rb") as f:
             head = f.read(1 << 20).decode(errors="replace")
-        self.tickets = list(dict.fromkeys(re.findall(r"docs/(?:goals|tasks|fixes)/\d[\w-]+\.md", head[:200_000])))[:1]
+        with open(path, "rb") as f:  # a fork begins with the long memory of its mother: its own ticket was given to it later
+            given = re.findall(rb"You are no mother any more: [^\n]{0,250}?Your ticket: (docs/(?:goals|tasks|fixes)/\d[\w-]+\.md)", f.read())
+        self.tickets = [given[-1].decode()] if given else re.findall(r"docs/(?:goals|tasks|fixes)/\d[\w-]+\.md", head[:200_000])[:1]
         try:
             self.about = json.load(open(path[:-6] + ".meta.json"))["description"]
         except (OSError, ValueError, KeyError):
@@ -190,7 +193,8 @@ def stuck(a, now):
             n, waits = rules(a)
             back = "; ".join(f"{c} ({(now - t) / MIN:.0f} min)" for t, c in a.back.values())
             asks = waits.lower().startswith("bigboss") and not re.search(r"\bafter\b", waits.lower())  # its question stands until bigboss answers; a parked ticket is no question
-            if n and not waits.lower().startswith("nobody") and quiet > (5 if asks else 30 if waits or back else 4) * MIN:  # something wakes it, or it said for whom it waits
+            nobody = waits.lower().startswith("nobody")  # then it has no reason to rest at all
+            if n and quiet > (5 if asks else 3 if nobody else 30 if waits or back else 4) * MIN:  # something wakes it, or it said for whom it waits
                 yield f"rests {a.last}", f"rests {quiet / MIN:.0f} min, {n} rules open in {a.tickets[0]}, " + \
                     (f"waits: {waits}; " if waits else "") + f"in the background: {back or 'nothing'}"
             loops = [c for t, c in a.back.values() if now - t > 10 * MIN and re.search(r"\b(until|while)\b", c)]
@@ -244,7 +248,7 @@ def pairs(agents, now):
     for a in agents:
         for s in a.steps.values():
             for f in s.writes:
-                if s.end and now - s.end < 20 * MIN and f not in SHARED:
+                if s.end and now - s.end < 20 * MIN and f not in COMMON:
                     by[f].append((s.end, a.name))
     for f, times in by.items():
         who = [n for _, n in sorted(times)]

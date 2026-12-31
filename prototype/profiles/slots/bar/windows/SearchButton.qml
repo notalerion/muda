@@ -13,10 +13,5 @@ AppButton {
     separateLightDark: true
 
     tip: root.services.i18n.tr("Search")
-    press: () => {
-        const opening = root.bar.openSlot !== "launcher";
-        root.bus.toggle("launcher", root.screenName);
-        if (opening)
-            root.bus.emit("launcher.focusSearch", root.screenName, null);
-    }
+    press: () => root.bus.toggle("launcher", root.screenName)
 }

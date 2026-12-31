@@ -1,4 +1,5 @@
 import QtQuick
+import "Find.js" as Find
 
 // A list to choose one from: type to make it shorter. entries: [{ value, name, text }]
 Column {
@@ -9,10 +10,6 @@ Column {
     property alias label: field.label
     property alias input: field.input
     signal picked(string value)
-
-    function plain(text: string): string {
-        return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    }
 
     // Enter while typing takes the first one
     function take(event: var): void {
@@ -35,8 +32,6 @@ Column {
     ListView {
         id: list
 
-        readonly property var typed: root.plain(field.value).split(/\s+/)
-
         width: parent.width
         height: 200
         clip: true
@@ -53,12 +48,7 @@ Column {
         Keys.onEnterPressed: if (currentItem) root.picked(currentItem.modelData.value)
         Keys.onSpacePressed: if (currentItem) root.picked(currentItem.modelData.value)
         boundsBehavior: Flickable.StopAtBounds
-        // Names that begin with it come first
-        model: {
-            const fits = root.entries.filter(e => list.typed.every(t => root.plain(`${e.name} ${e.text}`).includes(t)));
-            const first = e => root.plain(e.name).startsWith(list.typed[0]);
-            return [...fits.filter(first), ...fits.filter(e => !first(e))];
-        }
+        model: Find.findBest(root.entries, field.value, e => e.name, e => `${e.name} ${e.text}`)
 
         delegate: Rectangle {
             id: one

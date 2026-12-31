@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import ".."
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 import "../../taskView/nothing"

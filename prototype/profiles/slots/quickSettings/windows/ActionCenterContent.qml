@@ -19,7 +19,7 @@ PanelView {
     property real visualMargin: 12
     readonly property real openProgress: way.progress
 
-    readonly property bool hasActiveMedia: Boolean(root.services?.media?.playing) || String(root.services?.media?.title ?? "") !== ""
+    readonly property bool hasActiveMedia: Boolean(root.services?.media?.there)
 
     function resetState(): void {
         stackView.home();

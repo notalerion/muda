@@ -46,11 +46,11 @@ Singleton {
         return Tint.tinted(grey, root.accentBase, root.tint);
     }
     // Windows shows a lighter shade of the accent on dark and a darker one on light
-    property color accentColor: {
-        if (Qt.colorEqual(root.accentBase, "#0078D4"))
-            return root.dark ? "#4CC2FF" : "#0067C0";
-        const c = root.accentBase;
-        return Qt.hsla(c.hslHue, c.hslSaturation, root.dark ? Math.max(c.hslLightness, 0.65) : Math.min(c.hslLightness, 0.38), 1);
+    property color accentColor: root.accentOn(root.accentBase, root.dark)
+    function accentOn(base: color, dark: bool): color {
+        if (Qt.colorEqual(base, "#0078D4"))
+            return dark ? "#4CC2FF" : "#0067C0";
+        return Qt.hsla(base.hslHue, base.hslSaturation, dark ? Math.max(base.hslLightness, 0.65) : Math.min(base.hslLightness, 0.38), 1);
     }
     // "Show accent color on Start and taskbar": Windows allows it in dark mode only. Dark enough for white text
     readonly property bool accentBars: root.dark && root.tokens?.accentBars === true
@@ -242,97 +242,6 @@ Singleton {
         }
         readonly property var variableAxes: QtObject {
             property var ui: ({ "wdth": 87.5 })
-        }
-    }
-
-    readonly property var transition: QtObject {
-        id: trans
-
-        property int velocity: 850
-
-        readonly property var easing: QtObject {
-            id: easingObj
-
-            readonly property var bezierCurve: QtObject {
-                id: curves
-
-                readonly property list<real> easeInOut: [0.42, 0.00, 0.58, 1.00, 1, 1]
-                readonly property list<real> easeIn: [0, 1, 1, 1, 1, 1]
-                readonly property list<real> easeOut: [1, 0, 1, 1, 1, 1]
-                readonly property list<real> scroll: [0.0, 0.0, 0.25, 1.0, 1, 1]
-            }
-        }
-
-        property Component color: Component {
-            ColorAnimation {
-                duration: 80
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
-        }
-
-        property Component opacity: Component {
-            NumberAnimation {
-                duration: 120
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
-        }
-
-        property Component resize: Component {
-            NumberAnimation {
-                duration: 200
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
-        }
-
-        property Component enter: Component {
-            NumberAnimation {
-                duration: 250
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
-        }
-
-        property Component exit: Component {
-            NumberAnimation {
-                duration: 250
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeOut
-            }
-        }
-
-        property Component move: Component {
-            NumberAnimation {
-                duration: 170
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeInOut
-            }
-        }
-
-        property Component rotate: Component {
-            NumberAnimation {
-                duration: 170
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeInOut
-            }
-        }
-
-        property Component anchor: Component {
-            AnchorAnimation {
-                duration: 160
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
-        }
-
-        property Component scroll: Component {
-            NumberAnimation {
-                duration: 250
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.scroll
-            }
         }
     }
 

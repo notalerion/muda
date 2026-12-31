@@ -48,7 +48,7 @@ return {
             move_cursor   = "left_ptr",
         },
         own_frame = {
-            { class = "^muda-(services|store|calculator|notepad|properties|system)$" },
+            { class = "^muda-(services|store|calculator|notepad|properties|system|disk-management)$" },
             { tag = "muda-own-frame" }, -- modules/terminal/kitty/windows_tabs.py
         },
     },

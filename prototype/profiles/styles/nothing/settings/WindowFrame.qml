@@ -43,7 +43,7 @@ Rectangle {
             root.closeRequested();
     }
 
-    color: root.kit?.bg ?? "#000000"
+    color: root.kit.bg
     activeFocusOnTab: true
     Component.onCompleted: forceActiveFocus()
 
@@ -164,7 +164,7 @@ Rectangle {
 
         property var press: null
 
-        color: (hint.press && over.hovered ? root.kit?.fg : root.kit?.subfg) ?? "#8c8c8c"
+        color: hint.press && over.hovered ? root.kit.fg : root.kit.subfg
 
         HoverHandler {
             id: over

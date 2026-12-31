@@ -84,7 +84,7 @@ Row {
             property: "fall"
             from: 0
             to: 180
-            duration: 520
+            duration: Kit.look.time(520)
             easing.type: Easing.InOutQuad
         }
 

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import ".." as Style
 import "pages"
 
 Item {
@@ -20,29 +21,26 @@ Item {
 
     property string searchQuery: ""
 
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c5c5c5"
-    readonly property color mutedColor: root.kit?.mutedFg ?? "#9a9a9a"
-    readonly property color hoverColor: root.kit?.navHover ?? "#2b2b2b"
-    readonly property color activeColor: root.kit?.navActive ?? "#2d2d2d"
-    readonly property color accentColor: root.kit?.accent ?? "#4cc2ff"
-    readonly property color inputBg: root.kit?.searchBg ?? "#0fffffff"
-    readonly property color inputBorder: root.kit?.inputBorder ?? "#3d3d3d"
-    readonly property color inputBottom: root.kit?.inputBottomBorder ?? "#9a9a9a"
-    readonly property color avatarBg: (root.kit?.dark ?? true) ? "#ffffff" : "#fafafa"
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property color mutedColor: root.kit.mutedFg
+    readonly property color hoverColor: root.kit.navHover
+    readonly property color activeColor: root.kit.navActive
+    readonly property color accentColor: root.kit.accent
+    readonly property color inputBg: root.kit.searchBg
+    readonly property color inputBorder: root.kit.inputBorder
+    readonly property color inputBottom: root.kit.inputBottomBorder
+    readonly property color avatarBg: root.kit.dark ? "#ffffff" : "#fafafa"
     readonly property color avatarFg: "#868686"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property string fontFamily: root.kit.fontFamily
     readonly property int currentIdx: Number(root.nState?.currentPageIdx ?? 0)
     // The page that a row stands for may be one or two levels up
-    readonly property int selectedIdx: root.kit?.table?.navOwner(root.currentIdx) ?? root.currentIdx
-    readonly property var orderedPages: root.kit?.navPages(root.pages ?? []) ?? []
+    readonly property int selectedIdx: root.kit.table?.navOwner(root.currentIdx) ?? root.currentIdx
+    readonly property var orderedPages: root.kit.navPages(root.pages ?? []) ?? []
 
-    readonly property var filteredPages: {
-        const words = root.searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
-        return words.length > 0 ? root.kit?.table?.findPages(words) ?? [] : root.orderedPages;
-    }
+    readonly property var filteredPages: root.searchQuery.trim() !== "" ? root.kit.table?.findPages(root.searchQuery) ?? [] : root.orderedPages
 
-    implicitWidth: root.kit?.navWidth ?? 312
+    implicitWidth: root.kit.navWidth
     implicitHeight: 520
 
     ColumnLayout {
@@ -233,7 +231,7 @@ Item {
 
                     Behavior on color {
                         ColorAnimation {
-                            duration: 90
+                            duration: Style.Motion.fading(90)
                         }
                     }
 
@@ -259,7 +257,7 @@ Item {
                             Layout.preferredHeight: 20
                             asynchronous: true
                             cache: true
-                            source: root.kit?.navPicture(navRow.modelData.icon) ?? ""
+                            source: root.kit.navPicture(navRow.modelData.icon) ?? ""
                             sourceSize.width: Math.round(20 * Screen.devicePixelRatio)
                             sourceSize.height: Math.round(20 * Screen.devicePixelRatio)
                         }

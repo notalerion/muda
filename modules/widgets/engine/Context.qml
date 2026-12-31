@@ -27,7 +27,7 @@ QtObject {
     readonly property var settings: Object.assign({}, root.engine.defaults(root.id), root.trial ? root.trialSettings : root.item?.settings)
     readonly property var services: root.engine.services
     readonly property var look: root.engine.look
-    readonly property var locale: Qt.locale(String(root.services?.i18n?.locale || "en_US"))
+    readonly property var locale: root.engine.locale
     // Shared by all widgets of this kind
     readonly property var store: root.engine.data[root.id] ?? ({})
 
@@ -63,6 +63,11 @@ QtObject {
     function openFile(path: string): void {
         if (path.startsWith("/"))
             Qt.openUrlExternally("file://" + path.split("/").map(encodeURIComponent).join("/"));
+    }
+
+    // "Wednesday, December 30", in the order of the language
+    function longDate(date: date): string {
+        return root.engine.longDate(date);
     }
 
     function timeText(ms: real): string {

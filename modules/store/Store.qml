@@ -7,6 +7,7 @@ import QtCore
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "kit"
 
 Scope {
     id: root
@@ -37,6 +38,120 @@ Scope {
     property int total: 0                   // how many there are; more() brings the next
     property bool searching: false
     property bool askedAur: false           // the shown list also has programs made by other users
+    readonly property bool looking: root.searching || root.reading || !root.ready
+    readonly property bool offersAur: root.page === "search" && root.sources.aur === true && !root.askedAur && root.query.trim() !== "" && !root.searching
+
+    // --- What stands in the window, the same in each style ---
+    readonly property var places: [
+        { id: "home", name: root.tr("Home"), count: 0 }, { id: "library", name: root.tr("Library"), count: root.updatesCount },
+        { id: "downloads", name: root.tr("Downloads"), count: root.busyCount }, { id: "mine", name: root.tr("My apps"), count: 0 }
+    ]
+    readonly property string title: root.page === "kind" ? root.kindName(root.kind) : root.page === "search" ? root.tr("Results for “%1”").arg(root.query.trim())
+        : root.page === "app" ? root.appById[root.appId]?.name ?? "" : root.places.find(p => p.id === root.page)?.name ?? ""
+    readonly property bool loading: root.reading || root.error === "" && (root.page === "app" && root.app?.full !== true || root.page === "library" && !root.libraryReady || root.page === "mine" && !root.mineReady)
+
+    // The rows of library, downloads and mine; row(id) says what stands in one
+    property string order: "name"           // of the library: name | at | size
+    property bool onlyUpdates: false
+    readonly property var listed: root.page === "downloads" ? root.jobs.map(j => j.id) : root.page === "mine" ? root.mine.map(e => e.id) : root.page === "library" ? root.sorted(root.onlyUpdates ? root.updates : root.installed).map(a => a.id) : []
+
+    // "" while it is not known yet
+    readonly property string emptyText: {
+        if (root.page === "downloads")
+            return root.tr("Nothing is being installed");
+        if (root.page === "library")
+            return !root.libraryReady ? "" : root.onlyUpdates ? root.tr("Everything is up to date") : root.tr("No programs yet");
+        if (root.page === "mine")
+            return !root.mineReady || root.mineAlone.length ? "" : root.tr("The list is empty");
+        if (root.looking)
+            return root.reading ? root.tr("Reading the lists of programs") : root.tr("Searching");
+        return root.query ? root.tr("No program is called “%1”").arg(root.query) : root.tr("There is nothing here yet");
+    }
+
+    // What one can do with the whole page: the ids for its buttons, each with deed(id) and doDeed(id)
+    readonly property var deeds: root.page === "library" && root.updatesCount > 0 ? ["update"] : root.page === "downloads" && root.jobs.length > root.busyCount ? ["clear"]
+        : root.page !== "mine" ? [] : root.mineFile ? ["here", "install"] : ["open", "save"]
+
+    function deed(id: string): var {
+        const main = ["update", "install", "save"].includes(id);
+        return {
+            text: ({ update: root.tr("Update all"), clear: root.tr("Clear the list"), here: root.tr("This computer"), install: root.tr("Install %1").arg(root.pickedCount), open: root.tr("Open a list..."), save: root.tr("Save the list...") })[id] ?? "",
+            main: main,
+            enabled: id === "update" ? !root.allUpdate && !root.asked["*"] : !main || root.pickedCount > 0
+        };
+    }
+
+    function doDeed(id: string): void {
+        if (id === "update")
+            root.updateAll();
+        else if (id === "clear")
+            root.clearJobs();
+        else if (id === "here")
+            root.loadMine();
+        else if (id === "install")
+            root.installPicked();
+        else if (id === "open")
+            root.openList();
+        else if (id === "save")
+            root.saveList();
+    }
+
+    function sorted(list: var): var {
+        return root.order === "name" ? list : list.slice().sort((a, b) => root.order === "at" ? b.at - a.at : b.size - a.size);
+    }
+
+    // { app, icon, title, under, wrong, working, done, part: 0 to 1 or -1, usable, dim, picked, way: "" | cancel | again, detail }
+    function row(id: var): var {
+        const out = { app: "", icon: "", title: "", under: "", wrong: false, working: false, done: false, part: -1, usable: true, dim: false, picked: false, way: "", detail: "" };
+        if (root.page === "downloads") {
+            const j = root.jobs.find(x => x.id === id);
+            return !j ? out : Object.assign(out, {
+                app: j.app, icon: j.icon, title: j.name, under: j.text, wrong: j.state === "failed", working: j.state === "working", done: j.state === "done", part: j.progress, usable: Boolean(j.app),
+                way: root.isActive(j) ? j.cancel ? "cancel" : "" : j.state === "failed" || j.state === "cancelled" ? "again" : "", detail: j.state === "failed" ? j.detail ?? "" : ""
+            });
+        }
+        if (root.page === "mine") {
+            const e = root.mine.find(x => x.id === id);
+            const source = e?.source === "other" ? root.tr("Put there by hand: only its name is written down") : root.sourceName(e?.source ?? "");
+            const state = e?.state === "missing" ? root.tr("No longer offered") : root.mineFile && e?.state === "installed" ? root.tr("Already here") : "";
+            return !e ? out : Object.assign(out, { icon: e.icon, title: e.name, under: [source, state].filter(Boolean).join(", "), usable: e.usable, dim: !e.usable, picked: e.picked });
+        }
+        const card = root.appById[id], own = root.installedById[id];
+        return Object.assign(out, { app: id, icon: card?.icon ?? "", title: card?.name ?? id, under: card?.summary || [own?.version, root.sizeText(own?.size ?? 0)].filter(Boolean).join(", ") });
+    }
+
+    // A press on a row, and on the button for its work
+    function useRow(id: var): void {
+        const row = root.row(id);
+        if (root.page === "mine")
+            root.pick(id, !row.picked);
+        else if (row.app)
+            root.visit("app", row.app);
+    }
+
+    function pressWay(id: var): void {
+        const way = root.row(id).way;
+        if (way === "cancel")
+            root.cancel(id);
+        else if (way === "again")
+            root.again(root.jobs.find(j => j.id === id));
+    }
+
+    // A key for the window. find: goes into the search, typed: begins it with a letter
+    function key(event: var, find: var, typed: var): bool {
+        const ctrl = event.modifiers & Qt.ControlModifier, alt = event.modifiers & Qt.AltModifier;
+        if (ctrl && (event.key === Qt.Key_F || event.key === Qt.Key_E) || event.key === Qt.Key_F3)
+            find();
+        else if ((event.key === Qt.Key_Escape || event.key === Qt.Key_Back || alt && event.key === Qt.Key_Left) && root.canBack)
+            root.back();
+        else if (event.key === Qt.Key_F5)
+            root.refresh();
+        else if (!ctrl && !alt && !(event.modifiers & Qt.MetaModifier) && /[^\s\x00-\x1f\x7f-\x9f]/.test(event.text))
+            typed(event.text);
+        else
+            return false;
+        return true;
+    }
 
     // --- Page of a program ---
     property var app: null                  // card and details together; `full` is true when the details are there
@@ -48,7 +163,9 @@ Scope {
     property var jobByApp: ({})             // id of a program -> its job that is not finished
     property var asked: ({})                // id of a program -> true between the click and the job
     readonly property int busyCount: root.jobs.filter(j => root.isActive(j)).length
+    readonly property var allUpdate: root.jobs.find(j => j.verb === "updateAll" && root.isActive(j)) ?? null
     property var installed: []              // [{ id, version, newVersion, size, at, open, keep }]
+    readonly property var installedById: root.installed.reduce((all, a) => Object.assign(all, { [a.id]: a }), {})
     property bool libraryReady: false
     readonly property var updates: root.installed.filter(a => root.appById[a.id]?.state === "update")
     property int systemUpdates: 0           // what the engine counts, also parts that are no program
@@ -134,41 +251,40 @@ Scope {
         return words[j.phase] ?? root.tr("Working");
     }
 
-    // What the button of a program says and does.
+    // What the button of a program says and does. still: a press does nothing now
     // state: get | open | installed (cannot be opened) | update | waiting | working | removing
     function actionOf(id: string): var {
-        const a = root.appById[id], j = root.jobByApp[id];
-        if (j) {
-            const state = j.state === "waiting" ? "waiting" : j.verb === "remove" ? "removing" : "working";
-            return { state: state, text: j.text, progress: j.progress, cancel: j.cancel, job: j.id };
-        }
-        if (root.asked[id])
-            return { state: "waiting", text: root.tr("Waiting"), progress: -1, cancel: false, job: 0 };
-        if (a?.state === "update")
-            return { state: "update", text: root.tr("Update"), progress: -1, cancel: false, job: 0 };
-        if (a?.state === "installed") {
-            const opens = root.canOpen(id);
-            return { state: opens ? "open" : "installed", text: opens ? root.tr("Open") : root.tr("Installed"), progress: -1, cancel: false, job: 0 };
-        }
-        return { state: "get", text: root.tr("Install"), progress: -1, cancel: false, job: 0 };
+        const j = root.jobByApp[id], has = root.appById[id]?.state;
+        if (j)
+            return { state: j.state === "waiting" ? "waiting" : j.verb === "remove" ? "removing" : "working", busy: true, still: !j.cancel, text: j.text, progress: j.progress, cancel: j.cancel };
+        const state = root.asked[id] ? "waiting" : has === "update" ? "update" : has !== "installed" ? "get" : root.canOpen(id) ? "open" : "installed";
+        const text = ({ waiting: root.tr("Waiting"), update: root.tr("Update"), get: root.tr("Install"), open: root.tr("Open"), installed: root.tr("Installed") })[state];
+        return { state: state, busy: state === "waiting", still: state === "waiting" || state === "installed", text: text, progress: -1, cancel: false };
+    }
+
+    function canRemove(id: string): bool {
+        const keep = root.installedById[id]?.keep ?? (root.app?.id === id && root.app.keep);
+        return !keep && ["open", "installed", "update"].includes(root.actionOf(id).state);
+    }
+
+    // [[name, value]] of the open program; what is not known is left out
+    readonly property var facts: {
+        const a = root.app;
+        return !a ? [] : [
+            [root.tr("Size"), root.sizeText(a.size ?? 0)], [root.tr("Download"), root.sizeText(a.download ?? 0)], [root.tr("Version"), a.version ?? ""], [root.tr("Licence"), a.licence ?? ""],
+            [root.tr("Updated"), root.dateText(a.released ?? 0)], [root.tr("Votes"), a.aur ? String(a.aur.votes) : ""], [root.tr("Comes from"), root.sourceName(a.source ?? "")]
+        ].filter(f => f[1]);
     }
 
     function canOpen(id: string): bool {
-        const own = root.installed.find(a => a.id === id);
+        const own = root.installedById[id];
         return own ? own.open === true : root.app?.id === id && root.app.open === true || root.appById[id]?.kind === "app";
     }
 
     // --- Programs ---
 
-    // A name of the theme becomes image://icon/...: never load that with `asynchronous`, QIcon crashes in that thread
-    function iconUrl(icon: string): string {
-        if (!icon)
-            return "";
-        return icon.startsWith("/") ? `file://${icon.split("/").map(encodeURIComponent).join("/")}` : Quickshell.iconPath(icon, true);
-    }
-
     function cardOf(c: var): var {
-        return { id: c.key, name: c.name, summary: c.summary ?? "", icon: root.iconUrl(c.icon), state: c.state, source: c.source, verified: c.verified === true, kind: c.kind };
+        return { id: c.key, name: c.name, summary: c.summary ?? "", icon: c.state === "none" ? Pictures.icon(c.icon) : Pictures.program(c.key, c.icon), state: c.state, source: c.source, verified: c.verified === true, kind: c.kind };
     }
 
     // Keeps the cards and gives their ids
@@ -206,6 +322,7 @@ Scope {
     function go(page: string, arg: string): void {
         root.error = root.errorDetail = "";
         root.page = page;
+        root.onlyUpdates = false;
         if (page !== "search" && page !== "app")
             root.query = "";
         if (page === "kind") {
@@ -306,14 +423,16 @@ Scope {
         }
     }
 
-    property int kindAsked: 0
+    property string kindAsked: ""
 
     function loadKind(count: int): void {
-        const kind = root.kind;
-        if (count === root.kindAsked && root.searching)
+        const kind = root.kind, asked = `${kind}/${count}`;
+        if (root.kindAsked === asked)
             return;
-        root.kindAsked = count;
+        root.kindAsked = asked;
         root.request("row", { row: kind, from: 0, count: count }, a => {
+            if (root.kindAsked === asked)
+                root.kindAsked = "";
             if (root.page !== "kind" || root.kind !== kind)
                 return;
             if (!a.ok)
@@ -358,7 +477,7 @@ Scope {
             return;
         root.pictures = Object.assign({}, root.pictures, { [name]: "" });
         root.request("picture", { key: id, index: index, size: size }, a => {
-            const url = a.ok && a.path ? root.iconUrl(a.path) : "none";
+            const url = a.ok && a.path ? Pictures.icon(a.path) : "none";
             root.pictures = Object.assign({}, root.pictures, { [name]: url });
         });
     }
@@ -408,6 +527,15 @@ Scope {
             root.update(id);
     }
 
+    // The same button, which cancels while something is done
+    function press(id: string): void {
+        const now = root.actionOf(id);
+        if (!now.busy)
+            root.act(id);
+        else if (now.cancel)
+            root.cancel(id);
+    }
+
     function launch(id: string): void {
         root.request("open", { key: id }, a => a.ok || root.fault(a));
     }
@@ -448,8 +576,16 @@ Scope {
             root.wait(id, false);
             if (!a.ok)
                 return root.fault(a);
-            root.script = { id: id, verb: verb, name: root.appById[id]?.name ?? id, files: a.files, notes: a.notes, first: a.first, seen: a.seen };
+            const name = root.appById[id]?.name ?? id, again = verb === "update";
+            root.script = {
+                id: id, verb: verb, name: name, title: (again ? root.tr("Update %1?") : root.tr("Install %1?")).arg(name), accept: again ? root.tr("Update") : root.tr("Install"),
+                files: a.files, notes: a.notes, first: a.first, seen: a.seen
+            };
         });
+    }
+
+    function scriptAbout(file: var): string {
+        return root.script?.first ? root.tr("What will be run on this computer") : file?.diff ? root.tr("What changed since last time") : root.tr("Nothing changed since last time");
     }
 
     // The build file was looked at: true builds it
@@ -496,7 +632,7 @@ Scope {
             ].filter(Boolean).join("\n");
             root.ask(root.tr("Remove %1?").arg(name), body, root.tr("Remove"), data => {
                 root.start("remove", id, flat ? { data: data } : {});
-                if (!root.installed.some(p => p.id === id))
+                if (!root.installedById[id])
                     root.visit("downloads", "");
             }, flat ? root.tr("Also delete what it saved: settings and its own files") : "", true);
         });
@@ -608,8 +744,8 @@ Scope {
     }
 
     function jobOf(j: var): var {
-        const one = { id: j.job, app: j.key, name: j.verb === "updateAll" ? root.tr("All updates") : j.name, icon: root.iconUrl(j.icon), verb: j.verb, state: j.state, phase: j.phase,
-            progress: j.progress, done: j.done, total: j.total, cancel: j.cancel, error: j.text ? root.tr(j.text) : "", detail: j.detail, at: j.at };
+        const one = { id: j.job, app: j.key, name: j.verb === "updateAll" ? root.tr("All updates") : j.name, icon: Pictures.icon(j.icon), verb: j.verb, state: j.state, phase: j.phase,
+            progress: j.progress ?? -1, done: j.done, total: j.total, cancel: j.cancel, error: j.text ? root.tr(j.text) : "", detail: j.detail, at: j.at };
         one.text = root.jobText(one);
         return one;
     }
@@ -657,10 +793,10 @@ Scope {
         // From this computer everything is written unless unticked; from a file only what is not here yet
         const alone = e => file !== "" && e.source === "aur" && e.state === "none";
         const rest = entries.filter(e => !alone(e));
-        root.mineAlone = entries.filter(alone).map(e => ({ id: e.ref, name: e.name, icon: root.iconUrl(e.icon) }));
+        root.mineAlone = entries.filter(alone).map(e => ({ id: e.ref, name: e.name, icon: Pictures.icon(e.icon) }));
         root.mine = rest.filter(e => e.kind !== "package").concat(rest.filter(e => e.kind === "package")).map(e => {
             const usable = file ? e.state === "none" && e.source !== "other" : true;
-            return { id: e.ref, name: e.name, icon: root.iconUrl(e.icon), source: e.source, state: e.state, kind: e.kind ?? "app", usable: usable, picked: usable };
+            return { id: e.ref, name: e.name, icon: Pictures.icon(e.icon), source: e.source, state: e.state, kind: e.kind ?? "app", usable: usable, picked: usable };
         });
         root.mineFile = file;
         root.mineReady = true;
@@ -855,6 +991,7 @@ Scope {
             root.ready = root.searching = root.reading = false;
             root.waiting = {};
             root.asked = {};
+            root.kindAsked = "";
             root.setJobs([]);
             if (again)
                 Qt.callLater(root.restart);

@@ -80,9 +80,9 @@ Item {
             width: 190
             height: 32
             radius: 4
-            color: root.page.kit?.inputBg ?? "#2a2a2a"
+            color: root.page.kit.inputBg
             border.width: 1
-            border.color: field.text === "" || root.page.sys?.isHostName(field.text) ? (root.page.kit?.accent ?? "#4cc2ff") : "#c42b1c"
+            border.color: field.text === "" || root.page.sys?.isHostName(field.text) ? root.page.kit.accent : "#c42b1c"
 
             TextInput {
                 id: field
@@ -93,9 +93,9 @@ Item {
                 verticalAlignment: TextInput.AlignVCenter
                 clip: true
                 maximumLength: 63
-                color: root.page.kit?.fg ?? "#ffffff"
-                selectionColor: root.page.kit?.accent ?? "#4cc2ff"
-                font.family: root.page.kit?.fontFamily ?? "Noto Sans"
+                color: root.page.kit.fg
+                selectionColor: root.page.kit.accent
+                font.family: root.page.kit.fontFamily
                 font.pixelSize: 14
                 onAccepted: save.clicked()
                 Keys.onEscapePressed: root.editing = false
@@ -189,9 +189,9 @@ Item {
         // Windows shows a plain globe without a connection
         SettingsIcon {
             anchors.verticalCenter: parent.verticalCenter
-            name: root.page.kit?.icon("globe") ?? ""
+            name: root.page.kit.icon("globe") ?? ""
             size: 22
-            color: root.page.kit?.fg ?? "#ffffff"
+            color: root.page.kit.fg
             visible: status.off
         }
 

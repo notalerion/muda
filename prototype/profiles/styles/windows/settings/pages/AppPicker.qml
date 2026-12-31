@@ -46,7 +46,7 @@ Dialog {
                     width: list.width
                     height: 48
                     radius: 4
-                    color: row.selected || over.containsMouse ? (root.page?.kit?.navHover ?? "#0fffffff") : "transparent"
+                    color: row.selected || over.containsMouse ? root.page.kit.navHover : "transparent"
 
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
@@ -54,7 +54,7 @@ Dialog {
                         width: 3
                         height: 16
                         radius: 2
-                        color: root.page?.kit?.accent ?? "#4cc2ff"
+                        color: root.page.kit.accent
                     }
                     Image {
                         x: 14

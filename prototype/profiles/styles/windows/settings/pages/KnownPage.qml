@@ -8,12 +8,7 @@ Page {
     id: root
 
     readonly property var known: root.services?.known ?? null
-    readonly property var kinds: [
-        { text: root.tr("Home"), value: "home" },
-        { text: root.tr("School"), value: "school" },
-        { text: root.tr("Work"), value: "work" },
-        { text: root.tr("Another place"), value: "other" }
-    ]
+    readonly property var kinds: root.known?.placeKinds ?? []
 
     Component.onCompleted: {
         root.known?.readDevices();
@@ -169,12 +164,7 @@ Page {
                 page: root
                 visible: display.modelData.kind !== "panel"
                 title: root.tr("When it is connected")
-                choices: [
-                    { text: root.tr("Ask me"), value: "" },
-                    { text: root.tr("Extend"), value: "extend" },
-                    { text: root.tr("Duplicate"), value: "duplicate" },
-                    { text: root.tr("Only this one"), value: "second" }
-                ].slice(display.modelData.mode === "" ? 0 : 1)
+                choices: [...(display.modelData.mode === "" ? [{ text: root.tr("Ask me"), value: "" }] : []), ...root.known.screenModes]
                 value: display.modelData.mode
                 onPicked: v => {
                     if (v !== "")

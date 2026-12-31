@@ -40,6 +40,6 @@ Item {
         y: 54
         w: root.w
         tone: tint.color
-        text: root.w.locale.toString(now.date, root.w.locale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM")
+        text: root.w.longDate(now.date)
     }
 }

@@ -20,16 +20,16 @@ Item {
     property bool focused: false
     property bool lit: false
 
-    readonly property color s1: root.kit?.plate ?? "#0e0e0e"
-    readonly property color s2: root.kit?.tile ?? "#1a1a1a"
-    readonly property color s3: root.kit?.trackBg ?? "#262626"
-    readonly property color mute: root.kit?.quiet ?? "#4a4a4a"
-    readonly property color grey: root.kit?.subfg ?? "#8c8c8c"
-    readonly property color fg: root.kit?.fg ?? "#f2f2f2"
-    readonly property color ink: root.kit?.ink ?? "#000000"
-    readonly property color accent: root.kit?.accent ?? "#d71921"
-    readonly property color danger: root.kit?.danger ?? "#d71921"
-    readonly property string sans: root.kit?.fontFamily ?? "Space Grotesk"
+    readonly property color s1: root.kit.plate
+    readonly property color s2: root.kit.tile
+    readonly property color s3: root.kit.trackBg
+    readonly property color mute: root.kit.quiet
+    readonly property color grey: root.kit.subfg
+    readonly property color fg: root.kit.fg
+    readonly property color ink: root.kit.ink
+    readonly property color accent: root.kit.accent
+    readonly property color danger: root.kit.danger
+    readonly property string sans: root.kit.fontFamily
 
     readonly property real room: root.control?.parent?.width ?? root.parent?.width ?? root.pillWidth
     readonly property real gap: 12
@@ -49,7 +49,7 @@ Item {
     }
 
     function iconOf(name: string): string {
-        return name === "" ? "" : String(root.kit?.icon(name) ?? name);
+        return name === "" ? "" : String(root.kit.icon(name) ?? name);
     }
 
     implicitWidth: root.pillWidth

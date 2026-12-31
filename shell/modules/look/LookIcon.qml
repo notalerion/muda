@@ -20,7 +20,7 @@ Item {
 
         anchors.centerIn: parent
         active: Look.kit !== null && root.name !== ""
-        source: `${SettingsKit.kitDir}/SettingsIcon.qml`
+        source: SettingsKit.kitDir === "" ? "" : `${SettingsKit.kitDir}/SettingsIcon.qml`
 
         Binding {
             target: own.item

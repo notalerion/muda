@@ -33,7 +33,6 @@ Scope {
     property bool busy: false
     property string error: ""
 
-    readonly property string script: Qt.resolvedUrl("openagain.py").toString().replace(/^file:\/\//, "")
     readonly property string folder: Paths.kept
     readonly property string list: `${root.folder}/open-again.json`
     // One start of Hyprland is asked once, however often the shell starts
@@ -58,9 +57,9 @@ Scope {
 
     function open(windows: var, take: bool): void {
         root.error = "";
-        opener.command = ["python3", root.script, "open", ...(take ? ["--take"] : [])];
-        opener.text = JSON.stringify(windows) + "\n";
-        opener.running = true;
+        helper.call(["open", ...(take ? ["--take"] : [])], said => {
+            root.error = !said.ok ? Tr.tr("The programs could not be opened") : said.failed.length > 0 ? Tr.tr("Not installed any more: %1").arg(said.failed.join(", ")) : "";
+        }, null, JSON.stringify(windows) + "\n");
     }
 
     // The answer to the question after signing in
@@ -75,10 +74,13 @@ Scope {
     // A set of what is open now; the same name is written over
     function keepSet(name: string): void {
         const wanted = name.trim().slice(0, 40);
-        if (wanted === "" || looker.running)
+        if (wanted === "" || helper.running === "look")
             return;
-        looker.name = wanted;
-        looker.running = true;
+        helper.call(["look"], said => {
+            root.error = said.ok ? "" : Tr.tr("The open windows could not be read");
+            if (said.ok)
+                root.save({ sets: [...root.sets.filter(s => s.name !== wanted), { name: wanted, windows: said.windows, style: root.style, dnd: false, gameMode: false }] });
+        }, null);
     }
 
     function removeSet(name: string): void {
@@ -102,47 +104,10 @@ Scope {
         root.open(set.windows, true);
     }
 
-    Process {
-        id: looker
+    HelperProcess {
+        id: helper
 
-        property string name: ""
-
-        command: ["python3", root.script, "look"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let said = {};
-                try {
-                    said = JSON.parse(text);
-                } catch (e) {}
-                root.error = said.ok ? "" : Tr.tr("The open windows could not be read");
-                if (said.ok)
-                    root.save({ sets: [...root.sets.filter(s => s.name !== looker.name), { name: looker.name, windows: said.windows, style: root.style, dnd: false, gameMode: false }] });
-            }
-        }
-    }
-
-    Process {
-        id: opener
-
-        property string text: ""
-
-        stdinEnabled: true
-        onStarted: opener.write(opener.text)
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let said = {};
-                try {
-                    said = JSON.parse(text);
-                } catch (e) {}
-                root.error = !said.ok ? Tr.tr("The programs could not be opened") : said.failed.length > 0 ? Tr.tr("Not installed any more: %1").arg(said.failed.join(", ")) : "";
-            }
-        }
-    }
-
-    Process {
-        id: keeper
-
-        command: ["python3", root.script, "keep", root.list]
+        script: "openagain.py"
     }
 
     // Ten seconds after the last change. At the end of a session windows close faster than that,
@@ -152,8 +117,8 @@ Scope {
 
         interval: 10000
         onTriggered: {
-            if (root.ready && root.mode !== "off" && !root.asking && !keeper.running)
-                keeper.running = true;
+            if (root.ready && root.mode !== "off" && !root.asking)
+                helper.call(["keep", root.list], null, null);
         }
     }
 

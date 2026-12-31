@@ -15,26 +15,8 @@ MouseArea {
     property string screenName: ""
 
     readonly property var notifications: root.notificationGroup?.notifications ?? []
-    readonly property string rawAppName: String(root.notificationGroup?.appName ?? "")
-    readonly property string rawAppIcon: String(root.notificationGroup?.appIcon ?? "")
-    readonly property var appIdentity: {
-        const rev = root.services?.apps?.identityRevision ?? 0;
-        const appsSvc = root.services?.apps;
-        if (!appsSvc || typeof appsSvc.identity !== "function" || rev < 0)
-            return null;
-        const candidates = [root.rawAppIcon, root.rawAppName];
-        for (let i = 0; i < candidates.length; i++) {
-            const candidate = candidates[i].trim();
-            if (candidate === "")
-                continue;
-            const ident = appsSvc.identity(candidate);
-            if (ident && ident.overridden)
-                return ident;
-        }
-        return null;
-    }
-    readonly property string displayAppName: String(root.appIdentity?.name || (root.rawAppName.toLowerCase() === "muda" ? "System" : root.rawAppName))
-    readonly property string displayAppIcon: String(root.appIdentity?.iconPath || root.services?.apps?.iconForAny?.([root.rawAppIcon, root.rawAppName]) || root.rawAppIcon)
+    readonly property string appName: String(root.notificationGroup?.appName ?? "")
+    readonly property var sender: root.services?.apps?.sender(root.appName, String(root.notificationGroup?.appIcon ?? "")) ?? null
     property bool expanded: false
     property real dragDismissThreshold: 100
 
@@ -47,13 +29,8 @@ MouseArea {
     }
 
     function dismissAll(): void {
-        const list = root.notifications;
-        for (let i = 0; i < list.length; i++) {
-            const notif = list[i];
-            const nid = notif?.id ?? notif?.notificationId ?? "";
-            if (nid !== "" && root.services?.notifications?.dismiss)
-                root.services.notifications.dismiss(nid);
-        }
+        for (const n of root.notifications)
+            root.services.notifications.dismiss(n.id);
     }
 
     drag {
@@ -77,7 +54,9 @@ MouseArea {
         spacing: 0
 
         Behavior on x {
-            animation: Looks.transition.enter.createObject(contentLayout)
+            Move {
+                ms: 250
+            }
         }
 
         GroupHeader {
@@ -151,7 +130,7 @@ MouseArea {
 
             WNotificationAppIcon {
                 Layout.alignment: Qt.AlignVCenter
-                icon: root.displayAppIcon
+                icon: root.sender?.icon ?? ""
                 services: root.services
             }
 
@@ -160,7 +139,7 @@ MouseArea {
                 horizontalAlignment: Text.AlignLeft
                 elide: Text.ElideRight
                 font.pixelSize: Looks.font.pixelSize.large
-                text: root.displayAppName
+                text: root.appName === "Muda" ? root.tr("System") : root.sender?.name ?? root.appName
             }
 
             // Settings and clear, only under the pointer

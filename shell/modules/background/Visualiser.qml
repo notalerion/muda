@@ -17,6 +17,7 @@ Item {
     required property Item wallpaper
 
     readonly property bool shouldBeActive: Config.background.visualiser.enabled && (!Config.background.visualiser.autoHide || (Hypr.monitorFor(screen)?.activeWorkspace?.toplevels?.values.every(t => Hypr.ipc(t)?.floating) ?? true))
+    readonly property bool unseen: SessionManager.locked || Hypr.hasFullscreenWindow(Hypr.monitorFor(screen))
     property real offset: shouldBeActive ? 0 : screen.height * 0.2
 
     visible: opacity > 0
@@ -27,7 +28,7 @@ Item {
 
         asynchronous: true
         anchors.fill: parent
-        active: root.opacity > 0 && Config.background.visualiser.blur && root.width > 0 && root.height > 0
+        active: root.opacity > 0 && !root.unseen && Config.background.visualiser.blur && root.width > 0 && root.height > 0
 
         sourceComponent: MultiEffect {
             source: root.wallpaper
@@ -44,7 +45,7 @@ Item {
         id: wrapper
 
         anchors.fill: parent
-        layer.enabled: (root.opacity > 0 && Config.background.visualiser.blur) || blurLoader.status === Loader.Ready
+        layer.enabled: blurLoader.active
 
         Loader {
             asynchronous: true
@@ -52,7 +53,7 @@ Item {
             anchors.topMargin: root.offset
             anchors.bottomMargin: -root.offset
 
-            active: root.opacity > 0
+            active: root.opacity > 0 && !root.unseen
 
             sourceComponent: Item {
                 ServiceRef {

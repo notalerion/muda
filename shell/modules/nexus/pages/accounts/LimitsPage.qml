@@ -3,11 +3,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
-import qs.components
-import qs.components.controls
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -19,6 +16,7 @@ PageBase {
     readonly property var apps: SettingsKit.services?.apps ?? null
     readonly property var draft: root.accounts?.draft ?? null
     readonly property bool can: root.accounts?.state === "on" && !root.accounts.busy && root.accounts.special.can
+    readonly property bool chosenOnly: Array.isArray(root.draft?.programs)
     property string problem
 
     function finished(said: var): void {
@@ -48,73 +46,58 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         Repeater {
-            model: root.accounts?.draftRows ?? []
+            model: [
+                { part: "week", title: Tr.tr("Monday to Friday") },
+                { part: "weekend", title: Tr.tr("Saturday and Sunday") }
+            ]
 
-            ColumnLayout {
-                id: rule
+            Group {
+                id: days
 
                 required property var modelData
 
-                Layout.fillWidth: true
-                spacing: 0
+                first: days.modelData.part === "week"
+                title: days.modelData.title
 
-                Variants {
-                    id: values
+                Repeater {
+                    model: (root.accounts?.draftRows ?? []).filter(r => r.part === days.modelData.part)
 
-                    model: root.accounts.draftValues(rule.modelData.key).map(v => ({ value: v }))
+                    ChoiceRow {
+                        id: rule
 
-                    MenuItem {
                         required property var modelData
 
-                        text: root.words(rule.modelData.key, modelData.value)
+                        label: rule.modelData.key === "from" ? Tr.tr("From") : rule.modelData.key === "to" ? Tr.tr("Until") : Tr.tr("Time per day")
+                        choices: root.accounts.draftValues(rule.modelData.key).map(v => ({ text: root.words(rule.modelData.key, v), value: v }))
+                        value: root.draft?.[rule.modelData.part][rule.modelData.key] ?? null
+                        onPicked: value => root.accounts.setDraft(rule.modelData.part, rule.modelData.key, value)
                     }
-                }
-
-                SectionHeader {
-                    visible: rule.modelData.key === "from"
-                    first: rule.modelData.part === "week"
-                    text: rule.modelData.part === "week" ? Tr.tr("Monday to Friday") : Tr.tr("Saturday and Sunday")
-                }
-
-                SelectRow {
-                    first: rule.modelData.key === "from"
-                    last: rule.modelData.key === "minutes"
-                    label: rule.modelData.key === "from" ? Tr.tr("From") : rule.modelData.key === "to" ? Tr.tr("Until") : Tr.tr("Time per day")
-                    menuItems: values.instances
-                    active: values.instances.find(i => i.modelData.value === root.draft?.[rule.modelData.part][rule.modelData.key]) ?? null
-                    onSelected: item => root.accounts.setDraft(rule.modelData.part, rule.modelData.key, item.modelData.value)
                 }
             }
         }
 
-        SectionHeader {
-            text: Tr.tr("Programs")
-        }
-
-        ToggleRow {
-            first: true
-            last: !checked
-            text: Tr.tr("Only the programs I choose")
-            subtext: Tr.tr("Others are hidden. Somebody who knows commands can get round it")
-            checked: Array.isArray(root.draft?.programs)
-            onToggled: root.accounts.chooseDraft(checked, root.apps.entries)
-        }
-
-        Repeater {
-            id: list
-
-            model: Array.isArray(root.draft?.programs) ? root.accounts.programChoices(root.apps.entries).map(a => ({ id: root.accounts.programId(a), name: a.name })) : 0
+        Group {
+            title: Tr.tr("Programs")
 
             ToggleRow {
-                id: program
+                text: Tr.tr("Only the programs I choose")
+                subtext: Tr.tr("Others are hidden. Somebody who knows commands can get round it")
+                checked: root.chosenOnly
+                onToggled: root.accounts.chooseDraft(checked, root.apps.entries)
+            }
 
-                required property var modelData
-                required property int index
+            Repeater {
+                model: root.chosenOnly ? root.accounts.programChoices(root.apps.entries).map(a => ({ id: root.accounts.programId(a), name: a.name })) : 0
 
-                last: program.index === list.count - 1
-                text: program.modelData.name
-                checked: Boolean(root.draft?.programs?.includes(program.modelData.id))
-                onToggled: root.accounts.draftProgram(program.modelData.id, checked)
+                ToggleRow {
+                    id: program
+
+                    required property var modelData
+
+                    text: program.modelData.name
+                    checked: Boolean(root.draft?.programs?.includes(program.modelData.id))
+                    onToggled: root.accounts.draftProgram(program.modelData.id, checked)
+                }
             }
         }
 

@@ -177,12 +177,12 @@ PageBase {
             title: Tr.tr("Clean up")
 
             NoteText {
-                text: root.temp ? Tr.tr("Programs make these files again when they need them. Some take long to come back, such as downloaded packages. Close a program before you remove its files.") : Tr.tr("Looking for temporary files...")
+                text: root.temp ? Tr.tr("Programs make these files again when they need them. Some take long to come back, such as downloaded packages. Close a program before you remove its files.") : root.st?.error ? "" : Tr.tr("Looking for temporary files...")
             }
 
             NoteText {
                 bad: true
-                text: root.st?.error ? `${Tr.tr("Not everything could be removed")}: ${root.st.error}` : ""
+                text: root.st?.error ?? ""
             }
 
             Repeater {

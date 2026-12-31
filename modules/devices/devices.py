@@ -14,8 +14,7 @@ For people:
 For the desktop, one line of JSON each:
   devices.py status          everything the pages show
   devices.py light ID JSON   { on, level (0-100), effect, color, color2, speed, zones: {id: colour} }
-  devices.py level ID STEP   +1 or -1: one step of the light, 0: only tell
-  devices.py mode NAME       quiet, balanced or performance; "next" and "prev" too
+  devices.py mode NAME       quiet, balanced or performance
   devices.py fans            speeds and temperatures now
   devices.py curves          { fans, points } of the mode that is on
   devices.py glow            draws effects, see glow.py
@@ -39,14 +38,14 @@ import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parent)]
 sys.dont_write_bytecode = True
 
 import glow  # noqa: E402
+import hooks  # noqa: E402
 from backends import Failed  # noqa: E402
 from backends import file as files  # noqa: E402
 
@@ -296,6 +295,19 @@ def drivers():
     return sorted(found, key=lambda d: (LEVELS.index(d["level"]), d["source"] != "user", d["id"]))
 
 
+def able(found, *part):
+    """(driver, that part of it) of the devices that can set it, the most exact first"""
+    for driver in found:
+        spec = driver["data"]
+        try:
+            for key in part:
+                spec = spec.get(key) or {}
+            if spec and there(spec["set"], {}) and not refused(spec["set"], {}):
+                yield driver, spec
+        except (Failed, KeyError, TypeError, AttributeError) as problem:
+            print(f"{driver['id']}: no {' '.join(part)}: {problem!r}", file=sys.stderr)
+
+
 def user_device(create=False):
     """The user's own file for this computer; with create it is made when missing"""
     own = [p[1] for p in folders().values() if p[1]]
@@ -315,16 +327,7 @@ def user_device(create=False):
 
 
 def save(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
+    hooks.write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def write_user(part, value):
@@ -513,32 +516,15 @@ def set_light(name, look, keep_level=False):
     return unsupported
 
 
-def step_light(name, by):
-    light = find_light(name)
-    if not light["_level"] or light["_level"].get("scale"):
-        raise Failed("This light has no steps")
-    step = min(light["steps"], max(0, (light["now"] or 0) + by))
-    if by and step != light["now"]:
-        light_level(light, step)
-    return step * 100 / light["steps"]
-
-
 # --- Fans -----------------------------------------------------------------------------------------------------------
 
 def modes(found):
     """(driver, its "modes", { mode: value }, the one that is on) of the most exact device that has some"""
-    for driver in found:
-        spec = driver["data"].get("fans", {}).get("modes")
+    for driver, spec in able(found, "fans", "modes"):
         try:
-            if not spec or not there(spec["set"], {}) or refused(spec["set"], {}):
-                continue
             offered = read(spec["choices"], {}).split() if "choices" in spec else None
-            values = {}
-            for mode in MODES:
-                many = spec["values"].get(mode, [])
-                for value in many if isinstance(many, list) else [many]:
-                    if mode not in values and (offered is None or value in offered):
-                        values[mode] = value
+            fitting = {mode: [v for v in listed(spec["values"].get(mode)) if offered is None or v in offered] for mode in MODES}
+            values = {mode: many[0] for mode, many in fitting.items() if many}
             if len(values) > 1:
                 return driver, spec, values, now_mode(spec)
         except (Failed, KeyError, TypeError, AttributeError) as problem:
@@ -546,23 +532,19 @@ def modes(found):
     return None, None, {}, ""
 
 
+def listed(value):
+    return value if isinstance(value, list) else [] if value is None else [value]
+
+
 def now_mode(spec):
-    said = read(spec["get"], {}).strip().lower()
-    for mode in MODES:
-        many = spec.get("read", {}).get(mode, spec["values"].get(mode, []))
-        if said in [str(v).lower() for v in (many if isinstance(many, list) else [many])]:
-            return mode
-    return ""
+    said, words = read(spec["get"], {}).strip().lower(), {**spec["values"], **spec.get("read", {})}
+    return next((mode for mode in MODES if said in [str(v).lower() for v in listed(words.get(mode))]), "")
 
 
 def set_mode(name):
-    _, spec, values, now = modes(drivers())
+    _, spec, values, _ = modes(drivers())
     if not spec:
         raise Failed("This computer has no fan modes that can be set")
-    if name in ("next", "prev"):
-        have = [m for m in MODES if m in values]
-        at = have.index(now) if now in have else have.index("balanced") if "balanced" in have else 0
-        name = have[(at + (1 if name == "next" else -1)) % len(have)]
     if name not in values:
         raise Failed(f"This computer has no mode {name}")
     names = {k: v[name] for k, v in spec.get("words", {}).items() if name in v}
@@ -622,12 +604,7 @@ def safe_curve(points, count):
 
 
 def curve_spec(found):
-    for driver in found:
-        spec = driver["data"].get("fans", {}).get("curves")
-        with contextlib.suppress(Failed, KeyError, TypeError):
-            if spec and there(spec["set"], {}) and not refused(spec["set"], {}):
-                return spec
-    return None
+    return next((spec for _, spec in able(found, "fans", "curves")), None)
 
 
 def curves_now(spec):
@@ -661,6 +638,8 @@ def automatic(spec, which):
 
 # --- The process that stays -----------------------------------------------------------------------------------------
 
+# https://www.kernel.org/doc/html/latest/userspace-api/sysfs-platform_profile.html
+KERNEL_MODES = {"low-power": "quiet", "cool": "quiet", "quiet": "quiet", "balanced": "balanced", "balanced-performance": "performance", "performance": "performance"}
 WATCHED = {"mode": "/sys/firmware/acpi/platform_profile", "light": "/sys/class/leds/*kbd_backlight/brightness_hw_changed"}
 
 
@@ -712,7 +691,7 @@ def stay():
                         continue
                     # The light key at its end changes nothing and still was pressed
                     if now is not None and (now != last[fd] or name == "light"):
-                        tell(what=name, value=now)
+                        tell(what=name, value=KERNEL_MODES.get(now, "") if name == "mode" else now)
                     last[fd] = now
                     continue
                 part = os.read(0, 65536)
@@ -755,11 +734,8 @@ def stay():
 
 def charge(found=None):
     """{ way: driver or "", limit, choices } of the most exact device that can limit the charge"""
-    for driver in drivers() if found is None else found:
-        spec = driver["data"].get("charge")
+    for driver, spec in able(drivers() if found is None else found, "charge"):
         with contextlib.suppress(Failed, KeyError, TypeError, ValueError):
-            if not spec or not there(spec["set"], {}) or refused(spec["set"], {}):
-                continue
             said = read(spec["get"], {})
             limit = spec["read"][said] if "read" in spec else int(said)
             return {"way": driver["id"], "limit": int(limit), "choices": [int(c) for c in spec["choices"]], "_spec": spec}
@@ -1069,8 +1045,6 @@ def main(args):
             with alone():
                 if command == "light":
                     said = {"ok": True, "unsupported": set_light(rest[0], json.loads(rest[1]))}
-                elif command == "level":
-                    said = {"ok": True, "level": step_light(rest[0], int(rest[1]))}
                 elif command == "mode":
                     said = {"ok": True, "mode": set_mode(rest[0])}
                 elif command == "charge":

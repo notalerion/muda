@@ -12,7 +12,7 @@ Item {
     property var tokens: ({})
 
     readonly property bool isSubPage: Boolean(root.control?.isSubPage ?? false)
-    readonly property string pageTitle: String((root.isSubPage ? "" : root.kit?.table?.pageTitle(root.control?.nState?.currentPageIdx ?? -1)) || root.control?.title || "")
+    readonly property string pageTitle: String((root.isSubPage ? "" : root.kit.table?.pageTitle(root.control?.nState?.currentPageIdx ?? -1)) || root.control?.title || "")
 
     implicitWidth: line.implicitWidth
     implicitHeight: root.isSubPage ? 44 : line.implicitHeight
@@ -24,14 +24,14 @@ Item {
         width: 44
         height: 44
         radius: 22
-        color: (area.containsMouse ? root.kit?.trackBg : root.kit?.tile) ?? "#1a1a1a"
+        color: area.containsMouse ? root.kit.trackBg : root.kit.tile
 
         SettingsIcon {
             anchors.centerIn: parent
             name: "arrow_back"
             size: 16
-            color: root.kit?.fg ?? "#f2f2f2"
-            accentColor: root.kit?.accent ?? "#d71921"
+            color: root.kit.fg
+            accentColor: root.kit.accent
         }
         Tap {
             id: area
@@ -49,6 +49,6 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: root.pageTitle
         elide: Text.ElideRight
-        color: root.kit?.subfg ?? "#8c8c8c"
+        color: root.kit.subfg
     }
 }

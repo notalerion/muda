@@ -12,42 +12,10 @@ WPanel {
 
     // Folded stays folded the next time, as in Windows
     property bool calendarCollapsed: false
-    readonly property bool isFocusedScreen: {
-        if (root.services?.displays)
-            return root.services.displays.shows(root.screenName);
-        const fm = String(root.services?.wm?.focusedMonitor ?? "");
-        return fm === "" || fm === root.screenName;
-    }
-    readonly property var rawPopups: root.services?.notifications?.popups ?? []
-    readonly property var popupEntries: {
-        const list = root.rawPopups;
-        const result = [];
-        for (let i = 0; i < list.length; i++) {
-            const n = list[i];
-            if (!n)
-                continue;
-            result.push({
-                id: n.id ?? n.notificationId ?? "",
-                notificationId: n.id ?? n.notificationId ?? "",
-                summary: n.summary ?? "",
-                body: n.body ?? "",
-                appName: n.appName ?? "",
-                appIcon: n.appIcon ?? "",
-                image: n.image ?? "",
-                urgency: n.urgency ?? 1,
-                timeStr: n.timeStr ?? "",
-                time: n.time ?? 0,
-                actions: n.actions ?? [],
-                popup: true
-            });
-        }
-        return result;
-    }
+    readonly property var popups: root.services?.notifications?.popups ?? []
     property bool popupsKept: false
-    readonly property bool popupsVisible: root.committed && root.isFocusedScreen && !root.open
-        && !(root.services?.session?.locked ?? false)
-        && !(root.services?.notifications?.muted ?? false)
-        && root.popupsKept
+    readonly property bool popupsVisible: root.committed && !root.open && root.popupsKept
+        && (root.services?.displays?.shows(root.screenName) ?? true)
 
     slot: "notifications"
     edges: ["top", "bottom", "right"]
@@ -64,7 +32,7 @@ WPanel {
     }
 
     function keepPopups(): void {
-        if (root.popupEntries.length > 0) {
+        if (root.popups.length > 0) {
             lastOut.stop();
             root.popupsKept = true;
         } else if (root.popupsKept) {
@@ -72,7 +40,7 @@ WPanel {
         }
     }
 
-    onPopupEntriesChanged: root.keepPopups()
+    onPopupsChanged: root.keepPopups()
 
     Timer {
         id: lastOut
@@ -143,19 +111,18 @@ WPanel {
 
             // A toast comes in from the right edge
             add: Transition {
-                NumberAnimation {
+                Move {
                     property: "x"
                     from: popupList.width
                     to: 0
                     duration: Motion.toastIn
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Motion.enter
+                    curve: Motion.enter
                 }
             }
             populate: popupList.add
 
             model: ScriptModel {
-                values: root.popupEntries
+                values: root.popups
                 objectProp: "id"
             }
 

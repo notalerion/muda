@@ -34,11 +34,10 @@ Connections {
   - Animations: `transition` (`velocity`, `easing.bezierCurve.{easeInOut,easeIn,easeOut}`, `Component` properties: `color`, `opacity`, `resize`, `enter`, `exit`, `move`, `rotate`, `anchor`, `scroll`)
 - **`WIcons`** (`WIcons.qml`)
   - Reactive icon names (from `services` synced via `Looks.sync`, or `WIcons.services`): `internetIcon`, `batteryIcon`, `batteryLevelIcon`, `volumeIcon`, `micIcon`, `bluetoothIcon`, `nightLightIcon`, `notificationsIcon`, `powerProfileIcon`
-  - Helpers: `wifiIconForStrength(strength)`, `audioDeviceIcon(node)`, `audioAppIcon(node)`, `bluetoothDeviceIcon(device)`, `guessIconForName(name)` (maps store/shop to `"shopping-bag"`, no Microsoft marks)
+  - Helpers: `wifiIconForStrength(strength)`, `audioDeviceIcon(node)`, `audioAppIcon(node)`, `bluetoothDeviceIcon(device)`
 - **`ColorUtils`** (`ColorUtils.qml`): `colorWithLightness`, `mix`, `transparentize`, `applyAlpha`, `clamp01`, `solveOverlayColor`
-- **`StringUtils`** (`StringUtils.qml`): `format`, `cleanMusicTitle`, `toTitleCase`
+- **`StringUtils`** (`StringUtils.qml`): `format`, `cleanMusicTitle`
 - **`DateUtils`** (`DateUtils.qml`): `getFirstDayOfWeek(date, firstDay)`, `sameDate(d1, d2)`, `getIthDayDateOfSameWeek(date, i, firstDay)`
-- **`NotificationUtils`** (`NotificationUtils.qml`): `getFriendlyNotifTimeString(timestamp)`, `processNotificationBody(body, appName)`
 
 ## Icons & Avatars
 
@@ -111,7 +110,7 @@ Connections {
 - **`FullscreenPolkitWindow.qml`**: `Scope` (`required Component contentComponent`, `var services: Looks.services`, `bool active: services?.polkit?.active ?? false`)
 - **`NotificationHeaderButton.qml`**: `WBorderlessButton` (`real implicitSize: 16`)
 - **`WNotificationList.qml`**: `WListView` for notifications: a closed one slides out while the others take its place (`readonly real shownHeight`: the height in step with them)
-- **`WSingleNotification.qml`**: `MouseArea` (`required var notification`, `bool expanded`, `string groupExpandControlMessage`, `readonly bool isPopup`, `real dragDismissThreshold: 100`, `var services: Looks.services`, `var bus: Looks.bus`, `string screenName: ""`, `dismiss()`, signal `groupExpandToggle()`)
+- **`WSingleNotification.qml`**: `MouseArea` (`required var notification`, `bool expanded`, `bool inCard`, `string groupExpandControlMessage`, `real dragDismissThreshold: 100`, `var services: Looks.services`, `var bus: Looks.bus`, `string screenName: ""`, `dismiss()`, signal `groupExpandToggle()`)
 - **`IndexModel.qml`**: `ScriptModel` (`required int count`, `values: [0..count-1]`)
 
 ## Connections (tray, quick settings, settings/pages/Network*, Bluetooth*)

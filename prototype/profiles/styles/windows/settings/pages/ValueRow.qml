@@ -17,16 +17,16 @@ Rectangle {
 
     width: root.page?.width ?? 0
     height: row.implicitHeight
-    radius: root.page?.kit?.cardRadius ?? 4
-    color: root.page?.kit?.cardColor ?? "#2b2b2b"
+    radius: root.page.kit.cardRadius
+    color: root.page.kit.cardColor
     border.width: 1
-    border.color: root.page?.kit?.cardBorderColor ?? "#353535"
+    border.color: root.page.kit.cardBorderColor
 
     InfoRow {
         id: row
 
         anchors.fill: parent
-        kit: root.page?.kit ?? null
+        kit: root.page.kit
         control: QtObject {
             readonly property string icon: root.icon
             readonly property string label: root.title

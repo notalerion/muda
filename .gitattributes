@@ -1,3 +1,3 @@
-docs/goals/walk.md merge=union
-docs/goals/version-2.md merge=union
-docs/goals/next.md merge=union
+docs/goals/walk.md merge=lines
+docs/goals/version-2.md merge=lines
+docs/goals/next.md merge=lines

@@ -45,12 +45,12 @@ Page {
         onLoaded: {
             item.access = root.services.access;
             item.tr = text => root.tr(text);
-            item.fg = Qt.binding(() => root.kit?.fg ?? "#ffffff");
-            item.sub = Qt.binding(() => root.kit?.subfg ?? "#c8c8c8");
-            item.tile = Qt.binding(() => root.kit?.cardColor ?? "#2b2b2b");
-            item.line = Qt.binding(() => root.kit?.cardBorderColor ?? "#353535");
-            item.accent = Qt.binding(() => root.kit?.accent ?? "#4cc2ff");
-            item.face = Qt.binding(() => root.kit?.fontFamily ?? "");
+            item.fg = Qt.binding(() => root.kit.fg);
+            item.sub = Qt.binding(() => root.kit.subfg);
+            item.tile = Qt.binding(() => root.kit.cardColor);
+            item.line = Qt.binding(() => root.kit.cardBorderColor);
+            item.accent = Qt.binding(() => root.kit.accent);
+            item.face = Qt.binding(() => root.kit.fontFamily);
         }
     }
 

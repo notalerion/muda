@@ -5,6 +5,7 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.look
+import qs.profiles.services
 import qs.services
 
 Scope {
@@ -17,7 +18,13 @@ Scope {
         // One notice at 10 %, the same in every style; what comes at 20 is only the energy saver
         if (level > 10 || critical)
             return;
-        Quickshell.execDetached(["notify-send", "-a", Tr.tr("Power"), "-i", "battery-low", Tr.tr("Battery is low"), Reserve.enabled ? Tr.tr("%1% left. After that there is backup power for a few minutes.").arg(Reserve.percent) : Tr.tr("%1% left.").arg(Reserve.percent)]);
+        notices.tell(Tr.tr("Battery is low"), (Reserve.enabled ? Tr.tr("%1% left. After that there is backup power for a few minutes.") : Tr.tr("%1% left.")).arg(Reserve.percent), "battery-low");
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Power")
     }
 
     function handleBatteryWarnings(): void {

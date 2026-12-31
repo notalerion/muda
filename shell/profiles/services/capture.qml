@@ -6,6 +6,7 @@ import Quickshell.Io
 import Quickshell.Services.Pipewire
 import Caelestia.Config
 import Caelestia.Services
+import qs.pieces
 import qs.services
 import qs.utils
 
@@ -30,7 +31,6 @@ Scope {
     signal asked(mode: string, sound: bool)
     // What the panel shows when it opens
     property bool startWithVideo: false
-    property bool startWithSound: false
 
     function screenshot(mode) {
         root.asked(mode === "region" ? "region" : "screen", false);
@@ -47,15 +47,10 @@ Scope {
 
             property rect area
             property bool edit: false
-            property bool card: false
 
             running: true
             stdout: SplitParser {
-                onRead: file => {
-                    root.pictured();
-                    if (proc.card)
-                        root.taken(file, proc.area, proc.edit);
-                }
+                onRead: file => root.show(file, proc.area, proc.edit)
             }
             onExited: proc.destroy() // qmllint disable signal-handler-parameters
         }
@@ -67,6 +62,25 @@ Scope {
     // A picture was saved, with or without such a part
     signal pictured
 
+    function show(file: string, area: rect, edit: bool): void {
+        root.pictured();
+        if (root.cardHolders > 0)
+            root.taken(file, area, edit);
+        else if (edit)
+            root.markUp(file);
+        else
+            notices.tell("Screenshot copied to clipboard and saved", "Select here to mark up and share the image", file, {
+                app: "Snipping Tool",
+                options: ["-h", `string:image-path:${file}`],
+                buttons: [["default", "Open"]],
+                pressed: () => root.markUp(file)
+            });
+    }
+
+    function markUp(file: string): void {
+        Quickshell.execDetached(["python3", root._snip, "open", file]);
+    }
+
     function copyPicture(file) {
         snipProc.createObject(root, { command: ["python3", root._snip, "copy", file] });
     }
@@ -76,12 +90,10 @@ Scope {
         const geom = formatGeometry(x, y, w, h);
         if (geom === "")
             return;
-        const card = root.cardHolders > 0;
         snipProc.createObject(root, {
             area: Qt.rect(x, y, w, h),
             edit: Boolean(edit),
-            card,
-            command: ["python3", root._snip, "image", geom, ...(card ? ["--card"] : []), ...(edit ? ["--edit"] : []), ...(points?.length > 2 ? ["--shape", JSON.stringify(points)] : [])]
+            command: ["python3", root._snip, "image", geom, ...(points?.length > 2 ? [JSON.stringify(points)] : [])]
         });
     }
 
@@ -92,21 +104,10 @@ Scope {
     // [{ x, y, w, h, text }], places as parts 0-1 of the picture
     property var textLines: []
 
-    Process {
+    HelperProcess {
         id: reader
 
-        stdout: StdioCollector {
-            id: readLines
-        }
-        onExited: code => {
-            try {
-                root.textLines = code === 0 ? JSON.parse(readLines.text) : [];
-            } catch (e) {
-                root.textLines = [];
-            }
-            root.textFailed = code !== 0;
-            root.textBusy = false;
-        }
+        script: "snip.py"
     }
 
     function newTextFile() {
@@ -118,7 +119,12 @@ Scope {
         root.textLines = [];
         root.textFailed = false;
         root.textBusy = true;
-        reader.exec(["python3", root._snip, "text", file, String(x), String(y), String(w), String(h)]);
+        reader.stop();
+        reader.call(["text", file, String(x), String(y), String(w), String(h)], said => {
+            root.textFailed = !Array.isArray(said);
+            root.textLines = root.textFailed ? [] : said;
+            root.textBusy = false;
+        }, null);
     }
 
     // Marked on the screen, read, into the clipboard; a notification says how many lines
@@ -188,6 +194,10 @@ Scope {
             root.toRecorder("audio", name, value ? "on" : "off");
     }
 
+    function sendCover(): void {
+        Hypr.extras.message('eval require("hyprland.hidden").apply()');
+    }
+
     readonly property var heard: [...(root.sound ? ["--sound"] : []), ...(root.mic ? ["--mic"] : [])]
 
     Kept {
@@ -196,6 +206,14 @@ Scope {
         name: "record"
         folder: Paths.state
         standards: ({ wantsObs: false, sound: true, mic: false, countdown: true, hideNotifications: false, obsThemed: false })
+        onSaved: root.sendCover()
+        onRead: root.sendCover()
+    }
+
+    Notices {
+        id: notices
+
+        app: "Screen recorder"
     }
 
     ObsService {
@@ -213,12 +231,41 @@ Scope {
     readonly property bool ownRecording: Recorder.running
     readonly property bool recording: root.ownRecording || root.obs.recording
     readonly property bool paused: root.ownRecording ? Recorder.paused : root.obs.paused
-    property int recordSeconds: 0
+    readonly property int recordSeconds: root.ownRecording ? Recorder.elapsed : root.obs.recording ? root.obsSeconds : 0
     readonly property string recordTime: root.clock(root.recordSeconds)
-    // The area that is recorded: Qt.rect of the whole desktop, or null for a whole screen
-    property var area: null
-    // The screen the recording was started on, for the strip
-    property string recordScreen: ""
+    // What is recorded, from the countdown to the end: { target, area, screen }, null when nothing is
+    property var job: null
+    // Qt.rect of the whole desktop, or null for a whole screen
+    readonly property var area: root.job?.area ?? null
+    readonly property string recordScreen: root.job?.screen ?? ""
+
+    // target: an area "X,Y WxH" or the name of a screen
+    function jobFor(target: string): var {
+        const part = target.match(/^(-?\d+),(-?\d+) (\d+)x(\d+)$/);
+        if (!part)
+            return { target, area: null, screen: Screens.screens.some(s => s.name === target) ? target : "" };
+        const [x, y, width, height] = part.slice(1).map(Number);
+        const area = Qt.rect(x, y, width, height);
+        const on = Screens.screens.find(s => Snip.has(s, x + width / 2, y + height / 2));
+        if (on && area == Qt.rect(on.x, on.y, on.width, on.height))
+            return root.jobFor(on.name);
+        return { target, area, screen: on?.name ?? Hypr.focusedMonitor?.name ?? "" };
+    }
+
+    FileView {
+        id: recordAlreadyRunning
+
+        path: root.ownRecording && !root.job ? `${Quickshell.env("XDG_RUNTIME_DIR")}/caelestia/record.json` : ""
+        printErrors: false
+        onLoaded: {
+            try {
+                const said = JSON.parse(text());
+                root.job = root.jobFor(String(said.region || said.screen || ""));
+            } catch (e) {
+                console.warn(`[capture] record.json: ${e}`);
+            }
+        }
+    }
 
     function clock(seconds: int): string {
         const rest = `${Math.floor(seconds / 60) % 60}:${String(seconds % 60).padStart(2, "0")}`;
@@ -227,10 +274,11 @@ Scope {
 
     function countTime(): void {
         const o = root.obs;
-        root.recordSeconds = root.ownRecording ? Recorder.elapsed : Math.floor((o.recordedBefore + (o.paused ? 0 : Date.now() - o.recordedSince)) / 1000);
+        root.obsSeconds = Math.floor((o.recordedBefore + (o.paused ? 0 : Date.now() - o.recordedSince)) / 1000);
         root.streamSeconds = o.streaming ? Math.floor((Date.now() - o.streamedSince) / 1000) : 0;
     }
 
+    property int obsSeconds: 0
     property int streamSeconds: 0
 
     ServiceRef {
@@ -241,15 +289,13 @@ Scope {
         interval: 1000
         repeat: true
         triggeredOnStart: true
-        running: (root.recording && !root.paused) || root.obs.streaming
+        running: (root.obs.recording && !root.obs.paused) || root.obs.streaming
         onTriggered: root.countTime()
     }
 
     onRecordingChanged: {
-        if (!root.recording) {
-            root.area = null;
-            root.recordSeconds = 0;
-        }
+        if (!root.recording)
+            root.job = null;
     }
 
     function record(region, sound) {
@@ -273,25 +319,13 @@ Scope {
 
     // 3, 2, 1 before it starts; 0 when nothing waits
     property int counting: 0
-    property string _target: ""
 
-    // target: an area "X,Y WxH" or the name of a screen. sound: also when it is switched off
-    function startRecording(target, sound) {
+    // target as for jobFor
+    function startRecording(target: string): void {
         if (root.recording || root.counting > 0)
             return;
-        if (sound && !root.sound)
-            root.set("sound", true);
-        const part = String(target).match(/^(-?\d+),(-?\d+) (\d+)x(\d+)$/);
-        root.area = part && !root.useObs ? Qt.rect(Number(part[1]), Number(part[2]), Number(part[3]), Number(part[4])) : null;
-        const middle = part ? { x: Number(part[1]) + Number(part[3]) / 2, y: Number(part[2]) + Number(part[4]) / 2 } : null;
-        const on = Screens.screens.find(s => middle ? middle.x >= s.x && middle.x < s.x + s.width && middle.y >= s.y && middle.y < s.y + s.height : s.name === target);
-        root.recordScreen = on?.name ?? Hypr.focusedMonitor?.name ?? "";
-        root._target = target;
-        const a = root.area;
-        if (a && on && a.x === on.x && a.y === on.y && a.width === on.width && a.height === on.height) {
-            root.area = null;
-            root._target = on.name;
-        }
+        const job = root.jobFor(target);
+        root.job = root.useObs ? Object.assign(job, { area: null }) : job;
         if (root.countdown)
             root.counting = 3;
         else
@@ -300,14 +334,14 @@ Scope {
 
     function cancelCountdown(): void {
         root.counting = 0;
-        root.area = null;
+        root.job = null;
     }
 
     function _begin(): void {
         if (root.useObs)
             root.obs.order("record", "");
         else
-            AppRun.start(["python3", root._record, "start", root.folder, root._target, ...root.heard], "");
+            AppRun.start(["python3", root._record, "start", root.folder, root.job.target, ...root.heard], "");
     }
 
     Timer {
@@ -329,10 +363,13 @@ Scope {
         onTriggered: root._begin()
     }
 
+    // sound: also when it is switched off
     function recordArea(x, y, w, h, sound) {
         const geom = formatGeometry(x, y, w, h);
+        if (sound && !root.sound)
+            root.set("sound", true);
         if (geom !== "")
-            root.startRecording(geom, sound);
+            root.startRecording(geom);
     }
 
     function stopRecording() {
@@ -391,7 +428,7 @@ Scope {
                     const said = JSON.parse(text);
                     if (said.saved) {
                         root.replaySaved(said.saved);
-                        Quickshell.execDetached(["notify-send", "-a", "Screen recorder", "-i", "media-record", "The last 30 seconds are saved", said.saved.split("/").pop()]);
+                        notices.tell("The last 30 seconds are saved", said.saved.split("/").pop(), "media-record");
                     } else {
                         root.fps = said.fps;
                     }
@@ -457,26 +494,5 @@ Scope {
 
     PwObjectTracker {
         objects: root._shares
-    }
-
-    // ---- Notifications of ours, covered in every recording (Hyprland: no_screen_share) ----
-
-    property bool _covered: false
-
-    function coverNotifications(): void {
-        if (!root.hideNotifications && !root._covered)
-            return;
-        root._covered = root.hideNotifications;
-        Hypr.extras.message(`eval if _G._muda_cover then _G._muda_cover:set_enabled(${root.hideNotifications}) elseif ${root.hideNotifications} then _G._muda_cover = hl.layer_rule({ name = "muda-cover-notifications", match = { namespace = "^muda-((proto-)?notifications.*|fallback-notifs)$" }, no_screen_share = true }) end`);
-    }
-
-    onHideNotificationsChanged: root.coverNotifications()
-
-    Connections {
-        target: Hypr
-
-        function onConfigReloaded(): void {
-            root.coverNotifications();
-        }
     }
 }

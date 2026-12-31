@@ -3,8 +3,7 @@
 // shell/modules/corners has the corners.
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
-import Quickshell.Io
+import qs.services
 import qs.utils
 
 Scope {
@@ -58,13 +57,13 @@ Scope {
 
     function run(id: string): void {
         if (root.actions.some(a => a.id === id))
-            Quickshell.execDetached(["hyprctl", "eval", `require("hyprland.touch").run("${id}")`]);
+            Hypr.extras.message(`eval require("hyprland.touch").run("${id}")`);
     }
 
     readonly property string sent: Object.entries(root.usual).filter(([name, id]) => /^[3-5][a-z]+$/.test(name) && /^[a-z.]+$/i.test(id)).map(([name, id]) => `["${name}"] = "${id}"`).join(", ")
 
     function send(): void {
-        asking.exec(["hyprctl", "repl", `(require("hyprland.touch").style or function() end)({ ${root.sent} })`]);
+        Hypr.extras.batchRequest([`repl (require("hyprland.touch").style or function() end)({ ${root.sent} })`], said => root.hear(String(said)));
     }
 
     function hear(text: string): void {
@@ -73,27 +72,19 @@ Scope {
             root.swipes = said.map(one => one.split("=")).reduce((all, [name, id]) => Object.assign(all, { [name]: id }), {});
     }
 
-    // Read from the answer: the events of Hyprland are not heard yet while the shell starts
-    Process {
-        id: asking
-
-        stdout: StdioCollector {
-            onStreamFinished: root.hear(text)
-        }
-    }
-
     onSentChanged: root.send()
     Component.onCompleted: root.send()
 
     Connections {
-        target: Hyprland
+        target: Hypr
 
-        function onRawEvent(event: HyprlandEvent): void {
-            const start = "muda-shell>>swipes>>";
-            if (event.name === "configreloaded")
-                root.send();
-            else if (event.name === "custom" && event.data.startsWith(start))
-                root.hear(event.data.slice(start.length));
+        function onConfigReloaded(): void {
+            root.send();
+        }
+
+        function onTold(topic: string, text: string): void {
+            if (topic === "swipes")
+                root.hear(text);
         }
     }
 
@@ -101,6 +92,6 @@ Scope {
         id: kept
 
         name: "touch"
-        onSaved: Quickshell.execDetached(["hyprctl", "eval", 'require("hyprland.touch").apply()'])
+        onSaved: Hypr.extras.message('eval require("hyprland.touch").apply()')
     }
 }

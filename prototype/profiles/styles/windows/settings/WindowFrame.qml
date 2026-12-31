@@ -28,14 +28,14 @@ Rectangle {
     readonly property bool compact: root.width < 680
     property bool drawerOpen: false
 
-    readonly property color bgColor: root.kit?.bg ?? "#202020"
-    readonly property color borderColor: root.kit?.windowBorder ?? "#3d3d3d"
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c8c8c8"
-    readonly property color navHover: root.kit?.navHover ?? "#2b2b2b"
-    readonly property color closeHover: root.kit?.closeHover ?? "#c42b1c"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
-    readonly property int navWidth: root.kit?.navWidth ?? 312
+    readonly property color bgColor: root.kit.bg
+    readonly property color borderColor: root.kit.windowBorder
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property color navHover: root.kit.navHover
+    readonly property color closeHover: root.kit.closeHover
+    readonly property string fontFamily: root.kit.fontFamily
+    readonly property int navWidth: root.kit.navWidth
 
     onCompactChanged: {
         if (!root.compact)
@@ -56,7 +56,7 @@ Rectangle {
             root.popOutRequested();
     }
 
-    color: root.kit?.windowBase ?? root.bgColor
+    color: root.kit.windowBase ?? root.bgColor
     radius: root.ownWindow ? 0 : 8
     border.width: root.ownWindow ? 0 : 1
     border.color: root.borderColor

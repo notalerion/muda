@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What the user chose for the taskbar (Settings > Personalization > Taskbar), for every style.
-// Services.qml keeps it on disk (taskbar.json).
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.utils
+import "buttons.js" as Buttons
 
 QtObject {
     id: root
 
     // Only what differs from the defaults below
-    property var stored: ({})
+    readonly property var stored: root.kept.values
     // The order of the buttons after dragging, for this session. The pinned apps keep theirs on disk
     property var order: []
 
@@ -138,12 +138,33 @@ QtObject {
     property var wm: null
     property var wallpaper: null
     property var apps: null
+    property var multitasking: null
+    property var notifications: null
+    property var files: null
 
     // The service that knows the main screen (displays.qml). The tray and all apps are there
     property var displays: null
     readonly property string mainScreen: root.displays?.main ?? Quickshell.screens[0]?.name ?? ""
 
+    // Chosen here, by a setup or by a known place; not when the file is read
     signal changed
+
+    // The options stood here until there was taskbar.json, which always names its version: they are taken over once
+    required property Kept former
+
+    readonly property Kept kept: Kept {
+        id: kept
+
+        name: "taskbar"
+        folder: Paths.state
+        onRead: values => {
+            if ("version" in values)
+                return;
+            root.former.waitForJob();
+            if (root.former.stored?.taskbar)
+                kept.put(Object.assign({ version: 1 }, root.former.stored.taskbar));
+        }
+    }
 
     function fits(key: string, value: var): bool {
         const usual = root.defaults[key];
@@ -182,8 +203,7 @@ QtObject {
             delete next[key];
         else
             next[key] = value;
-        root.stored = next;
-        root.changed();
+        root.restore(next);
     }
 
     // One value for several states: "look" for ["desktop", "window"]
@@ -196,8 +216,7 @@ QtObject {
             if (next[key] === root.defaults[key])
                 delete next[key];
         }
-        root.stored = next;
-        root.changed();
+        root.restore(next);
     }
 
     function touched(group: string): bool {
@@ -208,12 +227,12 @@ QtObject {
         const next = Object.assign({}, root.stored);
         for (const key of root.groups[group])
             delete next[key];
-        root.stored = next;
-        root.changed();
+        root.restore(next);
     }
 
     function restore(value: var): void {
-        root.stored = value && typeof value === "object" && !Array.isArray(value) ? value : ({});
+        root.kept.put(Object.assign({ version: 1 }, Array.isArray(value) ? {} : value));
+        root.changed();
     }
 
     // --- What the bars share -------------------------------------------------------------------
@@ -223,19 +242,114 @@ QtObject {
         return (root.wm?.toplevels ?? []).filter(t => t && !t.isMinimized && t.monitor === screenName && (desk === undefined || t.workspaceId === desk));
     }
 
-    // The programs that run on this screen, in the order they came: [{ key, appId, name, windows, active }]
+    // A minimised window has left its desktop: it stays in the bar, the way back to it
+    function isListed(w: var): bool {
+        return root.multitasking?.get("taskbarWindows") !== "current" || w.isMinimized
+            || w.workspaceId === (root.wm?.activeWorkspaceFor?.(w.monitor) ?? w.workspaceId);
+    }
+
+    // --- The buttons of the programs: { key, group, appId, name, icon, names, label, pinned, windows, active, minimized } ---
+
+    // Asked once for each window class, until a name or a picture changes
+    readonly property var known: {
+        const _ = root.apps?.identityRevision;
+        return { entries: Buttons.table((root.apps?.entries ?? []).filter(e => e?.id), e => String(e.id).toLowerCase()), programs: {} };
+    }
+    // The buttons made last for each bar: one with nothing new stays the same object, so only the others are drawn again
+    readonly property var made: ({})
+
+    // keep: a window class or a pin, not a title
+    function programOf(name: string, keep: bool): var {
+        const own = name.trim();
+        const before = root.known.programs[own];
+        if (before)
+            return before;
+        const id = root.known.entries[own.toLowerCase()] ? own : root.apps.desktopId(own) || own;
+        const entry = root.known.entries[id.toLowerCase()];
+        const appId = String(entry?.id ?? id);
+        const ident = root.apps.identity(appId);
+        const title = ident.overridden && ident.name || entry?.name || Buttons.titled(own);
+        const names = [appId, appId.split(".").pop(), title, ident.origName].map(n => n.toLowerCase());
+        const program = { key: id.toLowerCase(), appId: appId, name: title, icon: root.apps.iconFor(own), names: names.filter((n, i) => n && names.indexOf(n) === i) };
+        if (keep)
+            root.known.programs[own] = program;
+        return program;
+    }
+
+    function asBefore(bar: string, buttons: var): var {
+        const before = root.made[bar] ?? { list: [], byKey: {} };
+        const list = buttons.map(b => before.byKey[b.key] && Buttons.same(before.byKey[b.key], b) ? before.byKey[b.key] : b);
+        if (list.length === before.list.length && list.every((b, i) => b === before.list[i]))
+            return before.list;
+        root.made[bar] = { list: list, byKey: Buttons.table(list, b => b.key) };
+        return list;
+    }
+
+    // With one taskbar there is nothing to divide
+    readonly property string spread: Quickshell.screens.length > 1 && root.get("allScreens") ? root.get("appsOn") : "all"
+
+    // One button for each program, the pinned ones too. main: the bar of the main screen
+    function buttonsOn(screenName: string, main: bool): var {
+        const all = root.spread === "all";
+        const windows = (root.wm?.toplevels ?? []).filter(t => (all || main && (root.spread === "main" || !t.monitor) || t.monitor === screenName) && root.isListed(t));
+        return root.asBefore(`${screenName}/programs`, Buttons.groups(windows, all || main ? root.apps.pinnedBar : [], root.order, root.programOf));
+    }
+
+    // The same with one button for each window, and its title
+    function windowButtonsOn(screenName: string, programs: var): var {
+        return root.asBefore(`${screenName}/windows`, Buttons.separate(programs, w => root.apps.formatTitle(w.appId, w.title)));
+    }
+
+    // Only the programs that run on this screen, in the order they came
     function programsOn(screenName: string): var {
-        const all = [];
-        for (const w of (root.wm?.toplevels ?? []).filter(t => t && t.monitor === screenName)) {
-            const appId = root.apps?.desktopId?.(w.appId) || w.appId || w.title;
-            const key = String(appId).toLowerCase();
-            let own = all.find(p => p.key === key);
-            if (!own)
-                all.push(own = { key, appId: w.appId, name: w.displayName || w.appId || w.title, windows: [], active: false });
-            own.windows.push(w);
-            own.active = own.active || w.activated;
-        }
-        return all;
+        return root.asBefore(`${screenName}/running`, Buttons.groups((root.wm?.toplevels ?? []).filter(t => t.monitor === screenName && root.isListed(t)), [], [], root.programOf));
+    }
+
+    // Programs that only another screen shows keep their place
+    function orderButtons(groups: var): void {
+        const keys = groups.filter((k, i) => groups.indexOf(k) === i);
+        root.order = keys.concat(root.order.filter(k => !keys.includes(k)));
+        const pins = root.apps.pinnedBar;
+        const sorted = Buttons.ranked([...pins], p => root.programOf(p, true).key, keys);
+        if (sorted.join("\n") !== pins.join("\n"))
+            root.apps.setBarPins(sorted);
+    }
+
+    // false: it has several windows, the bar lets one choose. another: one more window
+    function pressButton(button: var, another: bool): bool {
+        if (!another && button.windows.length > 1)
+            return false;
+        if (!another && button.windows.length === 1)
+            root.wm.pressWindow(button.windows[0].address);
+        else
+            root.apps.launch(button.appId);
+        return true;
+    }
+
+    function middlePress(button: var): void {
+        const what = root.get("middleClick");
+        if (what === "new")
+            root.apps.launch(button.appId);
+        else if (what === "close" && button.windows.length === 1)
+            root.wm.closeWindow(button.windows[0].address);
+    }
+
+    function closeButton(button: var): void {
+        button.windows.forEach(w => root.wm.closeWindow(w.address));
+    }
+
+    function unreadOf(button: var): int {
+        return root.get("badges") ? root.notifications?.countFor(button.names) ?? 0 : 0;
+    }
+
+    // What this program opened last: [{ text, picture, run }]
+    function recentOf(button: var): var {
+        const names = [...button.names, ...button.windows.map(w => w.appId.toLowerCase())];
+        return (root.files?.recent ?? []).filter(f => (f.apps ?? []).some(a => names.includes(a))).slice(0, 10).map(f => ({
+            text: String(f.name),
+            picture: root.apps.iconForAny([String(f.mime ?? "").replace("/", "-"), `${String(f.mime ?? "").split("/")[0]}-x-generic`, "text-x-generic"]),
+            run: () => root.apps.openWith(button.appId, f.path)
+        }));
     }
 
     // A press on a program: its window, or the one after that in use
@@ -340,9 +454,14 @@ QtObject {
             Component.onCompleted: reader.look()
 
             function look(): void {
+                const path = reader.path;
                 reader.strip = Qt.rect(0, 0, 0, 0);
-                if (reader.path !== "")
-                    reader.sizer?.exec(["identify", "-ping", "-format", "%w %h\n", `${reader.path}[0]`]);
+                if (path !== "")
+                    reader.sizer?.call(["-ping", "-format", "%w %h\n", `${path}[0]`], said => {
+                        const [w, h] = said.text.trim().split(" ").map(Number);
+                        if (path === reader.path && w > 0 && h > 0)
+                            reader.measure(w, h);
+                    }, null);
             }
 
             readonly property bool atTop: root.get("place") === "top"
@@ -358,14 +477,10 @@ QtObject {
                 reader.strip = Qt.rect(Math.round((w - sw / scale) / 2), Math.round(reader.atTop ? top : h - top - tall), Math.round(sw / scale), Math.max(1, Math.round(tall)));
             }
 
-            readonly property Process sizer: Process {
-                stdout: StdioCollector {
-                    onStreamFinished: {
-                        const [w, h] = text.trim().split(" ").map(Number);
-                        if (w > 0 && h > 0)
-                            reader.measure(w, h);
-                    }
-                }
+            readonly property HelperProcess sizer: HelperProcess {
+                script: "identify"
+                text: true
+                latest: true
             }
             readonly property ColorQuantizer average: ColorQuantizer {
                 source: reader.strip.width > 0 ? Qt.resolvedUrl(`file://${reader.path}`) : ""
@@ -406,18 +521,16 @@ QtObject {
 
     function readZone(): void {
         if (root.get("secondZone") !== "")
-            root.zoneReader.running = true;
-    }
-
-    readonly property Process zoneReader: Process {
-        environment: ({ TZ: root.get("secondZone") })
-        command: ["date", "+%z"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const m = /^([+-])(\d\d)(\d\d)/.exec(text);
+            root.zoneReader.call([`TZ=${root.get("secondZone")}`, "date", "+%z"], said => {
+                const m = /^([+-])(\d\d)(\d\d)/.exec(said.text);
                 if (m)
                     root.zoneOffset = (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]));
-            }
-        }
+            }, null);
+    }
+
+    readonly property HelperProcess zoneReader: HelperProcess {
+        script: "env"
+        text: true
+        latest: true
     }
 }

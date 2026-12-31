@@ -63,9 +63,8 @@ WListView {
         }
     }
 
-    component Glide: NumberAnimation {
+    component Glide: Move {
         duration: Motion.move
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: Motion.enter
+        curve: Motion.enter
     }
 }

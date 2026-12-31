@@ -15,25 +15,6 @@ Item {
     readonly property var model: ui.model
     readonly property string page: model.page
     readonly property int side: width >= 700 ? 28 : 16
-    property string only: ""                // library: "" all, "updates"
-    property string order: "name"           // name | at | size
-
-    function byId(list: var): var {
-        const all = {};
-        for (const one of list)
-            all[one.id] = one;
-        return all;
-    }
-
-    readonly property var library: {
-        const byName = (a, b) => (model.appById[a.id]?.name ?? "").localeCompare(model.appById[b.id]?.name ?? "");
-        const list = model.installed.filter(a => root.only === "" || model.appById[a.id]?.state === "update");
-        return list.slice().sort((a, b) => (order === "at" ? b.at - a.at : order === "size" ? b.size - a.size : 0) || byName(a, b)).map(a => a.id);
-    }
-    readonly property var ids: page === "library" ? library : (page === "downloads" ? model.jobs : model.mine).map(e => e.id)
-    readonly property var installedById: byId(model.installed)
-    readonly property var jobById: byId(model.jobs)
-    readonly property var mineById: byId(model.mine)
 
     Item {
         id: head
@@ -48,7 +29,7 @@ Item {
             ui: root.ui
             size: 24
             strong: true
-            text: root.page === "library" ? root.model.tr("Library") : root.page === "downloads" ? root.model.tr("Downloads") : root.model.tr("My apps")
+            text: root.model.title
         }
 
         Row {
@@ -63,38 +44,27 @@ Item {
 
                 visible: root.page === "library" && root.width >= 560
                 ui: root.ui
-                text: ({ name: root.model.tr("Sort by: Name"), at: root.model.tr("Sort by: Newest"), size: root.model.tr("Sort by: Size") })[root.order]
+                text: ({ name: root.model.tr("Sort by: Name"), at: root.model.tr("Sort by: Newest"), size: root.model.tr("Sort by: Size") })[root.model.order]
                 onClicked: root.ui.menuAt(sorter, 0, height + 4, [["name", root.model.tr("Name")], ["at", root.model.tr("Newest")], ["size", root.model.tr("Size")]].map(o => ({
-                                text: o[1], checked: root.order === o[0], act: () => root.order = o[0]
+                                text: o[1], checked: root.model.order === o[0], act: () => root.model.order = o[0]
                             })))
             }
-            Parts.PushButton {
-                visible: root.page === "library" && root.model.updatesCount > 0
-                enabled: !root.model.asked["*"] && !root.model.jobs.some(j => j.verb === "updateAll" && root.model.isActive(j))
-                ui: root.ui
-                accent: true
-                text: root.model.tr("Update all")
-                onClicked: root.model.updateAll()
-            }
-            Parts.PushButton {
-                visible: root.page === "downloads" && root.model.jobs.some(j => !root.model.isActive(j))
-                ui: root.ui
-                text: root.model.tr("Clear the list")
-                onClicked: root.model.clearJobs()
-            }
-            Parts.PushButton {
-                visible: root.page === "mine"
-                ui: root.ui
-                text: root.model.mineFile ? root.model.tr("This computer") : root.model.tr("Open a list...")
-                onClicked: root.model.mineFile ? root.model.loadMine() : root.model.openList()
-            }
-            Parts.PushButton {
-                visible: root.page === "mine"
-                enabled: root.model.pickedCount > 0
-                ui: root.ui
-                accent: true
-                text: root.model.mineFile ? root.model.tr("Install %1").arg(root.model.pickedCount) : root.model.tr("Save the list...")
-                onClicked: root.model.mineFile ? root.model.installPicked() : root.model.saveList()
+
+            Repeater {
+                model: ScriptModel {
+                    values: root.model.deeds
+                }
+
+                Parts.PushButton {
+                    required property string modelData
+                    readonly property var deed: root.model.deed(modelData)
+
+                    enabled: deed.enabled
+                    ui: root.ui
+                    accent: deed.main
+                    text: deed.text
+                    onClicked: root.model.doDeed(modelData)
+                }
             }
         }
 
@@ -118,13 +88,13 @@ Item {
             spacing: 8
 
             Repeater {
-                model: [["", root.model.tr("All")], ["updates", root.model.updates.length ? root.model.tr("Updates (%1)").arg(root.model.updates.length) : root.model.tr("Updates")]]
+                model: [[false, root.model.tr("All")], [true, root.model.updates.length ? root.model.tr("Updates (%1)").arg(root.model.updates.length) : root.model.tr("Updates")]]
 
                 Rectangle {
                     id: chip
 
                     required property var modelData
-                    readonly property bool on: root.only === modelData[0]
+                    readonly property bool on: root.model.onlyUpdates === modelData[0]
 
                     width: chipWords.implicitWidth + 28
                     height: 30
@@ -136,9 +106,9 @@ Item {
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData[1]
                     Accessible.checked: on
-                    Accessible.onPressAction: root.only = modelData[0]
-                    Keys.onSpacePressed: root.only = modelData[0]
-                    Keys.onReturnPressed: root.only = modelData[0]
+                    Accessible.onPressAction: root.model.onlyUpdates = modelData[0]
+                    Keys.onSpacePressed: root.model.onlyUpdates = modelData[0]
+                    Keys.onReturnPressed: root.model.onlyUpdates = modelData[0]
 
                     Rectangle {
                         visible: chip.activeFocus
@@ -165,7 +135,7 @@ Item {
 
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: root.only = chip.modelData[0]
+                        onClicked: root.model.onlyUpdates = chip.modelData[0]
                     }
                 }
             }
@@ -184,7 +154,7 @@ Item {
         bottomMargin: 20
         boundsBehavior: Flickable.StopAtBounds
         model: ScriptModel {
-            values: root.ids
+            values: root.model.listed
         }
         delegate: root.page === "library" ? program : root.page === "downloads" ? job : entry
         ScrollBar.vertical: Kit.Bar {
@@ -246,7 +216,7 @@ Item {
 
             required property var modelData
             readonly property var card: root.model.appById[modelData] ?? null
-            readonly property var own: root.installedById[modelData] ?? null
+            readonly property var own: root.model.installedById[modelData] ?? null
 
             width: ListView.view?.width ?? 0
             ui: root.ui
@@ -259,7 +229,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 implicitHeight: 32
                 ui: root.ui
-                app: row.modelData
+                ident: row.modelData
             }
 
             Parts.PushButton {
@@ -271,10 +241,10 @@ Item {
                 glyph: "more"
                 text: root.model.tr("More")
                 onClicked: root.ui.menuAt(more, width - 200, height + 4, [
-                    { text: root.model.tr("Open"), off: !row.own?.open, act: () => root.model.launch(row.modelData) },
+                    { text: root.model.tr("Open"), off: !root.model.canOpen(row.modelData), act: () => root.model.launch(row.modelData) },
                     { text: root.model.tr("Show in the store"), act: () => root.model.visit("app", row.modelData) },
                     null,
-                    { text: root.model.tr("Remove"), off: row.own?.keep === true || root.model.jobByApp[row.modelData] !== undefined, act: () => root.model.remove(row.modelData) }
+                    { text: root.model.tr("Remove"), off: !root.model.canRemove(row.modelData), act: () => root.model.remove(row.modelData) }
                 ])
             }
         }
@@ -287,60 +257,53 @@ Item {
             id: work
 
             required property var modelData
-            readonly property var j: root.jobById[modelData] ?? null
-            readonly property bool going: j !== null && root.model.isActive(j)
-            readonly property bool wrong: j?.state === "failed"
+            readonly property var row: root.model.row(modelData)
 
             width: ListView.view?.width ?? 0
             ui: root.ui
-            icon: j?.verb === "updateAll" ? Qt.resolvedUrl("icons/store.svg") : j?.icon ?? ""
-            title: j?.name ?? ""
-            words: j?.text ?? ""
-            wordsColor: wrong ? root.ui.bad : root.ui.dim
-            usable: (j?.app ?? "") !== ""
-            onUsed: root.model.visit("app", j.app)
+            icon: row.app ? row.icon : Qt.resolvedUrl("icons/store.svg")
+            title: row.title
+            words: row.under
+            wordsColor: row.wrong ? root.ui.bad : root.ui.dim
+            usable: row.usable
+            onUsed: root.model.useRow(modelData)
 
             Bar {
-                visible: work.j?.state === "working"
+                visible: work.row.working
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(60, Math.min(260, work.width * 0.28))
                 ui: root.ui
-                value: work.j?.progress ?? -1
+                value: work.row.part
             }
             Kit.Words {
-                visible: work.j?.state === "working" && work.j.progress >= 0
+                visible: work.row.working && work.row.part >= 0
                 anchors.verticalCenter: parent.verticalCenter
                 width: 34
                 horizontalAlignment: Text.AlignRight
                 ui: root.ui
-                text: `${Math.round((work.j?.progress ?? 0) * 100)}%`
+                text: `${Math.round(work.row.part * 100)}%`
             }
             Parts.PushButton {
-                visible: work.going
-                enabled: work.j?.cancel ?? false
-                ui: root.ui
-                flat: true
-                bare: true
-                glyph: "dismiss"
-                glyphSize: 12
-                text: root.model.tr("Cancel")
-                onClicked: root.model.cancel(work.j.id)
-            }
-            Parts.PushButton {
-                visible: work.wrong && work.j.detail !== ""
+                visible: work.row.detail !== ""
                 ui: root.ui
                 flat: true
                 text: root.model.tr("Show details")
-                onClicked: root.ui.details = work.j.detail
+                onClicked: root.ui.details = work.row.detail
             }
             Parts.PushButton {
-                visible: work.wrong || work.j?.state === "cancelled"
+                readonly property bool stops: work.row.way === "cancel"
+
+                visible: work.row.way !== ""
                 ui: root.ui
-                text: root.model.tr("Try again")
-                onClicked: root.model.again(work.j)
+                flat: stops
+                bare: stops
+                glyph: stops ? "dismiss" : ""
+                glyphSize: 12
+                text: stops ? root.model.tr("Cancel") : root.model.tr("Try again")
+                onClicked: root.model.pressWay(work.modelData)
             }
             Glyph {
-                visible: work.j?.state === "done"
+                visible: work.row.done
                 anchors.verticalCenter: parent.verticalCenter
                 ui: root.ui
                 name: "check"
@@ -356,35 +319,33 @@ Item {
             id: one
 
             required property var modelData
-            readonly property var e: root.mineById[modelData] ?? null
+            readonly property var row: root.model.row(modelData)
 
             width: ListView.view?.width ?? 0
             height: 52
             ui: root.ui
-            icon: e?.icon ?? ""
-            title: e?.name ?? ""
-            lit: e?.usable ?? false
+            icon: row.icon
+            title: row.title
+            lit: row.usable
             usable: lit
-            words: !e ? "" : e.source === "other" ? root.model.tr("Put there by hand: only its name is written down") : root.model.mineFile && e.state === "installed" ? root.model.tr("Already here") : e.state === "missing" ? root.model.tr("No longer offered") : root.model.sourceName(e.source)
-            onUsed: root.model.pick(modelData, !e.picked)
+            words: row.under
+            onUsed: root.model.useRow(modelData)
             lead: Tick {
                 enabled: one.lit
                 activeFocusOnTab: false
                 ui: root.ui
-                on: one.e?.picked ?? false
-                onToggled: root.model.pick(one.modelData, !one.e.picked)
+                on: one.row.picked
+                onToggled: root.model.useRow(one.modelData)
             }
         }
     }
 
     Nothing {
-        readonly property bool loading: root.page === "library" && !root.model.libraryReady || root.page === "mine" && !root.model.mineReady
-
-        visible: root.ids.length === 0 && !loading && !(root.page === "mine" && root.model.mineAlone.length)
+        visible: list.count === 0 && text !== ""
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.max(160, parent.height * 0.32)
         ui: root.ui
         glyph: root.page
-        text: root.page === "downloads" ? root.model.tr("Nothing is being installed") : root.page === "library" ? root.only ? root.model.tr("Everything is up to date") : root.model.tr("No programs yet") : root.model.tr("The list is empty")
+        text: root.model.emptyText
     }
 }

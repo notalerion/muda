@@ -1,91 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
 import qs.components
-import qs.components.controls
-import qs.services
+import qs.modules.nexus
 import qs.modules.nexus.common
 
-// Add or edit a VPN provider. editingVpnIndex (-1 = add) is read from NexusState.
+// Add or change a VPN; which one: nState.editingVpnIndex, -1 for a new one
 PageBase {
     id: root
 
-    readonly property int editIndex: nState.editingVpnIndex
-    readonly property bool editing: editIndex >= 0
-    readonly property var existing: editing ? (VPN.providers[editIndex] ?? null) : null
+    readonly property var net: SettingsKit.services?.network ?? null
+    readonly property int index: nState.editingVpnIndex
+    readonly property bool editing: root.index >= 0
+    readonly property var builtIn: ["wireguard", "tailscale", "netbird", "warp"]
+    property string kind: "wireguard"
+    readonly property bool own: root.kind === "own"
+    readonly property bool complete: root.own ? [shown, start, stop].every(f => f.text.trim() !== "") : root.kind !== "wireguard" || card.text.trim() !== ""
 
-    function splitCmd(arr: var): string {
-        return arr?.join(" ") ?? "";
+    function words(text: string): var {
+        return text.trim() === "" ? [] : text.trim().split(/\s+/);
     }
 
-    function joinCmd(str: string): var {
-        const t = str.trim();
-        return t.length > 0 ? t.split(/\s+/) : [];
-    }
-
-    function arrEq(a: var, b: var): bool {
-        return a.length === b.length && a.every((x, i) => x === b[i]);
-    }
-
-    function submit(): void {
-        const name = nameField.text.trim();
-        if (name.length === 0) {
-            nameField.isError = true;
-            nameField.forceActiveFocus();
+    function send(): void {
+        if (!root.complete)
             return;
-        }
-
+        const old = root.editing ? root.net.vpns[root.index]?.own : null;
+        const name = root.own ? (old && !root.builtIn.includes(old.name) ? old.name : shown.text.trim()) : root.kind;
         const data = {
-            name: name,
-            displayName: displayField.text.trim() || name,
-            interface: interfaceField.text.trim(),
-            connectCmd: joinCmd(connectField.text),
-            disconnectCmd: joinCmd(disconnectField.text)
+            name,
+            displayName: shown.text.trim() || name,
+            interface: card.text.trim(),
+            connectCmd: root.words(start.text),
+            disconnectCmd: root.words(stop.text)
         };
-
-        if (editing) {
-            const needsReload = existing.id === VPN.selectedProvider && VPN.connected && (existing.name !== name || existing.interface !== data.interface || !arrEq(existing.connectCmd, data.connectCmd) || !arrEq(existing.disconnectCmd, data.disconnectCmd));
-            if (needsReload)
-                VPN.disconnect();
-            VPN.updateProvider(editIndex, data);
-            if (needsReload) {
-                if (!VPN.connecting && !VPN.disconnecting) {
-                    VPN.connect();
-                } else if (VPN.disconnecting) {
-                    let onConnChanged = () => {
-                        if (onConnChanged && !VPN.disconnecting) {
-                            VPN.disconnectingChanged.disconnect(onConnChanged);
-                            onConnChanged = null;
-                            if (!VPN.connected)
-                                VPN.connect();
-                        }
-                    };
-                    VPN.disconnectingChanged.connect(onConnChanged);
-                }
-            }
-        } else {
-            VPN.addProvider(data);
-        }
-
-        nState.closeSubPage();
+        if (root.editing)
+            root.net.changeVpn(root.index, data);
+        else
+            root.net.addVpn(data);
+        root.nState.closeSubPage();
     }
 
-    title: editing ? Tr.tr("Edit VPN provider") : Tr.tr("Add VPN provider")
+    title: root.editing ? Tr.tr("Edit VPN provider") : Tr.tr("Add VPN provider")
     isSubPage: true
-
     Component.onCompleted: {
-        if (existing) {
-            nameField.text = existing.name;
-            displayField.text = existing.displayName;
-            interfaceField.text = existing.interface;
-            connectField.text = splitCmd(existing.connectCmd);
-            disconnectField.text = splitCmd(existing.disconnectCmd);
-        }
+        const old = root.editing ? root.net?.vpns[root.index]?.own : null;
+        if (!old)
+            return;
+        root.kind = root.builtIn.includes(old.name) ? old.name : "own";
+        shown.write(old.displayName || old.name);
+        card.write(old.interface ?? "");
+        start.write((old.connectCmd ?? []).join(" "));
+        stop.write((old.disconnectCmd ?? []).join(" "));
     }
 
     ColumnLayout {
@@ -94,135 +63,73 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.large
 
-        StyledText {
-            Layout.fillWidth: true
-            Layout.leftMargin: Tokens.padding.small
-            // TRANSLATORS: the four names in brackets are provider identifiers, leave them untranslated
-            text: Tr.tr("Built-in names (wireguard, warp, tailscale, netbird) auto-fill their commands. For others, provide the connect/disconnect commands.")
-            color: Colours.palette.onSurfaceVariant
-            font: Tokens.font.body.small
-            wrapMode: Text.WordWrap
+        Group {
+            first: true
+
+            ChoiceRow {
+                menuOnTop: true
+                label: Tr.tr("Kind")
+                choices: [["wireguard", "WireGuard"], ["tailscale", "Tailscale"], ["netbird", "NetBird"], ["warp", "WARP"], ["own", Tr.tr("Own commands")]].map(k => ({ text: k[1], value: k[0] }))
+                value: root.kind
+                onPicked: value => root.kind = value
+            }
+
+            TextFieldRow {
+                id: shown
+
+                label: Tr.tr("Display name")
+                subtext: Tr.tr("Shown in the list")
+                onAccepted: card.takeKeys()
+            }
+
+            TextFieldRow {
+                id: card
+
+                label: Tr.trCtx("Interface", "network interface")
+                subtext: Tr.tr("Network interface (for WireGuard / status checks)")
+                placeholderText: "wg0"
+                onAccepted: start.takeKeys()
+            }
         }
 
-        StyledTextField {
-            id: nameField
+        Group {
+            title: root.own ? Tr.tr("Own commands") : Tr.tr("Custom commands (optional)")
 
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.spacing.small
-            placeholderText: Tr.tr("Provider name")
-            leadingIcon: "vpn_key"
-            // TRANSLATORS: id here means the provider identifier, e.g. wireguard
-            supportingText: Tr.tr("Built-in id or a custom name")
-            errorText: Tr.tr("Provider name is required")
-            inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+            TextFieldRow {
+                id: start
 
-            onAccepted: displayField.forceActiveFocus()
+                label: Tr.tr("Connect command")
+                subtext: root.own ? "" : Tr.tr("Leave empty to use the built-in default")
+                onAccepted: stop.takeKeys()
+            }
+
+            TextFieldRow {
+                id: stop
+
+                label: Tr.tr("Disconnect command")
+                subtext: root.own ? "" : Tr.tr("Leave empty to use the built-in default")
+                onAccepted: root.send()
+            }
         }
 
-        StyledTextField {
-            id: displayField
+        Group {
+            visible: root.editing
 
-            Layout.fillWidth: true
-            placeholderText: Tr.tr("Display name")
-            // TRANSLATORS: the name shown in the VPN provider list on the network page
-            supportingText: Tr.tr("Shown in the list")
-            leadingIcon: "label"
-            inputMethodHints: Qt.ImhNoPredictiveText
-
-            onAccepted: interfaceField.forceActiveFocus()
-        }
-
-        StyledTextField {
-            id: interfaceField
-
-            Layout.fillWidth: true
-            placeholderText: Tr.trCtx("Interface", "network interface")
-            leadingIcon: "lan"
-            supportingText: Tr.tr("Network interface (for WireGuard / status checks)")
-            inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-
-            onAccepted: connectField.forceActiveFocus()
-        }
-
-        SectionHeader {
-            text: Tr.tr("Custom commands (optional)")
-        }
-
-        StyledTextField {
-            id: connectField
-
-            Layout.fillWidth: true
-            placeholderText: Tr.tr("Connect command")
-            leadingIcon: "play_arrow"
-            supportingText: Tr.tr("Leave empty to use the built-in default")
-            inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-
-            onAccepted: disconnectField.forceActiveFocus()
-        }
-
-        StyledTextField {
-            id: disconnectField
-
-            Layout.fillWidth: true
-            placeholderText: Tr.tr("Disconnect command")
-            leadingIcon: "stop"
-            supportingText: Tr.tr("Leave empty to use the built-in default")
-            inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-
-            onAccepted: root.submit()
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: (root.editing ? Tokens.spacing.medium : Tokens.spacing.extraSmall) - parent.spacing
-            spacing: Tokens.spacing.small
-
-            IconTextButton {
-                visible: root.editing
-                isRound: true
-                horizontalPadding: Tokens.padding.extraLarge
-                verticalPadding: Tokens.padding.medium
-                inactiveColour: Colours.palette.errorContainer
-                inactiveOnColour: Colours.palette.onErrorContainer
-                iconLabel.fill: 1
-                iconLabel.grade: 25
-                icon: "delete_forever"
-                text: Tr.tr("Delete")
-                onClicked: {
-                    if (root.existing.id === VPN.selectedProvider && VPN.connected)
-                        VPN.disconnect();
-                    VPN.deleteProvider(root.editIndex);
+            ConfirmRow {
+                action: Tr.tr("Delete")
+                question: Tr.tr("Press again")
+                onConfirmed: {
+                    root.net.removeVpn(root.index);
                     root.nState.closeSubPage();
                 }
             }
+        }
 
-            Item {
-                Layout.fillWidth: true
-            }
-
-            ButtonRow {
-                spacing: parent.spacing
-
-                TextButton {
-                    isRound: true
-                    shapeMorph: true
-                    horizontalPadding: Tokens.padding.extraLarge
-                    verticalPadding: Tokens.padding.medium
-                    type: TextButton.Tonal
-                    text: Tr.trCtx("Cancel", "button")
-                    onClicked: root.nState.closeSubPage()
-                }
-
-                TextButton {
-                    isRound: true
-                    shapeMorph: true
-                    horizontalPadding: Tokens.padding.extraLarge
-                    verticalPadding: Tokens.padding.medium
-                    text: root.editing ? Tr.trCtx("Save", "button") : Tr.trCtx("Add", "button")
-                    disabled: !nameField.text.trim()
-                    onClicked: root.submit()
-                }
-            }
+        FormButtons {
+            nState: root.nState
+            accept: root.editing ? Tr.trCtx("Save", "button") : Tr.trCtx("Add", "button")
+            ready: root.complete
+            onAccepted: root.send()
         }
     }
 }

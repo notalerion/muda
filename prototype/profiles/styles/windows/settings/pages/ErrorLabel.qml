@@ -11,7 +11,7 @@ Label {
     bottomPadding: root.gap + (setUp.active ? setUp.height + 8 : 0)
     wrapMode: Text.Wrap
     visible: text !== ""
-    color: page?.kit?.dark ? "#ff99a4" : "#c42b1c" // WinUI SystemFillColorCritical
+    color: page.kit.dark ? "#ff99a4" : "#c42b1c" // WinUI SystemFillColorCritical
 
     Loader {
         id: setUp

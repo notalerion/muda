@@ -27,9 +27,9 @@ BeatProcessor::~BeatProcessor() {
     }
 }
 
-void BeatProcessor::process() {
+bool BeatProcessor::process() {
     if (!m_tempo || !m_in || AudioCollector::instance().isSilent()) {
-        return;
+        return false;
     }
 
     AudioCollector::instance().readChunk(m_in->data);
@@ -38,6 +38,8 @@ void BeatProcessor::process() {
     if (!qFuzzyIsNull(m_out->data[0])) {
         emit beat(aubio_tempo_get_bpm(m_tempo));
     }
+
+    return true;
 }
 #endif
 

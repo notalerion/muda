@@ -3,7 +3,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import "../kit"
 
 Column {
@@ -14,6 +13,10 @@ Column {
 
     topPadding: 2
     spacing: 12
+
+    WindowActs {
+        id: acts
+    }
 
     Repeater {
         model: root.groups
@@ -66,7 +69,7 @@ Column {
                 anchors.bottomMargin: 10
                 ui: root.ui
                 text: group.modelData.button
-                onClicked: Quickshell.execDetached(["hyprctl", "eval", `hl.dispatch(hl.dsp.event("muda-shell>>settings>>${group.modelData.settings}"))`])
+                onClicked: acts.openSettings(group.modelData.settings)
             }
         }
     }

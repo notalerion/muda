@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import qs.services
 import qs.utils
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -279,7 +280,7 @@ Scope {
     }
 
     function hypr(call: string): void {
-        Quickshell.execDetached(["hyprctl", "eval", `if MUDA_KEYS then MUDA_KEYS.${call} end`]);
+        Hypr.extras.message(`eval if MUDA_KEYS then MUDA_KEYS.${call} end`);
     }
 
     Timer {
@@ -338,13 +339,17 @@ Scope {
                     root.seen = [...root.seen, name];
                     plugged.restart();
                 }
-                return;
             }
-            const start = "muda-shell>>event>>keys.";
-            const data = event.name === "custom" ? String(event.data ?? "").trim() : "";
-            if (!data.startsWith(start))
+        }
+    }
+
+    Connections {
+        target: Hypr
+
+        function onTold(topic: string, text: string): void {
+            if (topic !== "event" || !text.startsWith("keys."))
                 return;
-            const word = data.slice(start.length);
+            const word = text.slice(5);
             if (word.startsWith("from."))
                 root.from = word.slice(5);
             else if (word.startsWith("program."))

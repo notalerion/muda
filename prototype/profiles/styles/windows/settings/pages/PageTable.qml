@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import qs.pieces
 
 // Which pages the Windows Settings app has, where each one belongs and what it is called.
 // From 1000 on they are pages of this style (files beside this one), below that pages of the shell.
@@ -165,12 +166,10 @@ QtObject {
         return (idx >= 1000 ? root.page(idx)?.label : root.shared[idx]?.[1]) ?? rawTitle;
     }
 
-    // Every word must fit. Left out: pages about one thing that is chosen on the page before
-    function findPages(words: var): var {
-        return root.own.filter(p => {
-            const text = `${p.label} ${p.words ?? ""}`.toLowerCase();
-            return ![1032, 1041, 1045, 1046, 1047, 1091, 1101, 1106].includes(p.index) && words.every(w => text.includes(w));
-        }).map(p => {
+    // Left out: pages about one thing that is chosen on the page before
+    function findPages(typed: string): var {
+        const alone = root.own.filter(p => ![1032, 1041, 1045, 1046, 1047, 1091, 1101, 1106].includes(p.index));
+        return Find.find(alone, typed, p => `${p.label} ${p.words ?? ""}`).map(p => {
             const icon = root.page(root.navOwner(p.index)).name;
             return { origIndex: p.index, label: p.label, icon: icon === "updates" ? "update" : icon };
         });

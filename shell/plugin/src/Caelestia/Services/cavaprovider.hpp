@@ -25,7 +25,7 @@ signals:
     void valuesChanged(QVector<double> values);
 
 protected:
-    void process() override;
+    [[nodiscard]] bool process() override;
 
 private:
     struct cava_plan* m_plan;

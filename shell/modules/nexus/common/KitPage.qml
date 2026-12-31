@@ -32,8 +32,11 @@ PageBase {
     readonly property Connections styleWatch: Connections {
         target: SettingsKit
 
-        function onKitDirChanged(): void {
-            root.load();
+        function onKitChanged(): void {
+            if (loader.item && loader.source.toString() === String(SettingsKit.pageUrl(nState.currentPageIdx)))
+                loader.item.kit = SettingsKit.kit;
+            else
+                root.load();
         }
     }
 
@@ -61,7 +64,7 @@ PageBase {
             }
             onLoaded: {
                 item.services = Qt.binding(() => SettingsKit.services);
-                item.kit = Qt.binding(() => SettingsKit.kit);
+                item.kit = SettingsKit.kit;
                 if (root.nState.intoPage)
                     item.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
             }

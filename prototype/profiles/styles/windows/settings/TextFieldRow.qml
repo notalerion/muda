@@ -10,16 +10,17 @@ Item {
     property var tokens: ({})
 
     readonly property alias currentText: fieldInput.text
+    readonly property alias input: fieldInput
 
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c8c8c8"
-    readonly property color mutedColor: root.kit?.mutedFg ?? "#9a9a9a"
-    readonly property color inputBg: root.kit?.inputBg ?? "#2a2a2a"
-    readonly property color inputBorder: root.kit?.inputBorder ?? "#3d3d3d"
-    readonly property color inputBottom: root.kit?.inputBottomBorder ?? "#9a9a9a"
-    readonly property color accentColor: root.kit?.accent ?? "#4cc2ff"
-    readonly property color errorColor: root.kit?.closeHover ?? "#c42b1c"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property color mutedColor: root.kit.mutedFg
+    readonly property color inputBg: root.kit.inputBg
+    readonly property color inputBorder: root.kit.inputBorder
+    readonly property color inputBottom: root.kit.inputBottomBorder
+    readonly property color accentColor: root.kit.accent
+    readonly property color errorColor: root.kit.closeHover
+    readonly property string fontFamily: root.kit.fontFamily
 
     readonly property string labelText: String(root.control?.label ?? "")
     readonly property string subText: String(root.control?.subtext ?? "")
@@ -124,10 +125,16 @@ Item {
                 text: String(root.control?.value ?? "")
                 maximumLength: Number(root.control?.maximumLength ?? 32767)
                 validator: root.control?.validator ?? null
+                echoMode: root.control?.secret ? TextInput.Password : TextInput.Normal
+                inputMethodHints: root.control?.secret ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
 
                 onTextEdited: {
                     if (root.control && typeof root.control.valueEdited === "function")
                         root.control.valueEdited(text);
+                }
+                onAccepted: {
+                    if (root.control && typeof root.control.accepted === "function")
+                        root.control.accepted(text);
                 }
                 onEditingFinished: {
                     if (root.control && typeof root.control.editingFinished === "function")

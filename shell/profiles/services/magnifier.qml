@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The magnifier: hypr/hyprland/tools.lua does it and tells the shell how large (ProfileHost.qml).
 import QtQuick
-import Quickshell
+import qs.services
 
 QtObject {
     id: root
@@ -12,6 +12,6 @@ QtObject {
 
     // 1 larger, -1 smaller, 0 off
     function step(by: int): void {
-        Quickshell.execDetached(["hyprctl", "eval", `require("hyprland.tools").magnify(${by})`]);
+        Hypr.extras.message(`eval require("hyprland.tools").magnify(${by})`);
     }
 }

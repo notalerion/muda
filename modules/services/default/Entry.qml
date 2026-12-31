@@ -58,7 +58,7 @@ Item {
 
         Behavior on color {
             ColorAnimation {
-                duration: 120
+                duration: root.look.time(120)
             }
         }
 
@@ -126,7 +126,7 @@ Item {
 
             Behavior on rotation {
                 NumberAnimation {
-                    duration: 200
+                    duration: root.look.time(200)
                     easing.type: Easing.OutCubic
                 }
             }
@@ -145,7 +145,7 @@ Item {
 
             Behavior on shown {
                 NumberAnimation {
-                    duration: 250
+                    duration: root.look.time(250)
                     easing.type: Easing.OutCubic
                 }
             }

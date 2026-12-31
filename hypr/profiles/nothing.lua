@@ -49,6 +49,9 @@ return {
             bar_text_font    = "Doto,Ndot 55,Ndot55Caps,Space Mono,monospace",
             bar_text_weight  = "normal",
         },
+        own_frame = {
+            { class = "^muda-(properties|system|calculator|notepad)$" },
+        },
     },
 
     config = {

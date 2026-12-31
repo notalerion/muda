@@ -5,7 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.services
 import qs.utils
 
 Scope {
@@ -34,7 +34,12 @@ Scope {
     property var pens: []
 
     function look(): void {
-        devices.running = true;
+        Hypr.extras.batchRequest(["j/devices"], all => {
+            const names = (all.mice ?? []).map(m => m.name);
+            root.touchpads = names.filter(n => /touchpad|trackpad/i.test(n));
+            root.mice = names.filter(n => !/touchpad|trackpad/i.test(n));
+            root.pens = (all.tablets ?? []).map(t => t.name).filter(Boolean);
+        });
     }
 
     function set(key: string, value: var): void {
@@ -64,24 +69,7 @@ Scope {
                 return;
             // Not Qt.resolvedUrl: outside the folder of the shell that leads nowhere (qrc:/qs-blackhole)
             const file = `${Paths.modules}/../hypr/hyprland/input_kept.lua`;
-            Quickshell.execDetached(["hyprctl", "eval", `dofile(${JSON.stringify(file)}).apply(${JSON.stringify(JSON.stringify(root.kept))})`]);
-        }
-    }
-
-    Process {
-        id: devices
-
-        command: ["hyprctl", "-j", "devices"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const all = JSON.parse(text);
-                    const names = (all.mice ?? []).map(m => m.name);
-                    root.touchpads = names.filter(n => /touchpad|trackpad/i.test(n));
-                    root.mice = names.filter(n => !/touchpad|trackpad/i.test(n));
-                    root.pens = (all.tablets ?? []).map(t => t.name).filter(Boolean);
-                } catch (e) {}
-            }
+            Hypr.extras.message(`eval dofile(${Hypr.luaString(file)}).apply(${Hypr.luaString(JSON.stringify(root.kept))})`);
         }
     }
 

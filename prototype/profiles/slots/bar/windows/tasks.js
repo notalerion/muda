@@ -1,51 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// From: slots/bar/windows/Tasks.qml, which had it between its drawing
+// From: slots/bar/windows/Tasks.qml, which had it between its drawing: the places of the buttons
 .pragma library
-
-function table(list, keyOf) {
-    const out = {};
-    for (const e of list)
-        out[keyOf(e)] = e;
-    return out;
-}
-
-function ranked(list, rank) {
-    return list.map((e, i) => [e, rank(e), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
-}
-
-function placeIn(keys) {
-    return key => {
-        const at = keys.indexOf(key);
-        return at < 0 ? keys.length : at;
-    };
-}
-
-function groups(windows, pins, showPins, order, programOf) {
-    const all = {};
-    const list = [];
-    const groupOf = name => {
-        const program = programOf(name);
-        if (!all[program.key]) {
-            all[program.key] = Object.assign({ group: program.key, label: "", pinned: false, toplevels: [] }, program);
-            list.push(all[program.key]);
-        }
-        return all[program.key];
-    };
-    const pinned = pins.map(p => programOf(p).key);
-    if (showPins)
-        pins.forEach(groupOf);
-    for (const w of windows)
-        groupOf(w.appId || w.title || w.address).toplevels.push(w);
-    for (const g of list)
-        g.pinned = pinned.includes(g.key);
-    const place = placeIn(order);
-    return ranked(list, g => place(g.key));
-}
-
-function separate(groups, titleOf) {
-    return [].concat(...groups.map(g => g.toplevels.length === 0 ? [g]
-        : g.toplevels.map(w => Object.assign({}, g, { key: `${g.key}@${w.address}`, label: titleOf(w) || g.displayName, toplevels: [w] }))));
-}
 
 function widthOf(buttons, sizes) {
     return buttons.reduce((sum, b) => sum + (b.label ? sizes.wide : sizes.cell), Math.max(0, buttons.length - 1) * sizes.gap);

@@ -19,10 +19,10 @@ Rectangle {
 
     width: root.page?.width ?? 0
     height: root.sub === "" ? 48 : 62
-    radius: root.page?.kit?.cardRadius ?? 4
-    color: (area.containsMouse ? root.page?.kit?.cardHover : root.page?.kit?.cardColor) ?? "#2b2b2b"
+    radius: root.page.kit.cardRadius
+    color: area.containsMouse ? root.page.kit.cardHover : root.page.kit.cardColor
     border.width: 1
-    border.color: root.page?.kit?.cardBorderColor ?? "#353535"
+    border.color: root.page.kit.cardBorderColor
 
     Rectangle {
         x: 16
@@ -30,16 +30,16 @@ Rectangle {
         width: 20
         height: 20
         radius: 4
-        color: root.on ? (root.page?.kit?.accent ?? "#4cc2ff") : "transparent"
+        color: root.on ? root.page.kit.accent : "transparent"
         border.width: root.on ? 0 : 1
-        border.color: root.page?.kit?.switchOffBorder ?? "#9e9e9e"
+        border.color: root.page.kit.switchOffBorder
 
         SettingsIcon {
             anchors.centerIn: parent
             opacity: root.on ? 1 : 0
             size: 12
             name: "check"
-            color: root.page?.kit?.accentFg ?? "#000000"
+            color: root.page.kit.accentFg
         }
     }
     Column {

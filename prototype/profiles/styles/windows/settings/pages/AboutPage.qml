@@ -118,7 +118,7 @@ Page {
             Rectangle {
                 width: parent.width
                 height: 1
-                color: root.kit?.dividerColor ?? "#323232"
+                color: root.kit.dividerColor
             }
             Column {
                 id: lines

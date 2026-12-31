@@ -16,7 +16,7 @@ Text {
     bottomPadding: 8
     textFormat: Text.PlainText
     wrapMode: Text.Wrap
-    color: (root.bad ? root.kit?.danger : root.kit?.subfg) ?? "#8c8c8c"
-    font.family: root.kit?.fontFamily ?? "Space Grotesk"
+    color: root.bad ? root.kit.danger : root.kit.subfg
+    font.family: root.kit.fontFamily
     font.pixelSize: 12
 }

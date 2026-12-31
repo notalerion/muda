@@ -31,7 +31,7 @@ done
 # Always from scratch: its Makefile does not notice changed headers, and a mix of old and
 # new objects takes the compositor down
 make -C "$src" clean
-make -C "$src" -j"$(nproc)" CXX=g++ EXTRA_CXXFLAGS=-O2
+make -C "$src" -j"$(nproc)" CXX=g++ EXTRA_CXXFLAGS="-O2 -ffile-prefix-map=$src=. -ffile-prefix-map=$(realpath "$src")=."
 # A new file, never overwritten in place: a running Hyprland may have the old one mapped
 cp "$src/out/dynamic-cursors.so" "$out/dynamic-cursors.so.new"
 rm -f "$out/dynamic-cursors.built-for"

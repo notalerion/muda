@@ -109,28 +109,16 @@ Scope {
         root.password = "";
     }
 
+    // Without the letters and digits that look alike
     function random(next: var): void {
-        maker.next = next;
-        maker.running = true;
+        maker.call(["-Ic", "import secrets; print(''.join(secrets.choice('abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(10)), end='')"], said => said.text !== "" ? next(said.text) : root.busy = false, null);
     }
 
-    Process {
+    HelperProcess {
         id: maker
 
-        property var next: null
-
-        // Without the letters and digits that look alike
-        command: ["python3", "-Ic", "import secrets; print(''.join(secrets.choice('abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(10)), end='')"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const next = maker.next;
-                maker.next = null;
-                if (text !== "")
-                    next?.(text);
-                else
-                    root.busy = false;
-            }
-        }
+        script: "python3"
+        text: true
     }
 
     FileView {

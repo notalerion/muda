@@ -122,7 +122,7 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         size: 24
                         asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
-                        names: [row.modelData.icon, "application-x-executable"]
+                        app: row.modelData
                     }
 
                     Words {

@@ -27,6 +27,12 @@ local function give(win)
     end
 end
 
+local function after_unlock()
+    if not may_take_keyboard(TOP, OVERLAY) then
+        give(hl.get_active_window())
+    end
+end
+
 for _, button in ipairs({ "mouse:272", "mouse:273" }) do
     hl.bind(button, function()
         if not may_take_keyboard(BACKGROUND, BOTTOM) then
@@ -58,3 +64,5 @@ hl.on("layer.closed", function(layer)
         end
     end, { timeout = AFTER_EVENT, type = "oneshot" })
 end)
+
+return { after_unlock = after_unlock }

@@ -156,7 +156,7 @@ Scope {
     function share(key: string): void {
         const name = root.nameOf(key);
         root.error = root.message = "";
-        writer.command = ["sh", "-c", `dir=$(xdg-user-dir DOCUMENTS 2>/dev/null); [ -d "$dir" ] || dir=$HOME; set -C
+        shell.call(["-c", `dir=$(xdg-user-dir DOCUMENTS 2>/dev/null); [ -d "$dir" ] || dir=$HOME; set -C
             n=; while [ -e "$dir/$1$n.muda-eq.json" ]; do n=$((n + 1)); done
             printf '%s\\n' "$2" >"$dir/$1$n.muda-eq.json" && printf '%s\\n' "$dir/$1$n.muda-eq.json"`, "sh", name.replace(/[\/\\]/g, "-").replace(/^[.-]+/, "") || "preset", JSON.stringify({
                 kind: "muda equaliser",
@@ -164,48 +164,28 @@ Scope {
                 name: name,
                 bands: Sums.bands,
                 gains: root.gains(key)
-            }, null, 2)];
-        writer.running = true;
+            }, null, 2)], said => {
+            if (said.ok)
+                root.message = Tr.tr("Saved as %1").arg(said.text);
+            else
+                root.error = Tr.tr("The file could not be written");
+        }, null);
     }
 
     function load(key: string): void {
         NetworkSignIn.pick(Tr.tr("Choose an equaliser preset"), ["*.json"], path => {
             root.error = root.message = "";
-            reader.key = key;
-            reader.command = ["head", "-c", "20000", "--", path];
-            reader.running = true;
-        });
-    }
-
-    Process {
-        id: writer
-
-        stdout: SplitParser {
-            onRead: path => root.message = Tr.tr("Saved as %1").arg(path)
-        }
-        onExited: code => { // qmllint disable signal-handler-parameters
-            if (code !== 0)
-                root.error = Tr.tr("The file could not be written");
-        }
-    }
-
-    Process {
-        id: reader
-
-        property string key: ""
-
-        stdout: StdioCollector {
-            onStreamFinished: {
+            shell.call(["-c", 'exec head -c 20000 -- "$1"', "sh", path], said => {
                 let read = null;
                 try {
-                    read = JSON.parse(text);
+                    read = JSON.parse(said.text);
                 } catch (e) {}
                 if (read?.kind === "muda equaliser" && root.put(read.name, read.gains))
-                    root.pick(reader.key, `own:${Sums.cleanName(read.name)}`);
+                    root.pick(key, `own:${Sums.cleanName(read.name)}`);
                 else
                     root.error = Tr.tr("This file is no equaliser preset");
-            }
-        }
+            }, null);
+        });
     }
 
     // Kept settings
@@ -226,10 +206,8 @@ Scope {
     readonly property bool wanted: root.holders > 0 || Object.values(root.stored).some(e => e.on)
 
     function look(): void {
-        if (!looker.running)
-            looker.running = true;
-        else
-            looker.again = true;
+        shell.call(["-c", `for p in pipewire pw-cli pactl setpriv; do command -v $p >/dev/null || { echo "missing $p"; exit; }; done
+            LC_ALL=C.UTF-8 exec pactl -f json list sinks`], said => root.read(said.text), null);
     }
 
     onWantedChanged: {
@@ -248,22 +226,11 @@ Scope {
         onTriggered: root.look()
     }
 
-    Process {
-        id: looker
+    HelperProcess {
+        id: shell
 
-        property bool again: false
-
-        command: ["sh", "-c", `for p in pipewire pw-cli pactl setpriv; do command -v $p >/dev/null || { echo "missing $p"; exit; }; done
-            LC_ALL=C.UTF-8 exec pactl -f json list sinks`]
-        stdout: StdioCollector {
-            onStreamFinished: root.read(text)
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            if (!looker.again)
-                return;
-            looker.again = false;
-            soon.restart();
-        }
+        script: "sh"
+        text: true
     }
 
     function read(text: string): void {

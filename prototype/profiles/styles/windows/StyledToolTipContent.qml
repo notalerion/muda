@@ -32,11 +32,7 @@ Item {
         clip: true
 
         Behavior on opacity {
-            NumberAnimation {
-                duration: 120
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
+            Fade {}
         }
 
         WText {

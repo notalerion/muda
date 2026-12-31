@@ -9,7 +9,7 @@ Column {
     property var kit: null
     property string name: ""
     property color fill: "#000000"
-    property color dot: "#d71921"
+    property color dot: root.kit.accent
     property bool now: false
     property real size: 56
 

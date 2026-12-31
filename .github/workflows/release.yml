@@ -19,6 +19,7 @@ on:
         default: false
   push:
     branches: [stable, ci]
+    paths-ignore: [docs/parts.txt] # the last commit of a version, made of what this has built
 
 concurrency:
   group: release-${{ github.ref_name == 'ci' && 'trial' || 'real' }}
@@ -108,6 +109,13 @@ jobs:
           os/iso/release pack "$VERSION" "build/iso/muda-$VERSION-x86_64.iso" out
           ls -l out
           cat out/notes.md >>"$GITHUB_STEP_SUMMARY"
+
+      # Without them an update compiles, so they hold nothing back
+      - name: What was compiled, for updates
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.number.outputs.version }}
+        run: os/iso/release parts "$VERSION" "$(echo build/iso/cache/releases/"${GITHUB_SHA:0:10}"-*)" out
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // What each special key does, laid out like Keyboard Manager of PowerToys: the key as a cap at the left,
 // its job at the right. A key leads to its choices, in the same page
@@ -33,6 +34,7 @@ Page {
     Item {
         id: ear
 
+        Keys.onShortcutOverride: event => event.accepted = root.dk.learning !== ""
         Keys.onPressed: event => event.accepted = root.dk.pressed(event)
     }
 
@@ -42,9 +44,9 @@ Page {
         width: Math.max(36, cap.implicitWidth + 20)
         height: 32
         radius: 4
-        color: root.kit?.inputBg ?? "#2d2d2d"
+        color: root.kit.inputBg
         border.width: 1
-        border.color: root.kit?.inputBorder ?? "#3d3d3d"
+        border.color: root.kit.inputBorder
 
         Label {
             id: cap
@@ -161,10 +163,10 @@ Page {
 
                     width: group.width
                     height: Math.max(56, words.height + 20)
-                    radius: root.kit?.cardRadius ?? 4
-                    color: area.containsMouse && !row.fixed ? (root.kit?.cardHover ?? "#323232") : (root.kit?.cardColor ?? "#2b2b2b")
+                    radius: root.kit.cardRadius
+                    color: area.containsMouse && !row.fixed ? root.kit.cardHover : root.kit.cardColor
                     border.width: 1
-                    border.color: root.kit?.cardBorderColor ?? "#353535"
+                    border.color: root.kit.cardBorderColor
 
                     Cap {
                         x: 16
@@ -392,7 +394,7 @@ Page {
             height: 300
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: chooser.choices.filter(c => c.text.toLowerCase().includes(search.text.trim().toLowerCase()))
+            model: Find.find(chooser.choices, search.text, c => c.text)
 
             delegate: Rectangle {
                 id: item
@@ -402,7 +404,7 @@ Page {
                 width: list.width
                 height: 36
                 radius: 4
-                color: item.modelData.value === chooser.chosen || over.containsMouse ? (root.kit?.navHover ?? "#0fffffff") : "transparent"
+                color: item.modelData.value === chooser.chosen || over.containsMouse ? root.kit.navHover : "transparent"
 
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
@@ -410,7 +412,7 @@ Page {
                     width: 3
                     height: 16
                     radius: 2
-                    color: root.kit?.accent ?? "#4cc2ff"
+                    color: root.kit.accent
                 }
                 Label {
                     x: 12

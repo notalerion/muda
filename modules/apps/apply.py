@@ -14,7 +14,7 @@ Undo (reset) removes all generated files and the current link cleanly.
 from __future__ import annotations
 
 import argparse
-import copy
+import contextlib
 import json
 import os
 import re
@@ -83,14 +83,6 @@ def normalize_key(app_id: Any) -> str:
     if s.endswith(".desktop"):
         s = s[:-8]
     return s
-
-
-def muda_config_dir_in(xdg_config_dir: Path | None) -> Path:
-    return xdg_config_dir / "muda" if xdg_config_dir else hooks.config_dir()
-
-
-def muda_state_dir_in(xdg_state_dir: Path | None) -> Path:
-    return xdg_state_dir / "muda" if xdg_state_dir else hooks.state_dir()
 
 
 def system_data_dirs_list(raw: str | None, exclude_root: Path) -> list[Path]:
@@ -190,18 +182,9 @@ def put_chosen_first(merged: dict[str, dict[str, Any]], choice: dict[str, Any] |
 
 
 def load_effective_roles(
-    style: str,
-    fallback: str | None = None,
-    *,
-    styles_dir: Path = DEFAULT_STYLES_DIR,
-    config_dir: Path | None = None,
-    muda_config_dir: Path | None = None,
-    extra_settings: dict[str, Any] | None = None,
+    style: str, fallback: str | None, styles_dir: Path, muda_config: Path, extra_settings: dict[str, Any] | None
 ) -> tuple[dict[str, dict[str, Any]], bool]:
-    """Load merged roles for style (+ fallback) + user overrides.
-
-    Returns (roles_dict, found_any_map).
-    """
+    """What each role is called, of the style, its parent and the user; and whether there was any list"""
     styles: list[str] = []
     if fallback and hooks.is_safe_name(fallback):
         styles.append(fallback)
@@ -217,8 +200,7 @@ def load_effective_roles(
             found_any = True
             merge_overlay(merged, data)
 
-    mcfg_dir = muda_config_dir or muda_config_dir_in(config_dir)
-    user_apps_dir = mcfg_dir / "modules" / "apps"
+    user_apps_dir = muda_config / "modules" / "apps"
     for st in styles:
         udata = hooks.read_json(user_apps_dir / "styles" / f"{st}.json")
         if udata is not None:
@@ -237,40 +219,6 @@ def load_effective_roles(
     return merged, found_any
 
 
-def short_stem(app_id: str) -> str:
-    n = normalize_key(app_id)
-    return n.rsplit(".", 1)[-1] if "." in n else n
-
-
-def primary_desktop_id(role_key: str, spec: dict[str, Any], search_dirs: list[Path]) -> str:
-    """Return the first installed desktopId for a role (or muda-settings for settings)."""
-    dids = spec.get("desktopIds", [])
-    for did in dids:
-        norm_id = normalize_key(did)
-        if not norm_id:
-            continue
-        if role_key == "settings" and norm_id == "muda-settings":
-            return norm_id
-        if own_app(norm_id):
-            return norm_id
-        if find_source_desktop_file(norm_id, search_dirs) is not None:
-            return norm_id
-    return normalize_key(dids[0]) if dids else ""
-
-
-def is_primary_match(role_key: str, spec: dict[str, Any], norm: str, search_dirs: list[Path]) -> bool:
-    winner = primary_desktop_id(role_key, spec, search_dirs)
-    if not winner or norm == normalize_key(role_key) or norm == winner or norm == short_stem(winner):
-        return True
-    for did in spec.get("desktopIds", []):
-        d = normalize_key(did)
-        if not d or d == winner:
-            continue
-        if norm == d or norm == short_stem(d):
-            return False
-    return True
-
-
 def find_source_desktop_file(desktop_id: str, search_dirs: list[Path]) -> Path | None:
     norm = normalize_key(desktop_id)
     if not is_safe_desktop_id(norm):
@@ -281,29 +229,6 @@ def find_source_desktop_file(desktop_id: str, search_dirs: list[Path]) -> Path |
         if candidate.is_file():
             return candidate
     return None
-
-
-def parse_desktop_entry_summary(path: Path) -> tuple[str, str]:
-    """Return (Name, Icon) from [Desktop Entry] section only."""
-    name = ""
-    icon = ""
-    in_main = False
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return "", ""
-    for line in text.splitlines():
-        sec = SECTION_RE.match(line)
-        if sec:
-            in_main = sec.group(1).strip() == "Desktop Entry"
-            continue
-        if not in_main:
-            continue
-        if line.startswith("Name=") and not name:
-            name = line[5:].strip()
-        elif line.startswith("Icon=") and not icon:
-            icon = line[5:].strip()
-    return name, icon
 
 
 def rewrite_desktop_entry(
@@ -543,10 +468,8 @@ def apply_style(
     *,
     fallback: str | None = None,
     data_dir: Path | None = None,
-    config_dir: Path | None = None,
-    state_dir: Path | None = None,
-    muda_config_dir: Path | None = None,
-    muda_state_dir: Path | None = None,
+    muda_config: Path | None = None,
+    muda_state: Path | None = None,
     styles_dir: Path = DEFAULT_STYLES_DIR,
     configs_dir: Path = DEFAULT_CONFIGS_DIR,
     system_data_dirs_raw: str | None = None,
@@ -561,19 +484,12 @@ def apply_style(
         raise ValueError(f"invalid fallback style name: {fallback!r}")
 
     ddir = data_dir or hooks.xdg("DATA")
-    mcfg = muda_config_dir or muda_config_dir_in(config_dir)
-    mstate = muda_state_dir or muda_state_dir_in(state_dir)
+    mstate = muda_state or hooks.state_dir()
     apps_root = ddir / "muda" / "apps"
     hooks.owned(ddir, "muda", "apps")
 
     with hooks.locked(mstate / LOCK_FILENAME):
-        roles, found_any = load_effective_roles(
-            style,
-            fallback,
-            styles_dir=styles_dir,
-            muda_config_dir=mcfg,
-            extra_settings=extra_settings,
-        )
+        roles, found_any = load_effective_roles(style, fallback, styles_dir, muda_config or hooks.config_dir(), extra_settings)
 
         # Style without any map -> undo cleanly, no error
         if not found_any:
@@ -715,15 +631,9 @@ def apply_style(
             if defaults:
                 lay(apps_out / "mimeapps.list", defaults)
 
-            # Update MIME/desktop cache inside our staging dir if available (optional)
             if shutil.which("update-desktop-database") and generated_ids:
-                subprocess.run(
-                    ["update-desktop-database", str(apps_out)],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=5,
-                    check=False,
-                )
+                with contextlib.suppress(OSError, subprocess.SubprocessError):
+                    subprocess.run(["update-desktop-database", str(apps_out)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
 
             target_dir = profiles_dir / style
             backup_old = None
@@ -768,7 +678,7 @@ def apply_style(
         }
 
 
-def reset_unlocked(data_dir: Path, muda_state_dir: Path) -> dict[str, Any]:
+def reset_unlocked(data_dir: Path, muda_state: Path) -> dict[str, Any]:
     apps_root = data_dir / "muda" / "apps"
     hooks.owned(data_dir, "muda", "apps")
 
@@ -786,12 +696,10 @@ def reset_unlocked(data_dir: Path, muda_state_dir: Path) -> dict[str, Any]:
         marker = apps_root / MARKER_FILENAME
         if marker.is_file() and not marker.is_symlink():
             marker.unlink()
-        try:
+        with contextlib.suppress(OSError):
             apps_root.rmdir()
-        except OSError:
-            pass
 
-    state_file = muda_state_dir / STATE_FILENAME
+    state_file = muda_state / STATE_FILENAME
     if state_file.is_file() and not state_file.is_symlink():
         state_file.unlink()
         removed = True
@@ -808,315 +716,56 @@ def refresh_style() -> dict[str, Any]:
                        extra_settings=state.get("settings") if isinstance(state.get("settings"), dict) else None)
 
 
-def reset_style(
-    data_dir: Path | None = None,
-    state_dir: Path | None = None,
-    muda_state_dir: Path | None = None,
-) -> dict[str, Any]:
-    ddir = data_dir or hooks.xdg("DATA")
-    mstate = muda_state_dir or muda_state_dir_in(state_dir)
-    with hooks.locked(mstate / LOCK_FILENAME):
-        return reset_unlocked(ddir, mstate)
+def reset_style(data_dir: Path | None = None, muda_state: Path | None = None) -> dict[str, Any]:
+    folder = muda_state or hooks.state_dir()
+    with hooks.locked(folder / LOCK_FILENAME):
+        return reset_unlocked(data_dir or hooks.xdg("DATA"), folder)
 
 
-def resolve_identity(
-    app_id: str,
-    *,
-    style: str,
-    fallback: str | None = None,
-    styles_dir: Path = DEFAULT_STYLES_DIR,
-    config_dir: Path | None = None,
-    data_dir: Path | None = None,
-    system_data_dirs_raw: str | None = None,
-    extra_settings: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Resolve app identity using the exact same matching order as services.apps.identity()."""
-    roles, _ = load_effective_roles(
-        style,
-        fallback,
-        styles_dir=styles_dir,
-        config_dir=config_dir,
-        extra_settings=extra_settings,
+def hook_check(_asked: dict[str, Any]) -> None:
+    for path in DEFAULT_STYLES_DIR.glob("*.json"):
+        data = hooks.read_json(path) or {}
+        if data.get("format") != 1 or not isinstance(data.get("roles"), dict):
+            raise ValueError(f"invalid style map: {path.name}")
+
+
+def hook_undo(asked: dict[str, Any]) -> None:
+    reset_style(muda_state=hooks.state_dir(asked))
+
+
+def hook_apply(asked: dict[str, Any]) -> None:
+    apply_style(
+        str(asked.get("profile") or "default").strip() or "default",
+        fallback=str(asked.get("fallback") or "").strip() or None,
+        muda_config=hooks.config_dir(asked),
+        muda_state=hooks.state_dir(asked),
+        extra_settings=hooks.settings_of(asked),
+        mode=str(asked.get("mode") or "dark"),
     )
-    ddir = data_dir or hooks.xdg("DATA")
-    search_dirs = system_data_dirs_list(system_data_dirs_raw, ddir / "muda" / "apps")
-
-    raw = str(app_id or "").strip()
-    norm = normalize_key(raw)
-
-    src_desktop = find_source_desktop_file(norm, search_dirs) if norm else None
-    orig_name, orig_icon = parse_desktop_entry_summary(src_desktop) if src_desktop else (raw, "")
-    if not orig_name:
-        orig_name = raw
-
-    by_desktop: dict[str, str] = {}
-    by_wm: dict[str, str] = {}
-    by_role: dict[str, str] = {}
-    for rk, spec in roles.items():
-        by_role[normalize_key(rk)] = rk
-        for did in spec.get("desktopIds", []):
-            k = normalize_key(did)
-            if k:
-                by_desktop[k] = rk
-        for wc in spec.get("wmClasses", []):
-            k = normalize_key(wc)
-            if k:
-                by_wm[k] = rk
-
-    role_key = by_desktop.get(norm) or by_wm.get(norm) or by_role.get(norm) or ""
-    if role_key and role_key in roles:
-        spec = roles[role_key]
-        if not is_primary_match(role_key, spec, norm, search_dirs):
-            return {
-                "role": "",
-                "name": orig_name,
-                "icon": orig_icon,
-                "overridden": False,
-            }
-        if not spec.get("preserveOriginal"):
-            next_name = str(spec.get("name") or "").strip() or orig_name
-            next_icon = str(spec.get("icon") or "").strip() or orig_icon
-            overridden = (next_name != orig_name) or (next_icon != orig_icon)
-            return {
-                "role": role_key,
-                "name": next_name,
-                "icon": next_icon,
-                "overridden": overridden,
-            }
-        return {
-            "role": role_key,
-            "name": orig_name,
-            "icon": orig_icon,
-            "overridden": False,
-        }
-
-    return {
-        "role": "",
-        "name": orig_name,
-        "icon": orig_icon,
-        "overridden": False,
-    }
 
 
-def list_roles(
-    style: str,
-    *,
-    fallback: str | None = None,
-    styles_dir: Path = DEFAULT_STYLES_DIR,
-    config_dir: Path | None = None,
-    data_dir: Path | None = None,
-    system_data_dirs_raw: str | None = None,
-) -> list[dict[str, Any]]:
-    roles, _ = load_effective_roles(style, fallback, styles_dir=styles_dir, config_dir=config_dir)
-    ddir = data_dir or hooks.xdg("DATA")
-    search_dirs = system_data_dirs_list(system_data_dirs_raw, ddir / "muda" / "apps")
-    rows: list[dict[str, Any]] = []
-    for rk, spec in roles.items():
-        installed_id = ""
-        orig_name = ""
-        orig_icon = ""
-        for did in spec.get("desktopIds", []):
-            src = find_source_desktop_file(did, search_dirs)
-            if src is not None:
-                installed_id = normalize_key(did)
-                orig_name, orig_icon = parse_desktop_entry_summary(src)
-                break
-        if rk == "settings" and not installed_id:
-            installed_id = "muda-settings"
-            orig_name = "Nexus"
-            orig_icon = "preferences-system"
-        over_name = "" if spec.get("preserveOriginal") else str(spec.get("name") or "").strip()
-        over_icon = "" if spec.get("preserveOriginal") else str(spec.get("icon") or "").strip()
-        rows.append(
-            {
-                "role": rk,
-                "installedDesktopId": installed_id,
-                "originalName": orig_name,
-                "name": over_name or orig_name,
-                "icon": over_icon or orig_icon,
-                "preserveOriginal": bool(spec.get("preserveOriginal")),
-                "overridden": bool((over_name and over_name != orig_name) or (over_icon and over_icon != orig_icon)),
-            }
-        )
-    return rows
-
-
-def handle_module_hook(action: str) -> int:
-    """docs/MODULES.md hook protocol: reads one JSON document from stdin."""
-    payload = hooks.asked_on_stdin()
-    mstate = hooks.state_dir(payload)
-    d_dir = hooks.xdg("DATA")
-
-    if action == "hook-check":
-        for p in sorted(DEFAULT_STYLES_DIR.glob("*.json")):  # those that are there: a style can be taken away
-            data = hooks.read_json(p)
-            if not data or data.get("format") != 1 or not isinstance(data.get("roles"), dict):
-                print(f"invalid style map: {p}", file=sys.stderr)
-                return 1
-        return 0
-
-    if action == "hook-undo":
-        reset_style(data_dir=d_dir, muda_state_dir=mstate)
-        return 0
-
-    if action == "hook-apply":
-        profile = str(payload.get("profile") or "default").strip() or "default"
-        fallback = str(payload.get("fallback") or "").strip() or None
-        settings = payload.get("settings") if isinstance(payload.get("settings"), dict) else None
-        apply_style(
-            profile,
-            fallback=fallback,
-            data_dir=d_dir,
-            muda_config_dir=hooks.config_dir(payload),
-            muda_state_dir=mstate,
-            extra_settings=settings,
-            mode=str(payload.get("mode") or "dark"),
-        )
-        return 0
-
-    return 2
-
-
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="muda per-style app identity and desktop-entry switcher")
-    sub = p.add_subparsers(dest="cmd", required=True)
-
-    pa = sub.add_parser("apply", help="generate desktop entries for a style and switch current link")
-    pa.add_argument("style", help="style name (e.g. windows, nothing, default)")
-    pa.add_argument("--fallback", default="", help="parent style name for inheritance")
-    pa.add_argument("--mode", default="dark", choices=("dark", "light"), help="color mode")
-    pa.add_argument("--data-dir", type=Path, default=None)
-    pa.add_argument("--config-dir", type=Path, default=None)
-    pa.add_argument("--state-dir", type=Path, default=None)
-    pa.add_argument("--system-data-dirs", default=None)
-    pa.add_argument("--json", action="store_true")
-
-    for name in ("reset", "undo"):
-        pr = sub.add_parser(name, help="remove generated desktop entries and current link")
-        pr.add_argument("--data-dir", type=Path, default=None)
-        pr.add_argument("--state-dir", type=Path, default=None)
-        pr.add_argument("--json", action="store_true")
-
-    pres = sub.add_parser("resolve", help="resolve an appId/wmClass/role under a style")
-    pres.add_argument("app_id")
-    pres.add_argument("--style", required=True)
-    pres.add_argument("--fallback", default="")
-    pres.add_argument("--data-dir", type=Path, default=None)
-    pres.add_argument("--config-dir", type=Path, default=None)
-    pres.add_argument("--system-data-dirs", default=None)
-    pres.add_argument("--json", action="store_true")
-
-    pl = sub.add_parser("list", help="list all roles and their resolved names/icons")
-    pl.add_argument("--style", default="windows")
-    pl.add_argument("--fallback", default="")
-    pl.add_argument("--data-dir", type=Path, default=None)
-    pl.add_argument("--config-dir", type=Path, default=None)
-    pl.add_argument("--system-data-dirs", default=None)
-    pl.add_argument("--json", action="store_true")
-
-    sub.add_parser("refresh", help="apply the active style once more")
-
-    pe = sub.add_parser("env", help="print XDG_DATA_DIRS with muda apps current link first")
-    pe.add_argument("--data-dir", type=Path, default=None)
-
-    ps = sub.add_parser("status", help="show currently active apps style state")
-    ps.add_argument("--data-dir", type=Path, default=None)
-    ps.add_argument("--state-dir", type=Path, default=None)
-    ps.add_argument("--json", action="store_true")
-
-    for hook in ("hook-apply", "hook-undo", "hook-check"):
-        sub.add_parser(hook, help=f"docs/MODULES.md {hook} entrypoint")
-
-    return p
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-
+def by_hand(words: list[str]) -> None:
+    """`refresh` for Settings > Default apps; `apply STYLE` and `reset` for the tests, which print what was done"""
+    parser = argparse.ArgumentParser(description="Names and pictures of programs for a style")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("refresh")
+    apply, reset = commands.add_parser("apply"), commands.add_parser("reset")
+    apply.add_argument("style")
+    apply.add_argument("--mode", choices=("dark", "light"), default="dark")
+    apply.add_argument("--config-dir", dest="muda_config", type=lambda given: Path(given) / "muda")
+    apply.add_argument("--system-data-dirs", dest="system_data_dirs_raw")
+    for each in (apply, reset):
+        each.add_argument("--data-dir", type=Path)
+        each.add_argument("--state-dir", dest="muda_state", type=lambda given: Path(given) / "muda")
+    asked = vars(parser.parse_args(words))
     try:
-        if args.cmd in ("hook-apply", "hook-undo", "hook-check"):
-            return handle_module_hook(args.cmd)
-
-        if args.cmd == "refresh":
-            refresh_style()
-            return 0
-
-        if args.cmd == "apply":
-            res = apply_style(
-                args.style,
-                fallback=args.fallback or None,
-                data_dir=args.data_dir,
-                config_dir=args.config_dir,
-                state_dir=args.state_dir,
-                system_data_dirs_raw=args.system_data_dirs,
-                mode=args.mode,
-            )
-            if args.json:
-                print(json.dumps(res, indent=2, ensure_ascii=False))
-            else:
-                print(f"apps: applied style={res.get('active') or 'none'} generated={res.get('generated', 0)}")
-            return 0
-
-        if args.cmd in ("reset", "undo"):
-            res = reset_style(data_dir=args.data_dir, state_dir=args.state_dir)
-            if args.json:
-                print(json.dumps(res, indent=2, ensure_ascii=False))
-            else:
-                print("apps: reset complete")
-            return 0
-
-        if args.cmd == "resolve":
-            res = resolve_identity(
-                args.app_id,
-                style=args.style,
-                fallback=args.fallback or None,
-                config_dir=args.config_dir,
-                data_dir=args.data_dir,
-                system_data_dirs_raw=args.system_data_dirs,
-            )
-            if args.json:
-                print(json.dumps(res, indent=2, ensure_ascii=False))
-            else:
-                print(f"role={res['role'] or '-'} name={res['name']} icon={res['icon'] or '-'} overridden={res['overridden']}")
-            return 0
-
-        if args.cmd == "list":
-            rows = list_roles(
-                args.style,
-                fallback=args.fallback or None,
-                config_dir=args.config_dir,
-                data_dir=args.data_dir,
-                system_data_dirs_raw=args.system_data_dirs,
-            )
-            if args.json:
-                print(json.dumps(rows, indent=2, ensure_ascii=False))
-            else:
-                for r in rows:
-                    print(f"{r['role']:14s} | {r['installedDesktopId'] or '-':28s} | {r['name'] or '-':20s} | {r['icon'] or '-'}")
-            return 0
-
-        if args.cmd == "env":
-            print(hooks.data_dirs_with((args.data_dir or hooks.xdg("DATA")) / "muda" / "apps" / "current"))
-            return 0
-
-        if args.cmd == "status":
-            ddir = args.data_dir or hooks.xdg("DATA")
-            state = hooks.read_json(muda_state_dir_in(args.state_dir) / STATE_FILENAME) or {"active": "", "generated": []}
-            cur_link = ddir / "muda" / "apps" / "current"
-            state["linkExists"] = cur_link.is_symlink()
-            state["linkTarget"] = os.readlink(cur_link) if cur_link.is_symlink() else ""
-            if args.json:
-                print(json.dumps(state, indent=2, ensure_ascii=False))
-            else:
-                print(f"active={state.get('active') or 'none'} link={state['linkTarget'] or '-'} generated={len(state.get('generated', []))}")
-            return 0
-    except Exception as exc:
-        print(f"apps: error: {exc}", file=sys.stderr)
-        return 1
-
-    return 0
+        print(json.dumps({"apply": apply_style, "reset": reset_style, "refresh": refresh_style}[asked.pop("command")](**asked)))
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"apps: {error}") from None
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.argv[1:2] and sys.argv[1].startswith("hook-"):
+        hooks.run("apps", **{"hook-apply": hook_apply, "hook-undo": hook_undo, "hook-check": hook_check})
+    else:
+        by_hand(sys.argv[1:])

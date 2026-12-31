@@ -23,7 +23,7 @@ PanelView {
     readonly property real t: way.progress
     readonly property var past: root.services.clipboard
     readonly property bool keeps: root.past.available && root.past.enabled
-    readonly property string query: search.text.toLowerCase()
+    readonly property string query: search.text
     readonly property var filters: ["all", "text", "links", "images"]
     readonly property var signs: ({
         code: "\u{F0169}", text: "\u{F09A8}", link: "\u{F0337}", image: "\u{F02E9}", color: "\u{F03D8}", file: "\u{F0214}"
@@ -34,12 +34,11 @@ PanelView {
 
     readonly property var entries: Array.from(root.keeps && root.visible ? root.past.items : []).map(e => Object.assign({
         type: e.kind === "image" ? "image" : root.kind(e.text),
-        lower: e.text.toLowerCase(),
         preview: e.kind === "image" ? e.size || root.tr("Picture") : e.text.replace(/\s+/g, " ").trim(),
         about: [e.format, e.bytes >= 1024 ? root.weight(e.bytes) : ""].filter(Boolean).join(" · ")
     }, e))
-    readonly property var view: root.entries.filter(e => (root.filter === 0 || root.filter === 2 && e.type === "link" || root.filter === 3 && e.type === "image"
-        || root.filter === 1 && e.type !== "link" && e.type !== "image") && (!root.query || e.lower.includes(root.query)))
+    readonly property var view: Find.find(root.entries.filter(e => root.filter === 0 || root.filter === 2 && e.type === "link" || root.filter === 3 && e.type === "image"
+        || root.filter === 1 && e.type !== "link" && e.type !== "image"), root.query, e => e.text)
     readonly property var cur: root.view[root.sel] ?? null
 
     readonly property var choices: root.ask === "clear" ? [

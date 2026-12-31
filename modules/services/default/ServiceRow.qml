@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import "../kit" as Kit
 
 Entry {
     id: root
@@ -15,7 +16,7 @@ Entry {
     readonly property bool trouble: service !== null && model.inTrouble(service)
     readonly property string doing: model.busy[ident] ?? ""
     readonly property var symbols: ({ network: "lan", media: "graphic_eq", development: "code", databases: "database", desktop: "desktop_windows", system: "settings", other: "deployed_code" })
-    readonly property string picture: service?.icon ? Quickshell.iconPath(service.icon, true) : ""
+    readonly property string picture: Kit.Pictures.icon(service?.icon ?? "")
     readonly property bool roomy: width > 560
 
     onNowChanged: if (now) service = now
@@ -105,7 +106,6 @@ Entry {
         id: details
 
         readonly property var s: root.service
-        readonly property bool alive: s.state !== "stopped" && s.state !== "failed"
 
         leftPadding: 20
         rightPadding: 20
@@ -125,19 +125,7 @@ Entry {
         Facts {
             width: details.width - 40
             look: root.look
-            facts: {
-                const s = details.s, m = root.model, list = [];
-                if (s.since && s.state !== "stopped" && s.state !== "looping")
-                    list.push([s.state === "failed" ? m.tr("Failed") : m.tr("Running for"), s.state === "failed" ? m.tr("%1 ago").arg(m.since(s.since)) : m.since(s.since)]);
-                if (details.alive)
-                    list.push([m.tr("Processor"), m.percent(s.cpu)], [m.tr("Memory"), m.size(s.memory) || "0 KB"]);
-                if (s.restarts)
-                    list.push([m.tr("Started again"), s.restarts === 1 ? m.tr("Once") : m.tr("%1 times").arg(s.restarts)]);
-                if (s.program)
-                    list.push([m.tr("Program"), s.pid ? `${s.program} (${s.pid})` : s.program]);
-                list.push([m.tr("Starts"), m.bootText(s)], [m.tr("Belongs to"), s.scope === "user" ? m.tr("You") : m.tr("The whole computer")], [m.tr("Unit"), s.unit]);
-                return list;
-            }
+            facts: root.model.facts(root.ident, ["since", "cpu", "memory", "restarts", "program", "pid", "boot", "scope", "unit"])
         }
 
         Flow {
@@ -177,73 +165,29 @@ Entry {
             width: details.width - 40
             spacing: 8
 
-            Press {
-                look: root.look
-                enabled: root.doing === ""
-                filled: true
-                icon: details.alive ? "stop" : "play_arrow"
-                text: details.alive ? root.model.tr("Stop") : root.model.tr("Start")
-                onClicked: root.model.act(root.ident, details.alive ? "stop" : "start")
-            }
+            Repeater {
+                model: ScriptModel {
+                    values: root.model.buttons(root.ident)
+                }
 
-            Press {
-                visible: details.alive
-                look: root.look
-                enabled: root.doing === ""
-                tonal: true
-                icon: "restart_alt"
-                text: root.model.tr("Restart")
-                onClicked: root.model.act(root.ident, "restart")
-            }
+                Press {
+                    required property string modelData
+                    readonly property var deed: root.model.deed(root.ident, modelData)
+                    readonly property bool wordless: ["pin", "folder"].includes(modelData)
 
-            Press {
-                look: root.look
-                tonal: true
-                icon: "article"
-                text: root.model.tr("Log")
-                onClicked: root.model.openLog(root.ident)
-            }
-
-            Press {
-                visible: details.s.state === "failed"
-                look: root.look
-                enabled: root.doing === ""
-                tonal: true
-                icon: "done"
-                text: root.model.tr("Dismiss")
-                onClicked: root.model.act(root.ident, "clear")
-            }
-
-            Press {
-                visible: details.s.boot !== "fixed"
-                look: root.look
-                enabled: root.doing === ""
-                tonal: true
-                chosen: details.s.boot === "on"
-                icon: chosen ? "check" : "power_settings_new"
-                text: root.model.tr("Starts by itself")
-                Accessible.checkable: true
-                Accessible.checked: chosen
-                onClicked: root.model.act(root.ident, chosen ? "disable" : "enable")
-            }
-
-            Press {
-                look: root.look
-                tonal: true
-                icon: "star"
-                iconFill: details.s.pinned ? 1 : 0
-                chosen: details.s.pinned
-                says: details.s.pinned ? root.model.tr("Remove from favourites") : root.model.tr("Add to favourites")
-                onClicked: root.model.pin(root.ident, !details.s.pinned)
-            }
-
-            Press {
-                visible: details.s.file !== ""
-                look: root.look
-                tonal: true
-                icon: "folder_open"
-                says: root.model.tr("Open the folder of its file")
-                onClicked: root.model.openFolder(root.ident)
+                    look: root.look
+                    enabled: !deed.off
+                    filled: ["start", "stop", "web"].includes(modelData)
+                    tonal: !filled
+                    chosen: deed.on
+                    icon: ({ start: "play_arrow", stop: "stop", restart: "restart_alt", log: "article", clear: "done", boot: deed.on ? "check" : "power_settings_new", pin: "star", folder: "folder_open" })[modelData]
+                    iconFill: modelData === "pin" && deed.on ? 1 : 0
+                    Accessible.checkable: modelData === "boot"
+                    Accessible.checked: deed.on
+                    text: wordless ? "" : deed.text
+                    says: deed.says
+                    onClicked: deed.run()
+                }
             }
         }
     }

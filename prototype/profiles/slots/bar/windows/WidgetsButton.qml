@@ -30,10 +30,8 @@ AppButton {
     tip: root.services.i18n.tr("Widgets")
 
     onDownChanged: {
-        widgetScaleAnim.duration = root.down ? 150 : 200;
-        widgetScaleAnim.easing.bezierCurve = root.down
-            ? Looks.transition.easing.bezierCurve.easeIn
-            : Looks.transition.easing.bezierCurve.easeOut;
+        widgetScaleAnim.ms = root.down ? 150 : 200;
+        widgetScaleAnim.curve = root.down ? Motion.quick : Motion.late;
         widgetIcon.scale = root.down ? 5 / 6 : 1;
     }
 
@@ -82,10 +80,8 @@ AppButton {
                 }
 
                 Behavior on scale {
-                    NumberAnimation {
+                    Move {
                         id: widgetScaleAnim
-
-                        easing.type: Easing.BezierSpline
                     }
                 }
             }

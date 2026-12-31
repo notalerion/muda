@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.profiles.services
 
 Scope {
     id: root
@@ -75,7 +76,7 @@ Scope {
         for (const e of root.events) {
             const at = root.startOf(e);
             if (at > since && at <= now)
-                Quickshell.execDetached(["notify-send", "-a", root.engine.tr("Calendar"), "-i", "office-calendar", "--", e.title, e.time]);
+                notices.tell(e.title, e.time, "office-calendar", { app: root.engine.tr("Calendar") });
         }
         root.plan();
     }
@@ -100,13 +101,23 @@ Scope {
         onTriggered: root.look()
     }
 
-    // The words of the user must not become markup
-    function plain(text: string): string {
-        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    function ring(title: string, text: string, quiet: bool, snooze: var): void {
+        const sounding = quiet ? null : bell.createObject(root);
+        notices.tell(title, text, `${root.engine.folder}/alarms/icon.svg`, {
+            options: ["-u", quiet ? "normal" : "critical"],
+            buttons: [...(snooze ? [["snooze", root.engine.tr("Snooze")]] : []), ["stop", root.engine.tr("Dismiss")]],
+            pressed: key => {
+                if (key === "snooze")
+                    snooze();
+            },
+            over: () => sounding?.destroy()
+        });
     }
 
-    function ring(title: string, text: string, quiet: bool, snooze: var): void {
-        bell.createObject(root, { title, text, quiet, snooze });
+    Notices {
+        id: notices
+
+        app: root.engine.tr("Clock")
     }
 
     Component {
@@ -115,29 +126,12 @@ Scope {
         Scope {
             id: one
 
-            required property string title
-            required property string text
-            required property bool quiet
-            required property var snooze
             property int rounds: 0
-
-            Process {
-                running: true
-                command: ["notify-send", "-a", root.engine.tr("Clock"), "-i", `${root.engine.folder}/alarms/icon.svg`, "-u", one.quiet ? "normal" : "critical", ...(one.snooze ? ["-A", `snooze=${root.engine.tr("Snooze")}`] : []), "-A", `stop=${root.engine.tr("Dismiss")}`, "--", one.title, root.plain(one.text)]
-                stdout: StdioCollector {
-                    id: said
-                }
-                onExited: { // qmllint disable signal-handler-parameters
-                    if (said.text.trim() === "snooze")
-                        one.snooze();
-                    one.destroy();
-                }
-            }
 
             Process {
                 id: sound
 
-                running: !one.quiet
+                running: true
                 command: ["pw-play", "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"]
                 onExited: code => { // qmllint disable signal-handler-parameters
                     one.rounds += 1;

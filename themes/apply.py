@@ -30,8 +30,7 @@ from urllib.parse import quote
 
 import colours
 import give_back
-import ini
-from give_back import Runner, hooks, run
+from give_back import Runner, hooks, ini, run
 
 MODES = ("dark", "light")
 HERE = Path(__file__).resolve().parent

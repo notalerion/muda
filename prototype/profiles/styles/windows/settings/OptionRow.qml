@@ -11,14 +11,14 @@ Rectangle {
     property var tokens: ({})
     property var strings: ({})
 
-    readonly property color hoverColor: root.kit?.cardHover ?? "#323232"
-    readonly property color pressedColor: root.kit?.cardPressed ?? "#262626"
-    readonly property color fgColor: root.kit?.fg ?? "#ffffff"
-    readonly property color subfgColor: root.kit?.subfg ?? "#c8c8c8"
-    readonly property color accentColor: root.kit?.accent ?? "#4cc2ff"
-    readonly property color accentFg: root.kit?.accentFg ?? "#000000"
-    readonly property color offBorder: root.kit?.switchOffBorder ?? "#9e9e9e"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Noto Sans"
+    readonly property color hoverColor: root.kit.cardHover
+    readonly property color pressedColor: root.kit.cardPressed
+    readonly property color fgColor: root.kit.fg
+    readonly property color subfgColor: root.kit.subfg
+    readonly property color accentColor: root.kit.accent
+    readonly property color accentFg: root.kit.accentFg
+    readonly property color offBorder: root.kit.switchOffBorder
+    readonly property string fontFamily: root.kit.fontFamily
 
     readonly property bool isActive: Boolean(root.control?.active ?? false)
     readonly property string labelText: String(root.control?.label ?? "")

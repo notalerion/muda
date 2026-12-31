@@ -8,7 +8,7 @@ ProgressBar {
 
     Behavior on value {
         SmoothedAnimation {
-            velocity: Looks.transition.velocity
+            velocity: Motion.velocity
         }
     }
 

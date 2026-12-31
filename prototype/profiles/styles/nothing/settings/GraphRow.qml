@@ -20,15 +20,15 @@ Item {
     Words {
         kit: root.kit
         horizontalAlignment: Text.AlignRight
-        font.family: root.kit?.monoFont ?? "Space Mono"
+        font.family: root.kit.monoFont
         text: root.diag?.reading(root.which, hover.hovered ? hover.point.position.x / dots.width : -1) ?? ""
     }
     Canvas {
         id: dots
 
         readonly property var values: root.diag?.values ?? []
-        readonly property color lit: root.kit?.trackFill ?? "#f2f2f2"
-        readonly property color dark: root.kit?.trackBg ?? "#262626"
+        readonly property color lit: root.kit.trackFill
+        readonly property color dark: root.kit.trackBg
 
         y: 34
         width: parent.width

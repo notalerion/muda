@@ -25,10 +25,10 @@ Rectangle {
 
     width: root.page?.width ?? 0
     height: 68
-    radius: root.page?.kit?.cardRadius ?? 4
-    color: (!root.leads || !area.containsMouse ? root.page?.kit?.cardColor : area.pressed ? root.page?.kit?.cardPressed : root.page?.kit?.cardHover) ?? "#2b2b2b"
+    radius: root.page.kit.cardRadius
+    color: !root.leads || !area.containsMouse ? root.page.kit.cardColor : area.pressed ? root.page.kit.cardPressed : root.page.kit.cardHover
     border.width: 1
-    border.color: root.page?.kit?.cardBorderColor ?? "#353535"
+    border.color: root.page.kit.cardBorderColor
 
     Tap {
         id: area
@@ -103,7 +103,7 @@ Rectangle {
             visible: root.arrow
             name: root.arrow ? "chevron_right" : ""
             size: 12
-            color: root.page?.kit?.subfg ?? "#c5c5c5"
+            color: root.page.kit.subfg
         }
     }
 }

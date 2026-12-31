@@ -7,7 +7,7 @@ import Caelestia.Models
 import Caelestia.I18n
 import qs.utils
 
-// The files on the desktop and where they lie: muda-core reads them, tools/desktop-files changes them, one after the other.
+// The files on the desktop and where they lie: muda-core reads them, desktop_files.py changes them, one after the other.
 // What can take long (paste, drop, compress, empty the bin) has a line of its own. Nothing runs before a desktop is shown.
 Scope {
     id: root
@@ -183,7 +183,7 @@ Scope {
         const layout = { version: 1 };
         for (const key of Object.keys(root._fits))
             layout[key] = root[key];
-        root._run("save-layout", [JSON.stringify(layout)]);
+        kept.change(layout);
     }
 
     // Known from the start, without the helper: whoever saves one choice saves all of them
@@ -193,10 +193,7 @@ Scope {
         id: kept
 
         name: "desktop-layout"
-        onRead: layout => {
-            if (!kept.settled)
-                root._applyLayout(layout);
-        }
+        onRead: layout => root._applyLayout(layout)
     }
 
     // screen: key of the screen it was chosen on; counts only while each has its own view
@@ -405,8 +402,6 @@ Scope {
                 root.canShare = Boolean(said.canShare);
                 root.undoAction = said.undo ?? "";
                 root._trashInfo = said.trashInfo ?? "";
-                if (!quick.queue.some(t => t.args[0] === "save-layout")) // else it is older than what is shown
-                    root._applyLayout(said.layout);
                 root.entries = said.entries ?? [];
             },
             "check-clipboard": said => root._clipboardIs(Boolean(said.available), Boolean(said.hasFiles), said.cut),
@@ -461,7 +456,7 @@ Scope {
     HelperProcess {
         id: quick
 
-        script: `file://${Paths.modules}/../tools/desktop-files`
+        script: "desktop_files.py"
         others: ({ "desktop-files": `file://${Paths.core}` })
         repeats: true
     }

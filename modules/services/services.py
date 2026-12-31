@@ -22,15 +22,17 @@ import ssl
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
+
 ME = os.getuid()
 CPUS = os.cpu_count() or 1
 EVERY = 2.0
-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "muda/services.json"
+CONFIG = hooks.Kept(Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "muda/services.json")
 UNIT = re.compile(r"(user|system):([\w@.:\\-]+\.service)")
 PROPS = ("Id,Description,LoadState,ActiveState,SubState,UnitFileState,MainPID,NRestarts,ControlGroup,ExecStart,"
          "ActiveEnterTimestamp,InactiveEnterTimestamp,FragmentPath")
@@ -195,28 +197,15 @@ def parts(ident):
 # --- Favourites ---
 
 def pinned():
-    try:
-        return [p for p in json.loads(read(CONFIG) or "{}").get("pinned", []) if isinstance(p, str) and UNIT.fullmatch(p)]
-    except (ValueError, AttributeError):
-        return []
+    return [p for p in CONFIG.read().get("pinned") or [] if isinstance(p, str) and UNIT.fullmatch(p)]
 
 
 def pin(ident, on):
     parts(ident)
     kept = [p for p in pinned() if p != ident] + ([ident] if on else [])
-    tmp = None
     try:
-        CONFIG.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=CONFIG.parent, prefix=".services.json.")
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps({"format": 1, "pinned": kept}, indent=2) + "\n")
-        os.replace(tmp, CONFIG)
+        CONFIG.write({"format": 1, "pinned": kept})
     except OSError:
-        if tmp and os.path.exists(tmp):
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
         fail("The favourites could not be saved.")
 
 

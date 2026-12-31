@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What lies on the desktop. Only reads: what makes, moves or opens files is tools/desktop-files.
+//! What lies on the desktop. Only reads: what makes, moves or opens files is shell/profiles/services/desktop_files.py.
 //!
-//!   muda-core desktop-files      { ok, desktopDir, exists, disabled, trashCount, undo, trashInfo, templates, canShare, entries, layout }
+//!   muda-core desktop-files      { ok, desktopDir, exists, disabled, trashCount, undo, trashInfo, templates, canShare, entries }
 //!
 //! XDG_DESKTOP_DIR="$HOME" means no desktop folder: then there is only the Recycle Bin. A shortcut is shown with its own name
 //! and picture only when it may be started; else under the name of its file, so that it cannot pass for something else.
 //!
-//! From: tools/desktop-files, its `list`, 155 ms of Python at every start
+//! From: shell/profiles/services/desktop_files.py, its `list`, 155 ms of Python at every start
 
 use crate::util;
 use serde_json::{json, Map, Value};
@@ -116,7 +116,7 @@ struct Shortcut {
     link: bool,
 }
 
-/// None for one that tools/desktop-files would refuse to open
+/// None for one that shell/profiles/services/desktop_files.py would refuse to open
 fn shortcut(path: &Path) -> Option<Shortcut> {
     if !path.symlink_metadata().ok()?.is_file() {
         return None;
@@ -246,8 +246,6 @@ pub fn main() -> ExitCode {
     let trash = of.data.join("Trash");
     let count = fs::read_dir(trash.join("files")).map_or(0, |d| d.flatten().count());
     let state = util::var("MUDA_DESKTOP_STATE_FILE").map_or_else(|| util::state_home().join("muda/desktop-layout.json"), PathBuf::from);
-    // As tools/desktop-files wrote it, value by value; files.qml takes only what it knows
-    let layout: Map<String, Value> = serde_json::from_str(&util::read(&state)).unwrap_or_default();
     let undo: Vec<Value> = serde_json::from_str(&util::read(state.with_file_name("desktop-undo.json"))).unwrap_or_default();
     let undo = undo.iter().rfind(|a| a["steps"].as_array().is_some_and(|s| !s.is_empty())).and_then(|a| a["op"].as_str()).unwrap_or("");
     let dirs = util::read(of.config.join("user-dirs.dirs"));
@@ -269,7 +267,7 @@ pub fn main() -> ExitCode {
     let mut said = json!({
         "ok": error.is_none(), "desktopDir": folder.as_ref().map_or("".into(), |f| f.to_string_lossy()), "exists": exists, "disabled": folder.is_none(),
         "trashCount": count, "undo": undo, "trashInfo": trash.join("info"), "templates": templates(&of, &dirs),
-        "canShare": can_share, "entries": all, "layout": layout,
+        "canShare": can_share, "entries": all,
     });
     if let Some(e) = &error {
         said["error"] = json!(e);

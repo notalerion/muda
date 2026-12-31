@@ -9,6 +9,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
 import Caelestia.State
+import qs.profiles.services
 import qs.services
 import qs.utils
 
@@ -41,6 +42,32 @@ Singleton {
             if (code === 0)
                 root.hasProfiles = true;
         }
+    }
+
+    // hardware.qml. A computer with fan modes of its own is set there too
+    property var hardware: null
+    readonly property bool ownModes: Boolean(root.hardware?.fans?.own)
+    readonly property bool hasModes: root.hasProfiles || root.ownModes
+    readonly property bool canPerform: (root.hasProfiles && PowerProfiles.hasPerformanceProfile) || (root.ownModes && root.hardware.fans.modes.includes("performance"))
+    // power-saver, balanced or performance
+    readonly property string mode: {
+        const own = root.ownModes ? root.hardware.fans.mode : "";
+        if (own !== "")
+            return own === "quiet" ? "power-saver" : own;
+        return root.hasProfiles ? root.modeOf(PowerProfiles.profile) : "balanced";
+    }
+
+    readonly property var modeWay: root.hasModes ? { mode: { now: () => root.mode, set: mode => root.setMode(mode) } } : ({})
+
+    function modeOf(profile: int): string {
+        return profile === PowerProfile.PowerSaver ? "power-saver" : profile === PowerProfile.Performance ? "performance" : "balanced";
+    }
+
+    function setMode(mode: string): void {
+        if (root.ownModes)
+            root.hardware.setFanMode(mode === "power-saver" ? "quiet" : mode);
+        if (root.hasProfiles)
+            PowerProfiles.profile = mode === "power-saver" ? PowerProfile.PowerSaver : mode === "performance" ? PowerProfile.Performance : PowerProfile.Balanced;
     }
 
     // Settings
@@ -196,7 +223,13 @@ Singleton {
     }
 
     function tellLow(): void {
-        Quickshell.execDetached(["notify-send", "-a", Tr.tr("Power"), "-i", "battery-low", Tr.tr("Keep awake is off"), Tr.tr("The battery is at %1%. Below %2% this computer may sleep again.").arg(percent).arg(awakeFloor)]);
+        notices.tell(Tr.tr("Keep awake is off"), Tr.tr("The battery is at %1%. Below %2% this computer may sleep again.").arg(percent).arg(awakeFloor), "battery-low");
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Power")
     }
 
     onAwakeUntilChanged: checkAwake()
@@ -225,7 +258,7 @@ Singleton {
     // At once when the list changes, after its command has followed
     onAwakeProgramsChanged: {
         if (awakePrograms.length > 0)
-            Qt.callLater(() => programLook.running = true);
+            root.lookForPrograms();
     }
 
     // Nothing runs without a list
@@ -233,24 +266,27 @@ Singleton {
         interval: 20000
         running: root.awakePrograms.length > 0
         repeat: true
-        onTriggered: programLook.running = true
+        onTriggered: root.lookForPrograms()
         onRunningChanged: {
             if (!running)
                 root.runningProgram = root.passedOver = "";
         }
     }
 
-    Process {
+    function lookForPrograms(): void {
+        programLook.call(["-c", 'for n; do pgrep -x -- "$n" >/dev/null && { echo "$n"; exit; }; done', "sh", ...root.awakePrograms], said => {
+            const name = said.text.trim();
+            root.runningProgram = root.awakePrograms.length > 0 ? name : "";
+            if (root.passedOver !== name)
+                root.passedOver = "";
+        });
+    }
+
+    HelperProcess {
         id: programLook
 
-        command: ["sh", "-c", 'for n; do pgrep -x -- "$n" >/dev/null && { echo "$n"; exit; }; done; echo', "sh", ...root.awakePrograms]
-        stdout: SplitParser {
-            onRead: name => {
-                root.runningProgram = root.awakePrograms.length > 0 ? name : "";
-                if (root.passedOver !== name)
-                    root.passedOver = "";
-            }
-        }
+        script: "sh"
+        text: true
     }
 
     // logind keeps everybody from putting the machine to sleep. `cat` waits on a pipe that only we hold
@@ -323,13 +359,11 @@ Singleton {
     // Programs with a window, by the names the list wants. Looked up while a page shows them
     property list<string> openPrograms: []
 
-    Process {
+    HelperProcess {
         id: openLook
 
-        command: ["ps", "-o", "comm=", "-p", [1, ...Object.values(Hypr.windowFacts).map(f => Math.floor(f.ipc?.pid ?? 1))].join(",")]
-        stdout: StdioCollector {
-            onStreamFinished: root.openPrograms = root.programNames(text).filter(n => !["systemd", "init", "bwrap", "qs", "quickshell"].includes(n)).sort()
-        }
+        script: "ps"
+        text: true
     }
 
     // Who else keeps it awake. The compositor knows about windows but does not tell, so
@@ -341,55 +375,30 @@ Singleton {
     property int reasonHolders: 0
 
     readonly property var awakeReasons: {
-        const out = [];
-        if (byHand)
-            out.push({
-                kind: "user",
-                name: "",
-                detail: ""
+        const reason = (kind, name = "", detail = "") => ({
+                kind,
+                name: String(name ?? ""),
+                detail: String(detail ?? "")
             });
-        if (awakeProgram !== "")
-            out.push({
-                kind: "program",
-                name: awakeProgram,
-                detail: ""
-            });
-        if (mediaPlaying)
-            for (const p of Players.list.filter(p => p.isPlaying))
-                out.push({
-                    kind: "media",
-                    name: String(Players.getIdentity(p) ?? ""),
-                    detail: String(p.trackTitle ?? "")
-                });
-        if (reasonHolders > 0) {
-            const liveByAddr = {};
-            for (const t of Hypr.toplevels.values)
-                liveByAddr[t.address] = t;
-            for (const [addr, fact] of Object.entries(Hypr.windowFacts)) {
-                const ipc = fact.ipc;
-                if (!ipc?.inhibitingIdle)
-                    continue;
-                out.push({
-                    kind: "window",
-                    name: String(ipc.class ?? ""),
-                    detail: String(liveByAddr[addr]?.title ?? ipc.title ?? "")
-                });
-            }
-        }
-        for (const i of PowerManager.inhibitors.filter(i => i.who !== root.blockName))
-            out.push({
-                kind: "app",
-                name: i.who,
-                detail: i.why
-            });
-        return out;
+        const titleOf = (address, ipc) => Hypr.toplevels.values.find(t => t.address === address)?.title ?? ipc.title;
+        const windows = reasonHolders > 0 ? Object.entries(Hypr.windowFacts).filter(([, fact]) => fact.ipc?.inhibitingIdle) : [];
+        return [
+            ...(byHand ? [reason("user")] : []),
+            ...(awakeProgram !== "" ? [reason("program", awakeProgram)] : []),
+            ...(mediaPlaying ? Players.list.filter(p => p.isPlaying).map(p => reason("media", Players.getIdentity(p), p.trackTitle)) : []),
+            ...windows.map(([address, fact]) => reason("window", fact.ipc.class, titleOf(address, fact.ipc))),
+            ...PowerManager.inhibitors.filter(i => i.who !== root.blockName).map(i => reason("app", i.who, i.why))
+        ];
     }
 
     function holdReasons(on: bool): void {
         reasonHolders = Math.max(0, reasonHolders + (on ? 1 : -1));
         if (on) {
             PowerManager.refresh();
-            openLook.running = true;
+            const windows = Object.values(Hypr.windowFacts).map(f => Math.floor(f.ipc?.pid ?? 1));
+            openLook.call(["-o", "comm=", "-p", [1, ...windows].join(",")], said => {
+                root.openPrograms = root.programNames(said.text).filter(n => !["systemd", "init", "bwrap", "qs", "quickshell"].includes(n)).sort();
+            });
         }
     }
 

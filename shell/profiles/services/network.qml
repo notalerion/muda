@@ -11,30 +11,26 @@ import qs.utils
 Scope {
     id: root
 
-    property bool active: false
-
     // What carries the traffic: "ethernet", "wifi" or "" (nothing). Cable wins
     readonly property string link: {
-        if (!root.active || !Nmcli.isConnected)
+        if (!Nmcli.isConnected)
             return "";
         return Nmcli.deviceInfo[Nmcli.activeInterface]?.type === "ethernet" ? "ethernet" : "wifi";
     }
     readonly property bool connected: root.link !== ""
     readonly property string type: root.link === "ethernet" ? "ethernet" : "wifi"
     // full, portal (a page wants a sign-in), limited, none, unknown (nobody checks)
-    readonly property string internet: root.active ? Nmcli.connectivity : "unknown"
+    readonly property string internet: Nmcli.connectivity
     readonly property bool online: root.connected && (root.internet === "full" || root.internet === "unknown")
-    readonly property string ssid: root.active ? (Nmcli.active?.ssid ?? "") : ""
-    readonly property int strength: root.active ? (Nmcli.active?.strength ?? 0) : 0
-    readonly property bool scanning: root.active ? Nmcli.scanning : false
+    readonly property string ssid: Nmcli.active?.ssid ?? ""
+    readonly property int strength: Nmcli.active?.strength ?? 0
+    readonly property bool scanning: Nmcli.scanning
 
-    readonly property bool running: root.active ? Nmcli.serviceRunning : true
-    readonly property bool wifiAvailable: root.active && root.cards.some(c => c.kind === "wifi")
-    readonly property bool wifiEnabled: root.active ? Nmcli.wifiEnabled && Nmcli.wifiHardwareEnabled : false
+    readonly property bool running: Nmcli.serviceRunning
+    readonly property bool wifiAvailable: root.cards.some(c => c.kind === "wifi")
+    readonly property bool wifiEnabled: Nmcli.wifiEnabled && Nmcli.wifiHardwareEnabled
     // Why there is no list: service, adapter, switch, airplane, off or "" (there is one)
     readonly property string wifiProblem: {
-        if (!root.active)
-            return "";
         if (!root.running)
             return "service";
         if (!root.wifiAvailable)
@@ -54,7 +50,7 @@ Scope {
         })[root.wifiProblem] ?? ""
     // The menu of the network picture: what is wrong, in one sentence
     function diagnose(): void {
-        Quickshell.execDetached(["notify-send", "-a", Tr.tr("Network"), "-i", "network-wireless", Tr.tr("Network"), root.wifiProblemText || root.internetText]);
+        notices.tell(Tr.tr("Network"), root.wifiProblemText || root.internetText, "network-wireless");
     }
 
     readonly property string internetText: {
@@ -75,17 +71,18 @@ Scope {
         }
     }
 
+    readonly property var withoutPassword: /^(--|OWE(-TM)?)?$/
     readonly property var networks: {
-        if (!root.active)
-            return [];
         const bySsid = new Map();
-        for (const p of Nmcli.savedProfiles) {
-            if (p.ssid.length > 0 && p.name !== Nmcli.hotspotName && !bySsid.has(p.ssid))
+        for (const p of Nmcli.savedWifi) {
+            if (!bySsid.has(p.ssid))
                 bySsid.set(p.ssid, p);
         }
         return Nmcli.networks.map(n => {
             const profile = bySsid.get(n.ssid) ?? null;
             const security = String(n.security ?? "");
+            const secured = !root.withoutPassword.test(security.trim());
+            const enterprise = security.includes("802.1X");
             return {
                 ssid: String(n.ssid ?? ""),
                 bssid: String(n.bssid ?? ""),
@@ -93,9 +90,12 @@ Scope {
                 active: Boolean(n.active),
                 connecting: root.connectingSsid === n.ssid,
                 security: security,
-                secured: Boolean(security && security !== "--"),
+                frequency: Number(n.frequency) || 0,
+                secured: secured,
+                // connect() with "" would fail: ask for the password first
+                needsKey: secured && !profile && !enterprise,
                 // A user name is needed too: connect() opens the sign-in window
-                enterprise: security.includes("802.1X"),
+                enterprise: enterprise,
                 band: n.frequency > 5925 ? "6 GHz" : n.frequency > 4900 ? "5 GHz" : "2.4 GHz",
                 known: Boolean(profile),
                 uuid: profile?.uuid ?? "",
@@ -104,10 +104,10 @@ Scope {
         }).sort((a, b) => (Number(b.active) - Number(a.active)) || (Number(b.connecting) - Number(a.connecting)) || (Number(b.known) - Number(a.known)) || (b.strength - a.strength));
     }
     // Saved networks, near or not: { uuid, ssid, security, autoconnect, metered }
-    readonly property var known: root.active ? Nmcli.savedProfiles.filter(p => p.ssid.length > 0 && p.name !== Nmcli.hotspotName).sort((a, b) => a.ssid.localeCompare(b.ssid)) : []
+    readonly property var known: [...Nmcli.savedWifi].sort((a, b) => a.ssid.localeCompare(b.ssid))
     // Adapters: { id, kind (wifi or ethernet), connected, connecting, cable, speed (Mbit/s), uuid,
     // profile, autoconnect, metered, meteredChoice (yes, no or unknown), ip, subnet, prefix, gateway, dns, ipv6, mac }
-    readonly property var cards: root.active ? Object.keys(Nmcli.deviceInfo).map(id => {
+    readonly property var cards: Object.keys(Nmcli.deviceInfo).map(id => {
         const d = Nmcli.deviceInfo[id];
         const profile = Nmcli.savedProfiles.find(p => p.uuid === d.uuid);
         return {
@@ -130,53 +130,97 @@ Scope {
             ipv6: d.ipv6,
             mac: d.mac
         };
-    }).filter(c => c.kind === "wifi" || c.kind === "ethernet") : []
+    }).filter(c => c.kind === "wifi" || c.kind === "ethernet")
 
-    readonly property string connectingSsid: root.active ? (Nmcli.joiningSsid || Nmcli.connectingSsid()) : ""
-    property string connectError: ""
-    property string connectErrorSsid: ""
-    // See NetworkSignIn.describe
-    property string connectErrorKind: ""
-    property string connectErrorUuid: ""
+    readonly property string connectingSsid: Nmcli.joiningSsid || Nmcli.connectingSsid()
+    // The last try that failed: { id: the network or card, kind: see NetworkSignIn.describe, uuid, again: how connect() goes on
+    // after a warning }, null for none
+    property var failure: null
+    readonly property string connectErrorSsid: root.failure?.id ?? ""
+    readonly property string connectErrorKind: root.failure?.kind ?? ""
+    readonly property string connectError: root.failure ? NetworkSignIn.describe(root.failure.kind) : ""
     // The button that belongs to the error, "" for none: fixConnect() does it
-    readonly property string connectFix: root.connectErrorSsid === "" || root.connectErrorUuid === "" && NetworkSignIn.remedy(root.connectErrorKind)[0] === "compatibility" ? "" : NetworkSignIn.remedy(root.connectErrorKind)[1]
+    readonly property string connectFix: {
+        const [what, text] = NetworkSignIn.remedy(root.connectErrorKind);
+        return what === "compatibility" && !root.failure?.uuid ? "" : text;
+    }
     // Repairing: which step it tries, then which one worked
     readonly property bool repairing: NetworkSignIn.repairing
     readonly property string repairText: NetworkSignIn.repairText
-    property string repaired: ""
+    readonly property string repaired: root.repair?.worked ?? ""
+    // { id: the network or card, worked: what it says when it is done }
+    property var repair: null
+
+    function repairOf(id: string, connected: bool): string {
+        return id === "" || id !== root.repair?.id ? "" : root.repairText || (connected ? root.repaired : "");
+    }
+
+    // Of two tries at once only the newest may say how it ended
+    property int tries: 0
+
+    function newTry(): var {
+        const mine = ++root.tries;
+        root.clearError();
+        return answer => mine === root.tries && answer();
+    }
+
+    // Which profile each card tried last: { card: uuid }
+    property var tried: ({})
+
+    function noteTried(): void {
+        for (const [id, d] of Object.entries(Nmcli.deviceInfo)) {
+            if (d.uuid !== "")
+                root.tried[id] = d.uuid;
+        }
+    }
+
+    readonly property Connections cardWatch: Connections {
+        target: Nmcli
+
+        function onDeviceInfoChanged(): void {
+            root.noteTried();
+        }
+    }
 
     // This network wants a sign-in on its page
-    readonly property bool portal: root.active && NetworkSignIn.portal
+    readonly property bool portal: NetworkSignIn.portal
     readonly property bool portalOpen: NetworkSignIn.portalOpen
 
     // Airplane mode: ours, because Linux has none. Turning on any radio ends it.
     // Then both radios return to what they were
-    readonly property var before: airplaneFile.stored?.wifi === undefined ? null : airplaneFile.stored
-    readonly property bool airplane: root.active && root.before !== null && !Nmcli.wifiEnabled && !(Bluetooth.defaultAdapter?.enabled ?? false)
+    readonly property bool airplane: Holds.entered("airplane") && !Nmcli.wifiEnabled && !(Bluetooth.defaultAdapter?.enabled ?? false)
+    readonly property var radios: ({
+            wifi: { now: () => Nmcli.wifiEnabled, set: on => root.setWifi(on) },
+            bluetooth: { now: () => Bluetooth.defaultAdapter?.enabled, set: on => Bluetooth.defaultAdapter && (Bluetooth.defaultAdapter.enabled = on) }
+        })
 
     // Ended by a radio: switching both off by hand later is not airplane mode
     onAirplaneChanged: {
-        if (root.active && !root.airplane && root.before !== null)
-            airplaneFile.put(null);
+        if (!root.airplane && Holds.entered("airplane"))
+            Holds.by("airplane").forEach(thing => Holds.give("airplane", thing, root.radios[thing]?.now()));
     }
 
-    readonly property var ownVpns: root.active ? VPN.providers.map((p, i) => ({
+    readonly property var ownVpns: VPN.providers.map((p, i) => ({
                 index: i,
                 name: String(p.displayName || p.name),
                 selected: p.id === VPN.selectedProvider,
                 connected: p.id === VPN.selectedProvider && VPN.connected,
                 busy: p.id === VPN.selectedProvider && (VPN.connecting || VPN.disconnecting),
-                error: p.id === VPN.selectedProvider && ["error", "needs-auth"].includes(VPN.status.state) ? String(VPN.status.reason || Tr.tr("An error occurred")) : ""
-            })) : []
+                error: p.id === VPN.selectedProvider && ["error", "needs-auth"].includes(VPN.status.state) ? String(VPN.status.reason || Tr.tr("An error occurred")) : "",
+                own: p,
+                ping: p.id === VPN.selectedProvider && VPN.connected ? VPN.pingMs : -1
+            }))
     // After them the imported ones, which NetworkManager keeps
-    readonly property var savedVpns: root.active ? Nmcli.dialProfiles.filter(p => p.type === "vpn" || p.type === "wireguard") : []
+    readonly property var savedVpns: Nmcli.dialProfiles.filter(p => p.type === "vpn" || p.type === "wireguard")
     readonly property var vpns: [...root.ownVpns, ...root.savedVpns.map((p, i) => ({
                 index: root.ownVpns.length + i,
                 name: p.name,
                 selected: true,
                 connected: p.active,
                 busy: root.vpnBusy === p.uuid,
-                error: root.vpnFailed === p.uuid ? Tr.tr("Can't connect. If the VPN wants a password, save it with the network editor of the system.") : ""
+                error: root.vpnFailed === p.uuid ? Tr.tr("Can't connect. If the VPN wants a password, save it with the network editor of the system.") : "",
+                own: null,
+                ping: -1
             }))]
     property string vpnBusy: ""
     property string vpnFailed: ""
@@ -200,28 +244,26 @@ Scope {
     function watch(on) {
         const prev = root.watchers;
         root.watchers = Math.max(0, prev + (on ? 1 : -1));
-        if (prev === 0 && root.watchers > 0 && root.active && root.wifiProblem === "")
+        if (prev === 0 && root.watchers > 0 && root.wifiProblem === "")
             Nmcli.rescanWifi();
     }
 
     onWifiProblemChanged: {
-        if (root.active && root.watchers > 0 && root.wifiProblem === "")
+        if (root.watchers > 0 && root.wifiProblem === "")
             Nmcli.rescanWifi();
     }
 
     function clearError() {
-        root.connectError = "";
-        root.connectErrorSsid = "";
-        root.connectErrorKind = "";
-        root.connectErrorUuid = "";
-        root.repaired = "";
+        root.failure = null;
+        if (!root.repairing)
+            root.repair = null;
     }
 
     // An empty password uses the saved one. autoconnect: undefined leaves it as it is.
     // anyway: also a network whose encryption anybody can break
     function connect(targetSsid, pw, autoconnect, anyway) {
         const ssid = String(targetSsid ?? "");
-        root.clearError();
+        const newest = root.newTry();
         const near = Nmcli.networks.find(n => n.ssid === ssid);
         const known = Nmcli.savedProfile(ssid);
         if (near?.security.includes("802.1X") && !known) {
@@ -229,62 +271,57 @@ Scope {
             return;
         }
         if (near && !known && !anyway && /^(WEP|WPA1)$/.test(near.security.trim())) {
-            root.weakTry = [ssid, String(pw ?? ""), autoconnect];
-            root.fail(ssid, "weak", "");
+            root.fail(ssid, "weak", "", () => root.connect(ssid, pw, autoconnect, true));
             return;
         }
         Nmcli.joinWifi(ssid, String(pw ?? ""), result => {
             if (!result.success)
-                root.fail(ssid, near?.security.includes("802.1X") && result.kind === "password" ? "user" : result.kind, result.uuid);
+                newest(() => root.fail(ssid, near?.security.includes("802.1X") && result.kind === "password" ? "user" : result.kind, result.uuid));
             else if (autoconnect === false)
                 root.setAutoconnect(ssid, false);
         });
     }
 
-    // What connect() was asked before the warning; forgotten with the answer
-    property var weakTry: null
-
-    function fail(ssid, kind, uuid) {
-        root.connectErrorKind = kind;
-        root.connectError = NetworkSignIn.describe(kind);
-        root.connectErrorUuid = uuid ?? "";
-        root.connectErrorSsid = ssid;
+    function fail(id, kind, uuid, again) {
+        root.failure = {
+            id,
+            kind,
+            uuid: uuid ?? "",
+            again: again ?? null
+        };
     }
 
     function fixConnect() {
-        const ssid = root.connectErrorSsid;
-        const uuid = root.connectErrorUuid;
-        const why = root.connectErrorKind;
-        const again = root.weakTry;
-        root.weakTry = null;
-        switch (NetworkSignIn.remedy(root.connectErrorKind)[0]) {
+        if (!root.failure)
+            return;
+        const { id, kind, uuid, again } = root.failure;
+        switch (NetworkSignIn.remedy(kind)[0]) {
         case "signin":
             root.clearError();
-            root.signIn(ssid);
+            root.signIn(id);
             break;
         case "compatibility":
             if (uuid === "")
                 break;
-            root.clearError();
-            NetworkSignIn.rescue(uuid, why, r => {
-                if (r.kind === "")
-                    root.repaired = NetworkSignIn.workedText(r.worked);
-                else
-                    root.fail(ssid, r.kind, uuid);
+            const newest = root.newTry();
+            root.repair = { id, worked: "" };
+            NetworkSignIn.rescue(uuid, kind, r => {
+                root.repair = r.kind === "" ? { id, worked: NetworkSignIn.workedText(r.worked) } : null;
+                if (r.kind !== "")
+                    newest(() => root.fail(id, r.kind, uuid));
             });
             break;
         case "portal":
             root.openPortal();
             break;
         case "retry":
-            if (root.cards.some(c => c.id === ssid))
-                root.setCard(ssid, true);
+            if (root.cards.some(c => c.id === id))
+                root.setCard(id, true);
             else
-                root.connect(ssid, "");
+                root.connect(id, "");
             break;
         case "anyway":
-            if (again)
-                root.connect(again[0], again[1], again[2], true);
+            again?.();
             break;
         }
     }
@@ -338,9 +375,9 @@ Scope {
     }
 
     // Saved mobile and PPPoE connections: { uuid, type, name, active }
-    readonly property var dialUps: root.active ? Nmcli.dialProfiles.filter(p => ["gsm", "cdma", "pppoe"].includes(p.type)) : []
+    readonly property var dialUps: Nmcli.dialProfiles.filter(p => ["gsm", "cdma", "pppoe"].includes(p.type))
     // A mobile modem, by USB or in the computer
-    readonly property bool hasModem: root.active && Object.values(Nmcli.deviceInfo).some(d => d.type === "gsm" || d.type === "cdma")
+    readonly property bool hasModem: Object.values(Nmcli.deviceInfo).some(d => d.type === "gsm" || d.type === "cdma")
 
     function readSaved(): void {
         Nmcli.loadSavedConnections(() => {});
@@ -398,18 +435,37 @@ Scope {
     function setCard(id, on) {
         if (on) {
             const since = Date.now() / 1000 - 1;
-            root.clearError();
+            const newest = root.newTry();
+            delete root.tried[id];
             Nmcli.bringInterfaceUp(String(id), r => {
                 if (r.success)
                     return;
-                const uuid = Nmcli.savedProfiles.find(p => p.ssid === "")?.uuid ?? "";
-                NetworkSignIn.explain(since, parseInt(/\((\d+)\)/.exec(r.error)?.[1] ?? "0", 10), kind => {
-                    const known = kind === "other" || kind === "python" ? Nmcli.failureKind(r.error) : kind;
-                    root.fail(String(id), known, root.cards.find(c => c.id === id)?.kind === "ethernet" ? uuid : "");
-                });
+                const wired = Nmcli.savedProfiles.filter(p => p.ssid === "");
+                const onlyOne = wired.length === 1 ? wired[0].uuid : "";
+                const uuid = root.tried[id] ?? onlyOne;
+                const wire = root.cards.find(c => c.id === id)?.kind === "ethernet";
+                Nmcli.whyFailed(r, since, kind => newest(() => root.fail(String(id), kind, wire ? uuid : "")));
             });
         } else
             Nmcli.bringInterfaceDown(String(id), null);
+    }
+
+    // What went through a card since the computer started, in words
+    function isAddress(text: string): bool {
+        const parts = text.split(".");
+        return parts.length === 4 && parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+    }
+
+    // "192.168.1.20/24"
+    function isPlace(text: string): bool {
+        const [address, length, more] = text.split("/");
+        return more === undefined && root.isAddress(address) && /^([1-9]|[12]\d|3[0-2])$/.test(length ?? "");
+    }
+
+    readonly property string usage: Nmcli.ethernetDataUsage
+
+    function readUsage(id) {
+        Nmcli.getEthernetDataUsage(String(id));
     }
 
     // done({ method: auto, auto-dns or manual, address (with /prefix), gateway, dns }) or done(null)
@@ -423,27 +479,10 @@ Scope {
     }
 
     function setAirplane(on) {
-        const adapter = Bluetooth.defaultAdapter;
-        if (on) {
-            // Asked twice: the radios are going off already, that is not how they were
-            if (root.airplane || airplaneSoon.running)
-                return;
-            airplaneSoon.restart();
-            airplaneFile.put({
-                wifi: Nmcli.wifiEnabled,
-                bluetooth: adapter?.enabled ?? false
-            });
-            root.setWifi(false);
-            if (adapter)
-                adapter.enabled = false;
-        } else {
-            const back = root.before ?? {};
-            airplaneSoon.stop();
-            airplaneFile.put(null);
-            root.setWifi(back.wifi ?? true);
-            if (adapter && back.bluetooth)
-                adapter.enabled = true;
-        }
+        if (on)
+            Holds.hold("airplane", root.radios, { wifi: false, bluetooth: false });
+        else
+            Holds.giveAll("airplane", { wifi: { now: () => false, set: root.radios.wifi.set }, bluetooth: { now: () => false, set: root.radios.bluetooth.set } });
     }
 
     function toggleVpn(index) {
@@ -469,6 +508,38 @@ Scope {
         VPN.addProvider(data);
     }
 
+    // The same data for one of ownVpns; one that is on starts again when its way changed
+    function changeVpn(index, data) {
+        const old = VPN.providers[index];
+        if (!old)
+            return;
+        const way = v => JSON.stringify([v.name, v.interface ?? "", Array.from(v.connectCmd ?? []), Array.from(v.disconnectCmd ?? [])]);
+        const again = old.id === VPN.selectedProvider && VPN.connected && way(old) !== way(data);
+        if (again)
+            VPN.disconnect();
+        VPN.updateProvider(index, data);
+        root.vpnAgain = again;
+        root.startVpnAgain();
+    }
+
+    property bool vpnAgain: false
+
+    function startVpnAgain(): void {
+        if (!root.vpnAgain || VPN.connecting || VPN.disconnecting)
+            return;
+        root.vpnAgain = false;
+        if (!VPN.connected)
+            VPN.connect();
+    }
+
+    Connections {
+        target: VPN
+
+        function onDisconnectingChanged(): void {
+            root.startVpnAgain();
+        }
+    }
+
     function removeVpn(index) {
         const saved = root.savedVpns[index - root.ownVpns.length];
         if (saved) {
@@ -483,24 +554,34 @@ Scope {
 
     function refreshVpn() {
         VPN.checkStatus();
+        if (VPN.connected)
+            VPN.refreshStats();
     }
 
-    Timer {
-        id: airplaneSoon
-
-        interval: 3000
-    }
-
-    // Survives a restart of the shell and of the computer
     Kept {
-        id: airplaneFile
+        id: older
+
+        readonly property bool waits: older.settled && Holds.settled && older.stored?.wifi !== undefined
 
         name: "airplane-mode"
         folder: Paths.state
+        onWaitsChanged: {
+            if (!older.waits)
+                return;
+            Holds.enter("airplane");
+            Object.keys(root.radios).forEach(thing => Holds.take("airplane", thing, older.stored[thing], false));
+            older.put({});
+        }
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Network")
     }
 
     BusWatch {
-        enabled: root.active && root.watchers > 0 && root.wifiProblem === ""
+        enabled: root.watchers > 0 && root.wifiProblem === ""
         service: "org.freedesktop.NetworkManager"
         matches: ["org.freedesktop.NetworkManager.Device.Wireless AccessPointAdded", "org.freedesktop.NetworkManager.Device.Wireless AccessPointRemoved"]
         onReceived: member => {

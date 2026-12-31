@@ -14,46 +14,23 @@ Row {
     spacing: 8
 
     Repeater {
-        model: [
-            { id: "running", glyph: "running", text: root.model.tr("Running") },
-            { id: "failed", glyph: "failed", text: root.model.tr("Failed") },
-            { id: "ports", glyph: "ports", text: root.model.tr("Open ports") },
-            { id: "outside", glyph: "everybody", text: root.width < 780 ? root.model.tr("From outside") : root.model.tr("Reachable from outside") }
-        ]
+        model: root.model.figures
 
-        Rectangle {
+        CardButton {
             id: card
 
             required property var modelData
             readonly property int amount: root.model.summary[modelData.id]
             readonly property bool alarm: modelData.id === "failed" && amount > 0
-            readonly property bool current: modelData.id === "ports" ? root.model.page === "ports" && root.model.reach === "" : modelData.id === "outside" ? root.model.page === "ports" && root.model.reach === "outside" : root.model.page === "services" && root.model.show === modelData.id
-
-            function use(): void {
-                const id = modelData.id, was = current;
-                root.model.kind = "";
-                if (id === "ports" || id === "outside") {
-                    root.model.page = "ports";
-                    root.model.reach = id === "outside" && !was ? "outside" : "";
-                } else {
-                    root.model.page = "services";
-                    root.model.show = was ? "all" : id;
-                }
-            }
+            readonly property bool current: root.model.isFigure(modelData.id)
+            readonly property string words: modelData.id === "outside" && root.width >= 780 ? root.model.tr("Reachable from outside") : modelData.name
 
             width: (root.width - 24) / 4
             height: 60
-            radius: 4
-            color: cardMouse.pressed ? root.ui.pressed : cardMouse.containsMouse ? root.ui.controlHover : root.ui.card
-            border.width: activeFocus ? 2 : 1
-            border.color: activeFocus ? root.ui.text : root.ui.cardStroke
-            activeFocusOnTab: true
-            Accessible.role: Accessible.Button
-            Accessible.name: `${modelData.text}: ${amount}`
+            ui: root.ui
+            says: `${words}: ${amount}`
             Accessible.checked: current
-            Accessible.onPressAction: use()
-            Keys.onSpacePressed: use()
-            Keys.onReturnPressed: use()
+            onClicked: root.model.pickFigure(modelData.id)
 
             Glyph {
                 x: 16
@@ -61,7 +38,7 @@ Row {
                 anchors.verticalCenter: parent.verticalCenter
                 ui: root.ui
                 size: 20
-                name: card.modelData.glyph
+                name: card.modelData.id === "outside" ? "everybody" : card.modelData.id
                 color: card.alarm ? root.ui.bad : card.modelData.id === "running" ? root.ui.good : card.modelData.id === "failed" ? root.ui.dim : root.ui.accentColor
             }
 
@@ -83,7 +60,7 @@ Row {
                     width: parent.width
                     ui: root.ui
                     color: root.ui.dim
-                    text: card.modelData.text
+                    text: card.words
                 }
             }
 
@@ -95,14 +72,6 @@ Row {
                 height: 3
                 radius: 1.5
                 color: root.ui.accentColor
-            }
-
-            MouseArea {
-                id: cardMouse
-
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: card.use()
             }
         }
     }

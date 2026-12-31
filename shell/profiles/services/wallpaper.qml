@@ -8,9 +8,9 @@ import Caelestia.Config
 import Caelestia.Multimedia
 import Caelestia.Scheme
 import qs.components.widgets
-import qs.modules.launcher.services
 import qs.services as Shell
 import qs.utils
+import qs.pieces
 
 QtObject {
     id: root
@@ -44,7 +44,7 @@ QtObject {
     // offered under the path "muda:PREVIEW" with a small picture. Putting one on fetches it into the folder of the user
     readonly property string systemFolder: "/usr/share/muda/wallpapers"
     readonly property string offer: "muda:"
-    readonly property string fetcher: Quickshell.shellPath("../modules/wallpapers/get.py")
+    readonly property string fetcher: `${Paths.modules}/wallpapers/get.py`
     readonly property var collection: {
         const inSystem = new Set(root.wallpapersOf(systemList).map(w => w.files[0].sum));
         return root.wallpapersOf(offeredList).map(w => {
@@ -77,7 +77,7 @@ QtObject {
     readonly property FileView _offeredList: FileView {
         id: offeredList
 
-        path: Quickshell.shellPath("../modules/wallpapers/list.json")
+        path: `${Paths.modules}/wallpapers/list.json`
         blockLoading: true
         printErrors: false
     }
@@ -116,14 +116,15 @@ QtObject {
     }
 
     property var toFetch: [] // [{ path, screen, wear }]
+    property var fetching: null
 
     function fetch(path: string, screenName: string, wear: bool): void {
         root.trouble = false;
         previewer.asked = false;
         root.toFetch = [...root.toFetch.map(f => Object.assign({}, f, { wear: f.wear && !(wear && f.screen === screenName) })).filter(f => f.path !== path), { path, screen: screenName, wear }];
         root.coming = [...root.coming.filter(p => p !== path), path];
-        if (getter.wanted && getter.wanted.screen === screenName && wear)
-            getter.wanted = Object.assign({}, getter.wanted, { wear: getter.wanted.path === path });
+        if (root.fetching && root.fetching.screen === screenName && wear)
+            root.fetching = Object.assign({}, root.fetching, { wear: root.fetching.path === path });
         root.fetchNext();
     }
 
@@ -142,41 +143,36 @@ QtObject {
     }
 
     function fetchNext(): void {
-        if (getter.running || root.toFetch.length === 0)
+        if (root.fetching || root.toFetch.length === 0)
             return;
         const next = root.toFetch.find(f => f.wear) ?? root.toFetch[0];
         root.toFetch = root.toFetch.filter(f => f !== next);
-        getter.wanted = next;
-        getter.got = null;
-        getter.command = ["python3", "-B", root.fetcher, "one", root.folder, next.path.slice(root.offer.length)];
-        getter.running = true;
+        root.fetching = next;
+        getter.call(["one", root.folder, next.path.slice(root.offer.length)], root.fetched);
     }
 
-    readonly property Process _getter: Process {
+    function fetched(got: var): void {
+        const wanted = root.fetching;
+        root.fetching = null;
+        root.coming = root.coming.filter(p => p !== wanted.path);
+        if (got.path) {
+            if (got.folder)
+                root.lookAgain();
+            if (wanted.wear)
+                Wallpapers.setWallpaperForScreen(wanted.screen, got.path);
+        } else {
+            root.trouble = true;
+            root.toFetch = [];
+            root.coming = [];
+        }
+        root.fetchNext();
+    }
+
+    readonly property HelperProcess _getter: HelperProcess {
         id: getter
 
-        property var wanted: null
-        property var got: null
-
-        stdout: SplitParser {
-            onRead: line => getter.got = JSON.parse(line)
-        }
-        onExited: {
-            const wanted = getter.wanted, got = getter.got;
-            getter.wanted = null;
-            root.coming = root.coming.filter(p => p !== wanted.path);
-            if (got) {
-                if (got.folder)
-                    root.lookAgain();
-                if (wanted.wear)
-                    Wallpapers.setWallpaperForScreen(wanted.screen, got.path);
-            } else {
-                root.trouble = true;
-                root.toFetch = [];
-                root.coming = [];
-            }
-            root.fetchNext();
-        }
+        script: `file://${root.fetcher}`
+        python: ["python3", "-B"]
     }
 
     // It watches only what was there when it was told the place
@@ -299,7 +295,7 @@ QtObject {
         const q = String(query ?? "").trim();
         if (q === "")
             return root.entries;
-        const hits = WallpaperSearch.query(q);
+        const hits = Find.likest(Wallpapers.model.entries, q, w => w.relativePath);
         const out = [];
         for (let i = 0; i < hits.length; i++) {
             const item = root.serializeEntry(hits[i]);
@@ -332,8 +328,7 @@ QtObject {
     }
 
     function searchBrought(query: string): var {
-        const words = query.toLowerCase().split(/\s+/);
-        return root.brought.filter(c => words.every(w => c.relativePath.toLowerCase().includes(w)));
+        return Find.find(root.brought, query, c => c.relativePath);
     }
 
     // The wallpaper of a screen (screenName) as it is seen there, and which part of it that is

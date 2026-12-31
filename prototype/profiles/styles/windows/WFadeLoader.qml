@@ -16,10 +16,6 @@ Loader {
     Behavior on opacity {
         id: opacityBehavior
 
-        NumberAnimation {
-            duration: 120
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-        }
+        Fade {}
     }
 }

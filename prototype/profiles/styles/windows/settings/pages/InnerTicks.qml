@@ -31,9 +31,9 @@ Item {
         width: words.x + words.implicitWidth + 12
         height: 32
         radius: 4
-        color: (area.pressed ? root.page?.kit?.cardPressed : area.containsMouse ? root.page?.kit?.cardHover : root.page?.kit?.inputBg) ?? "#2d2d2d"
+        color: area.pressed ? root.page.kit.cardPressed : area.containsMouse ? root.page.kit.cardHover : root.page.kit.inputBg
         border.width: 1
-        border.color: (tick.on || tick.activeFocus ? root.page?.kit?.accent : root.page?.kit?.inputBorder) ?? "#3d3d3d"
+        border.color: tick.on || tick.activeFocus ? root.page.kit.accent : root.page.kit.inputBorder
         activeFocusOnTab: true
         Accessible.role: Accessible.CheckBox
         Accessible.name: tick.text
@@ -48,16 +48,16 @@ Item {
             width: 16
             height: 16
             radius: 3
-            color: tick.on ? (root.page?.kit?.accent ?? "#4cc2ff") : "transparent"
+            color: tick.on ? root.page.kit.accent : "transparent"
             border.width: tick.on ? 0 : 1
-            border.color: root.page?.kit?.switchOffBorder ?? "#9e9e9e"
+            border.color: root.page.kit.switchOffBorder
 
             SettingsIcon {
                 anchors.centerIn: parent
                 visible: tick.on
                 size: 10
                 name: "check"
-                color: root.page?.kit?.accentFg ?? "#000000"
+                color: root.page.kit.accentFg
             }
         }
         Label {
@@ -82,7 +82,7 @@ Item {
     Rectangle {
         width: parent.width
         height: 1
-        color: root.page?.kit?.dividerColor ?? "#323232"
+        color: root.page.kit.dividerColor
     }
     Column {
         id: head

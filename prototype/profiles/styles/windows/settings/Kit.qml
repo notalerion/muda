@@ -26,12 +26,7 @@ QtObject {
     // The colours Windows offers, in its order
     readonly property var accentColors: ["#ffb900", "#ff8c00", "#f7630c", "#ca5010", "#da3b01", "#ef6950", "#d13438", "#ff4343", "#e74856", "#e81123", "#ea005e", "#c30052", "#e3008c", "#bf0077", "#c239b3", "#9a0089", "#0078d4", "#0063b1", "#8e8cd8", "#6b69d6", "#8764b8", "#744da9", "#b146c2", "#881798", "#0099bc", "#2d7d9a", "#00b7c3", "#038387", "#00b294", "#018574", "#00cc6a", "#10893e", "#7a7574", "#5d5a58", "#68768a", "#515c6b", "#567c73", "#486860", "#498205", "#107c10", "#767676", "#4c4a48", "#69797e", "#4a5459", "#647c64", "#525e54", "#847545", "#7e735f"]
     readonly property color accentBase: root.tokens?.accent ?? "#0078d4"
-    readonly property color accent: {
-        if (Qt.colorEqual(root.accentBase, "#0078d4"))
-            return root.dark ? "#4cc2ff" : "#0067c0";
-        const c = root.accentBase;
-        return Qt.hsla(c.hslHue, c.hslSaturation, root.dark ? Math.max(c.hslLightness, 0.65) : Math.min(c.hslLightness, 0.38), 1);
-    }
+    readonly property color accent: Looks.accentOn(root.accentBase, root.dark)
     readonly property color accentHover: Qt.tint(root.accent, root.dark ? "#1a000000" : "#1affffff")
     readonly property color accentPressed: Qt.tint(root.accent, root.dark ? "#33000000" : "#33ffffff")
     readonly property color accentFg: Tint.textOn(root.accent)

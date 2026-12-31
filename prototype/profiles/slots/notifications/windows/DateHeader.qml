@@ -27,7 +27,7 @@ FooterRectangle {
     color: ColorUtils.transparentize(Looks.colors.bgPanelBody, root.collapsed ? 0 : 1)
 
     Behavior on color {
-        animation: Looks.transition.color.createObject(root)
+        ColorFade {}
     }
 
     SystemClock {
@@ -97,7 +97,10 @@ FooterRectangle {
                     rotation: root.collapsed ? 180 : 0
 
                     Behavior on rotation {
-                        animation: Looks.transition.rotate.createObject(chevronIcon)
+                        Move {
+                            ms: 170
+                            curve: Motion.even
+                        }
                     }
                 }
             }

@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // Inside of the sign-in window: user name and password, "More", and the question about the certificate.
 // sign: services/NetworkSignIn.qml of the shell
@@ -11,30 +12,19 @@ Item {
     property var kit: null
     property var services: null
     property var sign: null
-    readonly property bool asksTrust: root.sign?.kind === "certificate"
-    readonly property var cat: root.sign?.cat ?? null
-    readonly property string method: root.cat?.method ?? ways.value
-    readonly property bool byCertificate: root.method === "tls"
-    readonly property bool good: root.byCertificate ? root.cat !== null && (!root.cat.needsKeyPassword || keyWord.text !== "") || key.path !== "" && user.text !== "" : (user.text !== "" || Boolean(root.cat?.user)) && (word.text !== "" || root.cat?.needsPassword === false)
 
     implicitHeight: body.implicitHeight + 48 + 80
 
-    function send(trust: string): void {
-        if (!root.good || root.sign.busy)
-            return;
-        root.sign.submit({
-            user: user.text.trim(),
-            password: word.text,
-            method: ways.value,
-            inner: inner.value,
-            anonymous: anonymous.text.trim(),
-            domain: domain.text.trim(),
-            trust: trust || (ca.path !== "" ? "file" : ""),
-            ca: ca.path,
-            key: key.path,
-            keyPassword: keyWord.text,
-            autoconnect: automatic.on
-        });
+    SignInForm {
+        id: form
+
+        sign: root.sign
+        user: userField.text
+        password: wordField.text
+        keyPassword: keyWordField.text
+        domain: domainField.text
+        anonymous: anonymousField.text
+        onNamed: server => domainField.text = server
     }
 
     Page {
@@ -60,14 +50,14 @@ Item {
             font.pixelSize: 20
             font.weight: Font.DemiBold
             wrapMode: Text.Wrap
-            text: root.asksTrust ? sheet.tr("Continue connecting?") : root.sign?.name ?? ""
+            text: form.asksTrust ? sheet.tr("Continue connecting?") : root.sign?.name ?? ""
             textFormat: Text.PlainText
         }
 
         // ---- The certificate is not known: what it means, and three ways ----
         Column {
             width: parent.width
-            visible: root.asksTrust
+            visible: form.asksTrust
             spacing: 14
 
             Label {
@@ -82,48 +72,26 @@ Item {
                 width: parent.width
                 wrapMode: Text.Wrap
                 soft: true
-                text: root.sign?.certificateText(root.sign.certificate?.problem ?? "") ?? ""
+                text: root.sign?.certificateText(form.certificate?.problem ?? "") ?? ""
             }
             Label {
                 page: sheet
                 width: parent.width
                 wrapMode: Text.WrapAnywhere
                 textFormat: Text.PlainText
-                text: [[sheet.tr("Server:"), root.sign?.certificate?.server], [sheet.tr("Issued by:"), root.sign?.certificate?.issuer], [sheet.tr("Fingerprint (SHA-256):"), root.sign?.certificate?.sha256]].filter(f => f[1]).map(f => f.join(" ")).join("\n")
+                text: [[sheet.tr("Server:"), form.certificate?.server], [sheet.tr("Issued by:"), form.certificate?.issuer], [sheet.tr("Fingerprint (SHA-256):"), form.certificate?.sha256]].filter(f => f[1]).map(f => f.join(" ")).join("\n")
             }
             PushButton {
                 page: sheet
-                visible: root.sign?.certificate?.problem === "name"
-                text: sheet.tr("This name is right")
-                onClicked: {
-                    domain.text = root.sign.certificate.server;
-                    root.send("");
-                }
-            }
-            PushButton {
-                page: sheet
-                visible: root.sign?.certificate?.problem === "domain"
-                text: sheet.tr("Enter the domain")
-                onClicked: {
-                    root.sign.kind = "";
-                    more.open = true;
-                }
-            }
-            PushButton {
-                page: sheet
-                visible: !["name", "domain"].includes(root.sign?.certificate?.problem)
-                text: sheet.tr("Select the certificate...")
-                onClicked: root.sign.pickFile("certificate", path => {
-                    ca.path = path;
-                    root.send("");
-                })
+                text: ({ name: sheet.tr("This name is right"), domain: sheet.tr("Enter the domain") })[form.certificate?.problem] ?? sheet.tr("Select the certificate...")
+                onClicked: form.settle()
             }
         }
 
         // ---- The form ----
         Column {
             width: parent.width
-            visible: !root.asksTrust
+            visible: !form.asksTrust
             enabled: !root.sign?.busy
             spacing: 14
 
@@ -133,7 +101,7 @@ Item {
                 soft: true
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
-                text: root.sign?.worked ? root.sign.workedText(root.sign.worked) : root.cat ? sheet.tr("Settings from %1").arg(root.cat.name || sheet.tr("the file")) + (root.cat.help ? `\n${sheet.tr("Help:")} ${root.cat.help}` : "") : sheet.tr("Enter your user name and password")
+                text: root.sign?.worked ? root.sign.workedText(root.sign.worked) : form.cat ? sheet.tr("Settings from %1").arg(form.cat.name || sheet.tr("the file")) + (form.cat.help ? `\n${sheet.tr("Help:")} ${form.cat.help}` : "") : sheet.tr("Enter your user name and password")
             }
             ErrorLabel {
                 page: sheet
@@ -147,63 +115,55 @@ Item {
                 onClicked: root.sign.repair()
             }
             Field {
-                id: user
+                id: userField
 
                 page: sheet
                 width: parent.width
-                visible: !(root.byCertificate && root.cat)
+                visible: form.asks.user
                 label: sheet.tr("User name")
-                hint: root.cat?.suffix ? `name@${root.cat.suffix.replace(/^@/, "")}` : ""
-                onAccepted: word.input.forceActiveFocus()
+                hint: form.userHint
+                onAccepted: wordField.input.forceActiveFocus()
                 Component.onCompleted: input.forceActiveFocus()
             }
             Field {
-                id: word
+                id: wordField
 
                 page: sheet
                 width: parent.width
-                visible: !root.byCertificate && root.cat?.needsPassword !== false
+                visible: form.asks.password
                 secret: true
                 label: sheet.tr("Password")
-                onAccepted: root.send("")
+                onAccepted: form.send()
             }
             Row {
-                id: key
-
-                property string path: ""
-
-                visible: root.byCertificate && !root.cat
+                visible: form.asks.key
                 spacing: 12
 
                 PushButton {
                     page: sheet
                     text: sheet.tr("Select your certificate...")
-                    onClicked: root.sign.pickFile("key", path => key.path = path)
+                    onClicked: root.sign.pickFile("key", path => form.key = path)
                 }
                 Label {
                     page: sheet
                     anchors.verticalCenter: parent.verticalCenter
                     width: 220
                     soft: true
-                    text: key.path.split("/").pop()
+                    text: form.fileName(form.key)
                     textFormat: Text.PlainText
                 }
             }
             Field {
-                id: keyWord
+                id: keyWordField
 
                 page: sheet
                 width: parent.width
-                visible: root.byCertificate && root.cat?.needsKeyPassword !== false
+                visible: form.asks.keyPassword
                 secret: true
                 label: sheet.tr("Password of the certificate")
-                onAccepted: root.send("")
+                onAccepted: form.send()
             }
             Item {
-                id: automatic
-
-                property bool on: true
-
                 width: parent.width
                 height: 32
                 visible: !root.sign?.card
@@ -216,23 +176,19 @@ Item {
                 RowSwitch {
                     anchors.rightMargin: 0
                     page: sheet
-                    on: automatic.on
-                    onMoved: v => automatic.on = v
+                    on: form.automatic
+                    onMoved: v => form.automatic = v
                 }
             }
             Link {
-                id: more
-
-                property bool open: false
-
                 page: sheet
-                text: more.open ? sheet.tr("Fewer options") : sheet.tr("More options")
-                onClicked: more.open = !more.open
+                text: form.more ? sheet.tr("Fewer options") : sheet.tr("More options")
+                onClicked: form.more = !form.more
             }
 
             Column {
                 width: parent.width
-                visible: more.open
+                visible: form.more
                 spacing: 14
 
                 Row {
@@ -245,23 +201,23 @@ Item {
                     }
                     PushButton {
                         page: sheet
-                        visible: root.cat !== null
+                        visible: form.cat !== null
                         text: sheet.tr("Remove")
                         onClicked: root.sign.cat = null
                     }
                 }
                 Field {
-                    id: domain
+                    id: domainField
 
                     page: sheet
                     width: parent.width
-                    visible: !(root.cat?.domains?.length > 0)
+                    visible: form.asks.domain
                     label: sheet.tr("Domain of the server")
-                    hint: user.text.includes("@") ? user.text.split("@").pop() : "school.edu"
+                    hint: form.domainHint
                 }
                 Column {
                     width: parent.width
-                    visible: root.cat === null
+                    visible: form.asks.method
                     spacing: 14
 
                     Label {
@@ -269,10 +225,6 @@ Item {
                         text: sheet.tr("Authentication")
                     }
                     Row {
-                        id: ways
-
-                        property string value: ""
-
                         spacing: 8
 
                         Repeater {
@@ -283,21 +235,14 @@ Item {
 
                                 page: sheet
                                 implicitWidth: 100
-                                primary: ways.value === modelData[0]
+                                primary: form.method === modelData[0]
                                 text: modelData[1]
-                                onClicked: {
-                                    ways.value = modelData[0];
-                                    inner.value = "mschapv2";
-                                }
+                                onClicked: form.choose(modelData[0])
                             }
                         }
                     }
                     Row {
-                        id: inner
-
-                        property string value: "mschapv2"
-
-                        visible: ways.value === "ttls"
+                        visible: form.method === "ttls"
                         spacing: 8
 
                         Repeater {
@@ -307,18 +252,18 @@ Item {
                                 required property var modelData
 
                                 page: sheet
-                                primary: inner.value === modelData[0]
+                                primary: form.inner === modelData[0]
                                 text: modelData[1]
-                                onClicked: inner.value = modelData[0]
+                                onClicked: form.inner = modelData[0]
                             }
                         }
                     }
                     Field {
-                        id: anonymous
+                        id: anonymousField
 
                         page: sheet
                         width: parent.width
-                        visible: !root.byCertificate
+                        visible: form.asks.anonymous
                         label: sheet.tr("Anonymous identity (seen by everybody)")
                         hint: "anonymous@school.edu"
                     }
@@ -327,24 +272,20 @@ Item {
                         text: sheet.tr("Certificate of the network")
                     }
                     Row {
-                        id: ca
-
-                        property string path: ""
-
                         spacing: 8
 
                         PushButton {
                             page: sheet
-                            primary: ca.path === ""
+                            primary: form.ca === ""
                             text: sheet.tr("Known to this computer")
-                            onClicked: ca.path = ""
+                            onClicked: form.ca = ""
                         }
                         PushButton {
                             page: sheet
-                            primary: ca.path !== ""
+                            primary: form.ca !== ""
                             width: Math.min(220, implicitWidth)
-                            text: ca.path === "" ? sheet.tr("From a file...") : ca.path.split("/").pop()
-                            onClicked: root.sign.pickFile("certificate", path => ca.path = path)
+                            text: form.ca === "" ? sheet.tr("From a file...") : form.fileName(form.ca)
+                            onClicked: root.sign.pickFile("certificate", path => form.ca = path)
                         }
                     }
                 }
@@ -357,7 +298,7 @@ Item {
         anchors.bottom: parent.bottom
         width: parent.width
         height: 80
-        color: root.kit?.dark === false ? "#eeeeee" : "#1a1a1a"
+        color: root.kit.dark === false ? "#eeeeee" : "#1a1a1a"
 
         Label {
             page: sheet
@@ -378,14 +319,14 @@ Item {
             PushButton {
                 page: sheet
                 visible: !root.sign?.busy && !root.sign?.worked
-                primary: !root.asksTrust
-                enabled: root.good
-                text: root.asksTrust ? sheet.tr("Connect without a check") : sheet.tr("Connect")
-                onClicked: root.send(root.asksTrust ? "none" : "")
+                primary: !form.asksTrust
+                enabled: form.good
+                text: form.asksTrust ? sheet.tr("Connect without a check") : sheet.tr("Connect")
+                onClicked: form.asksTrust ? form.sendUnchecked() : form.send()
             }
             PushButton {
                 page: sheet
-                primary: root.asksTrust
+                primary: form.asksTrust
                 text: root.sign?.worked ? sheet.tr("Close") : sheet.tr("Cancel")
                 onClicked: root.sign.close()
             }

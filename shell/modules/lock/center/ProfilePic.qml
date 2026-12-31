@@ -49,7 +49,7 @@ Item {
 
         anchors.fill: shape
         source: UserPicture.source
-        playing: true
+        playing: !Films.away
 
         layer.enabled: true
         layer.effect: Mask {

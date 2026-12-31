@@ -60,6 +60,7 @@ satty
 cava
 trash-cli
 libsecret
+gvfs
 restic
 rclone
 gocryptfs

@@ -24,7 +24,7 @@ InnerRow {
         width: 280
         // Its own margins leave room for the box only from here on
         height: 56
-        kit: root.page?.kit ?? null
+        kit: root.page.kit
         control: QtObject {
             readonly property var menuItems: root.choices
             readonly property var active: root.choices.find(c => c.value === root.value) ?? null

@@ -93,12 +93,23 @@ PageBase {
         }
 
         ToggleRow {
+            id: programs
+
             first: true
-            last: true
+            last: !checked
             text: Tr.tr("Running programs")
             subtext: Tr.tr("Show them in the bar; point at one to see its windows")
             checked: Boolean(SettingsKit.services?.taskbar.get("programs"))
             onToggled: SettingsKit.services.taskbar.set("programs", checked)
+        }
+
+        ToggleRow {
+            visible: programs.checked
+            last: true
+            text: Tr.tr("Only this workspace")
+            subtext: Tr.tr("Leave out programs whose windows are on another one")
+            checked: SettingsKit.services?.multitasking.get("taskbarWindows") === "current"
+            onToggled: SettingsKit.services.multitasking.set("taskbarWindows", checked ? "current" : "all")
         }
 
         // Scroll actions

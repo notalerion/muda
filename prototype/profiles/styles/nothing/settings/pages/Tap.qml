@@ -51,7 +51,7 @@ MouseArea {
             color: "transparent"
             radius: root.ringRadius + root.out
             border.width: 2
-            border.color: kit?.fg ?? "#808080"
+            border.color: kit.fg
         }
     }
 }

@@ -4,24 +4,21 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Services.UPower
-import Caelestia.State
 import qs.services
 
 // Does what the energy saver (services/Saver.qml) saves: the power profile, 60 Hz on the screen of the laptop, no blur
-// and no shadows. Each thing is written down before it is changed, so also a shell that starts anew can undo it, and it is
-// undone only where it still is as we set it.
+// and no shadows.
 Scope {
     id: root
 
     property bool ready: false
     property bool placed: false
-    readonly property bool canStart: root.placed && Saver.settled && Reserve.settled
+    readonly property bool canStart: root.placed && Saver.settled && Reserve.settled && Holds.settled
 
     onCanStartChanged: {
         if (!root.canStart || root.ready)
             return;
-        root.takeOver();
+        root.takeFromOlderMuda();
         root.ready = true;
         root.follow();
     }
@@ -30,25 +27,12 @@ Scope {
         if (!root.ready)
             return;
         if (Saver.on) {
-            if (!Saver.before)
-                Saver.save({ before: {} });
-            root.setProfile();
+            const askedBefore = Holds.has("saver", "mode");
+            Holds.hold("saver", Power.modeWay, askedBefore ? {} : { mode: "power-saver" });
             root.calm();
-        } else if (Saver.before) {
+        } else if (Holds.by("saver").length > 0) {
             root.undo();
         }
-    }
-
-    function note(part: var): void {
-        Saver.save({ before: Object.assign({}, Saver.before, part) });
-    }
-
-    // Once: who chooses another one meanwhile keeps it
-    function setProfile(): void {
-        if (!Power.hasProfiles || Saver.before.profile !== undefined)
-            return;
-        root.note({ profile: PowerProfiles.profile });
-        PowerProfiles.profile = PowerProfile.PowerSaver;
     }
 
     // The compositor forgets this when it reads its settings again
@@ -59,25 +43,27 @@ Scope {
             const rate = Saver.on ? root.slowest(m) : 0;
             if (!rate)
                 return;
-            root.note({ rate: { name: m.name, size: `${m.width}x${m.height}`, was: m.refreshRate, set: rate } });
+            Holds.take("saver", root.rateOf(m), m.refreshRate, rate);
             root.setRate(m, rate);
         });
     }
 
     function undo(): void {
-        const before = Saver.before;
-        if (before.profile !== undefined && Power.hasProfiles && PowerProfiles.profile === PowerProfile.PowerSaver)
-            PowerProfiles.profile = before.profile;
         root.reduce("nil");
         Hypr.extras.batchRequest(["j/monitors"], said => {
             if (Saver.on)
                 return;
-            const m = [...(said ?? [])].find(m => m.name === before.rate?.name);
-            if (m && `${m.width}x${m.height}` === before.rate.size && Math.abs(m.refreshRate - before.rate.set) < 0.5)
-                root.setRate(m, before.rate.was);
-            // The profile waits for its daemon, which can come later than we do
-            Saver.save({ before: before.profile === undefined || Power.hasProfiles ? null : { profile: before.profile } });
+            const screens = [...(said ?? [])];
+            const rates = Holds.by("saver").filter(t => t.startsWith("rate ")).map(thing => {
+                const m = screens.find(m => root.rateOf(m) === thing);
+                return { [thing]: { now: () => m?.refreshRate, set: rate => m && root.setRate(m, rate) } };
+            });
+            Holds.giveAll("saver", Object.assign({}, Power.modeWay, ...rates));
         });
+    }
+
+    function rateOf(m: var): string {
+        return `rate ${m.name} ${m.width}x${m.height}`;
     }
 
     // Blur and shadows, as the style on now knows them
@@ -101,13 +87,18 @@ Scope {
         Hypr.roomChanged();
     }
 
-    // What a version before this one, that ended in the middle, had written down elsewhere
-    function takeOver(): void {
-        const old = Reserve.before ?? {};
-        const profile = old.profile ?? (RuntimeState.profileBeforeSaver >= 0 ? RuntimeState.profileBeforeSaver : undefined);
-        RuntimeState.profileBeforeSaver = -1;
-        if (!Saver.before && (profile !== undefined || old.rate))
-            Saver.save({ before: Object.assign({}, profile !== undefined ? { profile } : {}, old.rate ? { rate: old.rate } : {}) });
+    function takeFromOlderMuda(): void {
+        const old = Saver.stored.before;
+        if (old === undefined)
+            return;
+        if (old) {
+            Holds.enter("saver");
+            if (old.profile !== undefined)
+                Holds.take("saver", "mode", Power.modeOf(old.profile), "power-saver");
+            if (old.rate)
+                Holds.take("saver", `rate ${old.rate.name} ${old.rate.size}`, old.rate.was, old.rate.set);
+        }
+        Saver.save({ before: undefined });
     }
 
     Connections {
@@ -121,7 +112,7 @@ Scope {
     Connections {
         target: Power
 
-        function onHasProfilesChanged(): void {
+        function onHasModesChanged(): void {
             root.follow();
         }
     }

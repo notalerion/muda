@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 
 import diagnostics as d
+import facts
 
 BASE = d.STATE / "reports"
 WAITING, SENT, LEDGER = BASE / "waiting", BASE / "sent", BASE / "ledger.json"
@@ -194,9 +195,7 @@ def fault_of(body):
     return hashlib.sha1(json.dumps(told, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def maker_and_model():
-    dmi = Path("/sys/class/dmi/id")
-    told = {name: d.read(dmi / name).strip() for name in ("sys_vendor", "product_name", "product_version", "board_vendor", "board_name")}
+def maker_and_model(told):
     makers = {name.lower(): name for name in MAKERS if name != "other"} | SPELLED
 
     def maker(text):
@@ -215,29 +214,17 @@ def ordinary(text):
     if re.fullmatch(r"[A-Za-z]{3,12}\d{1,2},\d{1,2}", text):
         return not any(name.search(text) for name in d.NAMES)
     long_mix = any(len(word) >= 10 and re.search(r"\d", word) and re.search(r"[A-Za-z]", word) or re.fullmatch(r"\d{6,}", word) for word in re.split(r"[ _/()-]+", text))
-    return not long_mix and not re.search(r"(?i)filled|default|system (?:product|version)|o\.e\.m|serial|\b[sp]/?n\b|\b(?:pc|computer|laptop|notebook) of\b|not (?:applicable|specified)|^(?:none|n/a|x+|0+)$", text) and not any(name.search(text) for name in d.NAMES)
+    return not long_mix and not facts.NOT_FILLED_IN.search(text) and not re.search(r"(?i)filled|default|system (?:product|version)|o\.e\.m|serial|\b[sp]/?n\b|\b(?:pc|computer|laptop|notebook) of\b|not (?:applicable|specified)|^(?:none|n/a|x+|0+)$", text) and not any(name.search(text) for name in d.NAMES)
 
 
-def chips():
-    cards = {"graphics": [], "wifi": []}
-
-    def driver(path):
-        name = (path / "driver").resolve().name if (path / "driver").exists() else ""
-        return f" {name}" if name and (Path("/sys/module") / name.replace("-", "_")).exists() else ""
-
-    for path in sorted(Path("/sys/bus/pci/devices").glob("*")):
-        kind = d.read(path / "class").strip()[2:]
-        if kind.startswith(("03", "0280")):
-            cards["graphics" if kind.startswith("03") else "wifi"].append(f"pci {d.read(path / 'vendor').strip()[2:]}:{d.read(path / 'device').strip()[2:]}{driver(path)}")
-    for path in Path("/sys/class/net").glob("*/phy80211"):
-        device = (path.parent / "device").resolve()
-        if (usb := device.parent) and (usb / "idVendor").exists():
-            cards["wifi"].append(f"usb {d.read(usb / 'idVendor').strip()}:{d.read(usb / 'idProduct').strip()}{driver(device)}")
-    return {kind: [chip for chip in dict.fromkeys(found) if FIELDS[kind]([chip])][:4] for kind, found in cards.items()}
+def this_computer():
+    known = facts.told(facts.BY_ITSELF)
+    chips = {kind: [chip for chip in dict.fromkeys(known[kind]) if FIELDS[kind]([chip])][:4] for kind in ("graphics", "wifi")}
+    return {**maker_and_model(known["maker"]), **chips}
 
 
 def body_of(kind, more, version=""):
-    return bare_body(kind, {**maker_and_model(), **chips(), **more}, version)
+    return bare_body(kind, {**this_computer(), **more}, version)
 
 
 def bare_body(kind, more, version=""):
@@ -363,7 +350,7 @@ def key_of(fault, version):
 
 def remember(records):
     """What is new in the book is counted here until a message takes it along"""
-    config = d.load(d.CONFIG, {})
+    config = d.CHOICES.read()
     if d.VERSION == "dev" or not wanted() or config.get("told") is not True or "since" not in config:
         return
     records = [r for r in records if r["k"] in TOLD and r["last"] > config["since"]]
@@ -450,21 +437,16 @@ def keep_book(ledger):
 
 def write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    new = path.with_name(f".{path.name}.new")
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as file:
-        file.write(data)
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(new, path)
+    d.hooks.write(path, data, private=True)
 
 
 def wanted():
-    return d.load(d.CONFIG, {}).get("send", default_choice()) is True
+    return d.CHOICES.read().get("send", default_choice()) is True
 
 
 def heard(sentence=SENTENCE):
     """Whether the person has seen this sentence or a later one"""
-    number = d.load(d.CONFIG, {}).get("heard")
+    number = d.CHOICES.read().get("heard")
     return sentence <= 1 or type(number) is int and number >= sentence
 
 
@@ -476,7 +458,7 @@ def networked():
 
 def may_send():
     """Read anew each time: the switch can move between two reports"""
-    return wanted() and d.switched_on() and d.load(d.CONFIG, {}).get("told") is True and bool(d.address())
+    return wanted() and d.switched_on() and d.CHOICES.read().get("told") is True and bool(d.address())
 
 
 def waiting():
@@ -496,7 +478,7 @@ def go(now=False):
         if ledger["days"].get(today, 0) >= A_DAY or (time.time() < ledger["next"] and not now and not clock_back):
             return
         data = path.read_bytes()
-        older = path.stat().st_mtime < d.load(d.CONFIG, {}).get("since", 0)
+        older = path.stat().st_mtime < d.CHOICES.read().get("since", 0)
         if older or not fits(d.load(path, {})) or len(data) > BYTES:
             path.unlink()
             continue
@@ -520,9 +502,8 @@ def go(now=False):
 
 
 def without_driver():
-    import computer
-    kinds = [device["class"] for device in computer.pci_devices() if not device["driver"] and not device["class"].startswith(computer.RUNS_WITHOUT)]
-    return [name for code, name in computer.NEEDS_DRIVER.items() if any(kind.startswith(code) for kind in kinds)]
+    needed = [name for _, name in facts.without_driver(facts.pci_devices())]
+    return [name for name in facts.NEEDS_DRIVER.values() if name in needed]
 
 
 def from_the_installer():
@@ -530,12 +511,12 @@ def from_the_installer():
     ledger = book()
     if ledger["installed"] or d.VERSION == "dev":
         return
-    facts = d.load(SYSTEM / "install.json", {})
+    ended = d.load(SYSTEM / "install.json", {})
     ledger["installed"] = True
     keep_book(ledger)
-    if "minutes" in facts:
-        gone = facts["missing"] if isinstance(facts.get("missing"), list) else []
-        put(body_of("installed", {"minutes": facts["minutes"], "mode": facts.get("mode"), "missing": [name for name in (*gone, *without_driver()) if name in PARTS]}), ledger)
+    if "minutes" in ended:
+        gone = ended["missing"] if isinstance(ended.get("missing"), list) else []
+        put(body_of("installed", {"minutes": ended["minutes"], "mode": ended.get("mode"), "missing": [name for name in (*gone, *without_driver()) if name in PARTS]}), ledger)
     for path in sorted((SYSTEM / "reports").glob("*.json"))[:FROM_INSTALLER]:
         body = d.load(path, {})
         if fits(body) and body["kind"] == "not installed" and body["number"] == path.stem:
@@ -544,27 +525,27 @@ def from_the_installer():
 
 def finished_with(cause):
     """That end of muda-finish has a report of its own, with more in it"""
-    facts = d.load(SYSTEM / "finished.json", {})
-    return facts.get("ok") is False and facts.get("cause") == cause
+    ended = d.load(SYSTEM / "finished.json", {})
+    return ended.get("ok") is False and ended.get("cause") == cause
 
 
 def from_the_finish():
     """How what came after the installation ended. When it asks for a start of the computer, after that: only then the driver in use is the one that stays.
     While the switch is off it is only remembered, so that it is not told when somebody switches on later"""
-    facts, ledger = d.load(SYSTEM / "finished.json", {}), book()
-    when = facts.get("t")
+    ended, ledger = d.load(SYSTEM / "finished.json", {}), book()
+    when = ended.get("t")
     if type(when) is not int or when == ledger["finished"] or d.VERSION == "dev":
         return
-    done = facts.get("ok") is True
-    if wanted() and done and facts.get("restart") is True and facts.get("boot") == d.read("/proc/sys/kernel/random/boot_id").strip():
+    done = ended.get("ok") is True
+    if wanted() and done and ended.get("restart") is True and ended.get("boot") == d.read("/proc/sys/kernel/random/boot_id").strip():
         return
     ledger["finished"] = when
     keep_book(ledger)
     if not wanted():
         return
-    gone = facts["missing"] if isinstance(facts.get("missing"), list) else []
-    cause = facts.get("cause") if facts.get("cause") in FINISH_CAUSES else "other"
-    put(body_of("finished" if done else "not finished", {"minutes": facts.get("minutes"), "missing": [name for name in dict.fromkeys((*gone, *without_driver())) if name in PARTS], **({} if done else {"cause": cause})}), ledger)
+    gone = ended["missing"] if isinstance(ended.get("missing"), list) else []
+    cause = ended.get("cause") if ended.get("cause") in FINISH_CAUSES else "other"
+    put(body_of("finished" if done else "not finished", {"minutes": ended.get("minutes"), "missing": [name for name in dict.fromkeys((*gone, *without_driver())) if name in PARTS], **({} if done else {"cause": cause})}), ledger)
 
 
 def empty():
@@ -581,8 +562,8 @@ def sample():
         if not wanted():
             from_the_finish()
             return empty()
-        if d.load(d.CONFIG, {}).get("told") is True:
-            if "since" not in d.load(d.CONFIG, {}):
+        if d.CHOICES.read().get("told") is True:
+            if "since" not in d.CHOICES.read():
                 choose(since=int(time.time()))
             from_the_installer()
             if heard(SINCE_SENTENCE["finished"]):
@@ -675,7 +656,7 @@ def alone():
 
 
 def answer():
-    config = d.load(d.CONFIG, {})
+    config = d.CHOICES.read()
     sent = [{"id": p.stem, "sent": int(p.stat().st_mtime), "body": d.read(p, BYTES)} for p in SENT.glob("*.json")]
     return {"send": wanted(), "told": config.get("told") is True and (heard() or not wanted()), "sent": sorted(sent, key=lambda r: -r["sent"]), "waiting": len(waiting())}
 
@@ -686,8 +667,8 @@ def default_choice():
 
 
 def choose(**what):
-    config = d.load(d.CONFIG, {})
-    d.write(d.CONFIG, {"format": 1, "send": default_choice(), **config, **what})
+    config = d.CHOICES.read()
+    d.CHOICES.write({"format": 1, "send": default_choice(), **config, **what})
 
 
 def failed(asked):
@@ -704,7 +685,7 @@ def failed(asked):
 
 def set_choice(**what):
     """What broke before this moment is never told"""
-    agreed = wanted() and d.load(d.CONFIG, {}).get("told") is True
+    agreed = wanted() and d.CHOICES.read().get("told") is True
     choose(told=True, heard=SENTENCE, **what, **({} if agreed else {"since": int(time.time())}))
     with alone():
         if not wanted():

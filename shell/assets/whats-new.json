@@ -1,26 +1,26 @@
 {
-  "number": 7,
+  "number": 8,
   "points": [
     {
       "icon": "mouse",
-      "title": "Two fingers move our pages as in other programs",
-      "text": "Settings, Start and all windows of Muda follow the touchpad about as far as a browser does.",
-      "button": "Open gestures",
-      "open": "page:touch"
-    },
-    {
-      "icon": "lock",
-      "title": "The sign-in shows your wallpaper",
-      "text": "After signing out you see the lock screen of your style with the wallpaper you had.",
-      "button": "Open accounts",
-      "open": "page:accounts"
-    },
-    {
-      "icon": "monitor",
-      "title": "A screen goes and comes back in peace",
-      "text": "Switching a second screen off and on no longer makes the desktop hang.",
+      "title": "The wheel only scrolls",
+      "text": "In Settings the wheel moves the page and no longer changes the slider under the pointer.",
       "button": "Open display",
       "open": "page:display"
+    },
+    {
+      "icon": "update",
+      "title": "Programs update on their own",
+      "text": "Updates of programs from Flathub no longer wait for those of the system.",
+      "button": "Open updates",
+      "open": "page:updates"
+    },
+    {
+      "icon": "power",
+      "title": "Your choices come back",
+      "text": "When energy saver, backup power and a game run at the same time, each gives back what you had before.",
+      "button": "Open power",
+      "open": "page:power"
     }
   ]
 }

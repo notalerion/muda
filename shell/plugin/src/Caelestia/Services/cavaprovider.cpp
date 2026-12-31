@@ -37,14 +37,14 @@ CavaProcessor::~CavaProcessor() {
     delete[] m_in;
 }
 
-void CavaProcessor::process() {
+bool CavaProcessor::process() {
     if (!m_plan || m_bars == 0 || !m_out) {
-        return;
+        return false;
     }
 
     const bool silent = AudioCollector::instance().isSilent();
     if (silent && m_settled) {
-        return;
+        return false;
     }
 
     int count = static_cast<int>(ac::k_chunkSize);
@@ -86,6 +86,8 @@ void CavaProcessor::process() {
         m_values = std::move(values);
         emit valuesChanged(m_values);
     }
+
+    return true;
 }
 
 void CavaProcessor::setBars(int bars) {
