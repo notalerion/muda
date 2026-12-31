@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import ".."
 import "../../../styles/windows"
 
 AppButton {
@@ -57,6 +58,7 @@ AppButton {
 
     signal hoverPreviewRequested()
     signal hoverPreviewDismissed()
+    readonly property alias dragged: hold.containsDrag
 
     springBack: true
     plate: root.nested || root.options?.get("plate") !== false
@@ -138,6 +140,18 @@ AppButton {
         if (!contextMenu.active)
             root.services.files?.loadRecent?.();
         contextMenu.toggle();
+    }
+
+    DragHold {
+        id: hold
+
+        anchors.fill: parent
+        onHeld: {
+            if (root.multiple)
+                root.hoverPreviewRequested();
+            else
+                root.options?.bringWindow(root.toplevels[0]);
+        }
     }
 
     // On the corner of the icon, in the accent colour

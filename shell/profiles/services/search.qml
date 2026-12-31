@@ -43,6 +43,87 @@ Scope {
             Qalculator.evalAsync(words.trim());
     }
 
+    // What people type for a unit, and its name in the calculator. Another word makes no sum: to that every word is one
+    readonly property var units: {
+        const names = { "$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", f: "°F", "°f": "°F", c: "°C", "°c": "°C", k: "K", kb: "kB", l: "L", ml: "mL", kmh: "km/h", lbs: "lb", w: "W", kw: "kW", kwh: "kWh", j: "J", kj: "kJ",
+            m2: "m^2", m3: "m^3", km2: "km^2", cm2: "cm^2", ft2: "ft^2" };
+        for (const name of ["mm", "cm", "m", "km", "in", "inch", "inches", "ft", "feet", "yd", "mi", "mile", "miles", "mg", "g", "kg", "oz", "lb", "gal", "cal", "kcal", "hp", "km/h", "m/s", "mph",
+            "s", "min", "h", "second", "seconds", "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month", "months", "year", "years"])
+            names[name] = name;
+        for (const name of ["mb", "gb", "tb", "eur", "usd", "gbp", "jpy", "chf", "brl", "cny", "inr", "cad", "aud", "nzd", "mxn", "sek", "nok", "dkk", "pln", "czk", "huf", "ron", "try", "zar", "krw", "sgd", "hkd"])
+            names[name] = name.toUpperCase();
+        for (const name of ["kib", "mib", "gib", "tib"])
+            names[name] = `${name[0].toUpperCase()}iB`;
+        return names;
+    }
+    readonly property string unit: "(?:km/h|m/s|[a-z]{1,7}[23]?|°[cf]|[$€£¥])"
+    readonly property string number: `[-(]*[$€£¥]?\\d[\\d.,]*\\s*${root.unit}?[)%!]*`
+    readonly property var sumLike: new RegExp(`^${root.number}(\\s*[-+*/×÷^]\\s*${root.number})+$`)
+    readonly property var turnLike: new RegExp(`^(-?[$€£¥]?\\d[\\d.,]*\\s*${root.unit}?)\\s+(?:to|in|en|a|em|para|->)\\s+(${root.unit})$`)
+    readonly property var dateLike: /^\d{4}-\d{1,2}(-\d{1,2})?$|^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/
+
+    // What the calculator is asked for these words, "" when they are no sum and no unit to turn into another
+    function asSum(words: string): string {
+        const text = words.trim().toLowerCase();
+        const turn = root.turnLike.exec(text);
+        if (!turn && (!root.sumLike.test(text) || root.dateLike.test(text)))
+            return "";
+        const parts = turn ? turn.slice(1) : [text];
+        const each = new RegExp(root.unit, "g");
+        const used = parts.map(part => part.match(each) ?? []);
+        if ([].concat(...used).some(name => !root.units[name]) || turn && used[0].length !== 1)
+            return "";
+        return parts.map(part => part.replace(each, name => ` ${root.units[name]} `)).join(" to ");
+    }
+
+    // A sum typed among other searches: the answer comes in when it is there, the one before stays until then
+    property string asked: ""
+    property string answer: ""
+    property bool copies: false
+
+    function wonder(words: string): void {
+        root.asked = root.asSum(words);
+        if (root.asked === "")
+            root.answer = "";
+        else
+            Qalculator.evalAsync(root.asked);
+    }
+
+    // Also right when it is asked for before the answer is there
+    function copyAnswer(): void {
+        root.copies = true;
+        if (!Qalculator.busy)
+            root.settle();
+    }
+
+    function settle(): void {
+        const said = Qalculator.result;
+        const at = said.lastIndexOf(" = ");
+        const value = at < 0 || /aborted|\(/.test(said.slice(at)) ? "" : said.slice(at + 3);
+        root.answer = root.asked === "" ? "" : value;
+        if (root.copies && value !== "")
+            Quickshell.execDetached(["wl-copy", "--", value]);
+        root.copies = false;
+    }
+
+    Connections {
+        target: root.asked !== "" || root.copies ? Qalculator : null
+
+        function onBusyChanged(): void {
+            if (!Qalculator.busy)
+                root.settle();
+        }
+    }
+
+    // The day of the exchange rates behind an answer about money, "" for any other
+    function ratesOf(words: string): string {
+        const named = words.toLowerCase().match(/[a-z]+|[$€£¥]/g) ?? [];
+        if (!named.some(name => /^[A-Z]{3}$/.test(root.units[name] ?? "")))
+            return "";
+        const day = Qalculator.ratesDate;
+        return isNaN(day) ? "" : Qt.locale().toString(day, "d MMMM yyyy");
+    }
+
     property int lastId: 0
     property int nameId: 0
     property int textId: 0

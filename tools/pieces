@@ -38,6 +38,7 @@ LOOKS = {
         ("large numbers", "", N + "glyph/Num", ""),
         ("an icon of an action", W + "FluentIcon", N + "glyph/Icon", C + "MaterialIcon"),
         ("the icon of a program, never a letter", W + "WAppIcon", N + "glyph/AppSign", ""),
+        ("any picture in the ink of the theme", "", N + "glyph/Tone", ""),
         ("the picture of the user", W + "WUserAvatar", N + "GlyphDotAvatar", NX + "UserFace"),
         ("a tooltip", W + "WToolTip", "", ""),
         ("the pictures of Settings", W + SET + "SettingsIcon", N + SET + "SettingsIcon", ""),

@@ -74,6 +74,8 @@ Item {
                         currentItem.modelData.onClicked(list.currentList);
                 } else if (currentItem.modelData?.path !== undefined) {
                     currentItem.item?.launch();
+                } else if (typeof currentItem.modelData?.onClicked === "function") {
+                    currentItem.modelData.onClicked(list.currentList);
                 } else {
                     Apps.launch(currentItem.modelData);
                     root.screenState.launcher = false;

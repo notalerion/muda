@@ -245,6 +245,11 @@ QtObject {
         root.openWindow(all[(all.findIndex(w => w.activated) + 1) % all.length]);
     }
 
+    function bringWindow(w: var): void {
+        if (w)
+            root.wm.bringWindow(w.address, w.isMinimized);
+    }
+
     function openWindow(w: var): void {
         if (w?.isMinimized)
             root.wm.restoreWindow(w.address);

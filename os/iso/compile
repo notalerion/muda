@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Muda for all users in /usr/lib/muda, as root in the new system (os/iso/setup; os/iso/build compile). /root holds muda.git
+# What is compiled is kept in /var/cache/muda, as a release: parts whose source did not change are taken from it
+set -euo pipefail
+cache=/var/cache/muda
+cd /root
+git config --global --add safe.directory '*'
+git clone -q muda.git muda
+git -C muda remote set-url origin "$(<muda.git/origin)"
+export CCACHE_DIR=$cache/ccache CCACHE_BASEDIR=/usr/lib/muda/releases CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=3G
+export CCACHE_SLOPPINESS=pch_defines,time_macros # else nothing that uses a precompiled header is ever found again: https://ccache.dev/manual/latest.html#_precompiled_headers
+mkdir -p /usr/lib/muda "$cache/releases"
+ccache -z >/dev/null
+PATH=/usr/lib/ccache/bin:$PATH MUDA_BUILD_CACHE=$cache MUDA_PARTS=$cache/releases muda/bin/muda build-system /usr/lib/muda
+ccache -s
+dir=$(realpath /usr/lib/muda/current) id=$(basename "$(realpath /usr/lib/muda/current)")
+if [[ ! -e $cache/releases/$id ]]; then
+    rm -rf "$cache/releases/.new"
+    cp -a "$dir" "$cache/releases/.new"
+    find "$cache/releases" -mindepth 1 -maxdepth 1 ! -name .new -exec rm -rf {} +
+    mv "$cache/releases/.new" "$cache/releases/$id"
+fi

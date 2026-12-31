@@ -196,6 +196,8 @@ def stuck(a, now):
             loops = [c for t, c in a.back.values() if now - t > 10 * MIN and re.search(r"\b(until|while)\b", c)]
             if loops and not n and quiet > 10 * MIN:
                 yield f"loop {loops[0][:60]}", f"rests {quiet / MIN:.0f} min before a loop that may never end: {loops[0]}"
+            elif a.back and not n and quiet > 30 * MIN:  # a run that hangs wakes nobody
+                yield f"run {a.last}", f"rests {quiet / MIN:.0f} min before a run that may hang: {back}"
         return
     if a.over:
         return

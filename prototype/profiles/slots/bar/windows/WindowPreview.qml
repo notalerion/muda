@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell.Wayland
+import ".."
 import "../../../styles/windows"
 
 Button {
@@ -29,6 +30,18 @@ Button {
         return shown || root.windowAppId;
     }
     readonly property string windowAppId: String(root.toplevel?.appId ?? "")
+
+    readonly property alias dragged: hold.containsDrag
+
+    DragHold {
+        id: hold
+
+        anchors.fill: parent
+        onHeld: {
+            root.services.taskbar?.bringWindow(root.toplevel);
+            root.windowActivated();
+        }
+    }
 
     padding: 5
     Layout.fillHeight: !root.compact

@@ -21,9 +21,6 @@ Qalculator::Qalculator(QObject* parent)
         // but we need to assign it to a var so compiler doesn't flag it as a leak
         static const auto* s_instance = new Calculator();
         Q_UNUSED(s_instance)
-        CALCULATOR->loadExchangeRates();
-        CALCULATOR->loadGlobalDefinitions();
-        CALCULATOR->loadLocalDefinitions();
     }
 }
 
@@ -32,8 +29,8 @@ QString Qalculator::eval(const QString& expr, bool printExpr) {
         return {};
     }
 
-    const auto [formatted, raw] = evaluate(expr);
-    return printExpr ? formatted : raw;
+    const auto answer = evaluate(expr);
+    return printExpr ? answer.formatted : answer.raw;
 }
 
 void Qalculator::evalAsync(const QString& expr) {
@@ -49,8 +46,8 @@ void Qalculator::evalAsync(const QString& expr) {
 
     QtConcurrent::run([expr] {
         return evaluate(expr);
-    }).then(this, [this, gen](const QPair<QString, QString>& result) {
-        applyResult(gen, result);
+    }).then(this, [this, gen](const Answer& answer) {
+        applyResult(gen, answer);
     });
 }
 
@@ -66,8 +63,23 @@ bool Qalculator::busy() const {
     return m_busy;
 }
 
-QPair<QString, QString> Qalculator::evaluate(const QString& expr) {
+QDateTime Qalculator::ratesDate() const {
+    return m_ratesDate;
+}
+
+Qalculator::Answer Qalculator::evaluate(const QString& expr) {
     const QMutexLocker locker(&s_calculatorMutex);
+
+    // Some 100 ms, so not on the thread that draws. The constructor of Calculator is quick and sets the locale: it stays there
+    static const bool s_loaded = [] {
+        CALCULATOR->setExchangeRatesWarningEnabled(false); // it would come in place of the first answer; ratesDate says it
+        CALCULATOR->loadExchangeRates();
+        CALCULATOR->loadGlobalDefinitions();
+        CALCULATOR->loadLocalDefinitions();
+        return true;
+    }();
+    Q_UNUSED(s_loaded)
+    const auto rates = QDateTime::fromSecsSinceEpoch(CALCULATOR->getExchangeRatesTime());
 
     const EvaluationOptions eo;
     PrintOptions po;
@@ -94,21 +106,26 @@ QPair<QString, QString> Qalculator::evaluate(const QString& expr) {
         const auto joined = messages.join(u"; "_s);
         if (hasError)
             // TRANSLATORS: %1 = a message from Qalculate, we don't translate it
-            return { mark(u"error: %1"_s, { joined }), joined };
+            return { mark(u"error: %1"_s, { joined }), joined, rates };
         if (hasWarning)
             // TRANSLATORS: %1 = a message from Qalculate, we don't translate it
-            return { mark(u"warning: %1"_s, { joined }), joined };
-        return { joined, joined };
+            return { mark(u"warning: %1"_s, { joined }), joined, rates };
+        return { joined, joined, rates };
     }
 
-    return { u"%1 = %2"_s.arg(parsed).arg(result), QString::fromStdString(result) };
+    return { u"%1 = %2"_s.arg(parsed).arg(result), QString::fromStdString(result), rates };
 }
 
-void Qalculator::applyResult(quint64 gen, const QPair<QString, QString>& result) {
+void Qalculator::applyResult(quint64 gen, const Answer& answer) {
     if (gen != m_generation)
         return;
 
-    const auto& [formatted, raw] = result;
+    const auto& [formatted, raw, rates] = answer;
+
+    if (m_ratesDate != rates) {
+        m_ratesDate = rates;
+        emit ratesDateChanged();
+    }
 
     if (m_result != formatted) {
         m_result = formatted;

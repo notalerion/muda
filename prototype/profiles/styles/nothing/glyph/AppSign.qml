@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// From: upstream/glyph-rice/screenshots/launcher.png (a sign for programs one knows) and launcher/Launcher.qml (others in dots)
+// From: upstream/glyph-rice/screenshots/launcher.png (a sign for programs one knows) and launcher/Launcher.qml (a sign), signs.json (finished line signs); the rest in ink by Tone
 import QtQuick
 import ".."
 
@@ -24,9 +24,12 @@ Item {
         [/spotify/, "\u{F04C7}"], [/blender/, "\u{F00AB}"], [/docker/, "\u{F0868}"], [/whatsapp/, "\u{F05A3}"], [/slack/, "\u{F04B1}"],
         [/^vlc$/, "\u{F057C}"], [/signal/, "\u{F04A2}"], [/kodi/, "\u{F0314}"], [/^(muda-settings|systemsettings)$/, "\u{F0493}"]
     ]
+    readonly property list<string> known: root.names.map(n => Signs.plain(String(n)))
+    readonly property string address: String(root.picture ? "" : Theme.services?.apps?.iconForAny(root.names) ?? "")
+    readonly property string drawing: root.sign !== "" ? "" : Signs.find([...root.known, Signs.plain(decodeURIComponent(root.address))])
+    readonly property bool plain: root.sign === "" && root.drawing === ""
     readonly property string sign: {
-        const known = root.names.map(n => String(n).toLowerCase().replace(/\.desktop$/, "").replace(/^(org|com|io|net)\.[^.]+\./, ""));
-        return root.byName.find(pair => known.some(n => pair[0].test(n)))?.[1] ?? root.byRole[root.role] ?? "";
+        return root.byName.find(pair => root.known.some(n => pair[0].test(n)))?.[1] ?? root.byRole[root.role] ?? "";
     }
 
     width: 44
@@ -40,20 +43,29 @@ Item {
         color: root.lit ? Theme.ink : Theme.fg
     }
 
+    Image {
+        anchors.fill: parent
+        visible: root.drawing !== ""
+        source: root.active ? Signs.address(root.drawing, root.lit ? Theme.ink : Theme.fg) : ""
+        sourceSize: Qt.size(Math.ceil(root.width * 2), Math.ceil(root.height * 2))
+        smooth: true
+        mipmap: true
+    }
+
     Rectangle {
         anchors { fill: parent; margins: -root.width * 0.2 }
-        visible: root.lit && root.sign === ""
+        visible: root.lit && root.plain
         radius: width / 2
         color: Theme.light ? Theme.s1 : Theme.ink
     }
 
     GlyphAppImage {
         anchors.fill: parent
-        visible: root.sign === ""
-        active: root.active && root.sign === ""
+        visible: root.plain
+        active: root.active && root.plain
         services: Theme.services
         names: root.picture ? [root.picture, ...root.names] : root.names
         layer.enabled: visible
-        layer.effect: Dm { step: root.width / 17.6; paper: Theme.light ? 1 : 0 }
+        layer.effect: Tone {}
     }
 }

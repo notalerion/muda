@@ -1,23 +1,34 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The Muda system as an ISO for the USB: os/iso/build [release|trial] [release|trial] -> build/iso/muda-DATE-x86_64.iso
-# "release" packs it as small as it gets, which takes minutes longer.
+# The Muda system as an ISO for the USB: os/iso/build [release] [trial] | compile -> build/iso/muda-DATE-x86_64.iso
+# "release" makes every part from nothing, for the one that goes out; without it, parts that are there already are taken.
 # "trial" takes any commit. Without it the commit has to stand in the line of the public repository: an installed Muda
 # only goes to a commit that contains its own, so one from elsewhere would never get an update.
+# "compile" makes no image: only what is compiled of this commit, so that it lies ready. It ends when the packages are not there.
 # From outside: MUDA_VERSION (1.2.3, instead of the date), CPUS and MEMORY (how much of the computer it may take).
+# build/iso/disk: a link to a folder on another disk with room; what is kept and the work go there, the image comes to build/iso.
 # Runs archiso in a container that is thrown away. What was committed goes in, as a release of Muda.
+#   packages     makes the packed file of all packages, the big one, kept in build/iso/packages by what it is made of
+#   setup        makes the rest over it, the small packed file (muda.sfs). compile: the part of it that is compiled
 #   pacman.conf  where packages come from, here and on the installed system
-#   system/      files of the system; setup makes the rest, inside it
-#   live/        only of the USB. It lies in the initramfs, so the root image is exactly the system to install
+#   system/      files of the system
+#   live/        only of the USB. It lies in the initramfs, so both packed files are exactly the system to install
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 if [[ ${1:-} != inside ]]; then
-    root=$(cd "$here/../.." && pwd) out=${here%/os/iso}/build/iso
-    [[ " $* " =~ ^(\ (release|trial))*\ +$ ]] || { echo "build: release, trial, both or nothing, not '$*'" >&2; exit 2; }
+    root=$(cd "$here/../.." && pwd) out=${here%/os/iso}/build/iso to=${here%/os/iso}/build/iso what=" $* " image=muda-iso-build
+    [[ $what =~ ^((\ (release|trial))*\ +|\ compile\ )$ ]] || { echo "build: release, trial, both, compile or nothing, not '$*'" >&2; exit 2; }
+    [[ ! -d $out/disk ]] || out=$(realpath "$out/disk")
     [[ ${MUDA_VERSION:-} =~ ^([0-9]+\.[0-9]+\.[0-9]+)?$ ]] || { echo "build: a version is 1.2.3, not '$MUDA_VERSION'" >&2; exit 2; }
+    mkdir -p "$out"/{pkg,cache,packages,work} "${here%/os/iso}/build/wallpapers"
+    exec 8>"$out/.lock"
+    flock 8
+    memory=${MEMORY:-12g}
+    [[ ${MEMORY:-} ]] || (($(free -g | awk 'NR == 2 { print $7 }') >= ${memory%g} + 2)) || { echo "build: needs $((${memory%g} + 2)) GB of free memory, 2 of them for the desktop" >&2; exit 1; }
+    [[ ${MEMORY:-} ]] || (($(df --output=avail -BG "$out" | tail -n 1 | tr -dc 0-9) >= 40)) || { echo "build: needs 40 GB free on the disk of $out, 15 of them stay free; or a link, build/iso/disk, to a disk that has them" >&2; exit 1; }
     origin=$(git -C "$root" remote get-url origin) commit=$(git -C "$root" rev-parse HEAD)
-    if [[ " $* " != *" trial "* ]]; then
+    if [[ ! $what =~ \ (trial|compile)\  ]]; then
         for branch in main stable; do
             public=$(GIT_TERMINAL_PROMPT=0 git -C "$root" -c credential.helper= fetch -q "$origin" "refs/heads/$branch" && git -C "$root" rev-parse FETCH_HEAD) ||
                 { echo "build: cannot read $branch of $origin" >&2; exit 1; }
@@ -29,66 +40,133 @@ if [[ ${1:-} != inside ]]; then
             fi
         done
     fi
-    mkdir -p "$out"/{pkg,cache} "${here%/os/iso}/build/wallpapers"
-    arch=archlinux@sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d # pacman -Syu makes it current
-    exec nice docker run --rm --privileged --name muda-iso --cpuset-cpus "0-$((${CPUS:-$((($(nproc) + 1) / 2))} - 1))" --memory "${MEMORY:-12g}" \
-        -e RELEASE="$([[ " $* " != *" release "* ]] || echo 1)" -e MUDA_VERSION="${MUDA_VERSION:-}" -e OWNER="$(id -u):$(id -g)" -e ORIGIN="$origin" \
-        -v "$root:/repo:ro" -v "$(realpath "${here%/os/iso}/build/wallpapers"):/wallpapers:ro" -v "$out:/out" -v "$out/pkg:/var/cache/pacman/pkg" "$arch" bash /repo/os/iso/build inside
+    made_of=(os/packages/{system,muda,programs}.txt os/iso/{packages,pacman.conf,live/packages.txt}
+        os/iso/system/etc/{locale.gen,os-release,pacman.d/mirrorlist,systemd/system-preset/00-muda.preset})
+    key=$(git -C "$root" rev-parse "${made_of[@]/#/$commit:}" | sha256sum | cut -c1-12)
+    old=$(docker image inspect -f '{{.Id}}' $image 2>/dev/null) || old=
+    if [[ $what == *" compile "* && ( ! $old || ! -e $out/packages/$key ) ]]; then
+        echo "build: nothing compiled ahead: the packages of ${commit:0:8} ($key) are not packed yet, the next image makes them"
+        exit
+    fi
+    if [[ ! $old || $what == *" release "* || ! -e $out/packages/$key ]]; then
+        docker build --pull --no-cache -t $image - <<'IN'
+# pacman -Syu makes it current
+FROM archlinux@sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d
+RUN pacman-key --init && pacman-key --populate archlinux && pacman -Syu --noconfirm --needed archiso grub git python && pacman -Scc --noconfirm
+# CachyOS <admin@cachyos.org>
+RUN key=882DCFE48E2051D48E2562ABF3B607488DB35A47; for i in 1 2 3; do pacman-key --recv-keys $key --keyserver hkps://keyserver.ubuntu.com && break; sleep 10; done; pacman-key --lsign-key $key
+RUN echo 'Server = https://mirror.cachyos.org/repo/$arch/$repo' >/etc/pacman.d/cachyos-mirrorlist
+IN
+        [[ ! $old ]] || docker rmi "$old" >/dev/null 2>&1 || true
+    fi
+    code=0
+    docker run --rm --privileged --name muda-iso --cpu-shares 128 ${CPUS:+--cpus "$CPUS"} --memory "$memory" \
+        -e WHAT="$what" -e MUDA_VERSION="${MUDA_VERSION:-}" -e KEY="$key" -e OWNER="$(id -u):$(id -g)" -e ORIGIN="$origin" -v "$out/work:/work" \
+        -v "$root:/repo:ro" -v "$(realpath "${here%/os/iso}/build/wallpapers"):/wallpapers:ro" -v "$out:/out" -v "$out/pkg:/var/cache/pacman/pkg" $image bash /repo/os/iso/build inside || code=$?
+    # Not inside: there the kept parts are mounted in the work folder
+    docker run --rm --network none -v "$out/work:/work" $image bash -c 'rm -rf /work/*'
+    if [[ $code == 0 && $out != "$(realpath "$to")" && ! $what =~ \ compile\  ]]; then
+        rm -f "$to"/muda-*.iso
+        mv "$out"/muda-*.iso "$out/packages.txt" "$to"
+    fi
+    exit $code
 fi
 
-work=/work profile=/profile system=/profile/airootfs
-trap 'chown -R "$OWNER" /out' EXIT
-again() { for _ in 1 2 3; do "$@" && return; sleep 10; done; "$@"; } # mirrors have bad moments
+layers=/work/layers work=/work/image profile=/work/profile system=/work/profile/airootfs part=/out/packages/$KEY
+root=$work/x86_64/airootfs
+trap 'find /out -path /out/work -prune -o -exec chown -h "$OWNER" {} +' EXIT
+step() { echo "== $* ($((SECONDS / 60)):$(printf %02d $((SECONDS % 60))))"; }
+umask 022
 
-echo "== tools"
-pacman-key --init
-pacman-key --populate archlinux
-again pacman -Syu --noconfirm --needed archiso grub git python
-key=882DCFE48E2051D48E2562ABF3B607488DB35A47 # CachyOS <admin@cachyos.org>
-again pacman-key --recv-keys "$key" --keyserver hkps://keyserver.ubuntu.com
-pacman-key --lsign-key "$key"
-echo 'Server = https://mirror.cachyos.org/repo/$arch/$repo' >/etc/pacman.d/cachyos-mirrorlist
-
+rm -rf /work/* # of one that was ended in the middle
 git config --global --add safe.directory '*'
 mkdir /source
 git -C /repo archive HEAD os bin/muda modules/wallpapers | tar -x -C /source # as committed: others may be in the middle of something
 here=/source/os/iso
+[[ $WHAT != *" release "* ]] || rm -rf /out/cache/{releases,cargo,ccache}
 
-echo "== profile"
-mkdir -p "$profile/grub/themes" "$system/root"
+if [[ $WHAT == *" release "* || ! -e $part ]]; then
+    step "packages, $KEY"
+    bash "$here/packages" /out/packages/.new
+    rm -rf "$part"
+    mv /out/packages/.new "$part"
+fi
+touch "$part"
+command ls -td /out/packages/*/ | tail -n +3 | xargs -r rm -rf --
+
+step "the new system over them"
+mkdir -p "$layers"/{muda,make} "$root" "$system/root"
+for layer in airootfs tools; do # unpacked only where the kernel cannot read it as it is
+    mount --mkdir -t squashfs -o loop,ro "$part/$layer.sfs" "$layers/$layer" 2>/dev/null || unsquashfs -q -n -f -d "$layers/$layer" "$part/$layer.sfs"
+done
+# Whole files only in the upper folder: https://docs.kernel.org/filesystems/overlayfs.html
+mount -t overlay muda -o "lowerdir=$layers/tools:$layers/airootfs,upperdir=$layers/muda,workdir=$layers/make,redirect_dir=off,metacopy=off,index=off" "$root"
+mkdir -p "$root/var/cache/muda"
+mount --bind /out/cache "$root/var/cache/muda"
+git clone -q --bare --depth 1 file:///repo "$system/root/muda.git" # mkarchiso drops the modes of files, git keeps them
+echo "$ORIGIN" >"$system/root/muda.git/origin"
+echo "$MUDA_VERSION" >"$system/root/muda.git/version"
+cp "$here/compile" "$system/root/compile"
+if [[ $WHAT == *" compile "* ]]; then
+    cp -r "$system/root/." "$root/root"
+    arch-chroot "$root" bash /root/compile
+    umount -R "$root"
+    step "compiled"
+    exit
+fi
+
+step "wallpapers"
+python3 -B /source/modules/wallpapers/get.py image /wallpapers "$root/usr/share/muda/wallpapers"
+
 cp "$here/pacman.conf" "$here/profiledef.sh" "$profile"
-[[ $RELEASE ]] || sed -i 's/-Xcompression-level 19/-Xcompression-level 3/' "$profile/profiledef.sh"
+mkdir -p "$profile/grub/themes"
 cp "$here/grub.cfg" "$profile/grub"
 cp -r /source/os/grub/muda "$profile/grub/themes"
-{
-    grep -hv '^#' /source/os/packages/{system,muda,programs}.txt "$here/live/packages.txt"
-    printf '%s\n' mkinitcpio-archiso sassc ccache # setup takes these out again
-} >"$profile/packages.x86_64"
+cut -d' ' -f1 "$part/packages.txt" >"$profile/packages.x86_64"
 cp -a "$here/system/." "$system"
 [[ ! -d /source/os/system ]] || cp -a /source/os/system/. "$system" # files of the system as they lie on the disk
 cp "$here/pacman.conf" "$system/etc"
 cp -a /source/os/skel "$system/root/skel"
 cp -a "$here/live" "$system/root/live"
 cp "$here/setup" "$system/root/customize_airootfs.sh"
-# Its own setup makes the initramfs once, with the part of the USB
-mkdir -p "$system/etc/pacman.d/hooks"
-ln -s /dev/null "$system/etc/pacman.d/hooks/90-mkinitcpio-install.hook"
 
-echo "== Muda, as committed"
-git clone -q --bare --depth 1 file:///repo "$system/root/muda.git" # mkarchiso drops the modes of files, git keeps them
-echo "$ORIGIN" >"$system/root/muda.git/origin"
-echo "$MUDA_VERSION" >"$system/root/muda.git/version"
-mkdir -p "$work/x86_64/airootfs/var/cache/muda" # the last build, what was compiled, downloads; left out of the image in profiledef.sh
-mount --bind /out/cache "$work/x86_64/airootfs/var/cache/muda"
-
-echo "== wallpapers"
-python3 -B /source/modules/wallpapers/get.py image /wallpapers "$system/usr/share/muda/wallpapers"
-
-echo "== image"
+mkdir -p "$work/iso/muda/x86_64"
+cp "$part/packages.txt" "$work/iso/muda/pkglist.x86_64.txt"
+touch "$work"/base._make_{packages,pkglist} "$work/base._prepare_airootfs_image" "$work/iso._build_iso_image"
 mkarchiso -v -w "$work" -o "$work/out" "$profile"
-bash "$here/bios-words" "$work"/out/muda-*.iso
-(($(stat -c %s "$work"/out/muda-*.iso) < 4294967296)) || { echo "the image is 4 GiB or more, a stick with FAT32 cannot hold it as a file" >&2; exit 1; }
+umount -R "$root"
+
+step "packing"
+(
+    cd "$layers/muda"
+    lower=$layers/airootfs
+    while read -r -d '' file; do
+        if [[ -e $lower/$file || -L $lower/$file ]]; then echo "$file"; else rm "$file"; fi
+    done < <(find . -type c -print0)
+    while read -r -d '' file; do [[ ! -d $lower/$file || -L $lower/$file ]] || echo "$file"; done < <(find . -mindepth 1 ! -type d ! -type c -print0)
+    while read -r -d '' file; do
+        [[ -e $lower/$file || -L $lower/$file ]] || continue
+        [[ -d $lower/$file && ! -L $lower/$file && -z $(getfattr -h --only-values -n trusted.overlay.opaque "$file" 2>/dev/null) ]] || echo "$file"
+    done < <(find . -mindepth 1 -type d -print0)
+) >"$layers/lost"
+[[ ! -s $layers/lost ]] || { echo "build: setup took these away from the packages, that belongs into os/iso/packages:" >&2; cat "$layers/lost" >&2; exit 1; }
+chmod 755 "$layers/muda"
+image=$work/iso/muda/x86_64
+cp "$part/airootfs.sha512" "$image"
+touch "$image/airootfs.sfs"
+mount --bind "$part/airootfs.sfs" "$image/airootfs.sfs"
+SOURCE_DATE_EPOCH=$(<"$work/build_date") mksquashfs "$layers/muda" "$image/muda.sfs" -noappend -no-progress -comp zstd -Xcompression-level 19 -b 1M -xattrs-exclude '^trusted[.]overlay[.]'
+(cd "$image" && sha512sum muda.sfs >>airootfs.sha512) # the installer unpacks what stands in it, in this order
+
+step "image"
+rm "$work/iso._build_iso_image" "$work/build._build_buildmode_iso"
+rm -rf /out/.new
+mkarchiso -v -w "$work" -o /out/.new "$profile"
+bash "$here/bios-words" /out/.new/muda-*.iso
+(($(stat -c %s /out/.new/muda-*.iso) < 4294967296)) || { echo "the image is 4 GiB or more, a stick with FAT32 cannot hold it as a file" >&2; exit 1; }
 rm -f /out/muda-*.iso
-mv "$work"/out/muda-*.iso /out
+mv /out/.new/muda-*.iso /out
+rmdir /out/.new
 cp "$work/iso/muda/pkglist.x86_64.txt" /out/packages.txt
 ls -lh /out/muda-*.iso
+step "done"

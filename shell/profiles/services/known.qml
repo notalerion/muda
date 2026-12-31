@@ -330,8 +330,18 @@ Scope {
 
         // Pulling a screen out or reading the configuration again changes it too: those stop this timer
         function onDisplayModeChanged(): void {
-            if (!root.busy && root.setKey !== "" && !(root.system.displayMode === "extend" && Date.now() - root.shaken < 1000))
+            if (!root.displays?.trying && !root.busy && root.setKey !== "" && !(root.system.displayMode === "extend" && Date.now() - root.shaken < 1000))
                 chosen.restart();
+        }
+    }
+
+    Connections {
+        target: root.displays
+        ignoreUnknownSignals: true
+
+        function onModeKept(screens: string, mode: string): void {
+            if (screens !== "")
+                root.change("sets", screens, { mode });
         }
     }
 

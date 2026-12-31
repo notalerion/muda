@@ -102,6 +102,11 @@ PanelWindow {
         ];
     }
 
+    readonly property string rates: {
+        const day = root.finder?.answer || root.finder?.sum ? root.finder.ratesOf(root.query) : "";
+        return day === "" ? "" : ` · ${root.tr("rates of %1").arg(day)}`;
+    }
+
     readonly property var plan: {
         const q = root.words;
         let blocks = [];
@@ -115,7 +120,25 @@ PanelWindow {
                 picture: root.services.apps.iconForAny(root.finder.icons(f)),
                 run: () => root.finder.open(f)
             }));
-            blocks = [{ head: root.tr("results"), items: root.filter(root.apps, q), count: true }, { head: root.tr("files"), items: files }];
+            const found = root.filter(root.apps, q);
+            const programs = { head: root.tr("results"), items: found, count: true };
+            const pages = {
+                head: root.tr("settings"),
+                items: Array.from(root.services.pages?.search(root.query) ?? []).slice(0, root.cols).map(p => ({
+                    name: p.name,
+                    role: "settings",
+                    run: () => root.services.session.openSettings(p.page)
+                }))
+            };
+            const answer = root.finder?.answer ?? "";
+            const sum = {
+                head: `↵ ${root.tr("copy")}${root.rates}`,
+                items: answer === "" ? [] : [{ name: answer, sum: true, keep: true, run: () => {
+                    root.finder.copyAnswer();
+                    root.close();
+                } }]
+            };
+            blocks = [sum, ...(found[0]?.score > 11 ? [programs, pages] : [pages, programs]), { head: root.tr("files"), items: files }];
         } else if (root.mode === "apps") {
             blocks = [{ head: root.tr("recent"), items: root.first }, { head: root.tr("all apps"), items: root.apps, count: true, all: true }];
         }
@@ -301,6 +324,7 @@ PanelWindow {
     onQueryChanged: {
         root.sel = 0;
         root.finder?.ask?.(root.query);
+        root.finder?.wonder(root.mode === "apps" ? root.query : "");
         reckon.restart();
     }
     onFindingChanged: root.finding ? root.finder.begin() : root.finder?.end()
@@ -308,6 +332,7 @@ PanelWindow {
         root.sel = 0;
         list.contentY = 0;
         root.menuOpen = false;
+        root.finder?.wonder(root.mode === "apps" ? root.query : "");
         reckon.restart();
     }
     onFlatChanged: root.sel = Math.max(0, Math.min(root.sel, root.flat.length - 1))
@@ -429,7 +454,7 @@ PanelWindow {
                 spacing: 10
 
                 Lb {
-                    text: root.finder?.sum ? `↵ ${root.tr("copy")}` : root.tr("calculator")
+                    text: root.finder?.sum ? `↵ ${root.tr("copy")}${root.rates}` : root.tr("calculator")
                 }
 
                 Num {
@@ -565,12 +590,23 @@ PanelWindow {
         readonly property bool on: root.sel === cell.modelData.k
         readonly property var hl: cell.modelData.hl ?? []
 
-        width: list.width / root.cols
+        width: cell.modelData.sum ? list.width : list.width / root.cols
         height: 130
+
+        Num {
+            visible: Boolean(cell.modelData.sum)
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            elide: Text.ElideRight
+            text: visible ? cell.modelData.name : ""
+            font.pixelSize: 96
+            color: cell.on ? Theme.fg : Theme.grey
+        }
 
         Rectangle {
             id: disc
 
+            visible: !cell.modelData.sum
             anchors.horizontalCenter: parent.horizontalCenter
             width: 88
             height: 88
@@ -610,7 +646,7 @@ PanelWindow {
 
             Loader {
                 anchors.centerIn: parent
-                active: !cell.modelData.fill
+                active: !cell.modelData.fill && !cell.modelData.sum
                 sourceComponent: AppSign {
                     active: root.visible
                     names: cell.modelData.id ? [cell.modelData.id] : []
@@ -622,6 +658,7 @@ PanelWindow {
         }
 
         Text {
+            visible: !cell.modelData.sum
             anchors { horizontalCenter: parent.horizontalCenter; top: disc.bottom; topMargin: 10 }
             width: parent.width - 8
             horizontalAlignment: Text.AlignHCenter

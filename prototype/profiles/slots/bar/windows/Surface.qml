@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import ".."
 import "../../../styles/windows"
 
 // qmllint disable uncreatable-type
@@ -35,7 +36,7 @@ PanelWindow {
         && (root.mainBar || root.options?.get("allScreens") !== false)
     readonly property bool autoHide: Boolean(root.options?.get("autoHide"))
         || (Boolean(root.options?.get("autoHideMaximised")) && root.options.maximisedOn(root.screenName))
-    readonly property bool wanted: pointer.hovered || root.openSlot !== "" || content.busy
+    readonly property bool wanted: pointer.hovered || drags.containsDrag || root.openSlot !== "" || content.busy
     property bool away: false
     readonly property int reportedExclusiveZone: root.committed && root.shown && !root.autoHide ? root.outerSize : 0
     readonly property string screenName: root.screen ? root.screen.name : ""
@@ -115,6 +116,12 @@ PanelWindow {
 
     HoverHandler {
         id: pointer
+    }
+
+    DragHold {
+        id: drags
+
+        anchors.fill: parent
     }
 
     BarContent {

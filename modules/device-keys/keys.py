@@ -200,7 +200,9 @@ def look():
     presets = kept["presets"]
     # Shortcuts the user moved onto one of these keys
     moved = {}
-    for name, key in read(STATE / "keys.json", {}).items():
+    shortcuts = read(STATE / "keys.json", {})
+    shortcuts.pop("format", None)
+    for name, key in shortcuts.items():
         try:
             moved[clean(key)] = name
         except ValueError:

@@ -46,6 +46,10 @@ Page {
         sub: root.tr("Dragging, layouts and neighbours")
 
         Option {
+            key: "snapAssist"
+            title: root.tr("When I snap a window, suggest what I can snap next to it")
+        }
+        Option {
             key: "snapLayouts"
             title: root.tr("Show snap layouts when I press Win + Z")
         }

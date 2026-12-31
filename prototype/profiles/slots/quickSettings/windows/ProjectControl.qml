@@ -62,7 +62,7 @@ Item {
                         checked: root.sys?.displayMode === choice.modelData.mode
                         text: choice.modelData.text
                         icon.name: choice.modelData.icon
-                        onClicked: root.sys?.setDisplayMode(choice.modelData.mode)
+                        onClicked: root.services.displays.tryMode(choice.modelData.mode)
                     }
                 }
             }

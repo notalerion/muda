@@ -16,7 +16,7 @@ MouseArea {
     property bool barAtBottom: true
     property bool mainBar: true
     property real maxAvailableWidth: 600
-    readonly property bool busy: previewPopup.visible || root.dragKey !== ""
+    readonly property bool busy: previewPopup.visible || root.dragKey !== "" || root.draggedButton !== null
 
     signal appClicked()
 
@@ -54,6 +54,7 @@ MouseArea {
     property real dragX: 0
     property var dragOrder: []
     property bool settled: false
+    property Item draggedButton: null
 
     component TaskEntry: QtObject {
         property string key: ""
@@ -462,6 +463,14 @@ MouseArea {
             onDropped: root.drop()
             onClicked: root.appClicked()
             onHoverPreviewRequested: previewPopup.show(taskBtn.appEntry, taskBtn)
+            onDraggedChanged: {
+                if (taskBtn.dragged) {
+                    root.draggedButton = taskBtn;
+                    if (previewPopup.anchorItem !== taskBtn)
+                        previewPopup.close();
+                } else if (root.draggedButton === taskBtn)
+                    root.draggedButton = null;
+            }
             onHoverPreviewDismissed: previewPopup.close()
             // Once a preview is open, the next app shows its own at once
             onHoveredChanged: {
@@ -570,7 +579,7 @@ MouseArea {
 
         services: root.services
         barAtBottom: root.barAtBottom
-        tasksHovered: root.containsMouse
+        tasksHovered: root.containsMouse || root.draggedButton !== null
         allTaskEntries: previewPopup.visible ? root.groupEntries : []
     }
 }

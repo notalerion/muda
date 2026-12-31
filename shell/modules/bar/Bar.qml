@@ -212,6 +212,11 @@ ColumnLayout {
                 delegate: EntryWrapper {
                     Programs {
                         screenName: root.screen.name
+                        popouts: root.popouts.shared
+                        onAsked: y => {
+                            root.checkPopout(root.mapFromItem(null, 0, y).y);
+                            root.popouts.shared.byDrag = true;
+                        }
                     }
                 }
             }

@@ -82,6 +82,7 @@ Flickable {
     Component.onCompleted: root.syncWindows()
 
     signal windowActivated()
+    property Item draggedTile: null
 
     implicitWidth: Math.min(root.maxWidth, root.compact ? 300 : grid.implicitWidth)
     implicitHeight: Math.min(root.maxHeight, grid.implicitHeight)
@@ -116,6 +117,12 @@ Flickable {
                 compact: root.compact
                 showing: root.showing
                 onWindowActivated: root.windowActivated()
+                onDraggedChanged: {
+                    if (tile.dragged)
+                        root.draggedTile = tile;
+                    else if (root.draggedTile === tile)
+                        root.draggedTile = null;
+                }
             }
         }
     }

@@ -81,7 +81,7 @@ Scope {
         else
             next[id] = key;
         root.own = next;
-        file.setText(JSON.stringify(next));
+        file.setText(JSON.stringify(Object.assign({}, next, { format: "2" })));
     }
 
     function reset(id: string): void {
@@ -90,7 +90,7 @@ Scope {
 
     function resetAll(): void {
         root.own = ({});
-        file.setText("{}");
+        file.setText('{"format":"2"}');
     }
 
     readonly property var special: ({
@@ -208,8 +208,14 @@ Scope {
         onLoaded: {
             try {
                 const read = JSON.parse(text());
-                if (read && typeof read === "object" && !Array.isArray(read))
+                if (read && typeof read === "object" && !Array.isArray(read)) {
+                    if (!read.format && "SUPER + P" in read) {
+                        read["CTRL + SUPER + T"] = read["SUPER + P"];
+                        delete read["SUPER + P"];
+                    }
+                    delete read.format;
                     root.own = read;
+                }
             } catch (e) {}
         }
         onSaved: {

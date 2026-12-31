@@ -9,6 +9,7 @@ import Quickshell.Widgets
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
+import qs.modules.bar.popouts
 import qs.modules.nexus
 import qs.utils
 
@@ -16,9 +17,12 @@ StyledRect {
     id: root
 
     required property string screenName
+    required property PopoutState popouts
     readonly property var taskbar: SettingsKit.services?.taskbar ?? null
     readonly property var programs: root.taskbar?.programsOn(root.screenName) ?? []
     readonly property alias layout: layout
+
+    signal asked(y: real)
 
     visible: root.programs.length > 0
     implicitWidth: Tokens.sizes.bar.innerWidth
@@ -74,6 +78,25 @@ StyledRect {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.taskbar.openProgram(sign.program)
+                }
+
+                DragHold {
+                    id: hold
+
+                    anchors.fill: parent
+                    anchors.rightMargin: -Tokens.padding.medium
+                    onContainsDragChanged: {
+                        root.popouts.carry(hold, hold.containsDrag);
+                        if (hold.containsDrag && root.popouts.byDrag && root.popouts.currentName !== `program-${sign.modelData}`)
+                            root.popouts.hasCurrent = false;
+                    }
+                    onHeld: {
+                        const all = sign.program?.windows ?? [];
+                        if (all.length < 2)
+                            root.taskbar.bringWindow(all[0]);
+                        else
+                            root.asked(hold.mapToItem(null, 0, hold.height / 2).y);
+                    }
                 }
             }
         }

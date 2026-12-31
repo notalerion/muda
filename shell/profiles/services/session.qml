@@ -137,6 +137,12 @@ QtObject {
 
     // Match against untranslated PageRegistry icon/id/category so every locale resolves cleanly.
     function resolveSettingsPageIndex(page) {
+        const at = root.findSettingsPage(page);
+        return at < 0 && String(page ?? "").trim() !== "" ? 0 : at;
+    }
+
+    // -1 for a name that no page has
+    function findSettingsPage(page) {
         if (typeof page === "number" && isFinite(page))
             return Math.max(0, Math.min(PageRegistry.pages.length - 1, Math.floor(page)));
         const key = String(page ?? "").trim().toLowerCase();
@@ -177,6 +183,34 @@ QtObject {
             "special-keys": "hard_drive",
             backup: "healing",
             versions: "healing",
+            temporary: "healing",
+            "storage-sense": "healing",
+            recovery: "update",
+            "update-history": "update",
+            battery: "coffee",
+            personalization: "palette",
+            background: "palette",
+            colors: "palette",
+            fonts: "palette",
+            themes: "widgets",
+            "lock-screen": "dock_to_bottom",
+            "installed-apps": "apps",
+            "default-apps": "apps",
+            startup: "apps",
+            vpn: "wifi",
+            hotspot: "wifi",
+            "add-device": "devices_other",
+            controllers: "devices_other",
+            "date-time": "globe",
+            typing: "hard_drive",
+            mouse: "hard_drive",
+            touchpad: "hard_drive",
+            printers: "hard_drive",
+            "other-users": "account_circle",
+            diagnostics: "shield",
+            activity: "shield",
+            "app-access": "shield",
+            credentials: "shield",
             repair: "healing",
             about: "info",
             system: "info"
@@ -192,7 +226,7 @@ QtObject {
             if (String(PageRegistry.pages[i].category ?? "").toLowerCase() === key)
                 return i;
         }
-        return 0;
+        return -1;
     }
 
     function openSettings(page) {

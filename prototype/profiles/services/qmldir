@@ -60,6 +60,7 @@ FirstStartService 1.0 firstStart.qml
 WhatsNewService 1.0 whatsNew.qml
 UpdatesService 1.0 updates.qml
 SearchService 1.0 search.qml
+PagesService 1.0 pages.qml
 CareService 1.0 care.qml
 DiagnosticsService 1.0 diagnostics.qml
 WidgetsService 1.0 widgets.qml

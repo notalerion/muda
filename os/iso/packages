@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The packages as a part of the image that is kept: os/iso/packages FOLDER, in the container of os/iso/build
+#   airootfs.sfs     the system with its packages and nothing of Muda, as it goes into the image; airootfs.sha512 beside it
+#   tools.sfs        lies over it while os/iso/setup runs and never goes into the image: the tools of the USB, ccache, /boot
+#   packages.txt     what is in the first
+# New: archiso and CachyOS-Live-ISO pack one file; Ubuntu lays several over each other (casper, layerfs-path), with its own tools
+# os/iso/build makes the name of the part from all that is read here
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) to=$1
+work=/work/packages root=/work/packages/root over=/work/packages/over
+again() { for _ in 1 2 3; do "$@" && return; sleep 10; done; "$@"; }
+names() { grep -hv '^#' "$@"; }
+SOURCE_DATE_EPOCH=$(date +%s)
+export SOURCE_DATE_EPOCH
+umask 022
+rm -rf "$to" "$work"
+mkdir -p "$to" "$root/etc/pacman.d/hooks" "$work"/{tools,make} "$over"
+
+for file in etc/{locale.gen,os-release,pacman.d/mirrorlist,systemd/system-preset/00-muda.preset}; do
+    install -Dm644 "$here/system/$file" "$root/$file"
+done
+install -m644 "$here/pacman.conf" "$root/etc/pacman.conf"
+ln -s /dev/null "$root/etc/pacman.d/hooks/90-mkinitcpio-install.hook"
+
+mapfile -t system < <(names "$here"/../packages/{system,muda,programs}.txt)
+mapfile -t tools < <(names "$here/live/packages.txt"; printf '%s\n' mkinitcpio-archiso sassc ccache)
+again pacstrap -C "$here/pacman.conf" -c -G -M "$root" "${system[@]}"
+pacman -Q --sysroot "$root" >"$to/packages.txt"
+
+mount -t overlay tools -o "lowerdir=$root,upperdir=$work/tools,workdir=$work/make,redirect_dir=off,metacopy=off,index=off" "$over"
+again pacstrap -C "$here/pacman.conf" -c -G -M "$over" "${tools[@]}"
+pacman -r "$over" --cachedir /var/cache/pacman/pkg -Sc --noconfirm
+umount "$over"
+
+systemctl --root "$root" disable systemd-oomd.service systemd-oomd.socket # one package turns it on, os/system masks it
+rm -f "$root"/etc/mkinitcpio.d/*.preset # the installer writes them
+
+mkdir -p "$work/tools/boot"
+find "$root/boot" -mindepth 1 -maxdepth 1 -exec mv -t "$work/tools/boot" {} +
+rm "$root/etc/pacman.d/hooks/90-mkinitcpio-install.hook"
+rmdir --ignore-fail-on-non-empty "$root/etc/pacman.d/hooks"
+for layer in "$root" "$work/tools"; do
+    chmod 755 "$layer"
+    rm -rf "$layer/var/lib/pacman/sync" # mkarchiso takes the folder away too
+    for folder in var/cache/pacman/pkg var/tmp var/cache/fontconfig; do
+        [[ ! -d $layer/$folder ]] || find "$layer/$folder" -mindepth 1 -delete
+    done
+    [[ ! -d $layer/var/log ]] || find "$layer/var/log" -type f -delete
+    find "$layer" \( -name '*.pacnew' -o -name '*.pacsave' -o -name '*.pacorig' \) -delete
+done
+
+mksquashfs "$root" "$to/airootfs.sfs" -noappend -no-progress -comp zstd -Xcompression-level 19 -b 1M
+mksquashfs "$work/tools" "$to/tools.sfs" -noappend -no-progress -comp zstd -Xcompression-level 3 -xattrs-exclude '^trusted[.]overlay[.]'
+(cd "$to" && sha512sum airootfs.sfs >airootfs.sha512)
+rm -rf "$work"

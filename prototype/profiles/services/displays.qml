@@ -50,6 +50,21 @@ QtObject {
     function current(s: var, what: string): var { return null; }
     function pick(s: var, what: string, value: var, first: string): void {}
     function change(parts: var, first: string): void {}
+    property string mode: "extend"
+    readonly property var modes: ["first", "duplicate", "extend", "second"]
+    readonly property var outputs: ["one", "two"]
+    property int choice: 2
+    property bool keepLit: false
+    readonly property int modeLeft: 0
+    readonly property bool trying: false
+    signal modeKept(screens: string, mode: string)
+    signal panelDone
+    function project(mode: string): bool { root.mode = mode; return true; }
+    function tryMode(mode: string): void { root.mode = mode; root.panelDone(); }
+    function keepMode(): void {}
+    function dropMode(): void {}
+    function step(by: int): void { root.choice = (root.choice + by + 4) % 4; }
+    function pressed(event: var): bool { return false; }
     function keep(): void {}
     function revert(): void {}
 }

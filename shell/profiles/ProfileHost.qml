@@ -410,6 +410,9 @@ Scope {
                         });
                     }
                 }
+            } else if (data.startsWith("muda-snap>>assist>>")) {
+                const [screen, x, y, w, h, ...windows] = data.slice("muda-snap>>assist>>".length).split(",");
+                shellBus.emit("snap.assist", windows.length ? screen : "", { x: Number(x), y: Number(y), w: Number(w), h: Number(h), windows: windows });
             } else if (data.startsWith("muda-snap>>layouts>>")) {
                 const [screen, x, y, address] = data.slice("muda-snap>>layouts>>".length).split(",");
                 shellBus.emit("snap.layouts", address ? screen : "", address ? { x: Number(x), y: Number(y), address: address } : { drop: screen === "drop" });

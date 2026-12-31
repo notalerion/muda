@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The panels behind keys (emoji, layouts, shortcuts, magnifier). A style brings its own as slots; without
+// The panels behind keys (emoji, layouts, shortcuts, magnifier, project). A style brings its own as slots; without
 // one the simple panel of the nothing style comes with Caelestia's font and colours, only while it is open.
 // Also the requests of these keys that are not a panel.
 pragma ComponentBehavior: Bound
@@ -20,16 +20,17 @@ Scope {
     // Whether the style in use has this slot
     required property var provides
 
-    readonly property var slots: ["emoji", "layouts", "shortcuts", "magnifier"]
+    readonly property var slots: ["emoji", "layouts", "shortcuts", "magnifier", "project"]
     property var panel: null
     property string panelSlot: ""
 
     function show(slot: string, how: string): void {
-        const name = Hypr.focusedMonitor?.name ?? "";
+        const focused = Hypr.focusedMonitor?.name ?? "";
+        const name = Quickshell.screens.some(s => s.name === focused) ? focused : Quickshell.screens[0]?.name ?? "";
         const bus = root.provides(slot) ? root.bus : ownBus;
         if (how === "close") {
-            for (const s of Quickshell.screens)
-                bus.close(slot, s.name);
+            for (const screen of new Set([...Quickshell.screens.map(s => s.name), ...Object.keys(bus.openByScreen)]))
+                bus.close(slot, screen);
             return;
         }
         if (bus === ownBus && !root.build(slot, name))
@@ -38,6 +39,41 @@ Scope {
             bus.open(slot, name);
         else
             bus.toggle(slot, name);
+    }
+
+    function shows(slot: string): bool {
+        const bus = root.provides(slot) ? root.bus : ownBus;
+        return Quickshell.screens.some(s => bus.isOpen(slot, s.name));
+    }
+
+    function project(): void {
+        const displays = root.services.displays;
+        if (displays.trying)
+            return;
+        if (root.shows("project")) {
+            displays.step(1);
+            return;
+        }
+        displays.beginChoice();
+        root.show("project", "open");
+    }
+
+    Timer {
+        interval: 400
+        repeat: true
+        running: root.services.displays.trying
+        onTriggered: {
+            if (!root.shows("project"))
+                root.show("project", "open");
+        }
+    }
+
+    Connections {
+        target: root.services.displays
+
+        function onPanelDone(): void {
+            root.show("project", "close");
+        }
     }
 
     function build(slot: string, name: string): bool {
@@ -60,6 +96,7 @@ Scope {
                 layouts: root.services.layouts,
                 shortcuts: root.services.shortcuts,
                 magnifier: root.services.magnifier,
+                displays: root.services.displays,
                 i18n: root.services.i18n,
                 session: root.services.session,
                 profile: { mode: mode }
@@ -128,6 +165,8 @@ Scope {
             } else if (parts[1] === "event" && (parts[2] === "layouts.next" || parts[2] === "layouts.prev")) {
                 root.services.layouts.step(parts[2] === "layouts.next" ? 1 : -1);
                 root.show("layouts", "open");
+            } else if (parts[1] === "event" && parts[2] === "project.next") {
+                root.project();
             } else if (parts[1] === "files") {
                 root.services.session.execApp("explorer");
             } else if (parts[1] === "settings") {

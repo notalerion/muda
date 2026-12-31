@@ -17,8 +17,29 @@ import qs.utils
 Scope {
     id: root
 
-    // While screens are duplicated or off (projecting), nothing here can be changed
-    property bool free: true
+    // Projecting: "extend", "duplicate", "first" (this screen only) or "second" (the others only).
+    // While screens are duplicated or off, nothing else here can be changed
+    property string mode: "extend"
+    readonly property bool free: root.mode === "extend"
+    readonly property var modes: ["first", "duplicate", "extend", "second"]
+    // The screens as they were before the first change
+    property var arrangement: []
+    property string mainBefore: ""
+    property string setBefore: ""
+    readonly property var outputs: root.arrangement.length > 0 ? root.arrangement.map(m => m.output) : [...Hypr.monitors.values].filter(m => m.name !== "FALLBACK").sort((a, b) => a.id - b.id).map(m => m.name)
+    readonly property string first: root.outputs.find(n => root.isPanel(n)) ?? root.outputs.find(n => n === (root.arrangement.length > 0 ? root.mainBefore : root.main)) ?? root.outputs[0] ?? ""
+    // The panel of Win + P: the place in `modes` that is lit, and in its question whether "Keep" is
+    property int choice: 2
+    property bool keepLit: false
+    // Seconds left to say "Keep"; then modeBefore comes back
+    property int modeLeft: 0
+    property string modeBefore: "extend"
+    readonly property bool trying: root.modeLeft > 0
+    readonly property string session: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ?? ""
+    property bool taken: false
+
+    signal modeKept(screens: string, mode: string)
+    signal panelDone
     // { name, size, was, set }: the energy saver holds this screen at `set` for a while; kept is what it was
     property var slowed: null
 
@@ -364,6 +385,176 @@ Scope {
             root.apply(next);
     }
 
+    function modeLines(mode: string): string {
+        const lines = root.arrangement.map(m => {
+            const isFirst = m.output === root.first;
+            const off = (mode === "first" && !isFirst) || (mode === "second" && isFirst);
+            const mirror = mode === "duplicate" && !isFirst ? root.first : "";
+            return { off, line: `hl.monitor({ output = ${Hypr.luaString(m.output)}, disabled = ${off}, mode = ${Hypr.luaString(m.mode)}, position = ${Hypr.luaString(m.position)}, scale = ${m.scale}, transform = ${m.transform}, mirror = ${Hypr.luaString(mirror)} })` };
+        });
+        // First on, then off: there is always one screen
+        return lines.sort((a, b) => Number(a.off) - Number(b.off)).map(l => l.line).join(" ");
+    }
+
+    function guard(back: string): string {
+        return `local ok, d = pcall(require, "hyprland.displays") if ok then d.trial(${back === "" ? "" : `18, function() ${back} end`}) end`;
+    }
+
+    function project(mode: string): bool {
+        if (mode === root.mode || !root.modes.includes(mode) || root.outputs.length < 2)
+            return false;
+        if (root.arrangement.length === 0) {
+            root.mainBefore = root.main;
+            root.setBefore = root.setKey;
+            root.arrangement = [...Hypr.monitors.values].filter(m => m.name !== "FALLBACK").sort((a, b) => a.id - b.id).map(m => {
+                const o = m.lastIpcObject;
+                return { output: m.name, mode: `${o.width}x${o.height}@${Number(o.refreshRate).toFixed(3)}`, position: `${o.x}x${o.y}`, scale: o.scale, transform: o.transform };
+            });
+        }
+        Hypr.extras.message(`eval ${root.guard(root.trying ? root.modeLines(root.modeBefore) : "")} ${root.modeLines(mode)}`);
+        root.mode = mode;
+        if (mode === "extend")
+            root.arrangement = [];
+        root.noteMode();
+        again.count = 0;
+        again.restart();
+        return true;
+    }
+
+    function noteMode(): void {
+        const next = Object.assign({}, root.stored);
+        delete next.project;
+        if (root.mode !== "extend")
+            next.project = { session: root.session, mode: root.mode, main: root.mainBefore, set: root.setBefore, arrangement: root.arrangement, back: root.trying ? root.modeBefore : "" };
+        if (next.project || root.stored.project)
+            root.write(next);
+    }
+
+    function takeMode(): void {
+        if (root.taken)
+            return;
+        root.taken = true;
+        const kept = root.stored.project;
+        if (!kept)
+            return;
+        if (kept.session !== root.session || !root.modes.includes(kept.mode) || !Array.isArray(kept.arrangement)) {
+            root.noteMode();
+            return;
+        }
+        root.mainBefore = String(kept.main ?? "");
+        root.setBefore = String(kept.set ?? "");
+        root.arrangement = kept.arrangement;
+        root.mode = kept.mode;
+        if (kept.back)
+            root.project(kept.back);
+        else
+            pulled.restart();
+    }
+
+    function tryMode(mode: string): void {
+        if (root.trying || root.asking)
+            return;
+        root.panelDone();
+        if (mode === root.mode || root.outputs.length < 2)
+            return;
+        root.modeBefore = root.mode;
+        root.keepLit = false;
+        root.modeLeft = mode === "extend" ? 0 : 15;
+        if (!root.project(mode))
+            root.modeLeft = 0;
+        else if (!root.trying)
+            root.modeKept(root.setBefore, mode);
+    }
+
+    function keepMode(): void {
+        if (!root.trying)
+            return;
+        root.modeLeft = 0;
+        Hypr.extras.message(`eval ${root.guard("")}`);
+        root.noteMode();
+        root.modeKept(root.setBefore, root.mode);
+        root.panelDone();
+    }
+
+    function dropMode(): void {
+        if (!root.trying)
+            return;
+        root.project(root.modeBefore);
+        root.endTrial();
+    }
+
+    function endTrial(): void {
+        root.modeLeft = 0;
+        Hypr.extras.message(`eval ${root.guard("")}`);
+        root.noteMode();
+        root.panelDone();
+    }
+
+    function allOn(): void {
+        root.project("extend");
+        if (root.trying)
+            root.endTrial();
+    }
+
+    function beginChoice(): void {
+        root.choice = root.modes.indexOf(root.mode);
+    }
+
+    function step(by: int): void {
+        if (root.trying)
+            root.keepLit = !root.keepLit;
+        else if (root.outputs.length > 1)
+            root.choice = (root.choice + by + root.modes.length) % root.modes.length;
+    }
+
+    function pressed(event: var): bool {
+        if ([Qt.Key_Right, Qt.Key_Down, Qt.Key_Tab].includes(event.key) || (event.key === Qt.Key_P && !root.trying))
+            root.step(1);
+        else if ([Qt.Key_Left, Qt.Key_Up, Qt.Key_Backtab].includes(event.key))
+            root.step(-1);
+        else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) {
+            if (event.isAutoRepeat)
+                return true;
+            if (!root.trying)
+                root.tryMode(root.modes[root.choice]);
+            else if (root.keepLit)
+                root.keepMode();
+            else
+                root.dropMode();
+        } else if (event.key === Qt.Key_Escape) {
+            if (root.trying)
+                root.dropMode();
+            else
+                root.panelDone();
+        } else
+            return false;
+        return true;
+    }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.trying
+        onTriggered: {
+            if (root.modeLeft === 1)
+                root.dropMode();
+            else
+                root.modeLeft--;
+        }
+    }
+
+    // Switched off by us or pulled out? The compositor still lists the first kind
+    Timer {
+        id: pulled
+
+        interval: 500
+        onTriggered: Hypr.extras.batchRequest(["j/monitors all"], all => {
+            const here = [...(all ?? [])].map(o => o.name);
+            if (!root.free && here.length > 0 && root.arrangement.some(m => !here.includes(m.output)))
+                root.allOn();
+        })
+    }
+
     function write(data: var): void {
         root.stored = data;
         store.setText(JSON.stringify(data, null, 2));
@@ -438,6 +629,11 @@ Scope {
         target: Hypr
 
         function onConfigReloaded(): void {
+            root.modeLeft = 0;
+            root.mode = "extend";
+            root.arrangement = [];
+            root.noteMode();
+            root.panelDone();
             Hyprland.refreshMonitors();
             settled.restart();
         }
@@ -447,6 +643,13 @@ Scope {
         target: Hyprland
 
         function onRawEvent(event: HyprlandEvent): void {
+            if (event.name === "monitorremoved" && !root.free) {
+                const name = event.data.trim();
+                if (root.mode === "second" ? name === root.first : name !== root.first)
+                    pulled.restart();
+                else
+                    root.allOn();
+            }
             if (event.name === "monitoradded" || event.name === "monitorremoved") {
                 again.count = 0;
                 again.restart();
@@ -471,9 +674,13 @@ Scope {
                 if (data && typeof data === "object")
                     root.stored = data;
             } catch (e) {}
+            root.takeMode();
             settled.restart();
         }
         // The first time there is no file yet
-        onLoadFailed: settled.restart()
+        onLoadFailed: {
+            root.taken = true;
+            settled.restart();
+        }
     }
 }

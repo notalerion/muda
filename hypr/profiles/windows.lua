@@ -77,6 +77,7 @@ local MUDA_CARD_SPECS       = {
     { slot = "shortcuts",     xray = false },
     { slot = "emoji",         xray = false },
     { slot = "layouts",       xray = false },
+    { slot = "project",       xray = false },
     { slot = "magnifier",     xray = false },
 }
 local MUDA_LAYER_NAMESPACE  = "^muda-.*"
@@ -373,8 +374,9 @@ return {
 
     apply = function(ctx)
         -- The window in use lies on top, however it was chosen
-        ctx.on("window.active", function(win)
-            if not win or not win.floating then
+        ctx.on("window.active", function(win, reason)
+            local hovered = reason == 1 -- FOCUS_REASON_FFM, https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/desktop/state/FocusState.hpp
+            if not win or not win.floating or hovered then
                 return
             end
             pcall(hl.dispatch, hl.dsp.window.alter_zorder({ mode = "top", window = win }))

@@ -56,22 +56,11 @@ Rectangle {
         radius: 21
         color: Theme.s3
 
-        Icon {
-            anchors.centerIn: parent
-            visible: picture.status !== Image.Ready
-            text: "\u{F009A}"
-        }
-
-        GlyphAppImage {
-            id: picture
-
+        AppSign {
             anchors.centerIn: parent
             width: 24
             height: 24
-            services: Theme.services
             names: [String(root.note?.appIcon ?? ""), root.app]
-            layer.enabled: true
-            layer.effect: Dm { step: 2 }
         }
     }
 

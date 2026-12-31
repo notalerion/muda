@@ -206,6 +206,16 @@ local function fit(win)
     end
 end
 
+local net
+
+function M.trial(seconds, back)
+    if net then net:set_enabled(false) end
+    net = seconds and hl.timer(function()
+        net = nil
+        back()
+    end, { timeout = seconds * 1000, type = "oneshot" }) or nil
+end
+
 function M.placed(win)
     last[win.address], forced[win.address] = win.monitor.name, nil
 end

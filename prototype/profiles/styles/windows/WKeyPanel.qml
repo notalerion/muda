@@ -109,7 +109,6 @@ PanelWindow {
     Loader {
         id: frameLoader
 
-        anchors.fill: parent
         active: root.committed && (root.open || root.panelAlive)
 
         sourceComponent: WPane {
@@ -135,10 +134,10 @@ PanelWindow {
                     root.panelAlive = false;
             }
 
-            x: root.side === "right" ? frameLoader.width - width - 12 : root.width * root.seen.x * (1 - scale) + (root.width - width) / 2 * scale
+            x: root.side === "right" ? root.width - width - 12 : root.width * root.seen.x * (1 - scale) + (root.width - width) / 2 * scale
             scale: 1 / root.zoom
             transformOrigin: Item.TopLeft
-            y: root.side === "top" ? (root.screen?.height ?? root.height) * root.seen.y * (1 - scale) + (12 - 24 * frame.away) * scale : root.side === "middle" ? (frameLoader.height - height) / 2 + 12 * frame.away : frameLoader.height - height - 12 + 32 * frame.away
+            y: root.side === "top" ? (root.screen?.height ?? root.height) * root.seen.y * (1 - scale) + (12 - 24 * frame.away) * scale : root.side === "middle" ? (root.height - height) / 2 + 12 * frame.away : root.height - height - 12 + 32 * frame.away
             opacity: 1 - frame.away
             focus: true
             contentItem: content

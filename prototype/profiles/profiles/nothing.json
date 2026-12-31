@@ -89,6 +89,9 @@
     "shortcuts": {
       "impl": "nothing"
     },
+    "project": {
+      "impl": "nothing"
+    },
     "magnifier": {
       "impl": "nothing"
     },

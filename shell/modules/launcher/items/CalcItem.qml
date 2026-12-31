@@ -6,6 +6,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
+import qs.modules.nexus
 import qs.utils
 
 Item {
@@ -64,6 +65,15 @@ Item {
 
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
+        }
+
+        StyledText {
+            readonly property string day: SettingsKit.services?.search?.ratesOf(root.math) ?? ""
+
+            visible: day !== ""
+            text: Tr.tr("Rates of %1").arg(day)
+            color: Colours.palette.onSurfaceVariant
+            font: Tokens.font.body.small
         }
 
         StyledRect {

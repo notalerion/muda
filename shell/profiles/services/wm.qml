@@ -278,6 +278,10 @@ QtObject {
         Hypr.focusWindow(String(addr ?? ""));
     }
 
+    function bringWindow(addr, minimized) {
+        Hypr.bringWindow(String(addr ?? ""), Boolean(minimized));
+    }
+
     function restoreWindow(addr) {
         Hypr.restoreWindow(String(addr ?? ""));
     }
@@ -316,7 +320,14 @@ QtObject {
             return;
         const sel = Hypr.windowAddress(addr);
         const arg = sel ? `${Hypr.luaString(z)}, ${Hypr.luaString(sel)}` : Hypr.luaString(z);
-        Hypr.extras.message(`eval local ok, s = pcall(require, "hyprland.snap"); if ok and s.snap_zone_to_window then s.snap_zone_to_window(${arg}) end`);
+        Hypr.extras.message(`eval local ok, s = pcall(require, "hyprland.snap"); if ok and s.snap_by_user then s.snap_by_user(${arg}) end`);
+    }
+
+    // One of the windows offered for the free part
+    function pickSnapWindow(addr) {
+        const sel = Hypr.windowAddress(addr);
+        if (sel)
+            Hypr.extras.message(`eval require("hyprland.snap").pick(${Hypr.luaString(sel)})`);
     }
 
     // All windows away, and back the second time (Super+D)

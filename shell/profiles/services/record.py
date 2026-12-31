@@ -269,8 +269,10 @@ def picture(video):
 
 
 def saved(video):
-    answer = note("Screen recording saved", video.name, *picture(video), "--action=default=Open", "--action=folder=Show in folder")
-    if answer in ("default", "folder"):
+    answer = note("Screen recording saved", video.name, *picture(video), "--action=default=Open", "--action=copy=Copy", "--action=folder=Folder")
+    if answer == "copy":
+        subprocess.run(["wl-copy", "--type", "text/uri-list"], input=f"{video.absolute().as_uri()}\r\n".encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif answer in ("default", "folder"):
         modules = os.environ.get("MUDA_MODULES_ROOT") or Path(__file__).resolve().parents[3] / "modules"
         subprocess.Popen([str(Path(modules) / "files/open"), *([] if answer == "default" else ["--select"]), str(video)], start_new_session=True)
 

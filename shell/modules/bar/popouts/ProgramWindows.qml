@@ -30,6 +30,15 @@ Column {
             root.popouts.hasCurrent = false;
     }
 
+    Timer {
+        interval: 1500
+        running: root.popouts.byDrag && !root.popouts.dragged
+        onTriggered: {
+            root.popouts.byDrag = false;
+            root.popouts.hasCurrent = false;
+        }
+    }
+
     Repeater {
         model: ScriptModel {
             values: root.all.map(w => w.address)
@@ -51,6 +60,19 @@ Column {
                 radius: card.radius
                 onClicked: {
                     SettingsKit.services.taskbar.openWindow(card.toplevel);
+                    root.popouts.hasCurrent = false;
+                }
+            }
+
+            DragHold {
+                id: hold
+
+                anchors.fill: parent
+                anchors.leftMargin: -Tokens.padding.extraLarge
+                onContainsDragChanged: root.popouts.carry(hold, hold.containsDrag)
+                onHeld: {
+                    SettingsKit.services.taskbar.bringWindow(card.toplevel);
+                    root.popouts.byDrag = false;
                     root.popouts.hasCurrent = false;
                 }
             }

@@ -209,23 +209,11 @@ PanelWindow {
                     radius: 27
                     color: Theme.tile("island")
 
-                    Icon {
-                        anchors.centerIn: parent
-                        visible: picture.status !== Image.Ready
-                        text: "\u{F009A}"
-                        font.pixelSize: 24
-                    }
-
-                    GlyphAppImage {
-                        id: picture
-
+                    AppSign {
                         anchors.centerIn: parent
                         width: 28
                         height: 28
-                        services: root.services
                         names: [String(drop.note?.appIcon ?? ""), String(drop.note?.appName ?? "")]
-                        layer.enabled: true
-                        layer.effect: Dm { step: 2 }
                     }
                 }
 

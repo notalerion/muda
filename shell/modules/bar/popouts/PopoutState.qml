@@ -5,5 +5,15 @@ QtObject {
     property bool hasCurrent
     property string screenName
 
+    property bool byDrag
+    property Item dragged: null
+
+    function carry(over: Item, inside: bool): void {
+        if (inside)
+            dragged = over;
+        else if (dragged === over)
+            dragged = null;
+    }
+
     signal detachRequested(mode: string)
 }

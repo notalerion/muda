@@ -23,7 +23,13 @@ BodyRectangle {
 
     readonly property string trimmedQuery: root.searchQuery.trim()
     readonly property var rawResults: root.trimmedQuery !== "" ? (root.services.apps.search(root.trimmedQuery) ?? []) : []
-    readonly property var pageResults: root.trimmedQuery !== "" ? settingsPages.search(root.trimmedQuery) : []
+    readonly property var pageResults: root.trimmedQuery !== "" ? (root.services.pages?.search(root.trimmedQuery) ?? []) : []
+    readonly property string answer: root.services.search?.answer ?? ""
+    readonly property string sumNote: {
+        const day = root.answer !== "" ? root.services.search.ratesOf(root.trimmedQuery) : "";
+        return day === "" ? "" : root.services.i18n.tr("Rates of %1").arg(day);
+    }
+    readonly property var sums: root.answer !== "" ? [{ id: "muda-sum", name: root.answer, sum: root.sumNote || root.trimmedQuery }] : []
     readonly property var filteredResults: {
         if (root.trimmedQuery === "")
             return [];
@@ -38,7 +44,7 @@ BodyRectangle {
         const names = (root.finder?.names ?? []).slice(0, most).map(f => ({ id: f.path, file: f, group: "files" }));
         const texts = (root.finder?.texts ?? []).slice(0, most).map(f => ({ id: f.path, file: f, group: "inside" }));
         const files = names.concat(texts);
-        return root.activeFilter === "files" ? files : list.concat(root.pageResults, files);
+        return root.activeFilter === "files" ? files : root.sums.concat(list, root.pageResults, files);
     }
     readonly property var finder: root.services.search?.available ? root.services.search : null
     readonly property var selectedEntry: {
@@ -49,12 +55,6 @@ BodyRectangle {
         return list[idx];
     }
     readonly property bool showPreview: root.width >= 540 && root.selectedEntry !== null
-
-    SettingsPages {
-        id: settingsPages
-
-        services: root.services
-    }
 
     ListModel {
         id: resultsModel
@@ -71,7 +71,7 @@ BodyRectangle {
             return "";
         if (entry.file)
             return String(entry.file.name);
-        if (entry.page)
+        if (entry.page || entry.sum)
             return String(entry.name);
         if (entry.displayName)
             return String(entry.displayName);
@@ -80,6 +80,8 @@ BodyRectangle {
 
     function iconOf(entry: var): string {
         const id = String(entry?.id ?? "");
+        if (entry?.sum)
+            return "";
         if (entry?.file)
             return String(root.services.apps.iconForAny(root.finder?.icons(entry.file) ?? []));
         if (entry?.iconPath)
@@ -95,8 +97,8 @@ BodyRectangle {
             entryName: root.nameOf(entry),
             entryIcon: root.iconOf(entry),
             entryPage: String(entry?.page ?? ""),
-            entryGroup: String(entry?.group ?? (entry?.page ? "settings" : "apps")),
-            entryNote: entry?.file ? String(entry.file.line || root.finder?.place(entry.file) || "") : ""
+            entryGroup: String(entry?.group ?? (entry?.sum ? "sum" : entry?.page ? "settings" : "apps")),
+            entryNote: entry?.sum ? `${entry.sum} · ${root.services.i18n.tr("Enter copies the answer")}` : entry?.file ? String(entry.file.line || root.finder?.place(entry.file) || "") : ""
         };
     }
 
@@ -105,7 +107,9 @@ BodyRectangle {
         // Rows that change their group leave shadows in the list, so those start anew
         for (let i = 0; i < Math.min(resultsModel.count, list.length); i++) {
             if (resultsModel.get(i).entryGroup !== root.toRowObject(list[i]).entryGroup) {
+                resultsList.model = null;
                 resultsModel.clear();
+                resultsList.model = resultsModel;
                 break;
             }
         }
@@ -145,6 +149,11 @@ BodyRectangle {
     function launchEntry(entry: var): void {
         if (!entry || !entry.id)
             return;
+        if (entry.sum) {
+            root.services.search.copyAnswer();
+            root.bus.close("launcher", root.screenName);
+            return;
+        }
         if (entry.file) {
             root.finder?.open(entry.file);
             root.bus.close("launcher", root.screenName);
@@ -177,9 +186,16 @@ BodyRectangle {
     }
     Component.onDestruction: if (root.searching) root.services.search?.end()
 
-    onFilteredResultsChanged: root.syncResultsModel()
-    onSearchQueryChanged: {
+    function find(): void {
         root.services.search?.ask(root.trimmedQuery);
+        root.services.search?.wonder(root.trimmedQuery);
+    }
+
+    // What was typed before this page was there
+    Component.onCompleted: root.find()
+    onFilteredResultsChanged: root.syncResultsModel()
+    onTrimmedQueryChanged: {
+        root.find();
         root.currentIndex = 0;
         resultsList.contentY = 0;
     }
@@ -292,7 +308,6 @@ BodyRectangle {
                 spacing: 4
                 reuseItems: false // with sections, reused rows stay visible below new ones
                 displaced: null
-                currentIndex: root.currentIndex
                 model: resultsModel
                 section.property: "entryGroup"
                 section.delegate: Item {
@@ -330,7 +345,7 @@ BodyRectangle {
                     readonly property bool best: resultRow.index === 0 && resultRow.entryNote === ""
 
                     width: resultsList.width
-                    checked: resultsList.currentIndex === resultRow.index
+                    checked: root.currentIndex === resultRow.index
                     animateChoiceHighlight: false
                     implicitHeight: resultRow.index === 0 || resultRow.entryNote !== "" ? 54 : 40
                     horizontalPadding: 10
@@ -360,7 +375,7 @@ BodyRectangle {
 
                                 sourceComponent: FluentIcon {
                                     anchors.centerIn: parent
-                                    icon: WIcons.guessIconForName(resultRow.entryName)
+                                    icon: resultRow.entryGroup === "sum" ? "calculator" : WIcons.guessIconForName(resultRow.entryName)
                                     implicitSize: resultRow.index === 0 ? 22 : 18
                                     color: Looks.colors.accent
                                 }
@@ -465,7 +480,7 @@ BodyRectangle {
 
                                 FluentIcon {
                                     anchors.centerIn: parent
-                                    icon: WIcons.guessIconForName(previewPane.selName)
+                                    icon: root.selectedEntry?.sum ? "calculator" : WIcons.guessIconForName(previewPane.selName)
                                     implicitSize: 32
                                     color: Looks.colors.accent
                                 }
@@ -486,7 +501,7 @@ BodyRectangle {
 
                     WText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: previewPane.file ? root.whenOf(previewPane.file) : root.selectedEntry?.page ? root.services.i18n.tr("System settings") : root.services.i18n.tr("App")
+                        text: previewPane.file ? root.whenOf(previewPane.file) : root.selectedEntry?.sum ? root.selectedEntry.sum : root.selectedEntry?.page ? root.services.i18n.tr("System settings") : root.services.i18n.tr("App")
                         color: Looks.colors.subfg
                     }
 
@@ -498,13 +513,13 @@ BodyRectangle {
                         Layout.fillWidth: true
                         implicitHeight: 34
                         horizontalAlignment: Text.AlignLeft
-                        icon.name: "open"
-                        text: root.services.i18n.tr("Open")
+                        icon.name: root.selectedEntry?.sum ? "clipboard" : "open"
+                        text: root.selectedEntry?.sum ? root.services.i18n.tr("Copy") : root.services.i18n.tr("Open")
                         onClicked: root.launchCurrent()
                     }
 
                     WButton {
-                        visible: !root.selectedEntry?.page && !previewPane.file
+                        visible: !root.selectedEntry?.page && !root.selectedEntry?.sum && !previewPane.file
                         Layout.fillWidth: true
                         implicitHeight: 34
                         horizontalAlignment: Text.AlignLeft
@@ -516,7 +531,7 @@ BodyRectangle {
                     }
 
                     WButton {
-                        visible: !root.selectedEntry?.page && !previewPane.file
+                        visible: !root.selectedEntry?.page && !root.selectedEntry?.sum && !previewPane.file
                         Layout.fillWidth: true
                         implicitHeight: 34
                         horizontalAlignment: Text.AlignLeft

@@ -60,7 +60,7 @@ that should keep its terminal needs copies of those files.
 ## 3. A part of the screen
 
 The parts: `bar` `launcher` `quickSettings` `notifications` `osd` `lock` `power` `taskView` `altTab` `snap` `polkit`
-`screenshot` `recorder` `widgets` `wallpaper` `desktop` `clipboard` `run` `emoji` `layouts` `shortcuts` `magnifier`.
+`screenshot` `recorder` `widgets` `wallpaper` `desktop` `clipboard` `run` `emoji` `layouts` `shortcuts` `magnifier` `project`.
 
 From nothing: `bash prototype/profiles/new-part.sh bar ember`. From one that exists:
 

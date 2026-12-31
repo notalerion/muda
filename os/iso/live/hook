@@ -1,5 +1,22 @@
 #!/usr/bin/ash
 # The USB is the installed system plus this: a user without password or rights (etc/sudoers.d/zz-live), signed in by itself, and the way to the installer
+# Two packed files: archiso lays its own memory over the packages, here Muda comes between them
+run_hook() {
+    copytoram=n # the stick is read all the time
+    mount_handler=muda_mount_handler
+}
+muda_mount_handler() {
+    local image cow=/run/archiso/cowspace/muda
+    archiso_mount_handler "$1"
+    umount "$1"
+    mkdir -p $cow/upper $cow/work
+    chmod 700 $cow
+    image=$(losetup --find --show --read-only /run/archiso/bootmnt/muda/x86_64/muda.sfs) &&
+        mount --mkdir -r -o x-initrd.mount "$image" /run/archiso/muda &&
+        mount -t overlay -o "x-initrd.mount,lowerdir=/run/archiso/muda:/run/archiso/airootfs,upperdir=$cow/upper,workdir=$cow/work" airootfs "$1" && return
+    echo "ERROR: the second part of the system on the USB cannot be read. Make the USB again"
+    launch_interactive_shell
+}
 run_latehook() {
     cp -a /muda-live/. /new_root/
     : >/run/muda-live # muda-install works only where this is

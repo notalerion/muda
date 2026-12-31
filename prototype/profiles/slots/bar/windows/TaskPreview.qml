@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import ".."
 import "../../../styles/windows"
 
 // qmllint disable uncreatable-type
@@ -78,7 +79,7 @@ PopupWindow {
 
     Timer {
         interval: 250
-        running: root.visible && !hoverChecker.containsMouse && !root.tasksHovered
+        running: root.visible && !hoverChecker.containsMouse && !root.tasksHovered && !hold.containsDrag && !windowList.draggedTile
         onTriggered: root.close()
     }
 
@@ -88,6 +89,12 @@ PopupWindow {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.NoButton
+
+        DragHold {
+            id: hold
+
+            anchors.fill: parent
+        }
 
         Item {
             id: previewBody

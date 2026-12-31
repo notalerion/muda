@@ -65,6 +65,7 @@ QtObject {
     }
 
     function focusWindow(addr) {}
+    function bringWindow(addr, minimized) {}
     function restoreWindow(addr) {}
     function closeWindow(addr) {}
     function minimizeWindow(addr) {}
@@ -72,6 +73,7 @@ QtObject {
     function moveWindowToWorkspace(addr, wsId) {}
     function pinWindow(addr) {}
     function snapWindow(addr, zone) {}
+    function pickSnapWindow(addr) {}
     property bool arranged: false
     function arrange(how, screenName) { arranged = how !== "undo"; }
     function showDesktop() {}

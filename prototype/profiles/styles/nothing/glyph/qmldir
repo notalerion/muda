@@ -1,4 +1,5 @@
 singleton Plain 1.0 Plain.qml
+singleton Signs 1.0 Signs.qml
 singleton Theme 1.0 Theme.qml
 AppSign 1.0 AppSign.qml
 Art 1.0 Art.qml
@@ -23,5 +24,6 @@ Skin 1.0 Skin.qml
 Stage 1.0 Stage.qml
 Tag 1.0 Tag.qml
 Tap 1.0 Tap.qml
+Tone 1.0 Tone.qml
 Wall 1.0 Wall.qml
 KeyHints 1.0 KeyHints.qml

@@ -15,6 +15,7 @@ QtObject {
             snapLayouts: true, // Super+Z
             snapBar: true, // the layouts, when a window is dragged to the top
             snapResize: true, // the neighbour follows
+            snapAssist: true, // the free part offers the other windows
             taskbarWindows: "all", // or "current": only the desktop in use
             altTabWindows: "all",
             numbers: "apps", // Win + number: a program of the taskbar, or "desktops" (windows style)

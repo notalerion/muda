@@ -12,7 +12,7 @@ Item {
 
     required property var entry
     property var services: null
-    property var skin: null // { font, capitals, radius, ink } of another style; with ink the words have no shadow
+    property var skin: null // { font, capitals, radius, ink, picture } of another style; with ink the words have no shadow, picture is an effect for the icon
     required property int iconPx
     required property int tileWidth
     required property int tileHeight
@@ -124,6 +124,8 @@ Item {
                 return Qt.size(px, px);
             }
             visible: status === Image.Ready
+            layer.enabled: Boolean(root.skin?.picture)
+            layer.effect: root.skin?.picture ?? null
         }
 
         FluentIcon {

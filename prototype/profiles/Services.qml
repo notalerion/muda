@@ -68,6 +68,7 @@ Scope {
     readonly property alias updates: updatesService
     readonly property alias widgets: widgetsService
     readonly property alias search: searchService
+    readonly property alias pages: pagesService
 
     ProfileService { id: profileService }
     ClockService { id: clockService }
@@ -118,6 +119,7 @@ Scope {
     UpdatesService { id: updatesService }
     WidgetsService { id: widgetsService; services: root }
     SearchService { id: searchService }
+    PagesService { id: pagesService }
     StorageService { id: storageService }
     DisksService { id: disksService }
     CareService { id: careService; storage: storageService }

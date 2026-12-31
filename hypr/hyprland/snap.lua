@@ -48,6 +48,8 @@ local state = {
     top_maximizes    = true,
     snap             = true, -- off: no zones at the edges and none for Super+Left and Right
     resize_together  = true,
+    assist           = true,
+    offer            = nil,  -- { key, zone, rect, mon, others } while the free part shows the other windows
     entries          = {},   -- key -> { mode, zone, target, restore, monitor, workspace }
     last_free        = {},   -- key -> rect
     binds_installed  = false,
@@ -875,6 +877,126 @@ function M.snap_zone_to_window(zone, target, mon_override)
     return true
 end
 
+-- ── Snap Assist: the other windows for the free part ─────────
+
+-- New: searched upstream/ (end4, caelestia, glyph-rice, pieces) for a snap assist, there is none.
+local LAYOUTS = {
+    { "left", "right" },
+    { "top", "bottom" },
+    { "left-65", "right-35" },
+    { "top-65", "bottom-35" },
+    { "third-left", "third-center", "third-right" },
+    { "vthird-top", "vthird-middle", "vthird-bottom" },
+    { "quarter-25-left", "center-50", "quarter-25-right" },
+    { "top-left", "top-right", "bottom-left", "bottom-right" },
+    { "left", "top-right", "bottom-right" },
+    { "right", "top-left", "bottom-left" },
+    { "top", "bottom-left", "bottom-right" },
+    { "bottom", "top-left", "top-right" },
+}
+local FOLLOWS_POINTER = 1 -- FOCUS_REASON_FFM
+local PRESSED = 1
+
+-- How much of `r` lies under one of `rects`
+local function covered(r, rects)
+    local most = 0
+    for _, by in ipairs(rects) do
+        local w = math.min(r.x + r.w, by.x + by.w) - math.max(r.x, by.x)
+        local h = math.min(r.y + r.h, by.y + by.h) - math.max(r.y, by.y)
+        most = math.max(most, math.max(0, w) * math.max(0, h) / (r.w * r.h))
+    end
+    return most
+end
+
+-- The free zones beside `zone`, from the layout that leaves the most room
+function M.free_zones(zone, area, gap, taken)
+    local best, room = {}, 0
+    for _, layout in ipairs(LAYOUTS) do
+        local free, size, has = {}, 0, false
+        for _, z in ipairs(layout) do
+            local r = M.zone_rect(z, area, gap)
+            has = has or z == zone
+            if z ~= zone and covered(r, taken) <= 0.25 then
+                free[#free + 1] = z
+                size = size + r.w * r.h
+            end
+        end
+        if has and size > room * 1.02 then
+            best, room = free, size
+        end
+    end
+    return best
+end
+
+local function assist_for(win)
+    local key = window_key(win)
+    local entry = key and state.entries[key]
+    local mon = win and win.monitor
+    local ws = mon and mon.active_workspace
+    if not (state.enabled and state.snap and state.assist and entry and entry.mode == "snapped" and ws)
+        or not win.workspace or win.workspace.id ~= ws.id then
+        return nil
+    end
+    local wins = {}
+    for _, other in ipairs(hl.get_windows() or {}) do
+        if window_key(other) ~= key and other.mapped ~= false and not other.hidden and not other.pinned
+            and other.workspace and other.workspace.id == ws.id then
+            wins[#wins + 1] = other
+        end
+    end
+    table.sort(wins, function(a, b) return (a.focus_history_id or 0) < (b.focus_history_id or 0) end)
+
+    local above, taken, others = { entry.target }, { entry.target }, {}
+    for _, other in ipairs(wins) do
+        local e = state.entries[window_key(other)]
+        if e and e.mode == "snapped" and covered(e.target, above) <= 0.5 then
+            taken[#taken + 1] = e.target
+        else
+            others[#others + 1] = window_key(other)
+        end
+        above[#above + 1] = win_rect(other)
+    end
+    local mon_rect = M.monitor_rect(mon)
+    local area = M.usable_area(mon_rect, state.gap, 0)
+    local zone = #others > 0 and M.free_zones(entry.zone, area, state.gap, taken)[1]
+    return zone and { key = key, zone = zone, rect = M.zone_rect(zone, area, state.gap), mon = mon_rect, others = others }
+end
+
+local function offer(win)
+    local before = state.offer
+    state.offer = assist_for(win)
+    local o = state.offer
+    if o then
+        emit_event("muda-snap>>assist>>" .. table.concat({
+            o.mon.name, o.rect.x - o.mon.x, o.rect.y - o.mon.y, o.rect.w, o.rect.h, table.concat(o.others, ","),
+        }, ","))
+    elseif before then
+        emit_event("muda-snap>>assist>>clear")
+    end
+end
+
+function M.end_assist()
+    offer(nil)
+end
+
+-- Snapped by the user: the free part offers the other windows
+function M.snap_by_user(zone, target, mon_override)
+    local win = resolve_window(target)
+    local done = M.snap_zone_to_window(zone, win, mon_override)
+    offer(done and win or nil)
+    return done
+end
+
+function M.pick(target)
+    local o, win = state.offer, resolve_window(target)
+    if not o or not win then
+        return false
+    end
+    hl.dispatch(hl.dsp.focus({ window = win }))
+    hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = win }))
+    return M.snap_by_user(o.zone, win, o.mon)
+end
+
 function M.restore(target)
     local win = resolve_window(target)
     if not win then
@@ -884,6 +1006,9 @@ function M.restore(target)
     local e = k and state.entries[k] or nil
     local was_fs = tonumber(win.fullscreen) == 1
 
+    if state.offer and state.offer.key == k then
+        M.end_assist()
+    end
     if was_fs then
         set_maximized(win, false)
         if not e then
@@ -934,8 +1059,7 @@ function M.toggle_maximize(target)
 end
 
 -- Windows 11 Super+Arrow state machine.
-function M.arrow(direction, target)
-    local win = resolve_window(target)
+local function step(direction, win)
     if not win or win.mapped == false then
         return false
     end
@@ -1020,6 +1144,13 @@ function M.arrow(direction, target)
     return false
 end
 
+function M.arrow(direction, target)
+    local win = resolve_window(target)
+    local done = step(direction, win)
+    offer(done and win or nil)
+    return done
+end
+
 -- ── Zero-Idle-Wakeup Drag & Double-Click Handling ─────────────
 
 local function cursor_pos()
@@ -1096,8 +1227,14 @@ function M._on_button_press(win_override)
     if not state.enabled then
         return
     end
-    state.button_down = true
     local pos = cursor_pos()
+    if state.offer then
+        if pos and M.contains(state.offer.rect, pos.x, pos.y) then
+            return
+        end
+        M.end_assist()
+    end
+    state.button_down = true
     local win = (win_override ~= nil and resolve_window(win_override))
         or (pos and minimize.window_at_cursor and minimize.window_at_cursor(state.titlebar_height))
         or (hl.get_active_window and hl.get_active_window())
@@ -1357,7 +1494,7 @@ function M._on_button_release()
     end
 
     if d.zone ~= "" and d.zone_rect and d.zone_mon then
-        M.snap_zone_to_window(d.zone, win, d.zone_mon)
+        M.snap_by_user(d.zone, win, d.zone_mon)
         return
     end
 
@@ -1443,6 +1580,7 @@ function M.read_options()
     state.snap            = chosen.snap ~= false
     state.top_maximizes   = chosen.snapTop ~= false
     state.resize_together = chosen.snapResize ~= false
+    state.assist          = chosen.snapAssist ~= false
 end
 
 function M.enable(ctx, opts)
@@ -1479,8 +1617,16 @@ function M.enable(ctx, opts)
     if on_fn then
         local sub1 = on_fn("window.close", function(win)
             M.forget(win)
+            local o = state.offer
+            if o then
+                local key = window_key(win)
+                offer(key ~= o.key and resolve_window(o.key) or nil)
+            end
         end)
-        local sub2 = on_fn("window.active", function(win)
+        local sub2 = on_fn("window.active", function(win, reason)
+            if state.offer and win and reason ~= FOLLOWS_POINTER and window_key(win) ~= state.offer.key then
+                M.end_assist()
+            end
             if not win or not win.floating or (tonumber(win.fullscreen) or 0) ~= 0 or M.get_entry(win) ~= nil then
                 return
             end
@@ -1512,7 +1658,19 @@ function M.enable(ctx, opts)
                 end
             end
         end)
+        local sub4 = on_fn("input.keyboard.key", function(_, _, how)
+            if state.offer and how == PRESSED then
+                M.end_assist()
+            end
+        end)
+        local sub5 = on_fn("workspace.active", function()
+            if state.offer then
+                M.end_assist()
+            end
+        end)
         if not (ctx and ctx.on) then
+            if sub4 then state.subscriptions[#state.subscriptions + 1] = sub4 end
+            if sub5 then state.subscriptions[#state.subscriptions + 1] = sub5 end
             if sub1 then state.subscriptions[#state.subscriptions + 1] = sub1 end
             if sub2 then state.subscriptions[#state.subscriptions + 1] = sub2 end
             if sub3 then state.subscriptions[#state.subscriptions + 1] = sub3 end
@@ -1521,6 +1679,7 @@ function M.enable(ctx, opts)
 end
 
 function M.disable()
+    M.end_assist()
     state.enabled = false
     state.button_down = false
     state.drag = nil

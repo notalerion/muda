@@ -92,6 +92,7 @@ Scope {
     readonly property alias widgets: widgetsService
     readonly property alias setups: setupsService
     readonly property alias search: searchService
+    readonly property alias pages: pagesService
     readonly property alias firstStart: firstStartService
     readonly property alias whatsNew: whatsNewService
     readonly property alias openAgain: openAgainService
@@ -230,7 +231,6 @@ Scope {
     DisplaysService {
         id: displaysService
 
-        free: systemService.displayMode === "extend"
         slowed: Live.Saver.before?.rate ?? null
     }
 
@@ -338,7 +338,7 @@ Scope {
     SystemService {
         id: systemService
 
-        mainDisplay: displaysService.main
+        screens: displaysService
         active: root.active || widgetsService.wanted
     }
 
@@ -503,6 +503,12 @@ Scope {
     }
 
     // Every style, also without a profile
+    PagesService {
+        id: pagesService
+
+        session: sessionService
+    }
+
     SearchService {
         id: searchService
     }

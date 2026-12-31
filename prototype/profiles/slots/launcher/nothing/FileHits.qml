@@ -133,7 +133,7 @@ Item {
                     services: root.services
                     names: Array.from(root.finder?.icons(row.file) ?? [])
                     layer.enabled: true
-                    layer.effect: Dm { step: 2 }
+                    layer.effect: Tone {}
                 }
             }
 

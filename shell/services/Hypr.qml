@@ -256,6 +256,15 @@ Singleton {
             extras.message(`eval hl.dispatch(hl.dsp.focus({ window = ${luaString(selector)} }))\nhl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = ${luaString(selector)} }))`);
     }
 
+    function bringWindow(addr: string, minimized: bool): void {
+        const selector = windowAddress(addr);
+        if (!selector)
+            return;
+        const target = luaString(selector);
+        const come = minimized ? `require("hyprland.minimize").restore(${target})` : `hl.dispatch(hl.dsp.focus({ window = ${target} })) hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = ${target} }))`;
+        extras.message(`eval local still = hl.get_config("cursor.no_warps") hl.config({ cursor = { no_warps = true } }) pcall(function() ${come} end) hl.config({ cursor = { no_warps = still } })`);
+    }
+
     function minimizeWindow(addr = ""): void {
         const selector = windowAddress(addr);
         const arg = selector ? luaString(selector) : "";

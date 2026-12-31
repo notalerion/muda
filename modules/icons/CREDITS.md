@@ -27,6 +27,8 @@
 - **Licence**: GNU General Public License v3.0 (`GPL-3.0`)
 - **Used for**: Outlined monochrome Linux desktop app and system shapes (`arcticons-dark/scalable/`, `mapping.yaml`), normalized onto the `Muda-Nothing` circle tile and uniform stroke weight.
 
+- `prototype/profiles/styles/nothing/glyph/signs.json` holds signs of sections 3 and 4, with one stroke width and without colour (`signs.py`).
+
 ## 4. Lawnicons
 - **Upstream**: https://github.com/LawnchairLauncher/lawnicons
 - **Pinned commit**: `7b6ef5c0340bb3d9e84104b2f92ce04722858937`

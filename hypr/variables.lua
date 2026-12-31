@@ -134,7 +134,7 @@ return {
     kbCenterWindow             = "CTRL + SUPER + Backslash",
     kbNormalizeWindow          = "CTRL + SUPER + ALT + Backslash",
     kbWindowPip                = "SUPER + ALT + Backslash",
-    kbPinWindow                = "SUPER + P",
+    kbPinWindow                = "CTRL + SUPER + T",
     kbWindowFullscreen         = "SUPER + F",
     kbWindowBorderedFullscreen = "SUPER + ALT + F",
     kbToggleWindowFloating     = "SUPER + ALT + Space",
@@ -194,6 +194,7 @@ return {
     kbMagnifyMore              = "SUPER + KP_Add",
     kbMagnifyLess              = "SUPER + KP_Subtract",
     kbMagnifyOff               = "SUPER + Escape",
+    kbProject                  = "SUPER + P",
     kbWallpaper                = "SUPER + SHIFT + W",
     kbShortcuts                = "SUPER + SHIFT + Slash",
 }

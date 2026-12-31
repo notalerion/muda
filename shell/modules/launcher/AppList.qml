@@ -51,8 +51,43 @@ StyledListView {
         case "scheme":
             return Schemes.query(text);
         default:
-            return root.finder && text.trim() !== "" ? [...Apps.search(text), ...root.files] : Apps.search(text);
+            return text.trim() === "" ? Apps.search(text) : root.everything(text.trim(), Apps.search(text));
         }
+    }
+
+    // Made anew only for another answer or other words, not for each file that comes in: the choice would move
+    readonly property string answer: SettingsKit.services?.search?.answer ?? ""
+    readonly property var sum: {
+        if (root.answer === "")
+            return [];
+        const finder = SettingsKit.services.search;
+        const words = root.displayText.trim();
+        const day = finder.ratesOf(words);
+        return [{
+            name: root.answer,
+            desc: Tr.tr("%1 · Enter copies the answer").arg(day === "" ? words : Tr.tr("Rates of %1").arg(day)),
+            icon: "calculate",
+            onClicked: list => {
+                finder.copyAnswer();
+                list.screenState.launcher = false;
+            }
+        }];
+    }
+    readonly property var pages: (SettingsKit.services?.pages?.search(root.displayText.trim()) ?? []).slice(0, 3).map(p => ({
+        name: p.name,
+        desc: Tr.tr("Settings"),
+        icon: p.icon,
+        onClicked: list => {
+            list.screenState.launcher = false;
+            SettingsKit.services.session.openSettings(p.page);
+        }
+    }))
+    property var shownSum: []
+
+    // The answer to a sum, the programs with these words in their name, pages of Settings, other programs, files
+    function everything(words: string, apps: var): var {
+        const named = apps.filter(a => a.name.toLowerCase().includes(words.toLowerCase()));
+        return [...root.sum, ...named, ...root.pages, ...apps.filter(a => !named.includes(a)), ...root.files];
     }
 
     readonly property var finder: SettingsKit.services?.search?.available ? SettingsKit.services.search : null
@@ -126,9 +161,10 @@ StyledListView {
         values: root.resultsForText(root.displayText)
         // Hits inside files come one after the other: the choice stays where it is
         onValuesChanged: {
-            if (root.shownText !== root.displayText)
+            if (root.shownText !== root.displayText || root.shownSum !== root.sum)
                 root.currentIndex = 0;
             root.shownText = root.displayText;
+            root.shownSum = root.sum;
         }
     }
 
@@ -318,7 +354,16 @@ StyledListView {
 
             anchors.left: parent?.left
             anchors.right: parent?.right
-            sourceComponent: entry.modelData?.path !== undefined ? fileEntry : appEntry
+            sourceComponent: entry.modelData?.path !== undefined ? fileEntry : typeof entry.modelData?.onClicked === "function" ? otherEntry : appEntry
+
+            Component {
+                id: otherEntry
+
+                ActionItem {
+                    modelData: entry.modelData
+                    list: root
+                }
+            }
 
             Component {
                 id: appEntry
@@ -368,6 +413,7 @@ StyledListView {
         function onTextChanged() {
             root.syncDisplayText();
             root.finder?.ask(root.requestedState === "apps" ? root.search.text : "");
+            SettingsKit.services?.search?.wonder(root.requestedState === "apps" ? root.search.text : "");
         }
 
         target: root.search

@@ -11,7 +11,8 @@ live system of the USB, which has the file /run/muda-live.
   muda-install log                          the log of the last run, and what broke by place and tool: { log, fault }
   muda-install hardware                     this computer in words: { name, laptop, known, parts: [{ name, what, how }] }
   muda-install key                          a new recovery key; the window shows it and has it confirmed
-  muda-install run PLAN.json --image FILE   does it. FILE is a squashfs of the system, with FILE.sha512 (or airootfs.sha512) beside it
+  muda-install run PLAN.json --image FILE   does it. FILE is a squashfs of the system, with FILE.sha512 (or airootfs.sha512) beside it:
+                                            a line for FILE and one for each further squashfs in its folder that is unpacked over it
 
 plan.json. "disk" is { serial, size, table } copied from "disks", sizes are bytes:
   { "format": 1,
@@ -616,6 +617,7 @@ class Guard:
 class Install:
     def __init__(self, job, image, secret):
         self.job, self.image, self.secret = job, image, secret
+        self.images = [image]  # with those that go over it, verify finds them
         self.touched = []  # sentences: what is not as it was
         self.made = {}     # path: (disk, start, size) of the partitions made here. Only these are ever formatted
         self.opened, self.later, self.undo, self.efi_folder = [], {"packages": [], "choices": [], "services": [], "groups": []}, None, None
@@ -844,30 +846,41 @@ class Install:
         sums = [p for p in (self.image.with_name(self.image.name + ".sha512"), self.image.with_suffix(".sha512")) if p.is_file()]
         if not self.image.is_file() or not sums:
             raise Refused("The system on the USB, or the number to check it with, is missing")
-        want, total, done, last, summed = sums[0].read_text().split()[0].lower(), self.image.stat().st_size, 0, 0, hashlib.sha512()
-        with open(self.image, "rb") as image:
-            while block := image.read(8 * MIB):
-                summed.update(block)
-                done += len(block)
-                if done * 8 // total > last:
-                    last = done * 8 // total
-                    say("progress", percent=last)
-        if summed.hexdigest() != want:
-            raise Refused("The USB is damaged. Make it again")
+        lines = [line.split() for line in sums[0].read_text().splitlines() if line.strip()]
+        self.images = [self.image, *(self.image.with_name(pathlib.Path(line[-1]).name) for line in lines[1:])]
+        if not lines or not all(image.is_file() for image in self.images):
+            raise Refused("A part of the system on the USB is missing. Make it again")
+        total, done, last = sum(image.stat().st_size for image in self.images), 0, 0
+        for image, line in zip(self.images, lines):
+            summed = hashlib.sha512()
+            with open(image, "rb") as file:
+                while block := file.read(8 * MIB):
+                    summed.update(block)
+                    done += len(block)
+                    if done * 8 // total > last:
+                        last = done * 8 // total
+                        say("progress", percent=last)
+            if summed.hexdigest() != line[0].lower():
+                raise Refused("The USB is damaged. Make it again")
 
     def copy(self):
-        cmd = ["unsquashfs", "-f", "-percentage", "-d", str(ROOT), str(self.image)]
-        note("$ " + " ".join(cmd))
-        last, tail = 0, ""
-        with open(WORK / "log", "a") as log, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=log, stdin=subprocess.DEVNULL, env=ENV) as work:
-            while block := work.stdout.read1(4096):
-                tail = (tail + block.decode(errors="replace"))[-64:]
-                now = re.findall(r"\b(\d{1,3})\b\s", tail)
-                if now and last < int(now[-1]) <= 100:
-                    last = int(now[-1])
-                    say("progress", percent=12 + last * 48 // 100)
-        if work.returncode:
-            raise Refused("The system could not be copied")
+        """Each image over the one before it"""
+        total, done, last = sum(image.stat().st_size for image in self.images), 0, 0
+        for image in self.images:
+            size = image.stat().st_size
+            cmd = ["unsquashfs", "-f", "-percentage", "-d", str(ROOT), str(image)]
+            note("$ " + " ".join(cmd))
+            tail = ""
+            with open(WORK / "log", "a") as log, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=log, stdin=subprocess.DEVNULL, env=ENV) as work:
+                while block := work.stdout.read1(4096):
+                    tail = (tail + block.decode(errors="replace"))[-64:]
+                    now = re.findall(r"\b(\d{1,3})\b\s", tail)
+                    if now and int(now[-1]) <= 100 and (whole := (done + size * int(now[-1]) // 100) * 100 // total) > last:
+                        last = whole
+                        say("progress", percent=12 + last * 48 // 100)
+            if work.returncode:
+                raise Refused("The system could not be copied")
+            done += size
 
     def write(self, path, text, mode=0o644):
         path = ROOT / path

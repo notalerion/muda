@@ -42,6 +42,10 @@ local function load()
                 own[M.id(from)] = to
             end
         end
+        if not data.format and own["p+super"] then
+            own[M.id("CTRL + SUPER + T")], own["p+super"] = own["p+super"], nil
+        end
+        own.format = nil
     end
 end
 
@@ -127,6 +131,13 @@ function M.take(keys)
             make(bind)
         end
     end
+end
+
+function M.given(key)
+    for _, to in pairs(own) do
+        if M.id(to) == M.id(key) then return true end
+    end
+    return false
 end
 
 --- What a key does as shipped, also when another took its place; nil if nothing

@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Wayland
+import ".."
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 import "../../taskView/nothing"
@@ -283,8 +284,9 @@ PanelWindow {
     property string programKey: ""
     property string programShown: ""
     property bool programCard: false
+    property Item programDrag: null
     property point programAt
-    readonly property bool programHot: root.programCard || root.programKey !== ""
+    readonly property bool programHot: root.programCard || root.programDrag !== null || root.programKey !== ""
     readonly property var programOpen: root.programs.find(p => p.key === root.programShown) ?? null
 
     function pointProgram(key: string, at: point): void {
@@ -294,6 +296,13 @@ PanelWindow {
             root.programShown = key;
         else if (root.options.get("previews"))
             programSoon.restart();
+    }
+
+    function dragProgram(over: Item): void {
+        if (over.containsDrag)
+            root.programDrag = over;
+        else if (root.programDrag === over)
+            root.programDrag = null;
     }
 
     onProgramHotChanged: root.programHot ? programLate.stop() : programLate.restart()
@@ -505,6 +514,22 @@ PanelWindow {
                                     root.pointProgram(prog.modelData, prog.mapToItem(pill, prog.width / 2, prog.height / 2));
                                 else if (root.programKey === prog.modelData)
                                     root.programKey = "";
+                            }
+                        }
+                        DragHold {
+                            id: progHold
+
+                            anchors.fill: parent
+                            anchors.margins: -6
+                            onContainsDragChanged: root.dragProgram(progHold)
+                            onHeld: {
+                                const all = prog.program?.windows ?? [];
+                                if (all.length < 2) {
+                                    root.options.bringWindow(all[0]);
+                                    return;
+                                }
+                                root.programAt = prog.mapToItem(pill, prog.width / 2, prog.height / 2);
+                                root.programShown = prog.modelData;
                             }
                         }
                         TapHandler {
@@ -923,6 +948,12 @@ PanelWindow {
                     opacity: windowsPop.t
                     transform: Translate { x: root.vert ? -16 * (1 - windowsPop.t) : 0; y: root.vert ? 0 : -16 * (1 - windowsPop.t) }
                     HoverHandler { onHoveredChanged: root.programCard = hovered }
+                    DragHold {
+                        id: cardsHold
+
+                        anchors.fill: parent
+                        onContainsDragChanged: root.dragProgram(cardsHold)
+                    }
 
                     Grid {
                         id: cards
@@ -950,6 +981,17 @@ PanelWindow {
                                 onActivateRequested: {
                                     root.options.openWindow(card.toplevel);
                                     root.programShown = "";
+                                }
+
+                                DragHold {
+                                    id: cardHold
+
+                                    anchors.fill: parent
+                                    onContainsDragChanged: root.dragProgram(cardHold)
+                                    onHeld: {
+                                        root.options.bringWindow(card.toplevel);
+                                        root.programShown = "";
+                                    }
                                 }
                             }
                         }

@@ -24,7 +24,8 @@ Where: `hypr/hyprland/windows_keys.lua` (`shared` for W and N), `keybinds.lua` +
 |Win + M, Win + Shift + M|All windows away, and back|W|yes|
 |Win + N|Notifications|all|not tried|
 |Win + O (lock rotation)||–|no|
-|Win + P (project)|in quick settings; the key pins a window|–|no|
+|Win + P|Choose the screens; P or the arrows go on, Enter takes it|all|yes|
+|Win + Ctrl + T|Keep the window on all desktops, on top (PowerToys)|all|not tried|
 |Win + Q, Win + S|Start, where typing searches|W|not tried|
 |Win + R|Run|W|not tried|
 |Win + T|Through the programs of the taskbar; arrows, Enter, Esc. N and D: terminal|W|yes|

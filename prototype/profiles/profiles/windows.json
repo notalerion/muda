@@ -87,6 +87,9 @@
     "shortcuts": {
       "impl": "windows"
     },
+    "project": {
+      "impl": "windows"
+    },
     "magnifier": {
       "impl": "windows"
     },

@@ -62,7 +62,7 @@ local ABOUT = {
     kbColorPicker = "System|Pick a colour", kbVolumeMute = "Media|Mute", kbMediaToggle = "Media|Play or pause", kbMediaNext = "Media|Next track", kbMediaPrev = "Media|Previous track",
     kbClipboard = "Text|Clipboard history", kbEmoji = "Text|Emoji, symbols and kaomoji",
     kbLayoutNext = "Text|Next keyboard layout", kbLayoutPrev = "Text|Previous keyboard layout",
-    kbWallpaper = "System|Choose the wallpaper", kbShortcuts = "System|All shortcuts",
+    kbProject = "System|Choose the screens", kbWallpaper = "System|Choose the wallpaper", kbShortcuts = "System|All shortcuts",
     kbMagnifyMore = "Accessibility|Magnifier: larger", kbMagnifyLess = "Accessibility|Magnifier: smaller", kbMagnifyOff = "Accessibility|Magnifier: off",
 }
 local function about(keybinds)
@@ -221,18 +221,15 @@ create_bind(vars.kbCloseWindow, hl.dsp.window.close())
 create_bind(vars.kbSpecialWs, fn.toggle("specialws"))
 local toggle_sysmon = fn.toggle("sysmon")
 create_bind(vars.kbSystemMonitorWs, function()
-    -- The styles bring a task manager; plain Caelestia keeps its own way
     local modules = os.getenv("MUDA_MODULES_ROOT")
         or (debug.getinfo(1, "S").source:match("^@(.+)/hyprland/[^/]+$") or ".") .. "/../modules"
     local open = io.open(modules .. "/task-manager/open")
     if open then
         open:close()
-        if require("hyprland.profiles").current() ~= "default" then
-            hl.dispatch(hl.dsp.exec_cmd("'" .. modules .. "/task-manager/open'"))
-            return
-        end
+        hl.dispatch(hl.dsp.exec_cmd("'" .. modules .. "/task-manager/open'"))
+    else
+        toggle_sysmon()
     end
-    toggle_sysmon()
 end)
 create_bind(vars.kbMusicWs, fn.toggle("music"))
 create_bind(vars.kbCommunicationWs, fn.toggle("communication"))
@@ -298,6 +295,22 @@ create_bind(vars.kbClipboardDel, hl.dsp.event("muda-shell>>toggle>>clipboard"))
 create_bind(vars.kbEmoji, hl.dsp.event("muda-shell>>toggle>>emoji"))
 create_bind(vars.kbLayoutNext, hl.dsp.event("muda-shell>>event>>layouts.next"))
 create_bind(vars.kbLayoutPrev, hl.dsp.event("muda-shell>>event>>layouts.prev"))
+local function is_own(key)
+    if keymap.given(key) then return true end
+    for name, value in pairs(vars) do
+        if name ~= "kbProject" and name:match("^kb") then
+            for _, other in ipairs(flatten_keybinds(value)) do
+                if keymap.id(other) == keymap.id(key) then return true end
+            end
+        end
+    end
+    return false
+end
+for _, key in ipairs(flatten_keybinds(vars.kbProject)) do
+    if not is_own(key) then
+        create_bind(key, hl.dsp.event("muda-shell>>event>>project.next"), nil, ABOUT.kbProject)
+    end
+end
 create_bind(vars.kbWallpaper, hl.dsp.event("muda-shell>>toggle>>wallpaper"))
 create_bind(vars.kbShortcuts, hl.dsp.event("muda-shell>>toggle>>shortcuts"))
 create_bind(vars.kbMagnifyMore, function() tools.magnify(1) end, repeating)

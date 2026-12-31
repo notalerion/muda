@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Runs once as root inside the new system, with all packages there (os/iso/build). /root holds: muda.git, skel, live
+# Runs once as root inside the new system, with all packages there (os/iso/build). /root holds: muda.git, compile, skel, live
+# What a package brought may be changed here and not deleted: that is done in os/iso/packages
 set -euo pipefail
 cd /root
 
@@ -18,25 +19,11 @@ systemctl enable NetworkManager bluetooth sddm systemd-resolved systemd-timesync
 systemctl disable NetworkManager-wait-online # nothing here waits for the internet
 
 echo "== Muda, for all users"
-git config --global --add safe.directory '*'
-git clone -q muda.git muda
-git -C muda remote set-url origin "$(<muda.git/origin)"
-# Compiles only what changed since the last time; the last release comes back if nothing did
-export CCACHE_DIR=/var/cache/muda/ccache CCACHE_BASEDIR=/usr/lib/muda/releases CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=3G
-mkdir -p /usr/lib/muda /var/cache/muda/releases
-cp -a /var/cache/muda/releases /usr/lib/muda/
-chown -R root:root /usr/lib/muda
-ccache -z >/dev/null
-PATH=/usr/lib/ccache/bin:$PATH MUDA_BUILD_CACHE=/var/cache/muda muda/bin/muda build-system /usr/lib/muda
-ccache -s
+bash compile
 git -C /usr/lib/muda/current tag -l | xargs -r git -C /usr/lib/muda/current tag -d
 version=$(<muda.git/version)
 [[ ! $version ]] || git -C /usr/lib/muda/current tag "v$version"
 dir=$(realpath /usr/lib/muda/current) id=$(basename "$(realpath /usr/lib/muda/current)")
-if [[ ! -e /var/cache/muda/releases/$id ]]; then
-    rm -rf /var/cache/muda/releases/*
-    cp -a "$dir" /var/cache/muda/releases/
-fi
 
 echo "== looks that Muda asks for and Arch does not package, each from its makers"
 sources=/var/cache/muda/looks
@@ -101,12 +88,11 @@ done
 
 echo "== start from the USB"
 chmod 755 live/files/muda-live/{etc/skel/Desktop,usr/local/bin}/*
-# Its own programs leave the system, their files go with the rest of the live part
+# Its own programs are not in the system (os/iso/packages, tools.sfs), their files go with the rest of the live part
 mapfile -t tools < <(grep -v '^#' live/packages.txt)
 mapfile -t gone < <(pacman -Rs --print --print-format %n "${tools[@]}")
 ((${#gone[@]} >= ${#tools[@]}))
 pacman -Qlq "${gone[@]}" | grep -v '/$' | tar -cf - -T - | tar -xf - -C live/files/muda-live
-pacman -Rns --noconfirm "${tools[@]}"
 cp live/hook /usr/lib/initcpio/hooks/muda_live
 cp live/install /usr/lib/initcpio/install/muda_live
 # The picture of the start; the installed system gets it from muda-install. Before a graphics driver is there it takes the screen of the firmware
@@ -122,11 +108,9 @@ done
 # What was only for this. The root image is the system to install
 mv plymouthd.conf /etc/plymouth/plymouthd.conf
 rm -r /usr/share/plymouth/themes/muda
-rm -f /usr/lib/initcpio/{hooks,install}/muda_live /etc/pacman.d/hooks/90-mkinitcpio-install.hook /root/.gitconfig
-rmdir --ignore-fail-on-non-empty /etc/pacman.d/hooks
-pacman -Rns --noconfirm mkinitcpio-archiso sassc ccache
+rm -f /usr/lib/initcpio/{hooks,install}/muda_live /root/.gitconfig
 python3 -I "$dir/modules/updates/system/muda-update" protect # kernels stay in /boot during an update
-rm -rf muda muda.git skel live rubik gtk kde win11 pointers .cache
+rm -rf muda muda.git compile skel live rubik gtk kde win11 pointers .cache
 
 # mkarchiso gives new files one same time: a font cache made before that looks current and is not. Old folders keep theirs
 find -L /usr/share/fonts -type d -exec touch -d @1 {} +

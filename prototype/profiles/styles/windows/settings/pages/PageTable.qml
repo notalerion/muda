@@ -9,6 +9,8 @@ QtObject {
     property var kit: null
 
     readonly property int homePage: 1000
+    // No page of the shell is shown as it is
+    readonly property bool whole: true
 
     // shared: a page written once for all styles, in shell/modules/nexus/pages
     readonly property var own: [

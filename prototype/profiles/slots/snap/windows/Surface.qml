@@ -41,6 +41,7 @@ Scope {
     property real previewH: 0
 
     property SnapLayoutPicker dragCard: null
+    property var assist: null // { x, y, w, h, windows } while the free part offers the other windows
 
     readonly property string activeWindowTitle: {
         if (!root.pickerOpen)
@@ -179,6 +180,7 @@ Scope {
         if (!root.committed) {
             root.pickerOpen = false;
             root.previewActive = false;
+            root.assist = null;
             root.draggedWindow = "";
         }
     }
@@ -209,6 +211,7 @@ Scope {
             if (root.services?.session?.locked) {
                 root.pickerOpen = false;
                 root.previewActive = false;
+                root.assist = null;
                 root.closePicker();
             }
         }
@@ -252,6 +255,10 @@ Scope {
                     root.dragOver(payload);
                 else if (root.dragging)
                     root.dragDone(Boolean(payload.drop));
+                return;
+            }
+            if (topic === "snap.assist") {
+                root.assist = screenName === root.screenName ? payload : null;
                 return;
             }
             if (topic !== "snap.preview")
@@ -308,6 +315,16 @@ Scope {
                 targetW: root.previewW
                 targetH: root.previewH
             }
+        }
+    }
+
+    Loader {
+        active: root.committed && root.assist !== null
+
+        sourceComponent: SnapAssist {
+            screen: root.screen
+            services: root.services
+            place: root.assist
         }
     }
 

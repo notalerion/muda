@@ -19,6 +19,7 @@
 - **Default**: App icons use `nothing-line` (crisp monochrome symbol on the circle tile); `nothing-dots` is selectable per style or per app. System icons (actions, status, panel, tray, menus, buttons) use dot-matrix.
 - **Grid by size**: Dot-matrix renders on a whole-pixel grid at **24 px** and **32 px** (`24x24` and `32x32` directories, selectable density `24` or `32`, odd stroke of whole dots where 1 dot suffices so bilateral symmetry stays symmetric). At **16 px** (below 24 px), a plain line version is emitted so icons never turn to mush.
 - **Filter & cache**: Style recipes live as data (`modules/icons/recipes/*.json`). Filtered SVGs are written once and cached by SHA-256 of `(source + recipe)` so apps pay zero runtime cost. Untrusted SVGs run with size, CPU, memory, and local/network isolation limits.
+- **Programs in the panels** (`glyph/AppSign`: launcher, bar, notices): a sign of the font, else a finished line from `glyph/signs.json` (Arcticons-Linux, lawnicons; written by `modules/icons/signs.py UPSTREAM OUT`), else the program's own picture through `glyph/Tone`: grey, its strongest part at the ink of the theme. Desktop icons pass through `Tone` too.
 - **Runtime shader**: `NothingRuntimeIcon.qml` applies a `ShaderEffect` only inside `muda` panels for runtime icons without files (tray pixmaps, notification images, album art) or brief open reveals; idle cost is zero and missing shaders fall back to the plain icon.
 
 ## Precedence & Updates

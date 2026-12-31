@@ -17,7 +17,7 @@ StyledRect {
     required property var props
     required property ScreenState screenState
     readonly property var capture: SettingsKit.services?.capture ?? null
-    readonly property real nonAnimHeight: btnLayout.implicitHeight + listOrControls.implicitHeight + layout.spacing + layout.anchors.margins * 2
+    readonly property real nonAnimHeight: btnLayout.implicitHeight + (micLayout.visible ? micLayout.implicitHeight + layout.spacing : 0) + listOrControls.implicitHeight + layout.spacing + layout.anchors.margins * 2
 
     implicitHeight: layout.implicitHeight + layout.anchors.margins * 2
 
@@ -114,6 +114,30 @@ StyledRect {
                         onClicked: root.capture?.record(true, true)
                     }
                 ]
+            }
+        }
+
+        RowLayout {
+            id: micLayout
+
+            visible: Boolean(root.capture?.can.sound) && !root.capture.useObs
+            spacing: Tokens.spacing.medium
+
+            MaterialIcon {
+                text: root.capture?.mic ? "mic" : "mic_off"
+                fontStyle: Tokens.font.icon.large
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                text: Tr.tr("Microphone")
+                font: Tokens.font.body.medium
+                elide: Text.ElideRight
+            }
+
+            StyledSwitch {
+                checked: Boolean(root.capture?.mic)
+                onToggled: root.capture.set("mic", checked)
             }
         }
 

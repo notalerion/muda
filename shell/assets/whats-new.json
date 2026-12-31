@@ -1,26 +1,26 @@
 {
-  "number": 2,
+  "number": 3,
   "points": [
     {
-      "icon": "keyboard",
-      "title": "Copy text from the screen",
-      "text": "In the styles Nothing and Caelestia, press Super + Shift + S, choose copy text and mark a part of the screen.",
-      "button": "Open language",
-      "open": "page:language"
-    },
-    {
       "icon": "monitor",
-      "title": "Windows go back to their place",
-      "text": "When a screen comes back, each window is where it was before, in the same size.",
+      "title": "Choose the screens with Super + P",
+      "text": "This screen, both or only the second one; without an answer it goes back by itself. Keeping a window on top is now Super + Ctrl + T.",
       "button": "Open displays",
       "open": "page:display"
     },
     {
-      "icon": "mouse",
-      "title": "Turn the wheel over the battery",
-      "text": "In the styles Windows and Nothing it changes the brightness, on screens that can be dimmed.",
-      "button": "Open power",
-      "open": "page:power"
+      "icon": "search",
+      "title": "The search answers sums and finds settings",
+      "text": "Press Super and type 18*24, 5 km in miles or the name of a setting; Enter copies the answer or opens the page.",
+      "button": "Open language",
+      "open": "page:language"
+    },
+    {
+      "icon": "dashboard",
+      "title": "Snap a window and choose the next",
+      "text": "In the style Windows the free part of the screen shows your other windows; press one and it goes there.",
+      "button": "Open multitasking",
+      "open": "page:multitasking"
     }
   ]
 }
