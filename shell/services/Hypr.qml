@@ -215,10 +215,10 @@ Singleton {
         const boxes = [];
         const xs = new Set([x0, x1]);
         for (const w of seen) {
-            const wx = Number(w.at?.[0] ?? 0), wy = Number(w.at?.[1] ?? 0);
+            const wx = Number(w.at?.[0] ?? 0), wy = Number(w.at?.[1] ?? 0) - (w.floating ? 30 : 0);
             const left = Math.max(x0, wx), top = Math.max(y0, wy);
             const right = Math.min(x1, wx + Math.max(0, Number(w.size?.[0] ?? 0)));
-            const bottom = Math.min(y1, wy + Math.max(0, Number(w.size?.[1] ?? 0)));
+            const bottom = Math.min(y1, Number(w.at?.[1] ?? 0) + Math.max(0, Number(w.size?.[1] ?? 0)));
             if (right > left && bottom > top) {
                 boxes.push([left, top, right, bottom]);
                 xs.add(left);
@@ -238,7 +238,8 @@ Singleton {
                 }
             }
         }
-        return taken / room > 0.85;
+        const threshold = focusedMonitor && focusedMonitor.name !== mon.name ? 0.55 : 0.80;
+        return taken / room > threshold;
     }
 
     function hasFullscreenWindow(mon: HyprlandMonitor): bool {

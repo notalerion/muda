@@ -345,7 +345,7 @@ Singleton {
         }
     }
 
-    onOpenChanged: {
+    function checkOpen(): void {
         if (root.asksFirst || root.open.length > 0 || root.state !== "closing" && root.state !== "asking")
             return;
         if (!root.unforced)
@@ -353,6 +353,8 @@ Singleton {
         else if (clock.phase === "closeWindows")
             root.goIfNoneIsOpen();
     }
+
+    onOpenChanged: Qt.callLater(root.checkOpen)
 
     Connections {
         target: Copies

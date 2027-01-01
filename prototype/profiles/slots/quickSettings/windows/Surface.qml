@@ -6,7 +6,6 @@ WPanel {
     id: root
 
     slot: "quickSettings"
-    keep: true
     edges: ["right", root.barAtBottom ? "bottom" : "top"]
 
     view: ActionCenterContent {

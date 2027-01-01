@@ -6,7 +6,6 @@ GlyphPanel {
     id: root
 
     slot: "quickSettings"
-    keep: true
 
     view: QuickPanel {
         screen: root.screen

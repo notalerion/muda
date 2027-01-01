@@ -120,7 +120,7 @@ Item {
         anchors.fill: parent
         screenName: root.screenName
         playing: PersistentState.wallpaperPlaying && root.playing
-        unloadDelay: 10000
+        unloadDelay: 3000
         animate: false
         layer.enabled: root.transitionProgress < 1
 
