@@ -42,7 +42,7 @@ rm "$root/etc/pacman.d/hooks/90-mkinitcpio-install.hook"
 rmdir --ignore-fail-on-non-empty "$root/etc/pacman.d/hooks"
 for layer in "$root" "$work/tools"; do
     chmod 755 "$layer"
-    rm -rf "$layer/var/lib/pacman/sync" # mkarchiso takes the folder away too
+    rm -rf "$layer"/{var/lib/pacman/sync,root/.cache} # mkarchiso takes the first away too, os/iso/setup the second
     for folder in var/cache/pacman/pkg var/tmp var/cache/fontconfig; do
         [[ ! -d $layer/$folder ]] || find "$layer/$folder" -mindepth 1 -delete
     done
