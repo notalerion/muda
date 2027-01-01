@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import ".." as Store
+import "../kit" as Kit
 import "parts" as Parts
 
 Store.ProgramPage {
@@ -147,6 +148,25 @@ Store.ProgramPage {
                 height: 48
             }
 
+            Flow {
+                visible: root.model.offers.length > 0
+                width: parent.width
+                spacing: 8
+
+                Repeater {
+                    model: root.model.offers
+
+                    Parts.Press {
+                        required property var modelData
+
+                        tonal: true
+                        look: root.look
+                        text: modelData.text
+                        onClicked: root.model.takeOffer(modelData)
+                    }
+                }
+            }
+
             // --- Made by other users: said before anything else ---
             Rectangle {
                 visible: root.warning !== ""
@@ -178,47 +198,21 @@ Store.ProgramPage {
             }
 
             // --- Pictures ---
-            ListView {
-                id: shots
-
-                visible: root.shots.length > 0
+            Store.Shots {
+                page: root
                 width: parent.width
                 height: root.wide ? 260 : 190
-                orientation: ListView.Horizontal
-                spacing: 12
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: root.shots
+                cursorShape: Qt.PointingHandCursor
 
-                delegate: Picture {
-                    id: shot
-
-                    required property var modelData
-                    required property int index
-
-                    height: shots.height
-                    width: Math.min(shots.width, Math.round(height * (modelData.width / modelData.height || 16 / 9)))
+                picture: Picture {
                     look: root.look
                     icon: false
                     instead: root.app?.icon ?? ""
                     model: root.model
                     shotOf: root.ident
-                    shotIndex: modelData.index
-                    border.width: activeFocus ? 2 : 0
+                    shotIndex: parent?.shotIndex ?? -1
+                    border.width: parent?.activeFocus ? 2 : 0
                     border.color: root.look.accentColor
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: root.model.tr("Picture %1 of %2").arg(index + 1).arg(root.shots.length)
-                    Accessible.onPressAction: root.large = index
-                    Keys.onReturnPressed: root.large = index
-                    Keys.onSpacePressed: root.large = index
-                    onActiveFocusChanged: if (activeFocus) shots.positionViewAtIndex(index, ListView.Contain)
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.large = shot.index
-                    }
                 }
             }
 
@@ -313,7 +307,10 @@ Store.ProgramPage {
                         }
 
                         Repeater {
-                            model: root.others ? root.app?.sources ?? [] : []
+                            model: Kit.KeyedRows {
+                                objectProp: "source"
+                                rows: root.others ? root.app?.sources ?? [] : []
+                            }
 
                             Parts.Press {
                                 required property var modelData
@@ -323,7 +320,7 @@ Store.ProgramPage {
                                 look: root.look
                                 chosen: source === root.app?.source
                                 icon: chosen ? "radio_button_checked" : "radio_button_unchecked"
-                                text: [root.model.sourceName(source), modelData.version, modelData.size ? root.model.sizeText(modelData.size) : ""].filter(t => t).join("  ·  ")
+                                text: [root.model.sourceName(source), modelData.installed ? root.model.tr("Installed") : "", modelData.version, modelData.size ? root.model.sizeText(modelData.size) : ""].filter(t => t).join("  ·  ")
                                 onClicked: root.model.otherSource(source)
                             }
                         }

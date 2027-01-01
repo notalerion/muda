@@ -58,6 +58,7 @@ PageBase {
             id: addItemContainer
 
             rootParent: root.flickable
+            onOpenChanged: root.nState.openForm = open ? addItemContainer : null
             icon: "add"
             label: Tr.tr("Add entry")
             header: Tr.tr("Add new entry")

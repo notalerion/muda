@@ -69,25 +69,21 @@ Scope {
         printErrors: false
     }
 
-    Connections {
-        target: manager
-
-        function onSwitchStateChanged(): void {
-            if (manager.switchState === "ready") {
-                root.applyOutside();
-                root.saveChoice();
-            }
-            if (["ready", "idle"].includes(manager.switchState))
-                root.wearPointer();
-        }
-
-        function onTokensRefreshed(): void {
-            SettingsKit.updateTokens(root.kitTokens());
-        }
-    }
-
     function kitTokens(): var {
         return Object.assign({}, manager.currentSpec?.tokens, { mode: shellServices.profile.mode });
+    }
+
+    Kept {
+        id: groundFile
+
+        name: "ground"
+    }
+
+    function keepGroundForSignIn(): void {
+        const { r, g, b } = SettingsKit.kit?.bg ?? Colours.palette.surface;
+        const colour = String(Qt.rgba(r, g, b, 1));
+        if (groundFile.stored.colour !== colour)
+            groundFile.put({ colour });
     }
 
     function dressSettings(): void {
@@ -168,16 +164,22 @@ Scope {
         const fallback = manager.currentSpec.parentName;
         const mode = shellServices.profile.mode;
         const accent = shellServices.accent;
+        root.keepGroundForSignIn();
         moduleManager.reapplyAll();
         const look = `{ mode = ${Hypr.luaString(mode)}, accent = ${Hypr.luaString(accent.value)}, accent_frame = ${accent.onFrames}, tint = ${accent.tint}, ramp = ${Hypr.luaString(accent.ramp)}${root.luaGlass(accent.glass)} }`;
         Hypr.extras.message(`eval require("hyprland.profiles").apply(${Hypr.luaString(name)}, ${fallback ? Hypr.luaString(fallback) : "nil"}, ${look})`);
         const option = (key, value, wanted) => wanted ? [key, value] : [];
         programs.wear([name, "--mode", mode,
             ...option("--fallback", fallback, fallback),
+            ...root.contrastOption(),
             ...option("--accent", accent.value, accent.changed && accent.value),
             ...option("--pointer", [name, ...root.stylePointers()].join(","), root.stylePointers().length > 0),
             ...option("--tint", String(accent.tint), accent.programs && accent.tint > 0),
             ...option("--hue", accent.value, accent.programs && accent.tint > 0)]);
+    }
+
+    function contrastOption(): list<string> {
+        return shellServices.access.highContrast.on ? ["--contrast"] : [];
     }
 
     function stylePointers(): list<string> {
@@ -209,6 +211,20 @@ Scope {
         }
     }
 
+    Connections {
+        target: shellServices.access.highContrast
+
+        function onOnChanged(): void {
+            if (manager.active) {
+                manager.refreshTokens();
+                outside.restart();
+            } else if (shellServices.access.highContrast.on)
+                outside.restart();
+            else
+                programs.giveBack(root.contrastOption());
+        }
+    }
+
     // The fonts of programs are part of their theme
     Connections {
         target: shellServices.access
@@ -224,10 +240,13 @@ Scope {
 
         interval: manager.active ? 400 : 1000
         onTriggered: {
-            if (manager.active)
+            if (manager.active) {
                 root.applyOutside();
-            else if (!programs.next)
-                programs.wear(["default"]);
+                return;
+            }
+            root.keepGroundForSignIn();
+            if (!programs.waiting)
+                programs.wear(["default", ...root.contrastOption()]);
         }
     }
 
@@ -259,6 +278,8 @@ Scope {
 
         onSlotOpenChanged: (slot, screenName, isOpen) => {
             shellServices.diagnostics.did(isOpen ? "opened" : "closed", slot);
+            if (slot === "notifications")
+                Notifs.forgetMissed();
             if (isOpen && manager.active && slot === "widgets" && shellServices.weather.isStale())
                 Qt.callLater(() => shellServices.weather.reload());
         }
@@ -276,6 +297,10 @@ Scope {
         services: shellServices
         bus: shellBus
         plain: !manager.active && manager.switchState === "idle"
+    }
+
+    ScreenKeyboard {
+        services: shellServices
     }
 
     SmallTools {
@@ -383,6 +408,15 @@ Scope {
             lock: lockHostLoader.item
         })
 
+        onSwitchStateChanged: {
+            if (manager.switchState === "ready") {
+                root.applyOutside();
+                root.saveChoice();
+            }
+            if (["ready", "idle"].includes(manager.switchState))
+                root.wearPointer();
+        }
+        onTokensRefreshed: SettingsKit.updateTokens(root.kitTokens())
         onProfileCommitted: {
             SysInfo.style = root.styles;
             root.dressSettings();
@@ -393,9 +427,10 @@ Scope {
             root.saveChoice();
             SysInfo.style = ["default"];
             SettingsKit.reset();
+            root.keepGroundForSignIn();
             moduleManager.reapplyAll();
             Hypr.extras.message('eval require("hyprland.profiles").reset()');
-            programs.giveBack();
+            programs.giveBack(root.contrastOption());
         }
     }
 
@@ -526,7 +561,7 @@ Scope {
             Hypr.extras.message('eval local ok, p = pcall(require, "hyprland.profiles"); if ok and p.current() ~= "default" then p.reset() end');
             // Reset GTK/Qt/icon/cursor theme only if theme-state.json names a non-default active profile.
             if (programs.wearsStyle())
-                programs.giveBack();
+                programs.giveBack(root.contrastOption());
             outside.restart();
             root.wearPointer();
         }

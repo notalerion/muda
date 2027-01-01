@@ -19,6 +19,7 @@
 the running desktop, which may end in the middle. How far it is: /run/muda-update/status.json
 """
 
+import contextlib
 import ctypes
 import difflib
 import fcntl
@@ -38,12 +39,15 @@ STATUS, POINTS, LOG = RUN / "status.json", KEPT / "points.json", Path("/var/log/
 CUT = KEPT / "cut.json"  # what an installation that was cut off had touched, until it is whole again
 MENDED = KEPT / "mended"  # its time is when that last was so: the desktop then tries everything again (session in bin/muda)
 SEEN = KEPT / "needs.json"  # names of os/packages/muda.txt that this computer has had
+SAVED = KEPT / "sync"  # the lists of packages as they were before an installation
 SYNC, LOCK, PACLOG = Path("/var/lib/pacman/sync"), Path("/var/lib/pacman/db.lck"), Path("/var/log/pacman.log")
+LOCAL = Path("/var/lib/pacman/local")
 TITLE = "Muda: before the update"
 MUDA = Path("/usr/lib/muda/current")  # the copy for root
 HELPERS_ONLY = MUDA.parent / "helpers-only"  # `muda root-copy` made it: the system itself is not Muda's
 OWN, HOOKS = Path("/usr/local/lib/muda"), Path("/etc/pacman.d/hooks")
 KERNEL_HOOK = HOOKS / "90-mkinitcpio-install.hook"
+DISCOVERY = [Path("/etc/avahi/muda.conf"), Path("/etc/systemd/system/avahi-daemon.service.d/50-muda.conf"), Path("/etc/systemd/resolved.conf.d/50-muda.conf")]
 COMMIT = re.compile(r"[0-9a-f]{40}")
 POINT = re.compile(r"\d+|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d")
 # A wrong one of these locks everybody out or stops the start: only by hand
@@ -53,6 +57,7 @@ NEVER_IN = ("/etc/sudoers.d", "/etc/pam.d", "/etc/security", "/etc/mkinitcpio.d"
 ENV = {"PATH": "/usr/bin:/usr/sbin:/bin:/sbin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
 said = {}
 CACHES = []
+SPARE = 20 << 20  # what pacman itself leaves free: https://gitlab.archlinux.org/pacman/pacman/-/blob/v7.1.0/lib/libalpm/diskspace.c, check_mountpoint
 
 
 class Problem(Exception):
@@ -211,7 +216,7 @@ def make_kernels(device, subvolume, root, wanted):
     enter = ('set -e; mount -t btrfs -o "subvol=$2" "$1" "$3"; for d in proc sys dev run; do mount --rbind "/$d" "$3/$d"; done; '
              'mount -t tmpfs tmpfs "$3/tmp"; mount --bind /boot "$3/boot"; root=$3; shift 3; exec chroot "$root" "$@"')
     try:
-        for name, version in sorted(wanted.items()):
+        for name, version in sorted(wanted.items(), key=lambda one: (one[0].endswith("-lts"), one[0])):
             images = [(f"initramfs-{name}.img", ())]
             if Path(f"/boot/initramfs-{name}-fallback.img").exists():
                 images.append((f"initramfs-{name}-fallback.img", ("-S", "autodetect")))
@@ -228,6 +233,53 @@ def make_kernels(device, subvolume, root, wanted):
             new.unlink(missing_ok=True)
         raise e if isinstance(e, Problem) else Problem("boot", str(e))
     return made
+
+
+# Lies in the system one goes back to, before it gets its place: run at once, or by its unit at the next start after a power cut.
+# Until each kernel of the point is in /boot that system can start with one of now, so it has the modules of those too.
+# Those have no pkgbase: where one stands, pacman has brought the folder meanwhile
+END_OF_BACK = """set -eu
+root=${1:-} job=$root/etc/muda-back left=
+mountpoint -q /boot
+while read -r file; do
+    [ ! -s "/boot/muda-new-$file" ] || mv -f "/boot/muda-new-$file" "/boot/$file"
+    case $file in vmlinuz-*) sync -f /boot ;; esac
+done <"$job/files"
+while read -r version; do
+    folder=$root/usr/lib/modules/$version
+    if [ -z "$version" ] || [ -e "$folder/pkgbase" ]; then continue; fi
+    if [ -z "$root" ] && [ "$version" = "$(uname -r)" ]; then left=1; else rm -rf -- "$folder"; fi
+done <"$job/modules"
+[ -n "$left" ] || { rm -f "$root/etc/systemd/system/muda-back.service" "$root/etc/systemd/system/multi-user.target.wants/muda-back.service"; rm -rf "$job"; exit; }
+"""
+END_UNIT = """[Unit]
+Description=Muda: the end of going back to a restore point
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /etc/muda-back/end
+"""
+
+
+def prepare_end(root, wanted, made):
+    """The system in root starts with the kernels of now too, and ends the change of kernels itself"""
+    modules = {(d / "pkgbase").read_text().strip(): d for d in Path("/usr/lib/modules").glob("*") if (d / "pkgbase").is_file()}
+    lent = [modules[n] for n in wanted if n in modules and not (root / "usr/lib/modules" / modules[n].name).exists()]
+    job, units = root / "etc/muda-back", root / "etc/systemd/system"
+    shutil.rmtree(job, ignore_errors=True)  # a point taken before that start had ended it
+    job.mkdir(mode=0o755)
+    for name, lines in (("end", END_OF_BACK), ("files", "".join(f"{place.name}\n" for _, place in made)), ("modules", "".join(f"{d.name}\n" for d in lent))):
+        (job / name).write_text(lines)
+    (units / "multi-user.target.wants").mkdir(parents=True, exist_ok=True)
+    (units / "muda-back.service").write_text(END_UNIT)
+    (units / "multi-user.target.wants/muda-back.service").unlink(missing_ok=True)
+    (units / "multi-user.target.wants/muda-back.service").symlink_to("/etc/systemd/system/muda-back.service")
+    for folder in lent:
+        copy = root / "usr/lib/modules" / folder.name
+        must("boot", "cp", "-a", "--reflink=auto", str(folder), str(copy))
+        for name in ("pkgbase", "vmlinuz"):
+            (copy / name).unlink(missing_ok=True)
 
 
 def swap(a, b):
@@ -286,6 +338,8 @@ def back(ident):
             lines = table.read_text().splitlines(keepends=True)
             table.write_text("".join(re.sub(r"subvolid=\d+,|,subvolid=\d+", "", x) if len(x.split()) > 1 and x.split()[1] == "/" else x for x in lines))
             made = make_kernels(device, str(old.relative_to(top)), old, wanted) if wanted else []
+            if made:
+                prepare_end(old, wanted, made)
             os.sync()
             swap(old, now)
         except (OSError, Problem):
@@ -293,8 +347,10 @@ def back(ident):
                 new.unlink(missing_ok=True)
             run("btrfs", "subvolume", "delete", str(old))
             raise
-        for new, place in made:
-            new.replace(place)
+        if made:
+            code, _, err = run("bash", str(now / "etc/muda-back/end"), str(now))
+            if code:
+                print(f"the kernels are brought to their place at the next start: {err}", file=sys.stderr)
         os.sync()
         # Subvolumes inside, such as the restore points themselves, are not part of a point: they move along
         left = []
@@ -351,7 +407,7 @@ def undo_plan():
     if not last:
         return {"at": "", "count": 0, "files": [], "missing": []}
     installed = dict(x.split(" ", 1) for x in run("pacman", "-Q")[1].splitlines() if " " in x)
-    folders = run("pacman-conf", "CacheDir")[1].splitlines() or ["/var/cache/pacman/pkg/"]
+    folders = cache_folders()
     kept = {} # name-version: file. Read once, there can be thousands
     for folder in folders:
         try:
@@ -370,38 +426,121 @@ def undo_plan():
     return {"at": last["at"], "count": len(files) + len(missing), "files": files, "missing": missing}
 
 
-def loaded(since):
-    """Bytes that pacman fetched since then, also of files that are not complete"""
-    total = 0
+def cache_folders():
+    return run("pacman-conf", "CacheDir")[1].splitlines() or ["/var/cache/pacman/pkg/"]
+
+
+def arrivals(since):
+    """[(path, bytes)] of what pacman fetched since then, also of files that are not complete"""
+    found = []
     for folder in [p for c in CACHES for p in (c, *glob.glob(f"{glob.escape(c)}/download-*"))]:
         try:
             for f in os.scandir(folder):
-                if f.is_file(follow_symlinks=False) and ".pkg.tar" in f.name and not f.name.endswith(".sig"):
-                    s = f.stat(follow_symlinks=False)
-                    total += s.st_size if s.st_ctime >= since else 0
+                if f.is_file(follow_symlinks=False) and ".pkg.tar" in f.name and (s := f.stat(follow_symlinks=False)).st_ctime >= since:
+                    found.append((Path(f.path), s.st_size))
         except OSError:
             pass # a folder that pacman just removed
-    return total
+    return found
 
 
-def pacman(*args, env=None):
-    """Runs it and tells every step. Returns (code, output)"""
+def loaded(since):
+    return sum(size for path, size in arrivals(since) if path.suffix != ".sig")
+
+
+# --- Room ---
+
+def disk_of(path):
+    """The device: subvolumes of one btrfs have numbers of their own and the same room"""
+    there = mounts()
+    return there[str(next(p for p in (path, *path.parents) if str(p) in there))][2]
+
+
+def lacking(needs):
+    """(needed, free) of the disk that lacks most for these [(place, bytes)], None when all of it fits"""
+    disks = {}
+    for place, size in needs:
+        path = Path(os.path.realpath(place))
+        path = next(p for p in (path, *path.parents) if p.exists())
+        disks.setdefault(disk_of(path), [path, 0])[1] += size
+    asked = [(size + size // 10 + SPARE, shutil.disk_usage(path).free) for path, size in disks.values() if size > 0]
+    return max(((need, free) for need, free in asked if need > free), key=lambda both: both[0] - both[1], default=None)
+
+
+def update_sizes(base):
+    """{ download, new, old } in bytes of the update that the lists in this folder offer; {} when pacman cannot tell"""
+    code, plan, _ = run("pacman", "-Sup", "--noconfirm", "--dbpath", str(base), "--logfile", "/dev/null", "--print-format", "MUDA %r/%n %s")
+    wanted = re.findall(r"^MUDA (\S+) (\d+)$", plan, re.M)
+    if code or not wanted:
+        return {}
+    names = [name for name, _ in wanted]
+    told = run("pacman", "-Si", "--dbpath", str(base), "--", *names)[1]
+    new = sum(float(n) * 1024 ** ("B", "KiB", "MiB", "GiB").index(unit) for n, unit in re.findall(r"^Installed Size\s*: ([\d.]+) (B|KiB|MiB|GiB)$", told, re.M))
+    plain, old = {name.partition("/")[2] for name in names}, 0
+    for folder in LOCAL.iterdir():
+        if folder.name.rsplit("-", 2)[0] in plain and (m := re.search(r"^%SIZE%\n(\d+)$", tail(folder / "desc", 1_000_000), re.M)):
+            old += int(m[1])
+    return {"download": sum(int(size) for _, size in wanted), "new": int(new), "old": old}
+
+
+def update_needs(sizes, which):
+    """For lacking(). A restore point on btrfs holds all the old files, so nothing of them gives room"""
+    if not sizes:
+        return []
+    held = which != "none" and mounts()["/"][1] == "btrfs"
+    return [(cache_folders()[0], sizes["download"]), ("/usr", sizes["new"] if held else max(0, sizes["new"] - sizes["old"]))]
+
+
+def look_for_room():
+    """Before the restore point and the download, from fresh lists beside those of the system"""
+    base = RUN / "lists"
+    shutil.rmtree(base, ignore_errors=True)
+    shutil.copytree(SYNC, base / "sync") if SYNC.is_dir() else base.mkdir()
+    (base / "local").symlink_to(LOCAL)
+    try:
+        run("pacman", "-Sy", "--noconfirm", "--dbpath", str(base), "--logfile", "/dev/null")
+        short = lacking(update_needs(update_sizes(base), kind()))
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+    if short:
+        raise Problem("space", "%d %d" % short)
+
+
+def drop_loaded(since):
+    for path, _ in arrivals(since):
+        path.unlink(missing_ok=True)
+
+
+def stop_loading(pid):
+    """pacman loads in a child that belongs to its DownloadUser and is there only for that. When it ends pacman keeps what came,
+    gives its lock back and ends: https://gitlab.archlinux.org/pacman/pacman/-/blob/v7.1.0/lib/libalpm/dload.c, _alpm_download"""
+    if user := run("pacman-conf", "DownloadUser")[1].strip():
+        run("pkill", "-INT", "-u", user, "-P", str(pid))
+
+
+def pacman(*args, env=None, unwanted=None):
+    """Runs it and tells every step. unwanted(): asked twice a minute while it loads, true stops that. Returns (code, output)"""
     lines, count, packages, since = [], 0, 0, time.time()
-    CACHES[:] = run("pacman-conf", "CacheDir")[1].splitlines() or ["/var/cache/pacman/pkg/"]
+    CACHES[:] = cache_folders()
     fetched = threading.Event()
 
     def watch():
+        asked = time.monotonic()
         while not fetched.wait(1.5):
-            if said.get("step") == "download":
-                tell(done=min(loaded(since), said.get("total", 0)))
+            if said.get("step") != "download":
+                continue
+            tell(done=min(loaded(since), said.get("total", 0)))
+            if unwanted and time.monotonic() - asked > 30:
+                asked = time.monotonic()
+                if unwanted():
+                    stop_loading(proc.pid)
 
-    threading.Thread(target=watch, daemon=True).start()
     proc = subprocess.Popen(["pacman", "--noconfirm", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, errors="replace", env={**ENV, **(env or {})})
-    with open(LOG, "a") as log:
+    threading.Thread(target=watch, daemon=True).start()
+    with open(LOG, "ab", buffering=0) as log:
         for line in proc.stdout:
-            log.write(line)
-            log.flush()
+            with contextlib.suppress(OSError):  # a full disk: pacman goes on, and so do we
+                log.write(line.encode())
             line = line.strip()
             lines.append(line)
             if m := re.match(r"Packages? \((\d+)\)", line):
@@ -425,26 +564,26 @@ def pacman(*args, env=None):
 def trouble(text):
     """pacman's last words as one of ours"""
     known = [("conflict", r"unresolvable package conflicts|are in conflict"), ("files", r"exists in filesystem|conflicting files"),
-             ("space", r"not enough free disk space|No space left"), ("keys", r"signature|PGP|keyring"), ("depends", r"could not satisfy dependencies"),
+             ("space", r"not enough free disk space|No space left|Partition \S+ too full"), ("keys", r"signature|PGP|keyring"), ("depends", r"could not satisfy dependencies"),
              ("offline", r"failed to synchronize|failed retrieving|Could not resolve host|failed to retrieve"), ("locked", r"unable to lock database")]
     word = next((w for w, find in known if re.search(find, text, re.I)), "pacman")
     return Problem(word, "\n".join(x for x in text.splitlines() if re.match(r"error|::|.*exists in filesystem", x))[-900:] or text[-600:])
 
 
-def upgrade(*more, env=None):
+def upgrade(*more, env=None, unwanted=None):
     """pacman -Syu; when a signature is the problem, once more with new keys. Returns (code, output, where its log began)"""
     begin = lambda: PACLOG.stat().st_size if PACLOG.exists() else 0
     start = begin()
     tell(step="lists")
-    code, text = pacman("-Syu", *more, env=env)
-    if code and trouble(text).word == "keys":
+    code, text = pacman("-Syu", *more, env=env, unwanted=unwanted)
+    if code and not (unwanted and unwanted()) and trouble(text).word == "keys":
         rings = [p for p in run("pacman", "-Qq")[1].splitlines() if p.endswith("-keyring") and not run("pacman", "-Si", p)[0]]
         if rings:
             tell(step="keys")
             pacman("-Sy", "--needed", *rings, env=env)
             start = begin()
             tell(step="lists")
-            code, text = pacman("-Syu", *more, env=env)
+            code, text = pacman("-Syu", *more, env=env, unwanted=unwanted)
     return code, text, start
 
 
@@ -468,8 +607,11 @@ def parts():
     updates, power, generators = MUDA / "modules/updates/system", MUDA / "modules/devices/system", Path("etc/systemd/system-generators")
     groups = [[(updates / "muda-kernels", OWN / "muda-kernels", 0o755), *((hook, HOOKS / hook.name, 0o644) for hook in sorted((updates / "hooks").glob("*.hook")))],
               [(file, Path("/") / generators / file.name, 0o755) for file in (MUDA / "os/iso/system" / generators).glob("*")]]
+    groups.append([(MUDA / "os/iso/system" / place.relative_to("/"), place, 0o644) for place in DISCOVERY])
     if glob.glob("/sys/class/power_supply/BAT*"):
         groups.append([(power / "org.muda.low.policy", Path("/usr/share/polkit-1/actions/org.muda.low.policy"), 0o644), (power / "muda-low", OWN / "muda-low", 0o755)])
+    if Path("/sys/firmware/efi/efivars").is_dir():
+        groups.append([(power / "org.muda.next-start.policy", Path("/usr/share/polkit-1/actions/org.muda.next-start.policy"), 0o644), (power / "next-start", OWN / "next-start", 0o755)])
     found = [[(source.read_bytes(), place, mode) for source, place, mode in group if source.is_file()] for group in groups]
     if (making := kernel_hook()) and not foreign_kernel_hook():
         found[0].append((making, KERNEL_HOOK, 0o644))
@@ -504,12 +646,26 @@ def settle(wanted):
         print(f"{KERNEL_HOOK} is not ours and stays: a power cut during an update can leave no kernel that starts", file=sys.stderr)
     elif not kernel_hook():
         KERNEL_HOOK.unlink(missing_ok=True)
+    discover = not any(os.path.lexists(place) for place in DISCOVERY)
+    if discover:
+        find_printers()
     for group in parts():
         put(wanted(group))
+    if discover:
+        run("systemctl", "daemon-reload")
+        run("systemctl", "try-restart", "systemd-resolved.service")
     deleting = HOOKS / "60-mkinitcpio-remove.hook"
     if not os.path.lexists(deleting):
         deleting.symlink_to("/dev/null")
     keep_name()
+
+
+def find_printers():
+    """Once: avahi starts when a program looks for printers or scanners. Who switches it off later keeps it off"""
+    units = Path("/etc/systemd/system")
+    for link, to in ((units / "dbus-org.freedesktop.Avahi.service", "/usr/lib/systemd/system/avahi-daemon.service"), (units / "passim.service", "/dev/null")):
+        if not os.path.lexists(link) and not (units / "avahi-daemon.service").is_symlink():
+            link.symlink_to(to)
 
 
 def keep_name():
@@ -561,8 +717,56 @@ def held():
     return False
 
 
+def files_gone(began):
+    """Whether a file of a package went from /usr since then: after a power cut the log may lack its last lines"""
+    for line in run("pacman", "-Qkq")[1].splitlines():
+        place = Path(line.partition(" ")[2])
+        if place.is_relative_to("/usr") and next(p for p in place.parents if p.is_dir()).stat().st_mtime >= began:
+            return True
+    return False
+
+
+def only_loaded():
+    """Whether the one who left the lock had not begun to install: pacman takes it before it downloads"""
+    began = LOCK.stat().st_mtime
+    since = tail(PACLOG, 8_000_000).rpartition("[ALPM] transaction completed")[2]
+    _, ran, after = since.partition("[PACMAN] Running '")
+    if not ran or "[ALPM] transaction started" in since or "[ALPM] running '" in after:
+        return False
+    if LOCAL.stat().st_mtime >= began or any(d.is_dir() and (d.stat().st_mtime >= began or not (d / "desc").exists()) for d in LOCAL.iterdir()):
+        return False
+    return not files_gone(began)
+
+
+def let_go():
+    """The lock of a download that was cut off goes, and there is nothing to repair. Returns whether it was one"""
+    if CUT.exists() or not LOCK.exists():
+        return False
+    if held():
+        raise Problem("locked")
+    if not only_loaded():
+        return False
+    lists_back()
+    LOCK.unlink()
+    return True
+
+
 def offered(names):
     return [n for n in names if not run("pacman", "-Si", "--", n)[0]]
+
+
+def note_cut(began, cut, broken=""):
+    """What was touched since then is written down for mend(), and what is half there goes. broken: the package at which pacman
+    stopped; on a full disk its description can be there and empty, or its folder missing"""
+    name = lambda folder: folder.name.rsplit("-", 2)[0]
+    half = [d for d in LOCAL.iterdir() if d.is_dir() and (name(d) == broken or not (d / "desc").exists())]
+    touched = [d for d in LOCAL.iterdir() if d.is_dir() and d.stat().st_mtime >= began]
+    cut = {"names": sorted({*cut["names"], *map(name, touched + half), broken} - {""}), "half": sorted({*cut["half"], *map(name, half), broken} - {""})}
+    write(CUT, cut)
+    os.sync()  # cut off again, this list is all that tells what is missing
+    for folder in half:
+        shutil.rmtree(folder)
+    return cut
 
 
 def mend():
@@ -570,19 +774,13 @@ def mend():
     hooks never ran (so /boot may have the kernel of before) and maybe one that is half there: files, but no description.
     All that it touched is installed again and the rest of it done, from the same lists and the cache: that needs no internet.
     Returns whether there was something to do"""
+    if let_go():
+        return False
     cut = json.loads(CUT.read_text()) if CUT.exists() else {"names": [], "half": []}
     if LOCK.exists():
         if held():  # asked only after the lock was seen: a lock that comes later is not ours to take away
             raise Problem("locked")
-        began = LOCK.stat().st_mtime
-        touched = [d for d in Path("/var/lib/pacman/local").iterdir() if d.is_dir() and (d.stat().st_mtime >= began or not (d / "desc").exists())]
-        half = [d for d in touched if not (d / "desc").exists()]
-        for key, folders in (("names", touched), ("half", half)):
-            cut[key] = sorted({*cut[key], *(d.name.rsplit("-", 2)[0] for d in folders)})
-        write(CUT, cut)
-        os.sync()  # cut off again, this list is all that tells what is missing
-        for folder in half:
-            shutil.rmtree(folder)
+        cut = note_cut(LOCK.stat().st_mtime, cut)
         LOCK.unlink(missing_ok=True)
     elif not CUT.exists():
         return False
@@ -599,6 +797,7 @@ def mend():
         code, text, _ = upgrade("--", *names)
     if code:
         raise trouble(text)
+    shutil.rmtree(SAVED, ignore_errors=True)
     MENDED.touch()
     CUT.unlink()
     tell(step="start", name="", done=0, total=0, mending=False)
@@ -626,31 +825,55 @@ def complete(env):
     write(SEEN, sorted(seen | fresh - (absent - set(new))))
 
 
+def keep_lists():
+    """Lists that are newer than the programs make the next small installation a partial upgrade"""
+    shutil.rmtree(SAVED, ignore_errors=True)
+    if SYNC.is_dir():
+        half = SAVED.with_name("sync.new")
+        shutil.rmtree(half, ignore_errors=True)
+        shutil.copytree(SYNC, half)
+        half.rename(SAVED)
+
+
+def lists_back():
+    """Only while nothing was installed since they were kept"""
+    if not SAVED.is_dir() or LOCAL.stat().st_mtime >= SAVED.stat().st_ctime:
+        return
+    old = SYNC.with_name("sync.muda-old")
+    shutil.rmtree(old, ignore_errors=True)
+    if SYNC.is_dir():
+        SYNC.rename(old)
+    shutil.move(SAVED, SYNC)
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def install(with_point):
     tell(changed=mend())
+    look_for_room()
     if with_point:
         tell(step="point")
         tell(point=point())
-    # Lists that are newer than the programs make the next small installation a partial upgrade
-    saved = KEPT / "sync"
-    shutil.rmtree(saved, ignore_errors=True)
-    if SYNC.is_dir():
-        shutil.copytree(SYNC, saved)
+    keep_lists()
     quiet = {"SNAP_PAC_SKIP": "y", "SKIP_AUTOSNAP": "1"} if said.get("point") else {}
+    since = time.time()
     code, text, start = upgrade(env=quiet)
     with open(PACLOG, errors="replace") as f:
         f.seek(start)
         began = "transaction started" in f.read()
-    if code and not began and saved.is_dir():
-        old = SYNC.with_name("sync.muda-old")
-        shutil.rmtree(old, ignore_errors=True)
-        SYNC.rename(old)
-        shutil.move(saved, SYNC)
-        shutil.rmtree(old, ignore_errors=True)
-    shutil.rmtree(saved, ignore_errors=True)
+    if code and not began:
+        lists_back()
+    shutil.rmtree(SAVED, ignore_errors=True)
     tell(changed=began or said.get("changed", False))
     if code:
-        raise trouble(text)
+        fault = trouble(text)
+        full = fault.word == "space" or "could not extract" in text and shutil.disk_usage("/usr").free < 10 * SPARE
+        if full:
+            drop_loaded(since)  # first: on a full disk nothing can be written down either
+        if full and began:
+            last = said.get("name", "") if said.get("step") == "install" else ""
+            note_cut(since, {"names": [], "half": []}, "" if f"removing {last}..." in text else last)
+            raise Problem("half", fault.detail)
+        raise fault
     complete(quiet)
 
 
@@ -745,7 +968,9 @@ def start(verb, ident, rest):
     tell(id=ident, verb=verb, state="working", step="start", done=0, total=0, name="")
     order = [str(mine), "work", verb, ident, *rest]
     if os.path.isdir("/run/systemd/system"):
-        order = ["systemd-inhibit", "--what=sleep:shutdown:handle-lid-switch", "--who=Muda", "--why=The system is being updated", *order]
+        # The weak one gives way to UPower, which switches off in order when the battery is empty
+        for what, mode in (("shutdown", "block-weak"), ("sleep:handle-lid-switch", "block")):
+            order = ["systemd-inhibit", f"--what={what}", f"--mode={mode}", "--who=Muda", "--why=The system is being updated", *order]
     if os.path.isdir("/run/systemd/system"):
         run("systemctl", "reset-failed", "muda-update.service")
         must("start", "systemd-run", "--unit=muda-update", "--collect", "--quiet", "--description=Update of the system by Muda", *order)

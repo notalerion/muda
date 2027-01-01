@@ -10,11 +10,12 @@ import qs.services
 Item {
     id: root
 
+    required property bool fullscreen
     readonly property int spacing: Tokens.spacing.small
     property bool flag
 
     function shouldShowToast(toast: Toast): bool {
-        if (!Notifs.hasFullscreen())
+        if (!root.fullscreen)
             return true;
         if (GlobalConfig.utilities.toasts.fullscreen === "all")
             return true;

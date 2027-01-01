@@ -4,6 +4,7 @@
 
 use super::dconf;
 use super::tree::{Kind, Tree};
+use crate::util;
 use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 
@@ -90,25 +91,9 @@ pub fn places(tree: &Tree, home: &Home, index: usize) -> Vec<PathBuf> {
         .collect()
 }
 
-fn decoded(address: &str) -> Option<String> {
-    let Some(path) = address.strip_prefix("file://") else { return Some(address.into()) };
-    let bytes = path.as_bytes();
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
-            out.push(u8::from_str_radix(path.get(at + 1..at + 3)?, 16).ok()?);
-            at += 3;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
 fn translated(tree: &Tree, home: &Home, said: &str) -> Option<PathBuf> {
-    let said = decoded(said.trim())?;
+    let said = said.trim();
+    let said = if said.starts_with("file://") { util::path_of(said)? } else { said.to_owned() };
     let own = said.strip_prefix("~/").or_else(|| said.strip_prefix("$HOME/")).or_else(|| said.strip_prefix(&format!("/home/{}/", home.name)));
     let path = match own {
         Some(rest) => home.path.join(inside(rest)?),

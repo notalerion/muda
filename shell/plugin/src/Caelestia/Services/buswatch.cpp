@@ -33,7 +33,7 @@ void BusWatch::componentComplete() {
 }
 
 void BusWatch::apply() {
-    if (!m_complete || m_enabled == m_connected || m_service.isEmpty())
+    if (!m_complete || m_enabled == m_connected)
         return;
     auto bus = QDBusConnection::systemBus();
     if (!bus.isConnected()) {
@@ -46,14 +46,15 @@ void BusWatch::apply() {
         else
             bus.disconnect(service, {}, iface, member, first, {}, this, SLOT(handle(QDBusMessage)));
     };
-    change(k_bus, k_bus, k_owner, { m_service });
+    if (!m_service.isEmpty())
+        change(k_bus, k_bus, k_owner, { m_service });
     for (const auto& match : std::as_const(m_matches)) {
         const auto parts = match.split(u' ', Qt::SkipEmptyParts);
         if (parts.size() >= 2)
             change(m_service, parts[0], parts[1], parts.mid(2));
     }
     m_connected = m_enabled;
-    if (!m_enabled)
+    if (!m_enabled || m_service.isEmpty())
         return;
 
     auto ask = QDBusMessage::createMethodCall(k_bus, u"/org/freedesktop/DBus"_s, k_bus, u"NameHasOwner"_s);
@@ -84,6 +85,11 @@ void BusWatch::handle(const QDBusMessage& message) {
     QStringList names;
     if (message.member() == u"PropertiesChanged"_s)
         names = qdbus_cast<QVariantMap>(args.value(1)).keys() + args.value(2).toStringList();
+    if (message.member() == u"StateChanged"_s) {
+        names << message.path();
+        for (const auto& arg : args)
+            names << arg.toString();
+    }
     emit received(message.member(), names);
 }
 

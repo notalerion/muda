@@ -67,6 +67,10 @@ function M.fullscreen(win)
     return tonumber(win.fullscreen) or 0
 end
 
+function M.fills_the_screen(win)
+    return win ~= nil and M.fullscreen(win) > M.MAXIMIZED
+end
+
 function M.has_tag(win, name)
     for _, tag in ipairs(type(win.tags) == "table" and win.tags or {}) do
         if tag == name or tag == name .. GIVEN_BY_A_RULE then
@@ -80,8 +84,57 @@ function M.tag(win, name, on)
     hl.dispatch(hl.dsp.window.tag({ tag = (on and "+" or "-") .. name, window = win }))
 end
 
+function M.tag_only(name, target)
+    local chosen = M.address(target)
+    for _, win in ipairs(hl.get_windows() or {}) do
+        local wanted = chosen ~= nil and M.key(win) == chosen
+        if wanted ~= M.has_tag(win, name) then
+            M.tag(win, name, wanted)
+        end
+    end
+end
+
 function M.float(win, on)
     hl.dispatch(hl.dsp.window.float({ action = on and "on" or "off", window = win }))
+end
+
+function M.pin(win, on)
+    hl.dispatch(hl.dsp.window.pin({ action = on and "on" or "off", window = win }))
+end
+
+function M.is_in_sight(win)
+    local desktop = win.monitor and win.monitor.active_workspace
+    return desktop ~= nil and win.workspace ~= nil and win.workspace.id == desktop.id
+end
+
+function M.is_special(win)
+    return win.workspace ~= nil and win.workspace.special == true
+end
+
+function M.mapped(wanted)
+    local out = {}
+    for _, win in ipairs(hl.get_windows() or {}) do
+        if win.mapped ~= false and wanted(win) then out[#out + 1] = win end
+    end
+    return out
+end
+
+function M.in_sight()
+    return M.mapped(function(win) return not win.pinned and M.is_in_sight(win) end)
+end
+
+function M.last_used_first(wanted)
+    local out = M.mapped(wanted)
+    table.sort(out, function(a, b) return (a.focus_history_id or 0) < (b.focus_history_id or 0) end)
+    return out
+end
+
+function M.focus(win)
+    hl.dispatch(hl.dsp.focus({ window = win }))
+end
+
+function M.maximize(win)
+    hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "set", window = win }))
 end
 
 function M.move(win, x, y)
@@ -115,6 +168,20 @@ function M.monitors()
     return out
 end
 
+function M.monitor(name)
+    for _, mon in ipairs(M.monitors()) do
+        if mon.name == name then return mon end
+    end
+end
+
+function M.monitor_after(name, by)
+    local all = M.monitors()
+    table.sort(all, function(a, b) return a.x < b.x or a.x == b.x and a.y < b.y end)
+    for i, mon in ipairs(all) do
+        if mon.name == name then return all[(i - 1 + by) % #all + 1] end
+    end
+end
+
 function M.screen(mon)
     local size, reserved = fn.logical_size(mon), mon.reserved
     if not size then
@@ -129,6 +196,12 @@ function M.screen(mon)
         bottom = M.round(reserved.bottom or reserved[4] or 0),
     }
     return r
+end
+
+function M.pointer_place()
+    local at, mon = M.pointer(), hl.get_monitor_at_cursor()
+    local screen = at and mon and M.screen(mon)
+    return screen and string.format("%s,%d,%d", screen.name, at.x - screen.x, at.y - screen.y) or nil
 end
 
 function M.screens()

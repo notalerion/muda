@@ -100,6 +100,7 @@ ColumnLayout {
                 container: list
                 expanded: false
                 expandable: false
+                locked: true
                 baseSurface: 1
             }
 

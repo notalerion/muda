@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 
-CONNECT_WITHOUT_CONTEXT = re.compile(r"\bconnect\(\s*[^,;(]+(?:\([^()]*\))?,\s*&[\w:]+,\s*\[")
+CONNECT_WITHOUT_CONTEXT = re.compile(r"\bconnect\(\s*[^,;(]+(?:\([^()]*\))?,\s*&(?!QObject::destroyed)[\w:]+,\s*\[")
 LISTENS_FOR_GOOD = re.compile(r'command: \["(?!setpriv)[^\]]*"(?:monitor|subscribe)"')
 MADE_FROM = re.compile(r"\b(\w+)\.createObject\(")
 FOREIGN = ("/patches/", "/tests/")

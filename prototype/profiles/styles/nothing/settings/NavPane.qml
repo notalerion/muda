@@ -22,13 +22,14 @@ Item {
             if (!p || p.underConstruction)
                 return;
             const icon = String(p.icon ?? "");
-            list.push(own.find(o => o.replaces !== "" && o.replaces === icon) ?? {
+            list.push(own.find(o => o.origIndex === table.replacement(i)) ?? {
                 origIndex: i,
                 label: String(p.label ?? ""),
-                word: String(table?.shellWords?.[icon] ?? p.label ?? ""),
+                word: String(table?.shellWords[p.name] ?? p.label ?? ""),
                 icon,
                 category: String(p.category ?? ""),
-                description: `${p.description ?? ""} ${p.words ?? ""}`
+                description: p.description ?? "",
+                words: p.words ?? ""
             });
         });
         for (const o of own) {
@@ -39,7 +40,7 @@ Item {
             .sort((a, b) => kinds.indexOf(a.page.category) - kinds.indexOf(b.page.category) || a.at - b.at)
             .map(e => e.page);
     }
-    readonly property int at: root.entries.findIndex(p => p.origIndex === root.currentIdx)
+    readonly property int at: root.entries.findIndex(p => p.origIndex === (root.kit.table?.page(root.currentIdx)?.parent ?? root.currentIdx))
 
     signal picked(index: int)
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Inside a session: the shell itself goes 21 times from one style to another. After each: the style is on, its bar stands
-# on every screen and no other one, and it is still the same process. At the end: no fault in a QML file.
+# on every screen and no other one, and it is still the same process. At the end: no fault in a QML file, and no file or
+# program of ours that the shell looked for in vain beside itself.
 #
 #   switches            the compiled shell, as an update brings it
 #   switches --tree     the files of the tree
@@ -41,6 +42,8 @@ for _ in {1..7}; do
     echo "$n changes, $SECONDS s"
 done
 
-faults=$(sed 's/\x1b\[[0-9;]*m//g' "$MUDA_SHELL_LOG" | awk '/(WARN|ERROR).*\.(qml|js)(\[|:)-?[0-9]/ && !/unavailable/' | sort | uniq -c)
-[[ ! $faults ]] || fail "faults in QML:"$'\n'"$faults"
+faults=$(sed 's/\x1b\[[0-9;]*m//g' "$MUDA_SHELL_LOG" | awk -v ours="$root/" '
+    /(WARN|ERROR).*\.(qml|js)(\[|:)-?[0-9]/ && !/unavailable/ { print; next }
+    /WARN.*(the desktop|programs\.json) cannot be read/ || /failed to start/ && index($0, ours)' | sort | uniq -c)
+[[ ! $faults ]] || fail "faults in QML, or something of ours that is not there:"$'\n'"$faults"
 echo "PASS: $n changes of style, one process, no fault"

@@ -18,6 +18,10 @@ Singleton {
         root.asked = { title, patterns: [], kinds: FileSystemModel.Images | (moving ? FileSystemModel.Videos : 0), done };
     }
 
+    function folder(title: string, done: var): void {
+        root.asked = { title, patterns: [], kinds: FileSystemModel.Dirs, done };
+    }
+
     function answer(path: string): void {
         const done = root.asked?.done;
         root.asked = null;

@@ -33,6 +33,7 @@ FocusScope {
 
     property bool busy: false
     property string error: ""
+    property string keyWords: ""
     property bool emptyAllowed: false
     property bool spaceWakes: false
     property bool choosesName: false
@@ -90,8 +91,14 @@ FocusScope {
         (root.asksName && root.typedName === "" ? nameInput : pwdInput).forceActiveFocus();
     }
 
+    function wipe(field: TextInput): void {
+        field.clear();
+        field.text = " ";
+        field.text = "";
+    }
+
     function forget(): void {
-        pwdInput.text = "";
+        root.wipe(pwdInput);
         root.takeFocus();
     }
 
@@ -103,7 +110,7 @@ FocusScope {
             return;
         }
         const password = pwdInput.text;
-        pwdInput.text = "";
+        root.wipe(pwdInput);
         root.entered(password);
     }
 
@@ -252,7 +259,7 @@ FocusScope {
                 } else if (event.key === Qt.Key_Space) {
                     event.accepted = root.spaceWakes && root.typed === 0 && Date.now() - pwdInput.keyAt > 5000;
                 } else if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
-                    pwdInput.text = "";
+                    root.wipe(pwdInput);
                     event.accepted = true;
                 } else if (turns !== 0 && root.choosesName) {
                     if (turns < 0 && root.asksName)
@@ -553,7 +560,7 @@ FocusScope {
                     : root.picked ? `enter · ${root.picked.text}      ↓ · ${root.tr("back")}`
                     : root.hasError ? root.error
                     : nameInput.activeFocus ? root.tr("enter user name")
-                    : root.typed > 0 ? root.prompt : root.tr("enter password")
+                    : root.typed > 0 ? root.prompt : root.keyWords || root.tr("enter password")
             }
         }
 

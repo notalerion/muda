@@ -21,6 +21,7 @@ ShellRoot {
         property string about: ""
         property bool renaming: false
         readonly property bool hostGood: /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(host)
+        readonly property bool hostWrong: renaming && !hostGood
         readonly property var jobs: [
             { text: host, was: kept.host, good: renaming && hostGood, option: "--static" },
             { text: about, was: kept.about, good: true, option: "--pretty" }
@@ -29,7 +30,7 @@ ShellRoot {
         implicitWidth: 412
         implicitHeight: 466
         name: tr("System Properties")
-        dirty: jobs.length > 0
+        dirty: jobs.length > 0 || hostWrong
         busy: writer.busy
         tab: String(JSON.parse(Quickshell.env("MUDA_TWIN_FILES") || "[]")[0] ?? "").replace("app:", "")
         tabs: [
@@ -47,7 +48,12 @@ ShellRoot {
                 { name: tr("Shared desk"), about: tr("Use one mouse and keyboard, the clipboard and files across your computers."), button: tr("Settings..."), settings: "shared-desk" }
             ] } }
         ]
-        onWrite: put(jobs)
+        onWrite: {
+            if (hostWrong)
+                tell(name, tr("A computer name has letters, digits and hyphens, without a hyphen at its beginning or end."));
+            else
+                put(jobs);
+        }
         Component.onCompleted: read()
 
         function read(): void {

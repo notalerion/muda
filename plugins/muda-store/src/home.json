@@ -1,4 +1,5 @@
 {
+  "openers": ["org.mozilla.thunderbird", "net.thunderbird.Thunderbird", "org.gnome.Geary.desktop", "org.kde.kmail2", "libreoffice-writer", "libreoffice-calc", "libreoffice-impress", "libreoffice-draw", "com.github.johnfactotum.Foliate", "org.gimp.GIMP", "org.kde.krita", "org.qbittorrent.qBittorrent", "org.kde.ktorrent", "org.kde.okular", "org.onlyoffice.desktopeditors", "org.kde.calligra.words", "org.kde.calligra.sheets", "org.kde.calligra.stage", "org.inkscape.Inkscape", "org.blender.Blender", "org.freecad.FreeCAD"],
   "names": {"org.gimp.GIMP": "GIMP", "org.chromium.Chromium": "Chromium", "org.signal.Signal": "Signal", "com.bitwarden.desktop": "Bitwarden", "org.onlyoffice.desktopeditors": "ONLYOFFICE"},
   "hero": [
     {"key": "org.kde.krita", "line": "Paint like on paper"},

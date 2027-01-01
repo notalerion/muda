@@ -28,6 +28,7 @@ ScreenPanel {
         committed: root.committed
         style: root.style
         keptBelow: 48
+        frame: overlay.counts ? "#ffffff" : Looks.colors.danger
 
         content: RecordOverlay {
             recording: overlay

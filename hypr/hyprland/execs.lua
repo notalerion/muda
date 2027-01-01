@@ -1,4 +1,5 @@
 local vars = require("variables")
+local files = require("utils.files")
 local fn   = require("utils.functions")
 local percent = require("hyprland.rules").percent
 
@@ -11,17 +12,14 @@ hl.on("hyprland.start", function()
         hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
     end
     -- The shell next: every program below takes a share of the seconds until it shows
-    local release = os.getenv("MUDA_RELEASE")
-    if release and release ~= "" then
-        hl.exec_cmd("'" .. release:gsub("'", "'\\''") .. "/plugins/file-dialog/register'")
+    if files.release then
+        hl.exec_cmd(files.quoted(files.release .. "/plugins/file-dialog/register"))
+        hl.exec_cmd(files.quoted(files.release .. "/shell/profiles/services/share.py") .. " register")
         hl.exec_cmd("muda shell start")
     else
         hl.exec_cmd("caelestia shell start -d")
-    end
-
-    -- Our shell shows the password prompt itself or starts an agent (profiles/services/polkit.qml).
-    -- One started here would be first, and the prompt of the style would never show
-    if (os.getenv("MUDA_RELEASE") or "") == "" then
+        -- Our shell shows the password prompt itself or starts an agent (profiles/services/polkit.qml).
+        -- One started here would be first, and the prompt of the style would never show
         hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
     end
 
@@ -39,15 +37,13 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme " .. theme)
     hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-size " .. size)
 
-    -- The night light belongs to the shell, which runs hyprsunset while it is on (profiles/services/system.qml)
-
     -- Forward bluetooth media commands to MPRIS
     hl.exec_cmd("mpris-proxy")
 end)
 
 -- Not after a crash: this start did not fail (bin/muda, safe loading)
 hl.on("hyprland.shutdown", function()
-    if (os.getenv("MUDA_RELEASE") or "") ~= "" then os.execute("muda ended") end
+    if files.release then os.execute("muda ended") end
 end)
 
 -- Resizer listeners. They run at every new title of every window: nothing is built before a rule fits

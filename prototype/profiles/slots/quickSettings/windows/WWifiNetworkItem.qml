@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import QtQuick.Layouts
 import "../../../styles/windows"
 
@@ -13,11 +14,14 @@ ExpandableChoiceButton {
     required property var wifiNetwork
     required property var services
 
+    list: ListView.view
+
     readonly property var net: root.services?.network ?? null
     readonly property bool isActive: Boolean(root.wifiNetwork?.active ?? false)
     readonly property bool isConnecting: Boolean(root.wifiNetwork?.connecting ?? false)
     readonly property bool isSecured: Boolean(root.wifiNetwork?.secured ?? false)
     readonly property bool isKnown: Boolean(root.wifiNetwork?.known ?? false)
+    readonly property string refusedText: root.isActive ? "" : String(root.wifiNetwork?.refusedText ?? "")
     readonly property int strength: Number(root.wifiNetwork?.strength ?? 0)
     readonly property string ssid: String(root.wifiNetwork?.ssid ?? "")
     readonly property string connectError: String(root.net?.connectErrorSsid ?? "") === root.ssid ? String(root.net?.connectError ?? "") : ""
@@ -36,15 +40,15 @@ ExpandableChoiceButton {
             root.asksKey = true;
             return;
         }
-        if (root.asksKey && keyField.text.length < 8)
+        if (root.asksKey && keyField.text.length < (root.wifiNetwork?.shortestKey ?? 8))
             return;
         const key = keyField.text;
-        keyField.text = "";
+        Secret.wipe(keyField);
         root.net?.connect(root.ssid, key, root.isKnown ? undefined : automatic.checked);
     }
 
     function reset(): void {
-        keyField.text = "";
+        Secret.wipe(keyField);
         root.asksKey = false;
     }
 
@@ -129,12 +133,12 @@ ExpandableChoiceButton {
                         elide: Text.ElideRight
                         font.pixelSize: Looks.font.pixelSize.large
                         color: Looks.colors.subfg
-                        visible: root.isActive || root.isConnecting || root.expanded
+                        visible: root.isActive || root.isConnecting || root.expanded || root.refusedText !== ""
                         text: {
                             if (root.isConnecting)
                                 return root.tr("Connecting...");
                             if (!root.isActive)
-                                return root.isSecured ? root.tr("Secured") : root.tr("Open");
+                                return root.refusedText || (root.isSecured ? root.tr("Secured") : root.tr("Open"));
                             if (root.net?.type === "wifi" && root.net?.online === false)
                                 return root.net.internetText;
                             return root.isSecured ? root.tr("Connected, secured") : root.tr("Connected, open");
@@ -189,7 +193,7 @@ ExpandableChoiceButton {
             PanelButton {
                 Layout.topMargin: 8
                 Layout.fillWidth: true
-                visible: root.isActive && Boolean(root.net?.portal)
+                visible: root.isActive && Boolean(root.net?.canSignIn)
                 enabled: !root.net?.portalOpen
                 accent: true
                 text: root.tr("Open sign-in page")
@@ -242,6 +246,14 @@ ExpandableChoiceButton {
                 }
             }
 
+            WText {
+                Layout.topMargin: 6
+                Layout.fillWidth: true
+                visible: keyField.visible && text !== ""
+                wrapMode: Text.Wrap
+                text: root.services?.layouts?.passwordNote ?? ""
+            }
+
             PanelCheckBox {
                 id: automatic
 
@@ -268,14 +280,23 @@ ExpandableChoiceButton {
                 PanelButton {
                     Layout.fillWidth: true
                     visible: !root.isActive && root.isKnown && !root.asksKey
-                    text: root.tr("Forget")
-                    onClicked: root.net?.forget(root.ssid)
+                    text: again.sure ? root.tr("Press again") : root.tr("Forget")
+                    onClicked: {
+                        if (again.press())
+                            root.net?.forget(root.ssid);
+                    }
+
+                    SecondPress {
+                        id: again
+
+                        about: [root.ssid, root.expanded, root.isActive, root.asksKey].join()
+                    }
                 }
 
                 PanelButton {
                     Layout.fillWidth: root.asksKey || root.isKnown && !root.isActive
                     accent: !root.isActive
-                    enabled: !root.asksKey || keyField.text.length >= 8
+                    enabled: !root.asksKey || keyField.text.length >= (root.wifiNetwork?.shortestKey ?? 8)
                     text: root.isActive ? root.tr("Disconnect") : root.asksKey ? root.tr("Next") : root.tr("Connect")
                     onClicked: {
                         if (root.isActive)

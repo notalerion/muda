@@ -94,7 +94,7 @@ PageBase {
                 icon: "wallpaper"
                 text: Tr.tr("Wallpapers")
                 disabled: !Config.background.wallpaperEnabled
-                onClicked: root.nState.openSubPage(1)
+                onClicked: root.nState.openSubPage("wallandstyle/WallpaperSelect.qml")
             }
 
             NavRow {
@@ -108,7 +108,7 @@ PageBase {
                 last: true
                 icon: "palette"
                 text: Tr.tr("Colours")
-                onClicked: root.nState.openSubPage(3)
+                onClicked: root.nState.openSubPage("wallandstyle/ColourSelect.qml")
             }
         }
 
@@ -132,7 +132,7 @@ PageBase {
                 horizontalPadding: buttons.sidePadding
                 verticalPadding: Tokens.padding.medium
                 disabled: !Config.background.wallpaperEnabled
-                onClicked: root.nState.openSubPage(1) // Wallpaper page
+                onClicked: root.nState.openSubPage("wallandstyle/WallpaperSelect.qml")
             }
 
             IconTextButton {
@@ -157,7 +157,7 @@ PageBase {
                 type: IconTextButton.Tonal
                 horizontalPadding: buttons.sidePadding
                 verticalPadding: Tokens.padding.medium
-                onClicked: root.nState.openSubPage(3) // Colours page
+                onClicked: root.nState.openSubPage("wallandstyle/ColourSelect.qml")
             }
         }
 
@@ -212,14 +212,14 @@ PageBase {
                 icon: "text_fields"
                 text: Tr.tr("Fonts")
                 subtext: Tr.tr("See, install and remove them")
-                onClicked: root.nState.openSubPage(4)
+                onClicked: root.nState.openSubPage("fonts/FontsPage.qml")
             }
 
             NavRow {
                 visible: SettingsKit.pageIndex("accessibility") < 0
                 icon: "format_size"
                 text: Tr.tr("Text and pointer")
-                subtext: Tr.tr("Size of text, letters of programs, mouse pointer")
+                subtext: Tr.tr("Size of text, letters of programs, colour filters, mouse pointer")
                 onClicked: root.nState.openSubPage("wallandstyle/TextPage.qml")
             }
         }

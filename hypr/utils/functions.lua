@@ -105,8 +105,7 @@ local function move_actions(win)
 end
 
 -- Toggle function
-local home       = os.getenv("HOME")
-local config_dir = os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")
+local files      = require("utils.files")
 local json       = require("utils.json") -- rxi's peak library
 local vars       = require("variables")
 
@@ -179,38 +178,23 @@ local function deep_match(actual, expected)
     end
 end
 
--- "if the client is running" etc function
-local function get_clients(clients, app_config, target_special)
-    local matched_clients = {}
-    if app_config and app_config.match then
-        for _, window in ipairs(clients) do
-            for _, rule in ipairs(app_config.match) do
-                local is_a_match = true
-                for key, expected_value in pairs(rule) do
-                    if not deep_match(get_field(window, key), expected_value) then
-                        is_a_match = false
-                        break
-                    end
-                end
-                if is_a_match then
-                    local client_workspace = window.workspace and window.workspace.name
-                    table.insert(matched_clients, {
-                        window = window,
-                        is_in_place = (client_workspace == "special:" .. target_special),
-                    })
-                    break
-                end
+local function windows_of(app)
+    local out = {}
+    for _, window in ipairs(hl.get_windows() or {}) do
+        for _, rule in ipairs(app.match or {}) do
+            if deep_match(window, rule) then
+                out[#out + 1] = window
+                break
             end
         end
-        return #matched_clients > 0, matched_clients
     end
-    return false, matched_clients
+    return out
 end
 
-local function shell_join(argv) -- uhh praise danny for this
+local function shell_join(argv)
     local quoted = {}
     for i, arg in ipairs(argv) do
-        quoted[i] = "'" .. tostring(arg):gsub("'", [['"'"']]) .. "'"
+        quoted[i] = files.quoted(tostring(arg))
     end
     return table.concat(quoted, " ")
 end
@@ -219,13 +203,10 @@ end
 local function load_toggle_config()
     local config = default_config()
 
-    local user_file = io.open(config_dir .. "/caelestia/cli.json", "r") -- CLI config
-    if not user_file then
+    local content = files.text(files.config("caelestia/cli.json")) -- CLI config
+    if not content then
         return config
     end
-
-    local content = user_file:read("*a")
-    user_file:close()
 
     local recognized, conf_or_error = pcall(json.decode, content)
     if recognized and type(conf_or_error) == "table" then
@@ -244,22 +225,15 @@ end
 -- it isn't running, otherwise move any stray clients onto the workspace.
 local function place_apps(apps, special_workspace)
     local target = "special:" .. special_workspace
-    local clients = hl.get_windows() or {}
 
     for _, app in pairs(apps) do
-        if app.enable then
-            local is_running, target_clients = get_clients(clients, app, special_workspace)
-
-            if not is_running then
-                if app.command then
-                    hl.dispatch(hl.dsp.exec_cmd(shell_join(app.command), { workspace = target }))
-                end
-            elseif app.move then
-                for _, target_client in ipairs(target_clients) do
-                    if not target_client.is_in_place then
-                        hl.dispatch(hl.dsp.window.move({ window = target_client.window, workspace = target, follow = false }))
-                    end
-                end
+        local running = app.enable and windows_of(app) or {}
+        if app.enable and #running == 0 and app.command then
+            hl.dispatch(hl.dsp.exec_cmd(shell_join(app.command), { workspace = target }))
+        end
+        for _, window in ipairs(app.move and running or {}) do
+            if not (window.workspace and window.workspace.name == target) then
+                hl.dispatch(hl.dsp.window.move({ window = window, workspace = target, follow = false }))
             end
         end
     end

@@ -19,7 +19,7 @@ Singleton {
 
     readonly property var device: UPower.displayDevice
     readonly property bool hasBattery: root.device.ready && root.device.isLaptopBattery
-    readonly property bool onBattery: root.hasBattery && UPower.onBattery
+    readonly property bool onBattery: Charge.falling
 
     // --- The charge
 
@@ -132,6 +132,7 @@ Singleton {
 
     // Programs are asked to close, so that they save or ask; then the computer goes off
     function closeAll(): void {
+        Recording.end();
         for (const t of Hypr.toplevels.values) {
             const sel = Hypr.windowAddress(t.address);
             if (sel)

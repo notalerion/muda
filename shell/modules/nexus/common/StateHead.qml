@@ -9,6 +9,7 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.components.controls
+import qs.modules.nexus
 
 KitRow {
     id: root
@@ -23,6 +24,7 @@ KitRow {
 
     first: true
     last: true
+    bare: Boolean(SettingsKit.kit?.bareHead)
     kitName: "StateHead"
     plainHeight: plain.implicitHeight + Tokens.padding.largeIncreased * 2
 

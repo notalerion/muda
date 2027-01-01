@@ -63,15 +63,11 @@ public:
     [[nodiscard]] int removeDuration() const;
     void setRemoveDuration(int duration);
 
-    Q_INVOKABLE [[nodiscard]] QQuickItem* itemAt(int index) const;
-
 signals:
     void modelChanged();
     void delegateChanged();
     void countChanged();
     void removeDurationChanged();
-    void itemAdded(int index, QQuickItem* item);
-    void itemRemoved(int index, QQuickItem* item);
 
 protected:
     void componentComplete() override;

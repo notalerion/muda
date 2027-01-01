@@ -30,6 +30,8 @@ ColumnLayout {
         visible: text !== ""
         color: Colours.palette.onSurfaceVariant
         font: Tokens.font.label.small
+        wrapMode: Text.Wrap
+        maximumLineCount: 4
         elide: Text.ElideRight
     }
 }

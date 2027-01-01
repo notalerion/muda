@@ -1,0 +1,11 @@
+{
+  "from": "red, green, blue in rows, on light (sRGB undone): I + C(I - E D L), with L, D, E and C of https://invent.kde.org/plasma/kwin/-/tree/master/src/plugins/colorblindnesscorrection (Daltonize, CC0). grey: ITU-R BT.709, on the values as they are",
+  "filters": [
+    { "id": "deutan", "light": true, "strong": true, "matrix": [[1, 0, 0], [0.2023, 0.7977, 0], [0.5174, -0.5174, 1]], "add": 0 },
+    { "id": "protan", "light": true, "strong": true, "matrix": [[1, 0, 0], [0.5089, 0.4911, 0], [0.6173, -0.6173, 1]], "add": 0 },
+    { "id": "tritan", "light": true, "strong": true, "matrix": [[1, 0, 0], [-0.1385, 1.1385, 0], [3.3656, -3.3656, 1]], "add": 0 },
+    { "id": "grey", "light": false, "strong": true, "matrix": [[0.2126, 0.7152, 0.0722], [0.2126, 0.7152, 0.0722], [0.2126, 0.7152, 0.0722]], "add": 0 },
+    { "id": "grey-turned", "light": false, "strong": false, "matrix": [[-0.2126, -0.7152, -0.0722], [-0.2126, -0.7152, -0.0722], [-0.2126, -0.7152, -0.0722]], "add": 1 },
+    { "id": "turned", "light": false, "strong": false, "matrix": [[-1, 0, 0], [0, -1, 0], [0, 0, -1]], "add": 1 }
+  ]
+}

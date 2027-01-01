@@ -11,7 +11,7 @@ import qs.components.controls
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-// Restore points of the system, the packages of before, and the Muda of before
+// Restore points of the system, the older packages, and the previous version of Muda
 PageBase {
     id: root
 
@@ -41,6 +41,15 @@ PageBase {
             text: root.updates?.run.kind === "back" && root.updates.run.state === "done" ? Tr.tr("Done. The old state is used from the next start on; restart now. The one of today stays as %1").arg(root.updates.run.kept || "-") : ""
         }
 
+        RowButton {
+            visible: root.updates?.run.kind === "back" && root.updates.run.state === "done"
+            first: true
+            last: true
+            icon: "restart_alt"
+            text: Tr.tr("Restart now")
+            onClicked: root.updates.restartNow()
+        }
+
         Group {
             visible: Boolean(root.updates?.ways.started)
 
@@ -59,6 +68,7 @@ PageBase {
 
             ToggleRow {
                 visible: root.hasPoints
+                icon.name: "history"
                 text: Tr.tr("One before each update")
                 subtext: Tr.tr("If it cannot be made, the update does not start")
                 checked: Boolean(root.updates?.settings.point)
@@ -132,16 +142,18 @@ PageBase {
                 question: Tr.tr("Press again: only the packages go back, your files stay")
                 subtext: root.updates?.undoText ?? ""
                 disabled: !(root.updates?.undo.count > 0) || root.updates.undo.missing.length > 0 || root.busy
-                onConfirmed: root.updates.undoLast()
+                about: root.updates?.undo.at
+                onConfirmed: root.updates.undoLast(about)
             }
 
             ConfirmRow {
                 icon: "auto_awesome"
-                action: Tr.tr("The Muda of before")
+                action: Tr.tr("Previous version of Muda")
                 question: Tr.tr("Press again: used after the next sign in")
-                subtext: root.updates?.muda.previous?.length > 0 ? root.updates.muda.previous[0] : Tr.tr("There is none")
+                subtext: root.updates?.muda.previous?.length > 0 ? root.updates.muda.previous[0] : Tr.tr("None is kept on this computer")
                 disabled: !(root.updates?.muda.previous?.length > 0) || root.busy
-                onConfirmed: root.updates.mudaBack()
+                about: root.updates?.muda.previous?.[0]
+                onConfirmed: root.updates.mudaBack(about)
             }
         }
     }

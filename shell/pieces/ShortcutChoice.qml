@@ -42,16 +42,15 @@ QtObject {
 
     function line(entry: var, before: var): var {
         const waits = entry.id === root.source.waiting;
-        const twin = waits ? root.source.wantedBy : entry.twin;
-        const more = before?.text === entry.text;
+        const more = before?.text === entry.text && !root.source.isProgram(entry.id);
         return {
             id: entry.id,
             heading: false,
             more: more,
             text: more ? root.tr("or") : root.tr(entry.text),
             keys: waits ? [] : entry.keys.length > 0 ? entry.keys : ["–"],
-            note: twin === "" ? "" : root.tr("Also on this key: %1").replace("%1", twin === "?" ? root.tr("another program") : twin.split(", ").map(t => root.tr(t)).join(", ")),
-            asks: !waits ? "" : root.source.wanted === "" ? root.tr("Press the new keys") : root.tr("Press them again to use them for both"),
+            note: waits ? root.source.wantedNote : root.source.noteOf(entry.twin),
+            asks: waits ? root.source.asks : "",
             changed: entry.changed
         };
     }

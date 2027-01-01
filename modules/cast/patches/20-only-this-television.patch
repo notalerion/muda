@@ -1,0 +1,30 @@
+diff --git a/src/cc/cc-http-server.c b/src/cc/cc-http-server.c
+index 5046722..d4cf334 100644
+--- a/src/cc/cc-http-server.c
++++ b/src/cc/cc-http-server.c
+@@ -160,8 +160,6 @@ server_callback (SoupServer        *server,
+   inet_addr = g_inet_socket_address_get_address (inet_sock_addr);
+   remote_address = g_inet_address_to_string (inet_addr);
+ 
+-  /* TODO: debugging */
+-#if 0
+   /* only allow connections from the connected Chromecast */
+   /* allow access to all the devices through the dummy sink */
+   if (g_strcmp0 (self->remote_address, remote_address) != 0 && g_strcmp0 (self->remote_address, "dummy-sink") != 0)
+@@ -170,7 +168,6 @@ server_callback (SoupServer        *server,
+       g_clear_pointer (&remote_address, g_free);
+       return;
+     }
+-#endif
+ 
+   g_clear_pointer (&remote_address, g_free);
+ 
+@@ -219,7 +216,7 @@ cc_http_server_start_server (CcHttpServer *self, GError **error)
+                                   "simple-httpd ",
+                                   NULL);
+ 
+-  success = soup_server_listen_all (self->server, 0, 0, error);
++  success = soup_server_listen_all (self->server, 7237, SOUP_SERVER_LISTEN_IPV4_ONLY, error);
+   if (!success)
+     {
+       g_set_error (error,

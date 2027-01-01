@@ -4,7 +4,8 @@ One folder per widget (`widget.json`, `Widget.qml`, icon). How to make one: `doc
 
 - `engine/`: catalog, file, alarms, board, gallery, desktop, `Arrange.qml` (Edit desktop). `Engine.qml` is loaded by the service `widgets`
 - `kit/`: building blocks that look right in the three styles
-- `widgets.py`: folders, feeds, .ics, zones, matches; http and https only, 5 MB at most, nothing goes out before a widget needs it
+- `entries.py`: the calendar of the user, one .ics file, written whole or not at all, the copy before beside it as `.personal.ics.before`; calendars from the web, which are only read
+- `widgets.py`: folders, feeds, zones, matches; http and https only, 5 MB at most, nothing goes out before a widget needs it
 - `~/.local/state/muda/widgets.json`: what is on the board and desktop, and its data. A damaged file is set aside, not overwritten. While the screen of a widget is away it is shown on another one; where it is moved there is `desktop.guest`, its own place stays for the day the screen is back
 
 Used from: `prototype/profiles/slots/widgets/{windows,nothing}` and `shell/modules/dashboard/Widgets.qml` (default).

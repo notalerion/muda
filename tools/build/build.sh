@@ -34,6 +34,11 @@ done
 # Said now and not after minutes of building
 [[ $ref || $part != all ]] || command -v cargo >/dev/null || { echo "build.sh: cargo is missing, the helpers of the shell need it (package rust)" >&2; exit 1; }
 
+mkdir -p "$root/build/obj/$name"
+exec 8>"$root/build/obj/$name/lock"
+flock 8
+commit=$(git -C "$root" rev-parse HEAD)
+
 prefix=$root/build/prefix
 [[ $name == tree ]] || prefix+=-$name
 obj=$root/build/obj/$name
@@ -111,6 +116,7 @@ if [[ ! $ref ]]; then
     [[ $part != all ]] || bash "$root/plugins/muda-core/build.sh"
     python3 "$root/tools/build/local-qml.py" "$prefix"
     bash "$root/tools/build/warm-qmlc.sh" "$root" "$root/build/run/cache" || true
+    [[ $part == qml ]] || echo "$commit" >"$obj/built"
 fi
 
 echo "Installed in $prefix"

@@ -155,7 +155,7 @@ QtObject {
             && a.activated === b.activated && a.focusHistoryId === b.focusHistoryId
             && a.floating === b.floating && a.pinned === b.pinned && a.maximized === b.maximized
             && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
-            && a.wayland === b.wayland;
+            && a.waits === b.waits && a.pictured === b.pictured && a.wayland === b.wayland;
     }
 
     function _rebuildToplevels(): void {
@@ -200,6 +200,8 @@ QtObject {
                 y: Number(at[1]) || 0,
                 width: Number(sz[0]) || 0,
                 height: Number(sz[1]) || 0,
+                waits: Array.from(ipc.tags ?? []).includes("muda-waits"),
+                pictured: known?.drawn.whole ?? true,
                 wayland: t.wayland ?? null
             };
             const old = prevByAddr[addr];

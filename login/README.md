@@ -29,6 +29,19 @@ that does not load, or Ctrl+Shift+Escape, brings `Plain.qml`. Each of the others
 - **`login/windows/` (`muda-windows`)**: the lock of the style: `SignIn.qml`, `Press.qml` and `Flyout.qml` are links to
   `prototype/profiles/slots/lock/windows`, `Main.qml` gives them what SDDM knows. Icons: links to the free ones of the style.
 
+## Somebody is still signed in
+
+Before each sign-in screen root writes the answer of `loginctl list-users` to `/run/muda-sign-in/SignedIn.qml` (`login/install`).
+While an account is active there, Restart and Shut down say so first and act at the second press. Only names the list shows
+are told, else "Somebody". Without the file they act at once.
+
+## The keyboard on the screen (`login/common/keys/`)
+
+A sign in the lower left corner, in `windows` in the row at the right, opens it; a finger on a field does too. It writes into the
+field that has the cursor. `login/common/keys.py` reads the letters of each layout of this X as root before the sign-in and leaves
+them in `/run/muda-sign-in/Letters.qml`; without them the keys are US. Not used: `InputMethod=qtvirtualkeyboard` of SDDM. Measured on
+31 December 2026 with Qt 6.12.1 and a Spanish layout: with it a real keyboard loses its dead keys, `á` arrives as `a`.
+
 ## Fonts (`muda-nothing`)
 
 `login/nothing/Main.qml` loads the bundled SIL OFL 1.1 Glyph fonts (`Doto`,
@@ -49,7 +62,7 @@ sddm-greeter-qt6 --test-mode --theme ./login/default
 ### `login/nothing/theme.conf`
 | Key | Default | Description |
 |---|---|---|
-| `clock24` | `true` | 24-hour (`true`) or 12-hour (`false`) clock |
+| `clock24` | *(empty)* | 24-hour (`true`) or 12-hour (`false`) clock; empty: as in the session before, else as the region has it |
 | `grid` | `true` | Subtle 32 px dot-grid background |
 | `light` | `false` | Light (`#e9e9e9`) vs dark (`#000000`) monochrome palette |
 | `showSeconds` | `false` | Tick every second (`true`) or once per minute (`false`) |
@@ -58,7 +71,7 @@ sddm-greeter-qt6 --test-mode --theme ./login/default
 ### `login/windows/theme.conf`
 | Key | Default | Description |
 |---|---|---|
-| `clock24` | `true` | 24-hour (`true`) or 12-hour (`false`) clock |
+| `clock24` | *(empty)* | 24-hour (`true`) or 12-hour (`false`) clock; empty: as in the session before, else as the region has it |
 | `startOnCurtain` | `false` | Show lock-style curtain first (`true`) or go straight to sign-in (`false`) |
 | `fontFamily` | `Selawik` | UI font family (free SIL OFL fallback: `Inter`, `Noto Sans`) |
 | `accent` | `#4cc2ff` | Focus indicator and progress bar accent color |

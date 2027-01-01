@@ -14,6 +14,7 @@ StyledSwitch {
     property alias first: bg.first
     property alias last: bg.last
     readonly property alias bg: bg
+    readonly property bool inset: Boolean((root.parent as GroupRows)?.joined)
 
     readonly property bool useKit: kitLoader.used
 
@@ -61,6 +62,7 @@ StyledSwitch {
 
         first: (root.parent as GroupRows)?.firstRow === root
         last: (root.parent as GroupRows)?.lastRow === root
+        inset: root.inset
         useKitChrome: root.useKit
 
         StateLayer {

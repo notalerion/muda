@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "programs": [
+    { "id": "firefox", "names": ["firefox", "org.mozilla.firefox"], "packages": ["firefox", "org.mozilla.firefox"], "folders": ["~/.mozilla/firefox", "$CONFIG/mozilla/firefox"],
+      "runs": "/usr/lib/firefox/", "sharedWith": ["firefox-developer-edition*", "firefox-nightly*", "firefox-esr*", "firefox-beta*"],
+      "source": "https://bugzilla.mozilla.org/show_bug.cgi?id=259356" },
+    { "id": "thunderbird", "names": ["thunderbird", "org.mozilla.thunderbird", "net.thunderbird.Thunderbird"], "packages": ["thunderbird", "org.mozilla.thunderbird", "net.thunderbird.Thunderbird"], "folders": ["~/.thunderbird"],
+      "runs": "/usr/lib/thunderbird/", "sharedWith": ["thunderbird-*"],
+      "source": "https://support.mozilla.org/kb/profiles-where-thunderbird-stores-user-data" },
+    { "id": "chromium", "names": ["chromium", "org.chromium.Chromium"], "packages": ["chromium", "org.chromium.Chromium"], "folders": ["$CONFIG/chromium"],
+      "runs": "/usr/lib/chromium/", "sharedWith": ["chrome-*", "chromium-*"],
+      "source": "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md" },
+    { "id": "google-chrome", "names": ["google-chrome", "com.google.Chrome"], "packages": ["google-chrome", "com.google.Chrome"], "folders": ["$CONFIG/google-chrome"],
+      "runs": "/opt/google/chrome/", "sharedWith": ["chrome-*"],
+      "source": "https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md" },
+    { "id": "obs-studio", "names": ["com.obsproject.Studio", "obs-studio", "obs"], "packages": ["obs-studio", "com.obsproject.Studio"], "folders": ["$CONFIG/obs-studio"],
+      "runs": "/usr/bin/obs", "sharedWith": [],
+      "source": "https://obsproject.com/forum/threads/what-files-hold-the-obs-configuration.74280" },
+    { "id": "vlc", "names": ["vlc", "org.videolan.VLC"], "packages": ["vlc", "org.videolan.VLC"], "folders": ["$CONFIG/vlc"],
+      "runs": "/usr/bin/vlc", "sharedWith": [],
+      "source": "https://wiki.videolan.org/VSG:ResetPrefs" },
+    { "id": "gimp", "names": ["gimp", "org.gimp.GIMP"], "packages": ["gimp", "org.gimp.GIMP"], "folders": ["$CONFIG/GIMP"],
+      "runs": "/usr/bin/gimp", "sharedWith": [],
+      "source": "https://docs.gimp.org/en/gimp-concepts-setup.html" },
+    { "id": "blender", "names": ["blender", "org.blender.Blender"], "packages": ["blender", "org.blender.Blender"], "folders": ["$CONFIG/blender"],
+      "runs": "/usr/bin/blender", "sharedWith": ["blender-*"],
+      "source": "https://docs.blender.org/manual/en/latest/advanced/blender_directory_layout.html" },
+    { "id": "code", "names": ["code", "visual-studio-code"], "packages": ["visual-studio-code-bin"], "folders": ["$CONFIG/Code", "~/.vscode", "~/.vscode-shared"],
+      "runs": "/opt/visual-studio-code/", "sharedWith": ["code-insiders*", "visual-studio-code-insiders*"],
+      "source": "https://code.visualstudio.com/docs/setup/uninstall" }
+  ]
+}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import qs.pieces
 
 FieldPill {
     id: root
@@ -9,7 +10,7 @@ FieldPill {
     readonly property string errText: String(root.control?.errorText ?? "")
 
     function clear(): void {
-        root.input.text = "";
+        Secret.wipe(root.input);
     }
 
     title: String(root.control?.label ?? "")
@@ -19,7 +20,7 @@ FieldPill {
         const allowed = root.control?.validate;
         return typeof allowed === "function" && !allowed(root.input.text);
     }
-    note: root.wrong && root.errText !== "" ? root.errText : String(root.control?.subtext ?? "")
+    note: [root.input.activeFocus ? String(root.control?.keysNote ?? "") : "", root.wrong && root.errText !== "" ? root.errText : String(root.control?.subtext ?? "")].filter(Boolean).join(" · ")
     noteBad: root.wrong && root.errText !== ""
     usable: root.control?.enabled ?? true
 

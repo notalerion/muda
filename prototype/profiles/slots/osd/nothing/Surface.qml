@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From: upstream/glyph-rice/config/quickshell/glyph/glyph/Glyph.qml
-// Volume, microphone and brightness at the right edge, from below
+// Volume, microphone, brightness, Caps Lock, Num Lock and the touchpad at the right edge, from below
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -26,6 +26,7 @@ Scope {
     readonly property bool backingWindowVisible: Boolean((winLoader.item as PanelWindow)?.backingWindowVisible)
 
     readonly property string sign: shown.kind === "brightness" ? "\u{F00E0}"
+        : shown.kind === "touchpad" ? (shown.lockOn ? "\u{F07F8}" : "\u{F0933}") : shown.kind === "caps" ? "\u{F0632}" : shown.kind === "num" ? "\u{F03A0}"
         : shown.kind === "mic" ? (shown.muted ? "\u{F036D}" : "\u{F036C}")
         : shown.muted ? "\u{F075F}" : "\u{F057E}"
     readonly property real level: shown.muted ? 0 : shown.value
@@ -75,16 +76,27 @@ Scope {
             Stage {
                 id: stage
 
+                grows: true
                 screen: root.screen
 
                 Lit {
+                    visible: !shown.isLock
                     x: 150
                     y: 10
                     width: 5
                     height: 500
                     n: 20
                     vertical: true
-                    f: Math.min(1, root.level)
+                    f: Math.min(1, root.level / shown.loudest)
+                }
+                Rectangle {
+                    visible: shown.loudest > 1 && !shown.isLock
+                    x: 138
+                    y: 10 + 500 * (1 - 1 / shown.loudest) - height / 2
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: Theme.red
                 }
                 Tag {
                     vertical: true
@@ -93,7 +105,24 @@ Scope {
                     Icon {
                         text: root.sign
                     }
+                    Lb {
+                        visible: shown.isLock
+                        width: 84
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        color: Theme.fg
+                        text: shown.words
+                    }
+                    Lb {
+                        visible: shown.isLock && shown.back !== ""
+                        width: 84
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        px: 10
+                        text: shown.back
+                    }
                     Num {
+                        visible: !shown.isLock
                         text: Math.round(root.level * 100)
                         font.pixelSize: 30
                     }

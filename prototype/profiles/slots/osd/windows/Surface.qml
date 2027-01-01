@@ -67,7 +67,7 @@ PanelWindow {
         bus: root.bus
         screenName: root.screen?.name ?? ""
         committed: root.committed
-        kinds: ["volume", "brightness"]
+        kinds: ["volume", "brightness", "caps", "num", "touchpad"]
         time: Number(root.tokens?.osdTimeout ?? 2000)
         leaveTime: Motion.panelOut + 13
     }
@@ -78,9 +78,12 @@ PanelWindow {
         anchors.fill: parent
         active: shown.standing
         sourceComponent: OSDValue {
-            iconName: shown.kind === "brightness" ? "weather-sunny" : WIcons.volumeIcon
+            iconName: shown.kind === "touchpad" ? "touchpad" : shown.kind === "caps" ? "keyboard-shift" : shown.kind === "num" ? "keyboard" : shown.kind === "brightness" ? "weather-sunny" : WIcons.volumeIcon
+            iconFilled: shown.isLock && shown.lockOn
+            words: shown.back === "" ? shown.words : `${shown.words}. ${shown.back}`
             value: shown.value
-            showNumber: shown.kind !== "brightness"
+            loudest: shown.loudest
+            showNumber: shown.kind !== "brightness" && !shown.isLock
             barAtBottom: root.barAtBottom
             leaving: !shown.shown
         }

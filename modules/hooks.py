@@ -22,17 +22,35 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from collections import namedtuple
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Any
 
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator
+    from typing import Any
+
+PROFILES = Path(__file__).resolve().parents[1] / "themes/profiles"
 XDG = {"CONFIG": ".config", "DATA": ".local/share", "STATE": ".local/state", "CACHE": ".cache"}
 
 
 def xdg(kind: str) -> Path:
     return Path(os.environ.get(f"XDG_{kind}_HOME", "").strip() or Path.home() / XDG[kind])
+
+
+def user_folder(kind: str, usual: str) -> Path | None:
+    """A folder of user-dirs.dirs; None when it is switched off, which there means the home folder itself."""
+    home = os.path.abspath(Path.home())
+    try:
+        text = (xdg("CONFIG") / "user-dirs.dirs").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    line = re.search(rf'^\s*XDG_{kind}_DIR="([^"]+)"\s*$', text, re.M)
+    path = re.sub(r"^\$HOME(?=/|$)", lambda _: home, line[1].strip() if line else f"$HOME/{usual}")
+    if not path.startswith("/") or os.path.realpath(path) == os.path.realpath(home):
+        return None
+    return Path(os.path.abspath(path))
 
 
 def config_dir(asked: dict[str, Any] | None = None) -> Path:
@@ -65,9 +83,16 @@ def desktop_value(text: Any) -> str:
     return re.sub(r"[\x00-\x1f\x7f]", "", str(text or "")).strip()
 
 
-def data_dirs_with(first: Path) -> str:
-    usual = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
-    return ":".join([str(first), *(d for d in usual if d and d != str(first))])
+def exec_word(path: str | Path) -> str:
+    """A path as one word behind Exec=: https://specifications.freedesktop.org/desktop-entry-spec/latest/exec-variables.html"""
+    return '"' + re.sub(r'(["`$\\])', r"\\\1", str(path)).replace("%", "%%") + '"'
+
+
+def refuse_links(folder: Path, name: str) -> None:
+    for part in Path(name).parts:
+        folder = folder / part
+        if folder.is_symlink():
+            raise ValueError(f"{folder} is a symlink")
 
 
 def owned(base: Path, *parts: str) -> Path:
@@ -96,7 +121,7 @@ def first_with(styles: Iterable[str], has: Callable[[str], Any]) -> str:
 def profile_says(styles: Iterable[str], part: str) -> dict[str, Any]:
     """What the profile file of the first style that says something about `part` has there; empty where none does"""
     def said(style: str) -> dict[str, Any]:
-        found = (read_json(Path(__file__).resolve().parents[1] / "themes" / "profiles" / f"{style}.json") or {}).get(part)
+        found = (read_json(PROFILES / f"{style}.json") or {}).get(part)
         return found if isinstance(found, dict) else {}
 
     style = first_with(styles, said)
@@ -155,6 +180,46 @@ def clamp(value: Any, lowest: float, highest: float, usual: Any) -> Any:
         return max(lowest, min(highest, type(usual)(value)))
     except (TypeError, ValueError, OverflowError):
         return usual
+
+
+def asked(argv: Iterable[str], within: float = 3) -> tuple[int, str]:
+    """How a program ended and what it said; 127 and nothing where it is missing or too slow"""
+    try:
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=within, check=False)
+        return done.returncode, done.stdout
+    except (OSError, subprocess.SubprocessError):
+        return 127, ""
+
+
+def ran(*argv: str, within: float = 8) -> tuple[int, str, str]:
+    """Status, answer and complaint in English, as somebody reads them by their words; 127 when the program is not there"""
+    try:
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=within,
+                              env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""})
+        return done.returncode, done.stdout.strip(), done.stderr.strip()
+    except FileNotFoundError:
+        return 127, "", f"{argv[0]} is not installed"
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 1, "", str(error)
+
+
+def bus(verb: str, *words: str, options: Iterable[str] = ("--system",), within: int = 20) -> Any:
+    """The values of an answer on D-Bus, None for an empty one; an OSError in the words of the service"""
+    done = subprocess.run(["busctl", "--json=short", f"--timeout={within}", *options, verb, *words], stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, timeout=within + 5)
+    if done.returncode:
+        raise OSError(done.stderr.strip().removeprefix("Call failed: ") or "missing")
+    return json.loads(done.stdout)["data"] if done.stdout.strip() else None
+
+
+def text_scale(ask: Callable[[list[str]], tuple[int, str]] = asked) -> float:
+    """"Text size" in the settings. GTK programs and browsers take it themselves, Qt programs need larger fonts"""
+    code, said = ask(["gsettings", "get", "org.gnome.desktop.interface", "text-scaling-factor"])
+    return clamp(said.strip(), 0.5, 3.0, 1.0) if code == 0 else 1.0
+
+
+def larger(size: float, scale: float) -> int:
+    return int(size * scale + 0.5)
 
 
 def read_json(path: Path) -> dict[str, Any] | None:
@@ -244,6 +309,34 @@ def reserve(path: Path) -> Path:
     return first_free(path, lambda free: free.open("xb").close())
 
 
+def on_disk(path: Path) -> None:
+    """Comes back when what is in the file no longer lies only in memory"""
+    with path.open("rb") as file:
+        os.fsync(file.fileno())
+
+
+ROOM_FOR_VIDEO = 200 << 20
+
+
+def place(folder: Path, usual: Path, room: int) -> Path:
+    """The chosen folder, or the usual one while the chosen one is gone, full or closed to us.
+    Only the usual one is made: under a stick that was pulled out a new folder would fill the disk below"""
+    if folder != usual:
+        with contextlib.suppress(OSError), tempfile.TemporaryFile(dir=folder):
+            if shutil.disk_usage(folder).free > room:
+                return folder
+    usual.mkdir(parents=True, exist_ok=True)
+    return usual
+
+
+def to_bin(*paths: str | Path, within: float | None = None) -> None:
+    """Into the bin of its disk; nothing is deleted. The error says why it stays"""
+    done = subprocess.run(["gio", "trash", "--", *map(str, paths)], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          errors="replace", timeout=within)
+    if done.returncode:
+        raise OSError(done.stderr.strip()[-300:] or "It could not be moved to the bin")
+
+
 def write_json(path: Path, content: dict[str, Any]) -> None:
     write(path, json.dumps(content, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
 
@@ -252,15 +345,9 @@ class Newer(OSError):
     """The file is from a newer Muda and stays as it is"""
 
 
-@dataclass(frozen=True)
-class Kept:
+class Kept(namedtuple("Kept", ("path", "version", "kind", "private"), defaults=(1, dict, False))):
     """One file of choices as JSON, with the promise of shell/utils/Kept.qml: written whole, the last good one beside it in good/.
     That one counts for a file that is damaged or from a newer Muda; a damaged one is copied before it is written over"""
-
-    path: Path
-    version: int = 1
-    kind: type = dict
-    private: bool = False
 
     @property
     def good(self) -> Path:
@@ -338,12 +425,8 @@ def take_away(folder: Path, names: Iterable[Any]) -> None:
             parent.rmdir()
 
 
-@dataclass(frozen=True)
-class Block:
+class Block(namedtuple("Block", ("module", "starts"))):
     """Three lines in a file of the user: our mark, one line, our mark. `starts` is how that line may begin"""
-
-    module: str
-    starts: tuple[str, ...]
 
     def text(self, user_file: Path, line: str | None) -> str:
         """The file with `line` in the block, or without the block, before anything is written: marks that are not as we wrote them are a ValueError"""
@@ -407,3 +490,18 @@ def run(name: str, **actions: Callable[[dict[str, Any]], None]) -> None:
         action(asked_on_stdin())
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         raise SystemExit(f"{name}: {error}") from None
+
+
+def say(answer: dict[str, Any]) -> None:
+    print(json.dumps(answer), flush=True)
+
+
+def serve(actions: dict[str, Callable[..., dict[str, Any] | None]], *faults: type[Exception]) -> None:
+    """`helper.py ACTION WORDS`, asked by HelperProcess of the shell: one line of JSON with `ok`, and `error` where it failed; `faults` are errors of its own"""
+    name, words = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
+    try:
+        if name not in actions:
+            raise ValueError(f"Unknown command: {name}")
+        say({"ok": True, **(actions[name](*words) or {})})
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, subprocess.SubprocessError, *faults) as error:
+        say({"ok": False, "error": str(error)})

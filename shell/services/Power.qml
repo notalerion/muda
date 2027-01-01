@@ -38,7 +38,7 @@ Singleton {
 
     readonly property Process profilesStart: Process {
         running: true
-        command: ["busctl", "--system", "--quiet", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "StartServiceByName", "su", "org.freedesktop.UPower.PowerProfiles", "0"]
+        command: ["sh", "-c", 'ask() { busctl --system --quiet call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus "$@"; }; ask StartServiceByName su "$1" 0 || ask GetNameOwner s "$1"', "sh", root.profilesWatch.service]
         onExited: code => {
             if (code === 0)
                 root.hasProfiles = true;
@@ -65,6 +65,8 @@ Singleton {
     }
 
     function setMode(mode: string): void {
+        if (mode === "performance" && !root.canPerform)
+            return;
         if (root.ownModes)
             root.hardware.setFanMode(mode === "power-saver" ? "quiet" : mode);
         if (root.hasProfiles)
@@ -170,7 +172,7 @@ Singleton {
     readonly property var awakePrograms: Array.isArray(stored.programs) ? programNames(stored.programs.join(",")) : []
     readonly property alias stored: awakeFile.stored
 
-    readonly property bool tooLow: onBattery && percent <= awakeFloor
+    readonly property bool tooLow: Charge.falling && percent <= awakeFloor
 
     // As pgrep knows them: at most 15 characters, nothing that reads as an option or a pattern
     function programNames(text: string): list<string> {
@@ -203,31 +205,32 @@ Singleton {
         checkAwake();
     }
 
-    // "18:30", today or tomorrow. False when it is no time
-    function keepAwakeUntil(time: string): bool {
+    // "18:30", today or tomorrow, in ms since 1970; 0 when it is no time
+    function nextTime(time: string): real {
         const parts = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(time.trim());
         if (!parts)
-            return false;
+            return 0;
         const end = new Date();
         end.setHours(Number(parts[1]), Number(parts[2]), 0, 0);
         if (end.getTime() <= Date.now())
             end.setDate(end.getDate() + 1);
-        keepAwake((end.getTime() - Date.now()) / 60000);
-        return true;
+        return end.getTime();
+    }
+
+    // False when it is no time
+    function keepAwakeUntil(time: string): bool {
+        const end = nextTime(time);
+        if (end > 0)
+            keepAwake((end - Date.now()) / 60000);
+        return end > 0;
     }
 
     function checkAwake(): void {
         const left = awakeUntil - Date.now();
         if (awakeUntil > 0 && left <= 0)
             RuntimeState.inhibitIdle = false;
-        awakeMinutes = awakeUntil > 0 ? Math.ceil(left / 60000) : -1;
-        if (awakeUntil > 0) {
-            // To where the minutes left change
-            awakeTimer.interval = Math.max(200, left % 60000 + 20);
-            awakeTimer.restart();
-        } else {
-            awakeTimer.stop();
-        }
+        awakeTimer.stop();
+        awakeMinutes = awakeUntil > 0 ? awakeTimer.wait(left) : -1;
     }
 
     function tellLow(): void {
@@ -248,7 +251,7 @@ Singleton {
         tellLow();
     }
 
-    Timer {
+    MinuteTimer {
         id: awakeTimer
 
         onTriggered: root.checkAwake()
@@ -307,13 +310,13 @@ Singleton {
     // open: however the shell ends, cat ends, and the block with it.
     // Closing the lid lets go, unless it is to stay awake with the lid closed too
     readonly property bool lidAlone: PowerManager.lidClosed && !Quickshell.screens.some(s => !/^(eDP|LVDS|DSI)/.test(s.name))
-    readonly property bool holding: awake && !(lidAlone && !awakeLid)
+    readonly property bool holding: (awake && !(lidAlone && !awakeLid)) || (Later.on && !lidAlone && !tooLow && !lettingGo.running)
     // With the process: another account's Muda may hold one too, and that one does not go when we let go
     readonly property string blockName: `muda ${Quickshell.processId}`
     readonly property bool held: PowerManager.inhibitors.some(i => i.who === root.blockName)
 
     Instantiator {
-        model: root.holding ? [root.awakeScreen ? "sleep:idle" : "sleep"] : []
+        model: root.holding ? [root.awake && root.awakeScreen ? "sleep:idle" : "sleep"] : []
 
         delegate: Process {
             required property string modelData
@@ -330,7 +333,14 @@ Singleton {
     // Sleep chosen by hand wins: first let go, or logind asks for a password
     property var waiting: null
 
+    Timer {
+        id: lettingGo
+
+        interval: 10000
+    }
+
     function letGo(then: var): void {
+        lettingGo.restart();
         if (awake)
             keepAwake(-1);
         if (!held)
@@ -355,6 +365,10 @@ Singleton {
         const ending = word === "terminateuser" ? "logout" : word;
         if (["poweroff", "reboot", "logout"].includes(ending)) {
             Leaving.leave(ending);
+            return true;
+        }
+        if (word === "screenoff") {
+            screenOffAsked();
             return true;
         }
         if (!/(suspend|hibernate)$/.test(word))
@@ -390,25 +404,62 @@ Singleton {
     // they are only looked up while somebody shows them: holdReasons(true)
 
     readonly property bool mediaPlaying: GlobalConfig.general.idle.inhibitWhenAudio && Players.list.some(p => p.isPlaying)
-    readonly property bool idleBlocked: PowerManager.inhibitors.some(i => i.idle)
-    readonly property bool sleepBlocked: PowerManager.inhibitors.some(i => i.sleep)
+    readonly property bool idleBlocked: PowerManager.inhibitors.some(i => i.idle && !isPassed(i.cookie))
+    readonly property bool sleepBlocked: PowerManager.inhibitors.some(i => i.sleep && !isPassed(i.cookie))
+    // Cookies of requests the user passes over, each until the program takes it back
+    property var passedHolds: []
     property int reasonHolders: 0
 
     readonly property var awakeReasons: {
-        const reason = (kind, name = "", detail = "") => ({
+        const reason = (kind, name = "", detail = "", more = {}) => Object.assign({
                 kind,
                 name: String(name ?? ""),
-                detail: String(detail ?? "")
-            });
-        const titleOf = (address, ipc) => Hypr.toplevels.values.find(t => t.address === address)?.title ?? ipc.title;
-        const windows = reasonHolders > 0 ? Object.entries(Hypr.windowFacts).filter(([, fact]) => fact.ipc?.inhibitingIdle) : [];
+                detail: String(detail ?? "").replace(/\s+/g, " ").trim(),
+                since: 0,
+                cookie: 0,
+                passed: false,
+                player: null
+            }, more);
+        const windows = reasonHolders > 0 ? Object.values(Hypr.windowFacts).filter(fact => fact.ipc?.inhibitingIdle) : [];
         return [
-            ...(byHand ? [reason("user")] : []),
+            ...(byHand ? [reason("user", "", "", { since: Math.max(0, RuntimeState.inhibitingIdleSince) })] : []),
+            ...(Later.on ? [reason("later", Tr.tr("Switch off later"), Later.status)] : []),
+            ...(recording ? [reason("recording", Tr.tr("Screen recorder"))] : []),
             ...(awakeProgram !== "" ? [reason("program", awakeProgram)] : []),
-            ...(mediaPlaying ? Players.list.filter(p => p.isPlaying).map(p => reason("media", Players.getIdentity(p), p.trackTitle)) : []),
-            ...windows.map(([address, fact]) => reason("window", fact.ipc.class, titleOf(address, fact.ipc))),
-            ...PowerManager.inhibitors.filter(i => i.who !== root.blockName).map(i => reason("app", i.who, i.why))
+            ...(mediaPlaying ? Players.list.filter(p => p.isPlaying).map(p => reason("media", Players.getIdentity(p), p.trackTitle, { player: p.canPause ? p : null })) : []),
+            ...windows.map(fact => reason("window", programName(fact.ipc.class), fact.ipc.title)),
+            ...PowerManager.inhibitors.filter(i => i.who !== root.blockName).map(i => reason("app", programName(i.who), i.why, {
+                    since: i.since ?? 0,
+                    cookie: i.cookie ?? 0,
+                    passed: isPassed(i.cookie)
+                }))
         ];
+    }
+
+    function isPassed(cookie: var): bool {
+        return cookie > 0 && passedHolds.includes(cookie);
+    }
+
+    function passOver(cookie: int, on: bool): void {
+        const there = PowerManager.inhibitors.map(i => i.cookie);
+        passedHolds = [...passedHolds.filter(c => c !== cookie && there.includes(c)), ...(on ? [cookie] : [])];
+    }
+
+    function programName(id: var): string {
+        const word = String(id ?? "").split("/").pop();
+        return ["", "muda"].includes(word.toLowerCase()) ? word : DesktopEntries.heuristicLookup(word)?.name || word;
+    }
+
+    readonly property bool recording: Recording.running && !tooLow
+
+    function tellHeld(byUnnamedWindow: bool): void {
+        const holders = awakeReasons.filter(r => !r.passed);
+        const names = [...new Set(holders.map(r => r.name || Tr.tr("Unknown app")))];
+        if (names.length === 0 && !byUnnamedWindow)
+            return;
+        const detail = holders.length === 1 ? holders[0].detail : "";
+        const who = names.length > 0 ? names.slice(0, 3).join(", ") : Tr.tr("A window on this screen");
+        notices.tell(Tr.tr("This computer does not fall asleep"), [Tr.tr("On battery, and kept awake by: %1").arg(who), detail].filter(Boolean).join("\n"), "battery-low");
     }
 
     function holdReasons(on: bool): void {
@@ -432,8 +483,20 @@ Singleton {
 
     // Doing it
 
+    property bool screensOn: true
+    property bool dimmed: false
+
     function screens(on: bool): void {
+        root.screensOn = on;
         Hypr.dispatch(`hl.dsp.dpms({ action = "${on ? "enable" : "disable"}" })`);
+    }
+
+    property bool dark: false
+
+    function darken(on: bool): void {
+        root.dark = on;
+        root.screensOn = !on;
+        Hypr.extras.message(`eval require("hyprland.dark").${on ? "enter" : "leave"}()`);
     }
 
     // What the machine cannot do becomes the next gentler thing

@@ -397,7 +397,7 @@ Page {
                         value: s.name
                     }))
             value: root.options?.mainScreen ?? ""
-            onPicked: value => root.options.set("mainScreen", value)
+            onPicked: value => root.services.displays.setMain(value)
         }
         Repeater {
             model: root.several ? Quickshell.screens : []
@@ -525,9 +525,13 @@ Page {
             key: "weekday"
             title: root.tr("Day of the week")
         }
-        OptionSwitch {
-            key: "hours12"
-            title: root.tr("12-hour clock")
+        InnerCombo {
+            page: root
+            title: root.tr("Clock format")
+            sub: root.services?.clock?.formsText ?? ""
+            choices: root.services?.clock?.forms ?? []
+            value: root.services?.clock?.form
+            onPicked: value => root.services.clock.setForm(value)
         }
         OptionCombo {
             key: "clockLines"

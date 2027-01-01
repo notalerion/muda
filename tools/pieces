@@ -83,7 +83,7 @@ SAYS = {
     "media": "what plays, with its keys", "network": "cable, Wi-Fi, known networks, sign-in", "notifications": "the list, do not disturb",
     "power": "battery, sleep, plans, keep awake", "system": "load, memory, temperature, night light", "tray": "icons of running programs",
     "wallpaper": "picture or film of each screen", "wm": "windows and desktops: focus, move, close, desktopsFor(screen)",
-    "session": "lock, sign out, restart, openSettings(page)", "capture": "screenshot, recording, colour of a point",
+    "session": "lock, sign out, restart, openSettings(page)", "capture": "screenshot, recording, colour of a point", "share": "which window, screen or part a program may see",
     "brightness": "light of each screen", "weather": "now and the next hours", "profile": "the style in use, light or dark",
 }
 TOOLS = [
@@ -95,7 +95,13 @@ TOOLS = [
     ("change something for a while and give it back", "shell/services/Holds.qml", "enter, take before the change, giveAll at the end; several at once, and what the user changed meanwhile stays"),
     ("start a program of the user", "shell/utils/AppRun.qml", "environment of the session, not ours"),
     ("make the content of a window larger with Ctrl and +, -, 0", "shell/pieces/Zoomed.qml", "around the content, `least:` is the smallest size of the window; Frame of our programs has it already"),
+    ("go back with the side button of the mouse, Alt+Left and Backspace", "shell/pieces/WayBack.qml", "`WayBack { can; form; onBack }` over the content; FaceWindow of our programs has it: `mayGoBack` and `back()` of the model"),
+    ("a button that asks by a second press before it takes something away", "shell/pieces/SecondPress.qml", "`SecondPress { id: again; about }`: `if (again.press()) ...`, `again.sure` while it asks; a row of nexus: ConfirmRow"),
+    ("seconds somebody has to answer", "shell/utils/Countdown.qml", "`left`, and `over` at the end"),
+    ("show something that goes by itself", "shell/utils/Moment.qml", "`Moment { id: said; interval: 3000 }`: `said.show(what)`, `said.shown`"),
+    ("a program that runs as long as it is wanted", "shell/utils/Companion.qml", "`wanted`; comes back when it falls, each time later; `back` when it does"),
     ("filter a list by what is typed, accents and typing errors forgiven", "shell/pieces/Find.js", "`Find.find(list, typed, textOf)`; the most alike first, as in every Start: `Find.likest`"),
+    ("read JSON that may be broken: a line of a program, a file", "shell/pieces/Json.js", "`Json.read(text, usual, who)`; `who` stands in the log when it is broken"),
     ("bytes in words, the same everywhere", "shell/pieces/Size.js", "`Size.words(bytes)`, `Size.wordsOrNone(bytes)`: steps of 1024, three digits; in a program of ours from `kit`"),
     ("the days of a month, the first day of the week, today also after midnight", "shell/pieces/Month.qml", "`Month { now; locale; shift }`: `days` (42), `first`, `year`, `month`; single weeks: `Days.js`"),
     ("how far the song is, also after a jump in it", "shell/pieces/Played.qml", "`Played { media; live }`: `at` (seconds), `part` (0 to 1), `length`, `known`, `clock(seconds)`"),
@@ -103,7 +109,7 @@ TOOLS = [
     ("find files by name and content", "plugins/muda-find", "runs only while one searches"),
 ]
 # only behind their own page of Settings, or one feature: named, not described
-OWN_PAGE = set("access care firstStart gamepads games known magnifier multitasking obs openAgain openers polkit privacy terminal timelang touch".split())
+OWN_PAGE = set("access batteryUse care cleaner dataUse firstStart gamepads games known magnifier multitasking obs openAgain openers polkit privacy startups terminal timelang touch walkAway".split())
 OUTSIDE = f"{ROOT}/docs/pieces-outside.md"
 
 

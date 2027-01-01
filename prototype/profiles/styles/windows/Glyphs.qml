@@ -13,7 +13,7 @@ Singleton {
     readonly property var codes: ({
             "sleep": 0xe708, "hibernate": 0xe823, "snip-rectangle": 0xf407, "snip-window": 0xf7ed, "snip-full-screen": 0xe9a6, "camera": 0xe722, "video": 0xe714, "eyedropper": 0xef3c, "power": 0xe7e8, "eye": 0xf78d, "arrow-right": 0xe72a,
             "accessibility": 0xe776, "add": 0xe710, "airplane": 0xe709, "arrow-counterclockwise": 0xe72c, "arrow-left": 0xe72b,
-            "battery-saver": 0xebb6, "bluetooth": 0xe702, "bluetooth-connected": 0xe702, "caret-down": 0xeddc, "caret-up": 0xeddb,
+            "battery-saver": 0xebb6, "bluetooth": 0xe702, "bluetooth-connected": 0xe702, "cast": 0xec15, "caret-down": 0xeddc, "caret-up": 0xeddb,
             "checkmark": 0xe73e, "chevron-down": 0xe70d, "chevron-left": 0xe76b, "chevron-right": 0xe76c, "chevron-up": 0xe70e,
             "color": 0xe790, "desktop": 0xe7f4, "dismiss": 0xe711, "ethernet": 0xe839, "headphones": 0xe7f6, "laptop": 0xe7f8, "mic": 0xe720,
             "mic-off": 0xf781, "mic-on": 0xe720, "more": 0xe712, "music-note-2": 0xe8d6, "next": 0xe893, "pause": 0xe769,

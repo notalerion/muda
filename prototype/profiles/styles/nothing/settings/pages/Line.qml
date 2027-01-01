@@ -22,6 +22,7 @@ Item {
     property var actions: []
 
     readonly property bool pictured: root.leading !== null || root.icon !== ""
+    readonly property bool held: root.clickable && (area.containsMouse || area.activeFocus)
 
     signal clicked
 
@@ -37,7 +38,7 @@ Item {
         radius: Math.min(29, height / 2)
         color: area.pressed ? root.kit.trackBg : area.containsMouse ? root.kit.tile : "transparent"
 
-        Tap {
+        TapArea {
             id: area
 
             anchors.fill: parent
@@ -51,7 +52,7 @@ Item {
 
         visible: root.pictured
         anchors.verticalCenter: words.verticalCenter
-        x: root.clickable ? 4 : 0
+        x: root.held ? 4 : 0
         width: 50
         height: 50
         radius: 25
@@ -74,10 +75,14 @@ Item {
     Column {
         id: words
 
-        x: root.pictured ? 70 : root.clickable ? 22 : 0
+        x: root.pictured ? 70 : root.held ? 22 : 0
         y: (parent.height - 6 - height) / 2
-        width: ending.x - x - 18
+        width: parent.width - ending.width - (root.pictured ? 88 : root.clickable ? 40 : 18) - (root.clickable ? 18 : 0)
         spacing: 3
+
+        Behavior on x {
+            Slide {}
+        }
 
         Text {
             width: parent.width
@@ -86,7 +91,7 @@ Item {
             elide: Text.ElideRight
             color: root.kit.fg
             font.family: root.kit.fontFamily
-            font.pixelSize: 16
+            font.pixelSize: root.kit.text(16)
         }
         Text {
             width: parent.width
@@ -96,16 +101,20 @@ Item {
             wrapMode: Text.Wrap
             color: root.bad ? root.kit.danger : root.kit.subfg
             font.family: root.kit.fontFamily
-            font.pixelSize: 13
+            font.pixelSize: root.kit.text(13)
         }
     }
     Row {
         id: ending
 
         anchors.right: parent.right
-        anchors.rightMargin: root.clickable ? 18 : 0
+        anchors.rightMargin: root.held && root.actions.length === 0 ? 18 : 0
         anchors.verticalCenter: words.verticalCenter
         spacing: 8
+
+        Behavior on anchors.rightMargin {
+            Slide {}
+        }
 
         GlyphLabel {
             anchors.verticalCenter: parent.verticalCenter

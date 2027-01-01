@@ -1,6 +1,7 @@
 PanelWay 1.0 PanelWay.qml
 PanelKeeper 1.0 PanelKeeper.qml
 Tint 1.0 Tint.js
+Secret 1.0 Secret.js
 Backdrop 1.0 Backdrop.qml
 RealSize 1.0 RealSize.js
 DeskMap 1.0 DeskMap.qml
@@ -29,6 +30,8 @@ WallpaperTile 1.0 WallpaperTile.qml
 ScreenPanel 1.0 ScreenPanel.qml
 Cutout 1.0 Cutout.qml
 RecordingOverlay 1.0 RecordingOverlay.qml
+ScreenStill 1.0 ScreenStill.qml
+CaptureCount 1.0 CaptureCount.qml
 RecorderChoices 1.0 RecorderChoices.qml
 PanelView 1.0 PanelView.qml
 PanelSurface 1.0 PanelSurface.qml
@@ -36,9 +39,11 @@ AtOnce 1.0 AtOnce.qml
 SignInForm 1.0 SignInForm.qml
 Snip 1.0 Snip.js
 Find 1.0 Find.js
+Sheet 1.0 Sheet.js
 Size 1.0 Size.js
 Cover 1.0 Cover.js
 DragHold 1.0 DragHold.qml
+GoesAway 1.0 GoesAway.qml
 OverviewWindow 1.0 OverviewWindow.qml
 OverviewDesktop 1.0 OverviewDesktop.qml
 KeyedRows 1.0 KeyedRows.qml
@@ -47,6 +52,11 @@ Zoomed 1.0 Zoomed.qml
 ClipboardChoice 1.0 ClipboardChoice.qml
 EmojiChoice 1.0 EmojiChoice.qml
 Days 1.0 Days.js
+Said 1.0 Said.js
+Json 1.0 Json.js
+Loud 1.0 Loud.js
+Planned 1.0 Planned.qml
+DayPage 1.0 DayPage.qml
 Month 1.0 Month.qml
 ScreenWays 1.0 ScreenWays.qml
 Played 1.0 Played.qml
@@ -54,3 +64,15 @@ LampChoice 1.0 LampChoice.qml
 ShortcutChoice 1.0 ShortcutChoice.qml
 DotMark 1.0 DotMark.qml
 BarMenu 1.0 BarMenu.qml
+SharePicture 1.0 SharePicture.qml
+FilterTiles 1.0 FilterTiles.qml
+PointerKeyMap 1.0 PointerKeyMap.qml
+WayBack 1.0 WayBack.qml
+OtherPlaces 1.0 OtherPlaces.qml
+SecondPress 1.0 SecondPress.qml
+WatchSigns 1.0 WatchSigns.qml
+TapArea 1.0 TapArea.qml
+StylePages 1.0 StylePages.qml
+DotRing 1.0 DotRing.qml
+DotBar 1.0 DotBar.qml
+DotCover 1.0 DotCover.qml

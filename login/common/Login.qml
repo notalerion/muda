@@ -17,11 +17,27 @@ Rectangle {
     property string uiFont: "Inter"
     // The wallpaper of the session that just ended, given by login/muda/Main.qml
     property string sessionPicture: ""
+    property string sessionHours: ""
     readonly property string picture: root.cfgStr("background", "") || root.sessionPicture
 
     // The password was wrong: empty the field and take the keys again
     signal loginRefused
     signal accountChosen
+
+    function wipe(field: TextInput): void {
+        field.clear();
+        field.text = " ";
+        field.text = "";
+    }
+
+    property bool boardOpen: false
+    property bool boardAtTheTop: false
+    property bool boardSign: true
+    property var boardLook: ({ ground: "#161618", key: "#2c2c30", ink: "#ffffff", corner: 8 })
+    readonly property real boardHeight: root.boardOpen && board.status === Loader.Ready ? board.height : 0
+    readonly property TextInput field: root.Window.activeFocusItem as TextInput
+
+    signal fieldNeeded
 
     function cfgBool(key: string, fallback: bool): bool {
         // qmllint disable unqualified
@@ -49,7 +65,12 @@ Rectangle {
         return (val !== undefined && val !== null && String(val) !== "") ? String(val) : fallback;
     }
 
-    readonly property bool clock24: root.cfgBool("clock24", true)
+    readonly property bool clock24: {
+        const fixed = root.cfgStr("clock24", "");
+        if (fixed !== "")
+            return !/^(false|0)$/i.test(fixed);
+        return root.sessionHours !== "" ? root.sessionHours === "24" : !root.activeLocale.timeFormat(Locale.ShortFormat).toLowerCase().includes("a");
+    }
     readonly property string avatarOverride: root.cfgStr("avatar", "")
     readonly property string displayNameOverride: root.cfgStr("displayName", "")
     readonly property string localeName: root.cfgStr("locale", "")
@@ -58,6 +79,10 @@ Rectangle {
     // The greeter runs before any account: the few words are here, in the languages of the installer
     readonly property var words: ({
         es: {
+            "%1 is still signed in and may lose work.": "%1 todavía tiene la sesión abierta y puede perder trabajo.",
+            "Somebody is still signed in and may lose work.": "Alguien todavía tiene la sesión abierta y puede perder trabajo.",
+            "Press Shut down again to do it anyway.": "Pulsa Apagar otra vez para apagar igualmente.",
+            "Press Restart again to do it anyway.": "Pulsa Reiniciar otra vez para reiniciar igualmente.",
             "Accessibility": "Accesibilidad",
             "High contrast": "Contraste alto",
             "Magnifier": "Lupa",
@@ -65,7 +90,6 @@ Rectangle {
             "Power": "Inicio/Apagado",
             "Show password": "Mostrar contraseña",
             "Caps Lock is on": "Bloq Mayús está activado",
-            "Click or press any key to sign in": "Haz clic o pulsa una tecla para entrar",
             "Password": "Contraseña",
             "Restart": "Reiniciar",
             "Session": "Sesión",
@@ -76,10 +100,15 @@ Rectangle {
             "The password is incorrect. Try again.": "Esa contraseña no es correcta. Prueba otra vez.",
             "Wrong three times: for 10 minutes the right password is refused too.": "Mal tres veces: durante 10 minutos tampoco se acepta la contraseña correcta.",
             "Keyboard": "Teclado",
+            "Keyboard on the screen": "Teclado en pantalla",
             "User name": "Nombre de usuario",
             "Someone else": "Otra persona"
         },
         pt: {
+            "%1 is still signed in and may lose work.": "%1 ainda tem a sessão aberta e pode perder trabalho.",
+            "Somebody is still signed in and may lose work.": "Alguém ainda tem a sessão aberta e pode perder trabalho.",
+            "Press Shut down again to do it anyway.": "Prima Desligar outra vez para desligar mesmo assim.",
+            "Press Restart again to do it anyway.": "Prima Reiniciar outra vez para reiniciar mesmo assim.",
             "Accessibility": "Acessibilidade",
             "High contrast": "Alto contraste",
             "Magnifier": "Lupa",
@@ -87,7 +116,6 @@ Rectangle {
             "Power": "Energia",
             "Show password": "Mostrar palavra-passe",
             "Caps Lock is on": "Caps Lock está ligado",
-            "Click or press any key to sign in": "Clique ou prima uma tecla para entrar",
             "Password": "Palavra-passe",
             "Restart": "Reiniciar",
             "Session": "Sessão",
@@ -98,10 +126,15 @@ Rectangle {
             "The password is incorrect. Try again.": "Essa palavra-passe não está certa. Tente outra vez.",
             "Wrong three times: for 10 minutes the right password is refused too.": "Errada três vezes: durante 10 minutos nem a palavra-passe certa é aceite.",
             "Keyboard": "Teclado",
+            "Keyboard on the screen": "Teclado no ecrã",
             "User name": "Nome de utilizador",
             "Someone else": "Outra pessoa"
         },
         de: {
+            "%1 is still signed in and may lose work.": "%1 ist noch angemeldet und kann Arbeit verlieren.",
+            "Somebody is still signed in and may lose work.": "Jemand ist noch angemeldet und kann Arbeit verlieren.",
+            "Press Shut down again to do it anyway.": "Noch einmal Ausschalten drücken, um trotzdem auszuschalten.",
+            "Press Restart again to do it anyway.": "Noch einmal Neu starten drücken, um trotzdem neu zu starten.",
             "Accessibility": "Barrierefreiheit",
             "High contrast": "Hoher Kontrast",
             "Magnifier": "Lupe",
@@ -109,7 +142,6 @@ Rectangle {
             "Power": "Ein/Aus",
             "Show password": "Passwort anzeigen",
             "Caps Lock is on": "Die Feststelltaste ist an",
-            "Click or press any key to sign in": "Zum Anmelden klicken oder eine Taste drücken",
             "Password": "Passwort",
             "Restart": "Neu starten",
             "Session": "Sitzung",
@@ -120,6 +152,7 @@ Rectangle {
             "The password is incorrect. Try again.": "Das Passwort stimmt nicht. Versuch es noch einmal.",
             "Wrong three times: for 10 minutes the right password is refused too.": "Dreimal falsch: 10 Minuten lang wird auch das richtige Passwort abgelehnt.",
             "Keyboard": "Tastatur",
+            "Keyboard on the screen": "Bildschirmtastatur",
             "User name": "Benutzername",
             "Someone else": "Jemand anderes"
         }
@@ -268,11 +301,43 @@ Rectangle {
         root.choose(root.typingName ? root.userIdx : userProxy.count);
     }
 
+    readonly property var stillSignedIn: (signedIn.item?.users ?? []).filter(one => one.uid >= 1000 && ["active", "online"].includes(one.state)).map(one => String(one.user))
+
+    Loader {
+        id: signedIn
+
+        source: "file:///run/muda-sign-in/SignedIn.qml"
+    }
+
+    function stillSignedInText(): string {
+        const names = root.stillSignedIn.map(user => root.accounts.find(one => one.id === user)?.name ?? "");
+        return names.length === 1 && names[0] !== "" ? root.tr("%1 is still signed in and may lose work.").replace("%1", () => names[0])
+            : root.tr("Somebody is still signed in and may lose work.");
+    }
+
+    function endForAll(again: string, end: var): void {
+        const warning = `${root.stillSignedInText()} ${again}`;
+        if (root.stillSignedIn.length === 0) {
+            end();
+        } else if (root.errorText !== warning) {
+            root.errorText = warning;
+            readingTime.restart();
+        } else if (!readingTime.running) {
+            end();
+        }
+    }
+
+    Timer {
+        id: readingTime
+
+        interval: 1000
+    }
+
     function powers(order: var): var {
         const all = {
             sleep: { can: root.sddmRef?.canSuspend, text: root.tr("Sleep"), run: () => root.sddmRef.suspend() },
-            restart: { can: root.sddmRef?.canReboot, text: root.tr("Restart"), run: () => root.sddmRef.reboot() },
-            off: { can: root.sddmRef?.canPowerOff, text: root.tr("Shut down"), run: () => root.sddmRef.powerOff() }
+            restart: { can: root.sddmRef?.canReboot, text: root.tr("Restart"), run: () => root.endForAll(root.tr("Press Restart again to do it anyway."), () => root.sddmRef.reboot()) },
+            off: { can: root.sddmRef?.canPowerOff, text: root.tr("Shut down"), run: () => root.endForAll(root.tr("Press Shut down again to do it anyway."), () => root.sddmRef.powerOff()) }
         };
         return order.map(id => Object.assign({ id }, all[id])).filter(one => one.can);
     }
@@ -284,6 +349,41 @@ Rectangle {
         root.errorText = "";
         if (root.sddmRef)
             root.sddmRef.login(root.currentUser, password, root.sessionIdx);
+    }
+
+    function writableField(): TextInput {
+        if (!root.field)
+            root.fieldNeeded();
+        return root.field && root.field.enabled && !root.field.readOnly ? root.field : null;
+    }
+
+    function eraseChosen(field: TextInput): bool {
+        const chosen = field.selectionStart !== field.selectionEnd;
+        if (chosen)
+            field.remove(field.selectionStart, field.selectionEnd);
+        return chosen;
+    }
+
+    function writeInField(text: string): void {
+        const field = root.writableField();
+        if (!field)
+            return;
+        root.eraseChosen(field);
+        field.insert(field.cursorPosition, text);
+        field.textEdited();
+    }
+
+    function eraseInField(): void {
+        const field = root.writableField();
+        if (!field)
+            return;
+        if (!root.eraseChosen(field) && field.cursorPosition > 0)
+            field.remove(field.cursorPosition - 1, field.cursorPosition);
+        field.textEdited();
+    }
+
+    function enterField(): void {
+        root.writableField()?.accepted();
     }
 
     function cycleKeyboardLayout(): void {
@@ -340,5 +440,36 @@ Rectangle {
         id: sessionProxy
         model: root.sessionModelRef
         SessionEntry {}
+    }
+
+    Item {
+        z: 90
+        anchors.fill: parent
+
+        PointHandler {
+            acceptedDevices: PointerDevice.TouchScreen
+            onActiveChanged: {
+                if (!active && root.field)
+                    root.boardOpen = true;
+            }
+        }
+    }
+    Loader {
+        z: 91
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 16
+        active: root.boardSign && !root.boardOpen
+        Component.onCompleted: setSource("keys/Corner.qml", { login: root })
+    }
+    Loader {
+        id: board
+
+        z: 92
+        width: root.width
+        height: Math.round(root.height * 0.36)
+        y: root.boardAtTheTop ? 0 : root.height - height
+        active: root.boardOpen
+        Component.onCompleted: setSource("keys/Board.qml", { login: root })
     }
 }

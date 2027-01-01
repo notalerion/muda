@@ -137,7 +137,7 @@ void Lyrics::load() {
         next();
         return;
     }
-    const LyricCandidate song(kept.backend, kept.id, m_track.title, m_track.artist, m_track.album, m_track.duration);
+    const LyricCandidate song(kept.backend, kept.id, m_track.title, m_track.artist, m_track.album);
     if (show(song, LyricsStore::text(kept.backend, kept.id))) {
         return;
     }
@@ -165,7 +165,7 @@ void Lyrics::next() {
         return;
     }
     for (const QString& path : LyricsStore::localFiles(m_track)) {
-        const LyricCandidate song(source, path, m_track.title, m_track.artist, m_track.album, m_track.duration);
+        const LyricCandidate song(source, path, m_track.title, m_track.artist, m_track.album);
         if (show(song, LyricsStore::text(source, path))) {
             return;
         }
@@ -190,7 +190,7 @@ bool Lyrics::show(const LyricCandidate& song, const QString& text) {
     m_lines = std::move(lines);
     m_selected = song;
     m_store.keep(m_track, song);
-    setBackend(song.backend());
+    setBackend(song.backend);
     emit selectedCandidateChanged();
     emit lyricsChanged();
     setState(State::There);

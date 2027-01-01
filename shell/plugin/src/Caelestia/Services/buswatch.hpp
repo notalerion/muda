@@ -17,7 +17,8 @@ class BusWatch : public QObject, public QQmlParserStatus {
     Q_INTERFACES(QQmlParserStatus)
 
     Q_PROPERTY(bool enabled MEMBER m_enabled NOTIFY enabledChanged)
-    // These two are read once, when the element is ready
+    // These two are read once, when the element is ready. Without a service anybody on the bus is heard, for a sender
+    // that has no name there: what comes is only a hint to look
     Q_PROPERTY(QString service MEMBER m_service NOTIFY serviceChanged)
     // "INTERFACE MEMBER [FIRST ARGUMENT]"
     Q_PROPERTY(QStringList matches MEMBER m_matches NOTIFY matchesChanged)
@@ -37,7 +38,7 @@ signals:
     void serviceChanged();
     void matchesChanged();
     void runningChanged();
-    // names: of the properties, when it is PropertiesChanged
+    // names: of the properties, when it is PropertiesChanged; for a StateChanged the path of its object, then its numbers
     void received(const QString& member, const QStringList& names);
 
 private slots:

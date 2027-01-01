@@ -4,12 +4,12 @@
 
 use super::tree::{Kind, Tree};
 use super::{pulse, Shared};
+use rustix::fs::{renameat_with, syncfs, RenameFlags, CWD};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::ffi::{CString, OsStr, OsString};
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -106,14 +106,11 @@ fn with_ending(name: &OsStr, ending: &str) -> OsString {
 }
 
 fn rename_to_free(from: &Path, to: &Path) -> io::Result<()> {
-    let (from, to) = (CString::new(from.as_os_str().as_bytes())?, CString::new(to.as_os_str().as_bytes())?);
-    let done = unsafe { libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) };
-    if done == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
 }
 
 fn write_out(folder: &Path) -> io::Result<()> {
-    let folder = File::open(folder)?;
-    if unsafe { libc::syncfs(folder.as_raw_fd()) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    Ok(syncfs(File::open(folder)?)?)
 }
 
 impl<'a> Copier<'a> {
@@ -273,7 +270,8 @@ impl<'a> Copier<'a> {
         let mut source = tree.file(path)?;
         let about = source.metadata()?;
         let times = about.modified().ok().map(|t| FileTimes::new().set_modified(t));
-        let runs = tree.unix && about.mode() & 0o100 != 0;
+        let asks_before_it_starts = Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("desktop"));
+        let runs = tree.unix && about.mode() & 0o100 != 0 && !asks_before_it_starts;
         let (aside, size) = self.write_aside(folder, &mut source, times, runs)?;
         self.batch.push(Waiting { aside, folder: folder.into(), name: name.into(), size });
         self.batch_bytes += size;

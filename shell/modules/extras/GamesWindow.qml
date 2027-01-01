@@ -14,6 +14,7 @@ Item {
 
     required property var games
     property bool adding: false
+    property var chosen: null
     readonly property var shown: Find.find(root.games.list, find.text, g => g.title)
 
     LookText {
@@ -165,6 +166,15 @@ Item {
                     icon: "close"
                     onClicked: root.games.remove(cell.modelData)
                 }
+                LookButton {
+                    visible: over.hovered
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.margins: 6
+                    implicitWidth: 32
+                    icon: "settings"
+                    onClicked: root.chosen = cell.modelData
+                }
             }
             LookText {
                 anchors.top: cover.bottom
@@ -204,5 +214,11 @@ Item {
         soft: true
         font.pixelSize: 12
         text: Tr.tr("Steam, Epic, GOG, Lutris and Minecraft are read by the program %1 from the AUR, which is not installed.").arg("rusty-game-detector")
+    }
+    GameChoices {
+        anchors.fill: parent
+        games: root.games
+        game: root.chosen
+        onClosed: root.chosen = null
     }
 }

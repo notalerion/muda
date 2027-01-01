@@ -19,6 +19,12 @@ PageBase {
     readonly property var asked: root.privacy?.access[root.kind] ?? []
     readonly property var users: root.privacy?.users(root.kind) ?? []
 
+    readonly property string sign: ({ camera: "photo_camera", microphone: "mic", screen: "screen_share" })[root.kind]
+
+    function picture(app: string, binary: string): string {
+        return SettingsKit.services?.apps?.iconForAny([app, binary, app.toLowerCase()]) ?? "";
+    }
+
     function appName(app: string): string {
         return app === "" ? Tr.tr("Apps without a name") : SettingsData.desktopEntry(app)?.name || app;
     }
@@ -39,6 +45,7 @@ PageBase {
 
             ToggleRow {
                 disabled: !root.portal
+                icon.name: root.sign
                 text: root.kind === "camera" ? Tr.tr("Apps may use the camera") : Tr.tr("Apps may use the microphone")
                 subtext: Tr.tr("Those that ask the system for it, such as Flatpak apps")
                 checked: !root.privacy?.access.off[root.kind]
@@ -59,6 +66,7 @@ PageBase {
                 ToggleRow {
                     required property var modelData
 
+                    picture: root.picture(modelData.app, "")
                     text: root.appName(modelData.app)
                     checked: Boolean(modelData.allow)
                     onToggled: root.privacy.setAllowed(root.kind, modelData.app, checked)
@@ -73,7 +81,8 @@ PageBase {
 
                     required property var modelData
 
-                    icon: "screen_share"
+                    icon: root.sign
+                    picture: root.picture(viewer.modelData.app, "")
                     label: root.appName(viewer.modelData.app)
                     actions: [{ text: Tr.tr("Ask again"), run: () => root.privacy.forgetScreen(viewer.modelData.app) }]
                 }
@@ -96,9 +105,14 @@ PageBase {
                 model: root.users
 
                 InfoRow {
+                    id: user
+
                     required property var modelData
 
+                    icon: root.sign
+                    picture: root.picture(modelData.app, modelData.binary)
                     label: root.appName(modelData.app)
+                    actions: modelData.stops ? [{ text: Tr.tr("Stop it now"), run: () => SettingsKit.services.security.cut(root.kind, user.modelData.stops) }] : []
                     value: modelData.now ? Tr.tr("In use now") : new Date(modelData.last).toLocaleString(Tr.locale, Locale.ShortFormat)
                 }
             }

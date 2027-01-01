@@ -59,7 +59,8 @@ Item {
         source: Qt.resolvedUrl("../kit/fonts/SedgwickAveDisplay-Regular.ttf")
     }
 
-    ShaderEffect {
+    Drawing {
+        w: root.w
         property real boil: boil.step
         property real shelf: 0
         property real count: 0
@@ -72,9 +73,6 @@ Item {
 
         anchors.fill: parent
         fragmentShader: Qt.resolvedUrl("../kit/shaders/paint-board.frag.qsb")
-        layer.enabled: visible && width > 0 && height > 0
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
 
     Flow {

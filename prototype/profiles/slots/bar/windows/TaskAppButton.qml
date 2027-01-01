@@ -16,7 +16,13 @@ AppButton {
     readonly property int minimizedCount: root.appEntry?.minimized ?? 0
     readonly property bool hasWindows: root.windowCount > 0
     readonly property bool active: root.appEntry?.active ?? false
+    readonly property bool starting: root.appEntry?.starting ?? false
+    readonly property string sound: root.appEntry ? root.options.soundOf(root.appEntry) : ""
     readonly property int unread: root.appEntry ? root.options.unreadOf(root.appEntry) : 0
+
+    waits: root.appEntry ? root.options.waitsFor(root.appEntry) : false
+    far: root.appEntry ? root.options.howFar(root.appEntry) : -1
+    failed: root.appEntry ? root.options.hasFailed(root.appEntry) : false
 
     signal hoverPreviewRequested()
     signal hoverPreviewDismissed()
@@ -109,22 +115,60 @@ AppButton {
         }
     }
 
+    Rectangle {
+        visible: root.sound === "muted"
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: -8
+        x: root.label !== "" ? root.iconSize - 2 : parent.width / 2 + 3
+        width: 16
+        height: 16
+        radius: 8
+        color: Looks.colors.bg1Base
+
+        FluentIcon {
+            anchors.centerIn: parent
+            icon: "speaker-mute"
+            implicitSize: 12
+        }
+    }
+
     // Active / running bottom indicator pill
     Rectangle {
-        readonly property string form: root.options?.get("indicator") ?? "normal"
+        id: pill
 
-        opacity: root.hasWindows && form !== "none" ? 1 : 0
+        readonly property string form: root.options?.get("indicator") ?? "normal"
+        property real way: 0
+
+        opacity: root.starting || root.hasWindows && form !== "none" ? 1 : 0
         anchors {
             horizontalCenter: parent.horizontalCenter
+            horizontalCenterOffset: root.starting ? pill.way : 0
             bottom: parent.bottom
             bottomMargin: root.bottomInset + 1
         }
-        implicitWidth: form === "dot" ? 4 : form === "wide" ? parent.width - (root.active ? 8 : 16) : root.active ? 16 : 6
+        implicitWidth: form === "dot" ? 4 : form === "wide" ? parent.width - (root.active ? 8 : 16) : root.active || root.waits ? 16 : 6
         implicitHeight: form === "dot" ? 4 : 3
         radius: height / 2
-        color: !root.active ? (root.dark ? Looks.darkColors.accentUnfocused : Looks.lightColors.accentUnfocused)
+        color: root.waits ? Looks.colors.warning : !root.active ? (root.dark ? Looks.darkColors.accentUnfocused : Looks.lightColors.accentUnfocused)
             : root.options?.get("indicatorColor") || (root.dark ? Looks.colors.accent : Looks.accentBase)
 
+        SequentialAnimation on way {
+            running: root.starting && root.visible && !Motion.off
+            loops: Animation.Infinite
+
+            NumberAnimation {
+                from: -10
+                to: 10
+                duration: 600
+                easing.type: Easing.InOutQuad
+            }
+            NumberAnimation {
+                from: 10
+                to: -10
+                duration: 600
+                easing.type: Easing.InOutQuad
+            }
+        }
         Behavior on implicitWidth {
             Move {
                 ms: 250
@@ -148,15 +192,20 @@ AppButton {
         const own = root.appEntry;
         const menu = root.services.apps.menu(own.appId, ["bar"]);
         const part = (title, list) => list.length > 0 ? [{ type: "header", text: title }, ...list] : [];
-        const glyphs = { open: "open", properties: "wrench" };
+        const beside = root.windows.filter(w => !w.isMinimized && w.monitor && w.monitor !== root.screenName);
+        const glyphs = { open: "open", strong: "flash-on", properties: "wrench" };
         const offered = [
             ...part(tr("Recent"), root.options.recentOf(own).map(f => ({ text: f.text, iconSource: f.picture, action: f.run }))),
             ...part(tr("Tasks"), menu.filter(m => m.id === "action").map(m => ({ text: m.text, iconSource: m.icon ? root.services.apps.iconNamed(m.icon) : "", action: m.run })))
         ];
+        const place = root.services.programPlaces.lineFor(own);
         return [
             ...offered, ...(offered.length > 0 ? [{ type: "separator" }] : []),
             { iconSource: own.icon, text: own.name, action: menu[0].run, more: menu.filter(m => glyphs[m.id]).map(m => ({ iconName: glyphs[m.id], text: m.text, action: m.run })) },
             ...menu.filter(m => m.id === "bar").map(m => ({ iconName: m.on ? "pin-off" : "pin", text: m.text, action: m.run })),
+            ...(beside.length > 0 ? [{ iconName: "desktop", text: beside.length > 1 ? tr("Bring them here") : tr("Bring it here"), action: () => beside.forEach(w => root.services.elsewhere.bring(w.address, root.screenName)) }] : []),
+            ...(root.sound !== "" ? [{ iconName: root.sound === "on" ? "speaker-mute" : "speaker", text: root.sound === "on" ? tr("Mute") : tr("Sound on"), action: () => root.options.toggleSound(own) }] : []),
+            ...(place ? [place] : []),
             ...(root.hasWindows ? [{ iconName: "dismiss", text: root.multiple ? tr("Close all windows") : tr("Close window"), action: () => root.options.closeButton(own) }] : [])
         ];
     }

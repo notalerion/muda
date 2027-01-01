@@ -2,7 +2,7 @@
 //! What is installed here, by whom, and what has a newer version.
 use crate::{
     aur,
-    catalog::{Catalog, Entry, is_flat, is_pkg, slug},
+    catalog::{Catalog, Entry, is_flat, is_pkg, site, slug},
     source::Source,
     util::{self, ask, fold, has},
 };
@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -21,6 +22,7 @@ pub struct Installed {
     /// The user asked for it; it did not come along with something else.
     pub asked: bool,
     pub desc: String,
+    pub url: String,
     /// Flatpak: of the user only, not of the system.
     pub mine: bool,
     folder: PathBuf,
@@ -82,6 +84,7 @@ fn records() -> HashMap<String, Installed> {
                 "%NAME%" => name = next(),
                 "%VERSION%" => one.version = next(),
                 "%DESC%" => one.desc = next(),
+                "%URL%" => one.url = next(),
                 "%SIZE%" => one.size = next().parse().unwrap_or(0),
                 "%INSTALLDATE%" => one.at = next().parse().unwrap_or(0),
                 "%REASON%" => one.asked = next() != "1",
@@ -95,7 +98,11 @@ fn records() -> HashMap<String, Installed> {
     found
 }
 
-fn flats() -> HashMap<String, Installed> {
+pub fn flatpak_root(mine: bool) -> PathBuf {
+    if mine { util::data().join("flatpak") } else { "/var/lib/flatpak".into() }
+}
+
+pub fn flats() -> HashMap<String, Installed> {
     let (_, out, _) = ask("flatpak", &["list", "--app", "--columns=application,version,size,installation"], 20);
     let mut found = HashMap::new();
     for line in out.lines() {
@@ -105,8 +112,7 @@ fn flats() -> HashMap<String, Installed> {
             continue;
         }
         let mine = place == "user";
-        let root = if mine { util::data().join("flatpak") } else { "/var/lib/flatpak".into() };
-        let at = util::mtime(root.join(format!("app/{id}/current/active/deploy")));
+        let at = util::mtime(flatpak_root(mine).join(format!("app/{id}/current/active/deploy")));
         found.insert(id.to_string(), Installed { version: version.into(), size: util::bytes(size), at, asked: true, mine, ..Installed::default() });
     }
     found
@@ -124,21 +130,43 @@ fn remote() -> Remote {
     }
 }
 
+/// All files of a package, https://man.archlinux.org/man/alpm-files.5
+pub fn files(one: &Installed) -> Vec<PathBuf> {
+    let text = fs::read_to_string(one.folder.join("files")).unwrap_or_default();
+    text.lines().skip_while(|l| *l != "%FILES%").skip(1).take_while(|l| !l.is_empty()).filter(|l| !l.ends_with('/')).map(|l| Path::new("/").join(l)).collect()
+}
+
 /// Programs of a package that the menu shows.
 pub fn desktops(one: &Installed) -> Vec<PathBuf> {
-    let files = fs::read_to_string(one.folder.join("files")).unwrap_or_default();
-    let shown = files.lines().filter(|l| l.starts_with("usr/share/applications/") && l.ends_with(".desktop"));
-    shown.map(|l| Path::new("/").join(l)).filter(|p| menu(p).is_some()).collect()
+    let shown = |p: &PathBuf| p.starts_with("/usr/share/applications") && p.extension().is_some_and(|e| e == "desktop");
+    files(one).into_iter().filter(|p| shown(p) && menu(p).is_some()).collect()
+}
+
+/// What a Flatpak shows in the menu: all it exports begins with its id, https://docs.flatpak.org/en/latest/conventions.html
+fn exported(id: &str, one: &Installed) -> Vec<PathBuf> {
+    let folder = flatpak_root(one.mine).join("exports/share/applications");
+    let own = |p: &PathBuf| p.file_name().and_then(|n| n.to_str()?.strip_suffix(".desktop")?.strip_prefix(id)).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-']));
+    fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| own(p) && menu(p).is_some()).collect()
+}
+
+/// (name in the menu, its id there) of all that one copy of a program shows.
+pub fn shown(source: Source, id: &str, one: &Installed) -> Vec<(String, String)> {
+    let files = if source == Source::Flathub { exported(id, one) } else { desktops(one) };
+    files.iter().filter_map(|p| Some((menu(p)?[0].clone(), p.file_stem()?.to_string_lossy().into_owned()))).collect()
+}
+
+pub fn menu_file(e: &Entry, one: &Installed) -> Option<PathBuf> {
+    let own = [util::data().join("applications"), "/usr/local/share/applications".into(), "/usr/share/applications".into()];
+    let named = own.iter().map(|f| f.join(&e.desktop)).find(|p| !e.desktop.is_empty() && !e.desktop.contains('/') && p.is_file());
+    named.or_else(|| desktops(one).into_iter().next())
 }
 
 /// (name, comment, icon, command) of a menu entry that is shown.
 fn menu(path: &Path) -> Option<[String; 4]> {
     let text = fs::read_to_string(path).ok()?;
     let mut said = [const { String::new() }; 4];
-    let body = text.split("[Desktop Entry]").nth(1)?;
-    for line in body.lines().skip(1).take_while(|l| !l.starts_with('[')) {
-        let Some((key, value)) = line.split_once('=') else { continue };
-        match (key.trim(), value.trim()) {
+    for said_here in util::part(&text, "Desktop Entry") {
+        match said_here {
             ("Name", v) => said[0] = v.into(),
             ("Comment", v) => said[1] = v.into(),
             ("Icon", v) => said[2] = v.into(),
@@ -186,13 +214,66 @@ fn newer() -> HashMap<String, (String, i64)> {
     [list("system", "name"), list("aur", "name"), list("flatpak", "id")].concat().into_iter().collect()
 }
 
-/// Changes when something was installed or removed, by anybody.
+/// Changes when something was installed, updated or removed, by anybody.
 pub fn stamp() -> i64 {
-    let places = ["/var/lib/pacman/local".into(), "/var/lib/flatpak/app".into(), util::data().join("flatpak/app"), util::data().join("applications"), util::state().join("updates/found.json")];
-    places.iter().map(util::mtime).fold(0, |a, b| a.wrapping_mul(31).wrapping_add(b))
+    // pacman takes its lock out of its folder when it is through; flatpak touches `.changed`
+    let places = ["/var/lib/pacman".into(), "/var/lib/pacman/local".into(), "/var/lib/flatpak/.changed".into(), util::data().join("flatpak/.changed"),
+                  util::data().join("applications"), util::state().join("updates/found.json")];
+    let moment = |p: &PathBuf| fs::metadata(p).map_or(0, |m| m.mtime().wrapping_mul(1_000_000_000).wrapping_add(m.mtime_nsec()));
+    places.iter().map(moment).fold(0, |a, b| a.wrapping_mul(31).wrapping_add(b))
+}
+
+const PACMAN: &std::ffi::CStr = c"/var/lib/pacman";
+
+pub fn pacman_works() -> bool {
+    Path::new("/var/lib/pacman/db.lck").exists()
+}
+
+/// Sleeps until its lock is gone, https://man.archlinux.org/man/inotify.7
+pub fn wait_for_pacman() -> bool {
+    let mut told = [0u8; 4096];
+    unsafe {
+        let ear = libc::inotify_init1(libc::IN_CLOEXEC);
+        let hears = ear >= 0 && libc::inotify_add_watch(ear, PACMAN.as_ptr(), libc::IN_DELETE) >= 0;
+        while hears && pacman_works() && libc::read(ear, told.as_mut_ptr().cast(), told.len()) > 0 {}
+        if ear >= 0 {
+            libc::close(ear);
+        }
+        hears
+    }
+}
+
+/// What brought an entry of the menu: a package, or the id of a Flatpak. Where both have it the one the menu takes; our own layer over the menu is not asked.
+pub fn owner(entry: &str) -> Option<(bool, String)> {
+    let shared = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
+    let flatpaks = [flatpak_root(true), flatpak_root(false)].map(|f| f.join("exports/share"));
+    let brought = |p: &PathBuf| p == Path::new("/usr/share") || flatpaks.contains(p);
+    let places = shared.split(':').map(|p| PathBuf::from(p.trim_end_matches('/'))).filter(brought).chain(["/usr/share".into()]).chain(flatpaks.clone());
+    let file = places.map(|p| p.join("applications").join(format!("{entry}.desktop"))).find(|f| !entry.contains('/') && f.is_file())?;
+    if flatpaks.iter().any(|f| file.starts_with(f)) {
+        return fs::read_to_string(file).ok()?.lines().find_map(|l| Some((true, l.strip_prefix("X-Flatpak=")?.trim().to_string())));
+    }
+    let (good, out, _) = ask("pacman", &["-Qqo", "--", &file.to_string_lossy()], 20);
+    let mut names = out.lines();
+    names.next().filter(|_| good && names.next().is_none()).map(|name| (false, name.to_string()))
+}
+
+/// The entry a package that is in no list belongs to, by its name.
+fn namesake<'a>(cat: &'a Catalog, pkgs: &HashMap<String, Installed>, name: &str) -> Option<&'a Entry> {
+    let e = &cat.entries[*cat.by_slug.get(&slug(name))?];
+    (cat.package(name).is_none() && !e.pkgs.iter().any(|p| pkgs.contains_key(p))).then_some(e)
 }
 
 impl Local {
+    /// Only what tells which programs are here twice: nothing is asked of pacman, the network or the administrator's part.
+    pub fn copied(cat: &Catalog, flats: HashMap<String, Installed>) -> Local {
+        let pkgs = records();
+        let strange: Vec<&str> = pkgs.iter().filter(|(n, p)| p.asked && !cat.by_pkg.contains_key(*n)).map(|p| p.0.as_str()).collect();
+        let foreign = strange.iter().filter_map(|n| Some((namesake(cat, &pkgs, n)?.key.clone(), n.to_string()))).collect();
+        let made = aur::known(&strange);
+        Local { pkgs, flats, foreign, made, ..Local::default() }
+    }
+
     /// `quick`: without what pacman has to think about, so that the window has something at once. What always stays and
     /// whether the lists are too old is then not known yet; the administrator's part looks at both itself.
     pub fn look(cat: &Catalog, quick: bool) -> Local {
@@ -224,8 +305,7 @@ impl Local {
         l.made = if l.sure && !strange.is_empty() { aur::known(&strange) } else { None };
         for (name, one) in l.pkgs.iter().filter(|(n, p)| p.asked && !cat.by_pkg.contains_key(*n)) {
             let listed = cat.package(name).is_some();
-            let hit = cat.by_slug.get(&slug(name)).map(|&i| &cat.entries[i]).filter(|e| !listed && !e.pkgs.iter().any(|p| l.pkgs.contains_key(p)));
-            if let Some(e) = hit {
+            if let Some(e) = namesake(cat, &l.pkgs, name) {
                 l.foreign.insert(e.key.clone(), name.clone());
                 continue;
             }
@@ -249,22 +329,43 @@ impl Local {
 
     /// Where it is installed from: source, name there, record.
     pub fn of(&self, e: &Entry) -> Option<(Source, String, Installed)> {
-        if let Some(p) = e.pkgs.iter().find(|p| self.pkgs.contains_key(*p)) {
-            return Some((Source::System, p.clone(), self.pkgs[p].clone()));
+        self.copies(e).into_iter().next()
+    }
+
+    /// The same for every place it is installed from. What only has the same name as one that is here counts as
+    /// another copy of it when both have the same web address.
+    pub fn copies(&self, e: &Entry) -> Vec<(Source, String, Installed)> {
+        let system = e.pkgs.iter().find_map(|p| Some((Source::System, p.clone(), self.pkgs.get(p)?.clone())));
+        let flat = self.flats.get(&e.flat).map(|f| (Source::Flathub, e.flat.clone(), f.clone()));
+        let mut all: Vec<_> = system.into_iter().chain(flat).collect();
+        let home = site(&e.homepage);
+        let same = |one: &Installed| !home.is_empty() && site(&one.url) == home;
+        if let Some(one) = self.unlisted(e).filter(|one| all.is_empty() || same(&one.2)) {
+            all.push(one);
         }
-        if let Some(f) = self.flats.get(&e.flat) {
-            return Some((Source::Flathub, e.flat.clone(), f.clone()));
+        if all.is_empty() && e.key.starts_with("other:") {
+            all.push((Source::Other, e.name.clone(), Installed { asked: true, ..Installed::default() }));
         }
-        if let Some(name) = Some(&e.aur).filter(|a| self.pkgs.contains_key(*a)).or_else(|| self.foreign.get(&e.key)) {
-            let source = match &self.made {
-                Some(all) if all.contains(name) => Source::Aur,
-                // Made here, or by somebody who is no longer there
-                Some(_) => Source::Other,
-                None => Source::Unknown,
-            };
-            return Some((source, name.clone(), self.pkgs.get(name)?.clone()));
-        }
-        e.key.starts_with("other:").then(|| (Source::Other, e.name.clone(), Installed { asked: true, ..Installed::default() }))
+        all
+    }
+
+    /// One of them. `flat`: from Flathub or not, `id`: its name there; what is not said may be any.
+    pub fn copy(&self, e: &Entry, flat: Option<bool>, id: &str) -> Option<(Source, String, Installed)> {
+        // An entry can have several packages that are here together
+        let more = e.pkgs.iter().filter_map(|p| Some((Source::System, p.clone(), self.pkgs.get(p)?.clone())));
+        let fits = |c: &(Source, String, Installed)| flat.is_none_or(|f| f == (c.0 == Source::Flathub)) && (id.is_empty() || c.1 == id);
+        self.copies(e).into_iter().chain(more).find(fits)
+    }
+
+    fn unlisted(&self, e: &Entry) -> Option<(Source, String, Installed)> {
+        let name = Some(&e.aur).filter(|a| self.pkgs.contains_key(*a)).or_else(|| self.foreign.get(&e.key))?;
+        let source = match &self.made {
+            Some(all) if all.contains(name) => Source::Aur,
+            // Made here, or by somebody who is no longer there
+            Some(_) => Source::Other,
+            None => Source::Unknown,
+        };
+        Some((source, name.clone(), self.pkgs.get(name)?.clone()))
     }
 
     /// Whether the store does not remove it: the system needs it, or it was put there by hand and nobody knows its files.
@@ -308,5 +409,35 @@ mod tests {
         assert_eq!(l.state(&e), ("none", Source::Flathub));
         e.flat.clear();
         assert_eq!(l.state(&e), ("none", Source::Aur));
+    }
+
+    #[test]
+    fn a_package_of_the_same_name_is_a_second_copy_only_with_the_same_address() {
+        let e = Entry { key: "org.bee.Bee".into(), flat: "org.bee.Bee".into(), homepage: "https://www.bee.org/app".into(), ..Entry::default() };
+        let mut l = Local { made: Some(HashSet::from(["bee-bin".to_string()])), ..Local::default() };
+        l.flats.insert("org.bee.Bee".into(), Installed::default());
+        l.foreign.insert(e.key.clone(), "bee-bin".into());
+        l.pkgs.insert("bee-bin".into(), Installed { url: "https://honey.example".into(), ..Installed::default() });
+        assert_eq!(l.copies(&e).len(), 1);
+        l.pkgs.get_mut("bee-bin").unwrap().url = "http://bee.org".into();
+        assert_eq!(l.copies(&e).iter().map(|c| c.0).collect::<Vec<_>>(), [Source::Flathub, Source::Aur]);
+    }
+
+    #[test]
+    fn only_the_copy_that_was_asked_for_is_found() {
+        let e = Entry { key: "org.bee.Bee".into(), pkgs: vec!["bee".into(), "bee-old".into()], flat: "org.bee.Bee".into(), aur: "bee-git".into(), homepage: "https://bee.org".into(), ..Entry::default() };
+        let mut l = Local::default();
+        l.flats.insert("org.bee.Bee".into(), Installed::default());
+        for name in ["bee", "bee-old", "bee-git"] {
+            l.pkgs.insert(name.into(), Installed { url: "https://bee.org".into(), ..Installed::default() });
+        }
+        let name = |l: &Local, flat, id| l.copy(&e, flat, id).map(|c| c.1);
+        for id in ["bee", "bee-old", "bee-git"] {
+            assert_eq!(name(&l, Some(false), id).as_deref(), Some(id));
+        }
+        assert_eq!(name(&l, Some(true), "org.bee.Bee").as_deref(), Some("org.bee.Bee"));
+        assert_eq!(name(&l, Some(true), "bee"), None);
+        l.pkgs.remove("bee");
+        assert_eq!(name(&l, Some(false), "bee"), None);
     }
 }

@@ -248,8 +248,8 @@ Item {
     Empty {
         visible: !root.known
         icon: "cloud_off"
-        text: root.w.tr("Weather unavailable")
-        button: root.w.tr("Try again")
-        onClicked: root.weather?.reload()
+        text: root.weather?.off ? root.w.tr("The weather is asked for only when you want it") : root.w.tr("Weather unavailable")
+        button: root.weather?.off ? root.w.tr("Show the weather") : root.w.tr("Try again")
+        onClicked: root.weather?.show()
     }
 }

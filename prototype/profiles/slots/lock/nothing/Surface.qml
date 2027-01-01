@@ -56,6 +56,7 @@ LockPart {
         name: root.services.system.user || "user"
         busy: root.busy
         error: root.error
+        keyWords: root.keyWords
         keyboard: root.services.layouts?.active?.mark ?? ""
         facts: root.facts
         dial: [root.weather ? `${root.weather.temp} ${root.weather.description || root.weather.city}`.trim() : ""]

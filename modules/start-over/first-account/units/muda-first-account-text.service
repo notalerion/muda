@@ -1,0 +1,19 @@
+[Unit]
+Description=Asks for the first account on the console, when its page does not come
+ConditionPathExists=/var/lib/muda/first-account.json
+ConditionPathExists=!/var/lib/muda/give-away.json
+After=getty@tty1.service
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStartPre=-/usr/bin/chvt 1
+ExecStart=/usr/local/lib/muda/first-account/first-account text
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=journal
+Restart=on-failure
+RestartSec=2

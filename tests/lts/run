@@ -41,6 +41,7 @@ S
 cat >"$T/bin/qs" <<S
 #!/bin/bash
 [[ \$1 != --version ]] || { echo "Quickshell test"; exit; }
+[[ \$1 != ipc ]] || { [[ ! -e $T/hangs ]]; exit; }
 name=\$(cat "\$2/shell.qml")
 case \${3:-} in
     list) # the real one succeeds either way
@@ -57,6 +58,7 @@ S
 cat >"$T/bin/hyprctl" <<S
 #!/bin/bash
 [[ \$1 != notify ]] || { echo "\$*" >>$T/notes; exit; }
+[[ ! -e $T/hangs ]] || exit 0
 printf '%s\n' "\$(for f in $T/pid.*; do echo "\"pid\": \$(cat \$f)"; done)" # at once, as the real one: grep -q closes the pipe
 S
 cat >"$T/bin/systemctl" <<S
@@ -234,6 +236,10 @@ says "a shell that lives is no failed start, also a minute after it" "starts wit
 MUDA_SETTLE=60 muda shell start >/dev/null 2>&1
 touch -d "40 seconds ago" "$st/starting"; kill "$(ps -o ppid= -p "$(cat "$T/pid.four")")"
 ok "nor when the shutdown ends the shell first" gone "$st/starting"
+login hang; touch "$T/hangs"
+muda shell start >/dev/null 2>&1; sleep 3
+ok "a shell that hangs without drawing is no good start" test -e "$st/starting"
+rm "$T/hangs"; muda ended
 login s5e
 muda shell start >/dev/null 2>&1; gone "$st/starting"
 says "has the plugins" yes muda session
@@ -259,6 +265,12 @@ for i in 3 4; do
     muda shell start >/dev/null 2>&1; bar; gone "$st/starting"; muda ended
 done
 muda shell stop; muda rollback >/dev/null 2>&1; rm -f "$st"/{safe,again,tried,good}; unset MUDA_SETTLE
+
+basename "$(realpath "$share/current")" >"$st/good"
+release fresh; muda update >/dev/null 2>&1
+login f1; login f2
+says "a new release that never held gets less at once when another one did" "SAFE 1" muda doctor
+muda rollback >/dev/null 2>&1; rm -f "$st"/{safe,starting,missed,good}
 
 release bad; muda update >/dev/null 2>&1
 ok "a shell that does not start is replaced" muda shell start

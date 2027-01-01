@@ -11,7 +11,6 @@ QtObject {
 
     // Newest first
     property var history: []
-    readonly property bool canBrowse: true
     readonly property bool busy: helper.busy
 
     // ok false: there is no such thing

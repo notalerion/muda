@@ -2,6 +2,7 @@
 
 #include <qquickitem.h>
 
+#include "appearanceconfig.hpp"
 #include "common.hpp"
 
 namespace caelestia::shell::config {
@@ -102,6 +103,14 @@ const AnimTokens* Tokens::anim() {
 
 TokensRoot* Tokens::forScreen(const QString& screen) {
     return TokensSingleton::instance()->forScreen(screen);
+}
+
+void Tokens::setTextScale(qreal scale) {
+    FontTokens::setTextScale(scale);
+}
+
+void Tokens::setPace(qreal pace) {
+    ConfigSingleton::instance()->appearance()->anim()->durations()->setPace(pace);
 }
 
 Tokens* Tokens::qmlAttachedProperties(QObject* object) {

@@ -11,6 +11,7 @@ MainPageBodySliders 1.0 MainPageBodySliders.qml
 MainPageBodyToggles 1.0 MainPageBodyToggles.qml
 MainPageFooter 1.0 MainPageFooter.qml
 MediaPaneContent 1.0 MediaPaneContent.qml
+StopAfterButton 1.0 StopAfterButton.qml
 PanelButton 1.0 PanelButton.qml
 PanelCheckBox 1.0 PanelCheckBox.qml
 ProjectControl 1.0 ProjectControl.qml

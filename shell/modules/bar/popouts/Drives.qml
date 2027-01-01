@@ -39,6 +39,15 @@ ColumnLayout {
                 font: Tokens.font.body.builders.small.weight(Font.Medium).build()
             }
 
+            StyledText {
+                Layout.fillWidth: true
+                visible: text !== ""
+                wrapMode: Text.WordWrap
+                text: root.dev.limitText(drive.modelData)
+                color: Colours.palette.m3onSurfaceVariant
+                font: Tokens.font.body.small
+            }
+
             Repeater {
                 model: drive.modelData.volumes
 

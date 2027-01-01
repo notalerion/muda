@@ -43,6 +43,7 @@ ShellRoot {
         }
 
         name: tr("Calculator")
+        appId: "muda-calculator"
         iconName: "accessories-calculator"
         implicitWidth: 320
         implicitHeight: 500

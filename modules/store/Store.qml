@@ -28,6 +28,7 @@ Scope {
     property string appId: ""
     property var trail: []                  // the places before this one
     readonly property bool canBack: root.trail.length > 0
+    readonly property bool mayGoBack: root.canBack && !root.asking && !root.script
 
     // --- Home and lists ---
     property var heroes: []                 // [{ id, line, picture: { key, index } }], the first is today's
@@ -68,32 +69,20 @@ Scope {
         return root.query ? root.tr("No program is called “%1”").arg(root.query) : root.tr("There is nothing here yet");
     }
 
-    // What one can do with the whole page: the ids for its buttons, each with deed(id) and doDeed(id)
+    // What one can do with the whole page: the ids for its buttons, each with deed(id)
     readonly property var deeds: root.page === "library" && root.updatesCount > 0 ? ["update"] : root.page === "downloads" && root.jobs.length > root.busyCount ? ["clear"]
         : root.page !== "mine" ? [] : root.mineFile ? ["here", "install"] : ["open", "save"]
 
     function deed(id: string): var {
-        const main = ["update", "install", "save"].includes(id);
-        return {
-            text: ({ update: root.tr("Update all"), clear: root.tr("Clear the list"), here: root.tr("This computer"), install: root.tr("Install %1").arg(root.pickedCount), open: root.tr("Open a list..."), save: root.tr("Save the list...") })[id] ?? "",
-            main: main,
-            enabled: id === "update" ? !root.allUpdate && !root.asked["*"] : !main || root.pickedCount > 0
+        const all = {
+            update: { text: root.tr("Update all"), main: true, enabled: !root.allUpdate && !root.asked["*"], run: () => root.updateAll() },
+            clear: { text: root.tr("Clear the list"), main: false, enabled: true, run: () => root.clearJobs() },
+            here: { text: root.tr("This computer"), main: false, enabled: true, run: () => root.loadMine("") },
+            install: { text: root.tr("Install %1").arg(root.pickedCount), main: true, enabled: root.pickedCount > 0, run: () => root.installPicked() },
+            open: { text: root.tr("Open a list..."), main: false, enabled: true, run: () => root.openList() },
+            save: { text: root.tr("Save the list..."), main: true, enabled: root.pickedCount > 0, run: () => root.saveList() }
         };
-    }
-
-    function doDeed(id: string): void {
-        if (id === "update")
-            root.updateAll();
-        else if (id === "clear")
-            root.clearJobs();
-        else if (id === "here")
-            root.loadMine();
-        else if (id === "install")
-            root.installPicked();
-        else if (id === "open")
-            root.openList();
-        else if (id === "save")
-            root.saveList();
+        return all[id];
     }
 
     function sorted(list: var): var {
@@ -117,7 +106,7 @@ Scope {
             return !e ? out : Object.assign(out, { icon: e.icon, title: e.name, under: [source, state].filter(Boolean).join(", "), usable: e.usable, dim: !e.usable, picked: e.picked });
         }
         const card = root.appById[id], own = root.installedById[id];
-        return Object.assign(out, { app: id, icon: card?.icon ?? "", title: card?.name ?? id, under: card?.summary || [own?.version, root.sizeText(own?.size ?? 0)].filter(Boolean).join(", ") });
+        return Object.assign(out, { app: id, icon: card?.icon ?? "", title: card?.name ?? id, under: root.summaryOf(id) || [own?.version, root.sizeText(own?.size ?? 0)].filter(Boolean).join(", ") });
     }
 
     // A press on a row, and on the button for its work
@@ -142,7 +131,7 @@ Scope {
         const ctrl = event.modifiers & Qt.ControlModifier, alt = event.modifiers & Qt.AltModifier;
         if (ctrl && (event.key === Qt.Key_F || event.key === Qt.Key_E) || event.key === Qt.Key_F3)
             find();
-        else if ((event.key === Qt.Key_Escape || event.key === Qt.Key_Back || alt && event.key === Qt.Key_Left) && root.canBack)
+        else if (event.key === Qt.Key_Escape && root.canBack)
             root.back();
         else if (event.key === Qt.Key_F5)
             root.refresh();
@@ -200,7 +189,7 @@ Scope {
         root.tr("The system or Muda needs it, so it stays."), root.tr("This program is no longer offered."), root.tr("A part that is needed for this is not installed."), root.tr("There already is a file with this name."), root.tr("Other programs need it, so it stays."),
         root.tr("It was put there by hand, so the store does not know its files."),
         root.tr("The battery is too low. Plug it in first."), root.tr("There is news to read first, in Settings, Updates."),
-        root.tr("This file cannot be read."), root.tr("This is already being done."), root.tr("It did not work."),
+        root.tr("This file cannot be read."), root.tr("This is already being done."), root.tr("It was opened in the meantime, so it was not removed. Close it, then try again."), root.tr("It did not work."),
         root.tr("Talk"), root.tr("Create"), root.tr("Work"), root.tr("Code"), root.tr("Listen and watch"), root.tr("Tools")
     ]
 
@@ -224,6 +213,29 @@ Scope {
 
     function sourceName(source: string): string {
         return ({ system: root.tr("Your system"), flathub: "Flathub", aur: root.tr("Made by other users"), other: root.tr("Put there by hand") })[source] ?? "";
+    }
+
+    function placeOf(source: string): string {
+        return ({ system: root.tr("the system"), flathub: "Flathub", aur: root.tr("the AUR") })[source] ?? root.tr("another place");
+    }
+
+    readonly property var sharedNames: {
+        const from = {}, shared = {};
+        const ids = ["search", "kind"].includes(root.page) ? root.shown : root.page === "library" ? root.installed.map(a => a.id) : [];
+        for (const card of ids.map(id => root.appById[id]).filter(Boolean)) {
+            const name = card.name.toLowerCase();
+            if (from[name] === undefined)
+                from[name] = card.source;
+            else if (from[name] !== card.source)
+                shared[name] = true;
+        }
+        return shared;
+    }
+
+    function summaryOf(id: string): string {
+        const card = root.appById[id];
+        const source = card && card.source !== "aur" && root.sharedNames[card.name.toLowerCase()] ? root.sourceName(card.source) : "";
+        return [source, card?.summary].filter(Boolean).join(". ");
     }
 
     // Under the name of a program from the AUR, always
@@ -292,6 +304,28 @@ Scope {
         return cards.map(c => c.key);
     }
 
+    function setState(id: string, state: string): void {
+        if (root.appById[id])
+            root.appById = Object.assign({}, root.appById, { [id]: Object.assign({}, root.appById[id], { state: state }) });
+    }
+
+    function renewCards(): void {
+        root.request("cards", { keys: Object.keys(root.appById) }, a => {
+            if (!a.ok)
+                return;
+            const all = Object.assign({}, root.appById);
+            for (const id of a.gone)
+                all[id] = Object.assign({}, all[id], { state: "none" });
+            for (const c of a.apps)
+                all[c.key] = root.cardOf(c);
+            root.appById = all;
+        });
+    }
+
+    function lookAround(): void {
+        root.request("look", {}, () => {});
+    }
+
     // --- Going around ---
 
     function here(): var {
@@ -335,7 +369,7 @@ Scope {
         } else if (page === "library") {
             root.loadLibrary();
         } else if (page === "mine" && !root.mineReady) {
-            root.loadMine();
+            root.loadMine(root.mineFile);
         }
     }
 
@@ -439,9 +473,7 @@ Scope {
     }
 
     function loadHome(): void {
-        root.request("home", {}, a => {
-            if (!a.ok)
-                return root.fault(a);
+        root.want("home", {}, a => {
             root.remember(a.hero.map(h => h.card).concat(...a.rows.map(r => r.apps)));
             root.heroes = a.hero.map(h => ({ id: h.card.key, line: h.line, picture: h.picture }));
             root.rows = a.rows.map(r => ({ id: r.id, title: root.tr(r.title), ids: r.apps.map(c => c.key) }));
@@ -492,18 +524,8 @@ Scope {
     // --- What is installed ---
 
     function loadLibrary(): void {
-        root.request("library", {}, a => {
-            if (!a.ok)
-                return root.fault(a);
-            const have = new Set(a.apps.map(c => c.key)), all = Object.assign({}, root.appById);
-            const removed = root.jobs.filter(j => j.verb === "remove" && j.state === "done").map(j => j.app);
-            for (const id of [...Object.keys(root.installedById), ...removed]) {
-                if (all[id] && !have.has(id))
-                    all[id] = Object.assign({}, all[id], { state: "none" });
-            }
-            for (const c of a.apps)
-                all[c.key] = root.cardOf(c);
-            root.appById = all;
+        root.want("library", {}, a => {
+            root.remember(a.apps);
             root.installed = a.apps.map(c => ({ id: c.key, version: c.version, newVersion: c.newVersion, size: c.size, at: c.at, open: c.open, keep: c.keep }));
             root.systemUpdates = a.updates;
             root.libraryReady = true;
@@ -532,14 +554,24 @@ Scope {
             root.cancel(id);
     }
 
-    function launch(id: string): void {
-        root.request("open", { key: id }, a => a.ok || root.fault(a));
+    function launch(id: string, source = ""): void {
+        root.want("open", { key: id, source: source });
     }
 
     // Another source than the best: one of app.sources[].source
     function otherSource(source: string): void {
-        if (root.app)
-            root.install(root.app.id, source);
+        const { id = "", sources = [], open = false } = root.app ?? {};
+        const here = sources.find(s => s.installed);
+        if (id === "" || root.jobByApp[id] || sources.some(s => s.installed && s.source === source))
+            return;
+        if (!here)
+            return root.install(id, source);
+        const title = root.tr("It is already here, from %1").arg(root.placeOf(here.source));
+        const body = root.tr("Both can be here together. The new one usually begins without your settings and accounts.");
+        const add = root.tr("Install this one too");
+        if (!open)
+            return root.ask(title, body, add, () => root.install(id, source));
+        root.ask(title, body, root.tr("Open"), too => too ? root.install(id, source) : root.launch(id, here.source), add, false, root.tr("Install"));
     }
 
     function install(id: string, source: string): void {
@@ -547,155 +579,178 @@ Scope {
             return;
         const from = source || root.appById[id]?.source;
         const extra = source ? { source: source } : {};
-        root.wait(id, true);
         if (from === "aur")
             return root.askScript(id, "install");
-        root.request("plan", Object.assign({ key: id, verb: "install" }, extra), a => {
+        root.want("plan", Object.assign({ key: id, verb: "install" }, extra), a => {
             const go = () => root.start("install", id, extra);
-            if (!a.ok || a.refuse || !a.ask)
+            root.wait(id, true);
+            root.costOf(a.download ?? 0, cost => {
                 root.wait(id, false);
-            if (!a.ok)
-                return root.fault(a);
-            if (a.refuse)
-                return root.fault({ error: a.error, text: a.refuse });
-            if (!a.ask)
-                return go();
-            root.wait(id, false);
-            const body = a.removes.length ? root.tr("These go away for it: %1").arg(a.removes.join(", ")) : root.tr("It needs %1 more on the disk.").arg(root.sizeText(a.size) || "0 MB");
-            root.ask(root.tr("Install %1?").arg(root.appById[id]?.name ?? id), body, root.tr("Install"), go);
-        });
+                if (!a.ask && cost === "")
+                    return go();
+                const body = !a.ask ? "" : a.removes.length ? root.tr("These go away for it: %1").arg(a.removes.join(", ")) : root.tr("It needs %1 more on the disk.").arg(root.sizeText(a.size) || "0 MB");
+                root.ask(root.tr("Install %1?").arg(root.appById[id]?.name ?? id), [body, cost].filter(Boolean).join("\n"), cost ? root.tr("Load now anyway") : root.tr("Install"), go);
+            });
+        }, id);
+    }
+
+    readonly property int large: 200000000
+    property var costAsked: []              // [{ bytes, then }] until modules/metered.py has answered
+
+    // then(""): small, or the connection does not count; else the sentence for the question. bytes -1: large, nobody knows how much
+    function costOf(bytes: real, then: var): void {
+        if (bytes >= 0 && bytes < root.large)
+            return then("");
+        root.costAsked = [...root.costAsked, { bytes: bytes, then: then }];
+        meter.running = true;
+    }
+
+    Process {
+        id: meter
+
+        command: ["python3", "-B", Quickshell.shellPath("../metered.py")]
+        onExited: code => {
+            const asked = root.costAsked;
+            root.costAsked = [];
+            for (const one of asked)
+                one.then(code !== 0 ? "" : one.bytes < 0 ? root.tr("This network counts what it loads.") : root.tr("This network counts what it loads: %1 to download.").arg(root.sizeText(one.bytes)));
+        }
     }
 
     function askScript(id: string, verb: string): void {
-        root.wait(id, true);
-        root.request("script", { key: id }, a => {
-            root.wait(id, false);
-            if (!a.ok)
-                return root.fault(a);
+        root.want("script", { key: id }, a => {
             const name = root.appById[id]?.name ?? id, again = verb === "update";
-            root.script = {
+            const script = {
                 id: id, verb: verb, name: name, title: (again ? root.tr("Update %1?") : root.tr("Install %1?")).arg(name), accept: again ? root.tr("Update") : root.tr("Install"),
                 files: a.files, notes: a.notes, first: a.first, seen: a.seen
             };
-        });
+            root.show("script", id, script);
+        }, id);
     }
 
     function scriptAbout(file: var): string {
-        return root.script?.first ? root.tr("What will be run on this computer") : file?.diff ? root.tr("What changed since last time") : root.tr("Nothing changed since last time");
+        if (root.script?.first === false && file?.state === "new")
+            return root.tr("This file was not there last time");
+        if (root.script?.first === false && file?.diff)
+            return root.tr("What changed since last time");
+        return file?.state === "same" ? root.tr("Nothing changed since last time") : root.tr("What will be run on this computer");
     }
 
     // The build file was looked at: true builds it
     function answerScript(yes: bool): void {
         const s = root.script;
+        if (yes && root.unread(s))
+            return;
         root.script = null;
+        Qt.callLater(root.showNext);
         if (yes && s)
             root.start(s.verb, s.id, s.verb === "install" ? { source: "aur", seen: s.seen } : { seen: s.seen });
     }
 
     function update(id: string): void {
         if (root.appById[id]?.source === "system")
-            root.ask(root.tr("Update everything?"), root.tr("The programs of the system are updated together, so that they keep fitting each other."), root.tr("Update all"), () => root.updateAll());
+            root.updateAll(root.tr("The programs of the system are updated together, so that they keep fitting each other."));
         else if (root.appById[id]?.source === "aur")
             root.askScript(id, "update");
         else
             root.start("update", id, {});
     }
 
-    function updateAll(): void {
-        root.start("updateAll", "", {});
+    function updateAll(why = ""): void {
+        const go = () => root.start("updateAll", "", {});
+        root.costOf(-1, cost => why || cost ? root.ask(root.tr("Update everything?"), [why, cost].filter(Boolean).join("\n"), cost ? root.tr("Load now anyway") : root.tr("Update all"), go) : go());
     }
 
     function remove(id: string): void {
-        root.askRemove(id, root.appById[id]?.name ?? id, []);
+        root.askRemove({ key: id });
     }
 
-    // along: names of other programs that are in the same package
-    function askRemove(id: string, name: string, along: var): void {
-        if (root.asked[id] || root.jobByApp[id])
+    // which: { key }, { key, source, copy } for one of several, or { entry } of the menu
+    function askRemove(which: var): void {
+        const asked = which.key ?? `entry:${which.entry}`;
+        if (root.asked[asked] || root.jobByApp[asked])
             return;
-        root.wait(id, true);
-        root.request("plan", { key: id, verb: "remove" }, a => {
-            root.wait(id, false);
-            if (!a.ok)
-                return root.fault(a);
-            if (a.refuse)
-                return root.fault({ error: a.error, text: a.refuse });
-            const flat = root.appById[id]?.source === "flathub";
+        root.want("plan", Object.assign({ verb: "remove" }, which), a => {
+            root.remember(a.card ? [a.card] : []);
+            const id = a.card?.key ?? asked, name = root.nameInMenu(which.entry ?? "") || root.appById[id]?.name || id;
+            if (root.jobByApp[id])
+                return;
+            const from = a.source ?? root.appById[id]?.source ?? "";
+            const flat = from === "flathub";
+            const parts = (a.entries ?? []).map(root.nameInMenu).filter(n => n && n !== name);
             const body = [
-                along.length ? root.tr("These programs are part of it and go too: %1").arg(along.join(", ")) : "",
+                ({ window: root.tr("%1 is open. What is not saved there is lost."), hidden: root.tr("%1 still runs, without a window. Quit it first, for example at its sign in the bar. Removed now, it goes on half until it ends.") })[a.running]?.arg(name) ?? "",
+                a.stays?.length ? root.tr("This is the one from %1. The one from %2 stays.").arg(root.placeOf(from)).arg(root.placeOf(a.stays[0])) : "",
+                parts.length ? root.tr("These programs are part of it and go too: %1").arg(parts.join(", ")) : "",
                 a.removes.length ? root.tr("These go with it, nothing else needs them: %1").arg(a.removes.join(", ")) : "",
                 flat ? "" : root.tr("Your own files stay.")
             ].filter(Boolean).join("\n");
-            root.ask(root.tr("Remove %1?").arg(name), body, root.tr("Remove"), data => {
-                root.start("remove", id, flat ? { data: data } : {});
-                if (!root.installedById[id])
-                    root.visit("downloads", "");
+            const accept = ({ window: root.tr("Close it and remove"), hidden: root.tr("Remove anyway") })[a.running] ?? root.tr("Remove");
+            root.ask(root.tr("Remove %1?").arg(name), body, accept, data => {
+                const copy = { source: from, copy: a.copy };
+                const go = () => {
+                    root.removing = Object.assign({}, root.removing, { [id]: { kind: flat ? "flatpak" : "system", name: name } });
+                    root.start("remove", id, Object.assign({ running: a.running === "hidden" }, copy, flat ? { data: data } : {}));
+                    if (!root.installedById[id])
+                        root.visit("downloads", "");
+                };
+                if (a.running === "window")
+                    root.closeFirst(id, name, copy, go);
+                else
+                    go();
             }, flat ? root.tr("Also delete what it saved: settings and its own files") : "", true);
-        });
+        }, asked);
     }
 
-    property string toRemove: ""
+    function closeFirst(id: string, name: string, copy: var, done: var): void {
+        root.error = root.errorDetail = "";
+        root.want("close", Object.assign({ key: id }, copy), a => {
+            if (!a.running)
+                return done();
+            root.error = (a.running === "window" ? root.tr("%1 is still open, so it was not removed. Close it, then try again.") : root.tr("%1 still runs without a window, so it was not removed. Quit it, for example at its sign in the bar, then try again.")).arg(name);
+        }, id);
+    }
+
+    property var removing: ({})             // id -> { kind, name }: said to the shell when it is gone, for the data it leaves
+
+    function tellLeft(id: string): void {
+        const gone = root.removing[id];
+        if (gone)
+            Quickshell.execDetached([Quickshell.shellPath("../../bin/muda"), "program-left", gone.kind, id, gone.name]);
+    }
+
+    property var toRemove: []               // what askRemove takes, asked from outside before the engine was there
     // Quickshell reads the menu entries only after their first use, and a moment later
     readonly property bool namesKnown: DesktopEntries.applications.values.length > 0
-    readonly property bool canAskRemove: root.toRemove !== "" && root.ready && root.namesKnown
+    readonly property bool canAskRemove: root.toRemove.length > 0 && root.ready && root.namesKnown
 
     onCanAskRemoveChanged: {
-        if (root.canAskRemove)
-            owner.running = true;
+        if (!root.canAskRemove)
+            return;
+        const all = root.toRemove;
+        root.toRemove = [];
+        all.forEach(which => root.askRemove(which));
     }
 
     // entry: the id of a program in the menu
     function uninstall(entry: string): void {
         root.visit("library", "");
-        root.toRemove = entry;
+        root.toRemove = [...root.toRemove, { entry: entry }];
     }
 
-    function removeOwned(entry: string, found: var): void {
-        const nameOf = id => DesktopEntries.byId(id)?.name ?? "";
-        const name = nameOf(entry) || entry;
-        if (!found.key)
-            return root.fault({ text: "It was put there by hand, so the store does not know its files." });
-        const along = found.along.filter(id => DesktopEntries.byId(id)?.noDisplay === false).map(nameOf).filter(Boolean);
-        root.request("app", { key: found.key }, a => {
-            if (a.ok) {
-                root.remember([a]);
-                const anotherCopy = (a.source === "flathub") !== (found.source === "flathub");
-                return anotherCopy ? root.visit("app", a.key) : root.askRemove(a.key, name, along);
-            }
-            if (found.source !== "aur")
-                return root.fault(a);
-            root.request("library", {}, all => {
-                const same = all.ok ? all.apps.filter(c => c.name === name && !["system", "flathub"].includes(c.source)) : [];
-                if (same.length !== 1)
-                    return root.fault(a);
-                root.remember(same);
-                root.askRemove(same[0].key, name, along);
-            });
-        });
+    // One of several copies of a program, for Settings
+    function removeCopy(source: string, copy: string, key: string): void {
+        root.visit("app", key);
+        root.toRemove = [...root.toRemove, { key: key, source: source, copy: copy }];
     }
 
-    Process {
-        id: owner
-
-        command: [Quickshell.shellPath("owner"), root.toRemove]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const entry = root.toRemove;
-                root.toRemove = "";
-                root.removeOwned(entry, JSON.parse(this.text || '{"key": "", "along": []}'));
-            }
-        }
+    function nameInMenu(entry: string): string {
+        return DesktopEntries.byId(entry)?.name ?? "";
     }
 
     function start(verb: string, id: string, extra: var): void {
         root.error = root.errorDetail = "";
-        const name = id || "*";
-        root.wait(name, true);
-        root.request(verb, Object.assign(id ? { key: id } : {}, extra), a => {
-            root.wait(name, false);
-            if (!a.ok)
-                root.fault(a);
-        });
+        root.want(verb, Object.assign(id ? { key: id } : {}, extra), null, id || "*");
     }
 
     function wait(id: string, on: bool): void {
@@ -711,7 +766,7 @@ Scope {
     function cancel(what: var): void {
         const job = typeof what === "number" ? what : root.jobByApp[what]?.id;
         if (job)
-            root.request("cancel", { job: job }, a => a.ok || root.fault(a));
+            root.want("cancel", { job: job });
     }
 
     // Tries a failed job again
@@ -719,11 +774,11 @@ Scope {
         if (j.verb === "updateAll")
             root.updateAll();
         else if (j.verb === "remove")
-            root.remove(j.app);
+            root.askRemove({ key: j.app, source: j.source, copy: j.copy });
         else if (j.verb === "update")
             root.update(j.app);
         else
-            root.install(j.app, "");
+            root.install(j.app, j.source);
     }
 
     function clearJobs(): void {
@@ -732,7 +787,7 @@ Scope {
 
     // New lists of programs from Flathub; those of the system come with updateAll
     function refresh(): void {
-        root.request("refresh", {}, a => a.ok || root.fault(a));
+        root.want("refresh", {});
     }
 
     function isActive(j: var): bool {
@@ -740,7 +795,7 @@ Scope {
     }
 
     function jobOf(j: var): var {
-        const one = { id: j.job, app: j.key, name: j.verb === "updateAll" ? root.tr("All updates") : j.name, icon: Pictures.icon(j.icon), verb: j.verb, state: j.state, phase: j.phase,
+        const one = { id: j.job, app: j.key, name: j.verb === "updateAll" ? root.tr("All updates") : j.name, icon: Pictures.icon(j.icon), verb: j.verb, source: j.source ?? "", copy: j.copy ?? "", state: j.state, phase: j.phase,
             progress: j.progress ?? -1, done: j.done, total: j.total, cancel: j.cancel, error: j.text ? root.tr(j.text) : "", detail: j.detail, at: j.at };
         one.text = root.jobText(one);
         return one;
@@ -777,9 +832,68 @@ Scope {
             root.errorDetail = j.detail;
         } else if (j.state === "done") {
             root.said(j.name ? `${j.name}: ${j.text}` : j.text);
+            root.setState(j.app, j.verb === "remove" ? "none" : "installed");
             if (j.verb === "updateAll")
                 root.tooOld = false;
+            else if (j.verb === "remove")
+                root.tellLeft(j.app);
+            if (["install", "remove"].includes(j.verb))
+                root.fresh = Object.assign({}, root.fresh, { [j.app]: j.verb === "install" });
         }
+    }
+
+    // --- What it could open from now on ---
+
+    // { id of a program that was installed while this window was open: true }
+    property var fresh: ({})
+    property var offers: []                 // [{ text, kinds }]
+    readonly property string offered: root.app?.open && root.fresh[root.app.id] ? root.app.entry ?? "" : ""
+    readonly property var offerWords: ({
+            photos: root.tr("Open pictures with %1 from now on"),
+            pdf: root.tr("Open PDF files with %1 from now on"),
+            "text-editor": root.tr("Open texts with %1 from now on"),
+            video: root.tr("Open videos with %1 from now on"),
+            music: root.tr("Open music with %1 from now on"),
+            "web-browser": root.tr("Open links with %1 from now on"),
+            mail: root.tr("Write mail with %1 from now on")
+        })
+
+    onOfferedChanged: root.askOffers()
+
+    function askOffers(): void {
+        const entry = root.offered, name = root.app?.name ?? "";
+        root.offers = [];
+        if (entry === "")
+            return;
+        openers.call(["openers", Quickshell.shellPath("../../shell/assets/programs.json"), "can", entry], said => {
+            if (entry === root.offered && said.ok)
+                root.offers = said.jobs.map(j => ({ text: root.offerWords[j.job].arg(name), kinds: j.kinds }));
+        }, null);
+    }
+
+    function takeOffer(offer: var): void {
+        const name = root.app?.name ?? "";
+        defaults.call(["default", root.offered, ...offer.kinds], said => {
+            root.askOffers();
+            if (said.ok === false)
+                root.fault({ text: "It did not work." });
+            else
+                root.said(root.tr("%1 opens them now").arg(name));
+        }, null);
+    }
+
+    Helper {
+        id: openers
+
+        script: `file://${Quickshell.shellPath("../../build/plugins/muda-core")}`
+        limit: 10
+    }
+
+    Helper {
+        id: defaults
+
+        script: `file://${Quickshell.shellPath("../../shell/modules/nexus/apps.py")}`
+        limit: 30
     }
 
     // --- My apps ---
@@ -789,25 +903,23 @@ Scope {
         // From this computer everything is written unless unticked; from a file only what is not here yet
         const alone = e => file !== "" && e.source === "aur" && e.state === "none";
         const rest = entries.filter(e => !alone(e));
+        const ticks = file === root.mineFile ? new Map(root.mine.map(e => [e.id, e.picked])) : new Map();
         root.mineAlone = entries.filter(alone).map(e => ({ id: e.ref, name: e.name, icon: Pictures.icon(e.icon) }));
         root.mine = rest.filter(e => e.kind !== "package").concat(rest.filter(e => e.kind === "package")).map(e => {
             const usable = file ? e.state === "none" && e.source !== "other" : true;
-            return { id: e.ref, name: e.name, icon: Pictures.icon(e.icon), source: e.source, state: e.state, kind: e.kind ?? "app", usable: usable, picked: usable };
+            return { id: e.ref, name: e.name, icon: Pictures.icon(e.icon), source: e.source, state: e.state, kind: e.kind ?? "app", usable: usable, picked: usable && (ticks.get(e.ref) ?? true) };
         });
         root.mineFile = file;
         root.mineReady = true;
     }
 
-    function loadMine(): void {
-        root.request("mine", {}, a => a.ok ? root.showMine(a.entries, "") : root.fault(a));
+    // file: a list that was opened, "" for what is on this computer
+    function loadMine(file: string): void {
+        root.want(file ? "import" : "mine", file ? { path: file } : {}, a => root.showMine(a.entries, file));
     }
 
     function pick(id: string, on: bool): void {
         root.mine = root.mine.map(e => e.id === id && e.usable ? Object.assign({}, e, { picked: on }) : e);
-    }
-
-    function pickAll(on: bool): void {
-        root.mine = root.mine.map(e => e.usable ? Object.assign({}, e, { picked: on }) : e);
     }
 
     readonly property var listFilter: [`${root.tr("List of programs")} (*.json)`]
@@ -822,7 +934,7 @@ Scope {
         root.error = root.errorDetail = "";
         root.request("export", { path: path, without: root.mine.filter(e => !e.picked).map(e => e.id), replace: replace }, a => {
             if (a.ok)
-                root.said(root.tr("%1 programs written to %2").arg(a.count).arg(path.split("/").slice(-2).join("/")));
+                root.said((a.count === 1 ? root.tr("1 program written to %2") : root.tr("%1 programs written to %2").arg(a.count)).arg(path.split("/").slice(-2).join("/")));
             else if (a.error === "exists")
                 root.ask(root.tr("Replace the file?"), root.tr("%1 is already there.").arg(path.split("/").pop()), root.tr("Replace"), () => root.writeList(path, true), "", true);
             else
@@ -836,36 +948,64 @@ Scope {
 
     function readList(path: string): void {
         root.error = root.errorDetail = "";
-        root.request("import", { path: path }, a => a.ok ? root.showMine(a.entries, path) : root.fault(a));
+        root.loadMine(path);
     }
 
     function installPicked(): void {
         const refs = root.mine.filter(e => e.picked && e.usable).map(e => e.id);
         if (!refs.length)
             return;
-        root.request("installList", { refs: refs }, a => a.ok ? root.visit("downloads", "") : root.fault(a));
+        root.want("installList", { refs: refs }, () => root.visit("downloads", ""));
     }
 
     // --- Questions ---
 
     // yes gets whether the option was ticked
-    function ask(title: string, body: string, accept: string, yes: var, option = "", risky = false): void {
-        root.asking = { title: title, body: body, accept: accept, yes: yes, option: option, chosen: false, risky: risky };
+    // acceptChosen: what the button says while the option is ticked
+    function ask(title: string, body: string, accept: string, yes: var, option = "", risky = false, acceptChosen = ""): void {
+        const question = { title: title, body: body, accept: accept, accepts: [accept, acceptChosen || accept], yes: yes, option: option, chosen: false, risky: risky };
+        root.show("asking", title, question);
+    }
+
+    property var behind: []                 // [{ place, key, what }], place: "asking" or "script", where one stands already
+    readonly property int readingTime: 500
+
+    function show(place: string, key: string, what: var): void {
+        if (!root[place])
+            root[place] = Object.assign({ shownAt: Date.now(), key: key }, what);
+        else if (root[place].key !== key && !root.behind.some(b => b.place === place && b.key === key))
+            root.behind = [...root.behind, { place: place, key: key, what: what }];
+    }
+
+    // What still has one before it is put back by show()
+    function showNext(): void {
+        const all = root.behind;
+        root.behind = [];
+        all.forEach(b => root.show(b.place, b.key, b.what));
+    }
+
+    function unread(shown: var): bool {
+        return Boolean(shown) && Date.now() - shown.shownAt < root.readingTime;
     }
 
     function choose(on: bool): void {
         if (root.asking)
-            root.asking = Object.assign({}, root.asking, { chosen: on });
+            root.asking = Object.assign({}, root.asking, { chosen: on, accept: root.asking.accepts[on ? 1 : 0] });
     }
 
     function answer(yes: bool): void {
         const asked = root.asking;
+        if (yes && root.unread(asked))
+            return;
         root.asking = null;
         if (yes && asked)
             asked.yes(asked.chosen);
+        Qt.callLater(root.showNext);
     }
 
     function askClose(): void {
+        root.asking = root.script = null;
+        root.behind = [];
         if (root.busyCount)
             root.ask(root.tr("Close the store?"), root.tr("Something is still being done. It may stop half way."), root.tr("Close"), () => Qt.quit(), "", true);
         else
@@ -900,7 +1040,21 @@ Scope {
             return done({ ok: false, error: "missing", text: root.stopped });
         root.count++;
         root.waiting[root.count] = done;
-        engine.write(`${JSON.stringify(Object.assign({ id: root.count, do: what }, more))}\n`);
+        engine.write(`${JSON.stringify(Object.assign({}, more, { id: root.count, do: what }))}\n`);
+    }
+
+    // then gets only an answer that is good, all else is said as a fault. id: the program that waits until the answer is there
+    function want(what: string, more: var, then = null, id = ""): void {
+        if (id)
+            root.wait(id, true);
+        root.request(what, more, a => {
+            if (id)
+                root.wait(id, false);
+            if (!a.ok || a.refuse)
+                root.fault(a.refuse ? { error: a.error, text: a.refuse } : a);
+            else if (then)
+                then(a);
+        });
     }
 
     function hear(line: string): void {
@@ -920,18 +1074,21 @@ Scope {
             root.hello();
             if (a.what === "lists") {
                 root.loadHome();
-                if (root.page === "search")
-                    root.look();
+                if (root.page === "search" && root.searching)
+                    root.lookWaits = true;
+                else if (root.page === "search" && !root.askedAur)
+                    root.askSearch();
                 else if (root.page === "kind")
-                    root.loadKind(60);
+                    root.loadKind(Math.max(60, root.shown.length));
             }
+            root.renewCards();
             root.loadLibrary();
             if (root.page === "app")
                 root.loadApp();
-            if (!root.mineFile)
+            if (root.page === "mine")
+                root.loadMine(root.mineFile);
+            else
                 root.mineReady = false;
-            if (root.page === "mine" && !root.mineReady)
-                root.loadMine();
         } else {
             const done = root.waiting[a.id];
             delete root.waiting[a.id];
@@ -987,6 +1144,8 @@ Scope {
             root.ready = root.searching = root.reading = false;
             root.waiting = {};
             root.asked = {};
+            root.script = null;
+            root.behind = root.behind.filter(b => b.place !== "script");
             root.kindAsked = "";
             root.setJobs([]);
             if (again)

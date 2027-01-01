@@ -29,10 +29,14 @@ Singleton {
     readonly property bool liveWindows: false
 
     readonly property HyprKeyboard keyboard: extras.devices.keyboards.find(kb => kb.main) ?? null
+    readonly property HyprKeyboard keyboardWithLayout: {
+        const real = kb => !kb.name.startsWith("hl-virtual-keyboard");
+        return extras.devices.keyboards.find(kb => kb.main && real(kb)) ?? extras.devices.keyboards.find(real) ?? null;
+    }
     readonly property bool capsLock: keyboard?.capsLock ?? false
     readonly property bool numLock: keyboard?.numLock ?? false
-    readonly property string defaultKbLayout: keyboard?.layout.split(",")[0] ?? "??"
-    readonly property string kbLayoutFull: keyboard?.activeKeymap ?? Tr.trCtx("Unknown", "keyboard layout")
+    readonly property string defaultKbLayout: keyboardWithLayout?.layout.split(",")[0] ?? "??"
+    readonly property string kbLayoutFull: keyboardWithLayout?.activeKeymap ?? Tr.trCtx("Unknown", "keyboard layout")
     readonly property string kbLayout: kbMap.get(kbLayoutFull) ?? "??"
     readonly property var kbMap: new Map()
 
@@ -83,6 +87,24 @@ Singleton {
             w?.inhibitingIdle, w?.contentType, w?.pid, w?.workspace?.id, w?.workspace?.name, w?.at, w?.size, w?.tags]);
     }
 
+    function _isAway(t: HyprlandToplevel): bool {
+        return isMinimizedWorkspace(t.workspace) || (t.workspace !== null && !isSpecialWorkspace(t.workspace) && !t.workspace.active);
+    }
+
+    // Out of sight a program does not draw the size it is given: https://wayland.app/protocols/xdg-shell#xdg_toplevel:enum:state:entry:suspended
+    function _drawnOf(t: HyprlandToplevel, old: var): var {
+        const now = t.lastIpcObject;
+        const size = JSON.stringify(now?.size ?? []);
+        const away = _isAway(t);
+        if (!old || old.drawn.size === "[]" || !away || now?.xwayland)
+            return { size, away, whole: true };
+        if (now?.workspace?.name !== t.workspace.name)
+            return old.drawn;
+        const resizedByLeaving = !now.floating && old.ipc?.workspace?.name !== now.workspace.name;
+        const last = old.drawn.away || resizedByLeaving ? old.drawn.size : size;
+        return { size: last, away, whole: last === size };
+    }
+
     function scheduleWindowFacts(): void {
         if (_factsQueued)
             return;
@@ -100,12 +122,13 @@ Singleton {
             const mon = t.monitor?.name ?? "";
             const old = prev[t.address];
             const text = _ipcText(t.lastIpcObject);
-            if (old && old.workspace === t.workspace && old.monitor === mon && old.text === text) {
+            const drawn = _drawnOf(t, old);
+            if (old && old.workspace === t.workspace && old.monitor === mon && old.text === text && JSON.stringify(old.drawn) === JSON.stringify(drawn)) {
                 out[t.address] = old;
             } else {
                 changed = true;
                 // A copy to the bottom: lastIpcObject itself stays tied to the window and changes later
-                out[t.address] = { text, ipc: JSON.parse(JSON.stringify(t.lastIpcObject ?? null)), workspace: t.workspace, monitor: mon };
+                out[t.address] = { text, ipc: JSON.parse(JSON.stringify(t.lastIpcObject ?? null)), workspace: t.workspace, monitor: mon, drawn };
             }
         }
         if (changed)
@@ -131,6 +154,19 @@ Singleton {
         }
         onObjectAdded: root.scheduleWindowFacts()
         onObjectRemoved: root.scheduleWindowFacts()
+    }
+
+    Instantiator {
+        model: Hyprland.workspaces
+        delegate: Connections {
+            required property HyprlandWorkspace modelData
+
+            target: modelData
+
+            function onActiveChanged(): void {
+                root.scheduleWindowFacts();
+            }
+        }
     }
 
     function hasFullscreenWindowOnWs(ws: HyprlandWorkspace): bool {
@@ -444,7 +480,7 @@ Singleton {
         [/^(openwindow|movewindow)$/, ["windows", "workspaces"], true],
         [/mon/, ["monitors"], false],
         [/workspace/, ["workspaces"], false],
-        [/^activewindow$/, ["windows"], false],
+        [/^(activewindow|urgent)$/, ["windows"], false],
         [/window|group|^(pin|fullscreen|changefloatingmode|minimized?)$/, ["windows"], true]
     ]
 

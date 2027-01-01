@@ -1,16 +1,7 @@
 #version 440
+#extension GL_GOOGLE_include_directive : enable
 
-layout(location = 0) in vec2 qt_TexCoord0;
-layout(location = 0) out vec4 fragColor;
-
-layout(std140, binding = 0) uniform buf {
-    mat4 qt_Matrix;
-    float qt_Opacity;
-    float progress;
-};
-
-layout(binding = 1) uniform sampler2D from;
-layout(binding = 2) uniform sampler2D to;
+#include "transition.glsl"
 
 void transitionMain() {
     vec2 c = qt_TexCoord0 - vec2(0.5);
@@ -27,9 +18,4 @@ void transitionMain() {
     );
     vec4 a = texture(from, qt_TexCoord0);
     fragColor = mix(a, vec4(chrom, 1.0), t);
-}
-
-void main() {
-    transitionMain();
-    fragColor *= qt_Opacity;
 }

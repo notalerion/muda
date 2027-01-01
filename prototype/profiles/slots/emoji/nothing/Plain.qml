@@ -53,34 +53,20 @@ KeyPanel {
             Repeater {
                 model: choice.tabs
 
-                Rectangle {
+                KeyChoice {
                     id: tab
 
                     required property var modelData
-                    readonly property bool lit: choice.tab === tab.modelData.id
 
-                    width: tabText.implicitWidth + 28
+                    tokens: root.tokens
+                    theme: root.theme
+                    label: root.tr(tab.modelData.text)
+                    lit: choice.tab === tab.modelData.id
+                    quiet: root.theme.grey
+                    width: tab.wordsWidth + 28
                     height: 30
                     radius: 15
-                    color: tab.lit ? (root.tokens?.plain ? root.theme.accent : root.theme.fg) : tabArea.containsMouse ? root.theme.s3 : root.theme.s2
-
-                    KeyText {
-                        id: tabText
-
-                        anchors.centerIn: parent
-                        tokens: root.tokens
-                        text: root.tr(tab.modelData.text)
-                        color: tab.lit ? root.theme.bg : root.theme.grey
-                        px: 11
-                    }
-
-                    MouseArea {
-                        id: tabArea
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: choice.show(tab.modelData.id)
-                    }
+                    onPressed: choice.show(tab.modelData.id)
                 }
             }
         }

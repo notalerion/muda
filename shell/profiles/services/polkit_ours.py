@@ -141,9 +141,28 @@ def accounts(args):
     match args:
         case ["guest", ("on" | "off") as way]:
             return {"what": f"guest-{way}"}
-        case ["limits", name] if re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", name):
-            return {"what": "limits", "names": [name]}
     return None
+
+
+def locked_disks():
+    """Model of each disk with a locked part that is open, as modules/accounts/system/disk-password looks for them"""
+    try:
+        done = subprocess.run(["/usr/bin/lsblk", "-J", "-o", "NAME,FSTYPE,TYPE,MODEL"], stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=3, env={"PATH": "/usr/bin", "LC_ALL": "C.UTF-8"}, check=True)
+        disks = json.loads(done.stdout)["blockdevices"]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return []
+
+    def opened(part):
+        inside = part.get("children", [])
+        return part["fstype"] == "crypto_LUKS" and any(c["type"] == "crypt" for c in inside) or any(map(opened, inside))
+
+    names = [" ".join((disk["model"] or disk["name"]).split()) for disk in disks if opened(disk)]
+    return ["".join(c for c in name if c.isprintable()) for name in names]
+
+
+def disk_password(args):
+    return {"what": "disk-password", "names": locked_disks()} if not args else None
 
 
 def first_programs():
@@ -167,16 +186,16 @@ def bash(args):
     return None
 
 
-def setup(word):
-    return lambda args: {"what": f"{word}-{args[0]}"} if args in (["install"], ["remove"]) else None
+def security(args):
+    return {"what": f"security-{args[0]}"} if args in (["install"], ["remove"]) else None
 
 
 OURS = {
     "modules/store/system/muda-store-root": ("Muda Store", store),
     "modules/updates/system/muda-update": ("Muda Update", update),
     "modules/accounts/system/accounts-root": ("Muda", accounts),
-    "modules/security/system/setup": ("Muda", setup("security")),
-    "modules/devices/system/setup": ("Muda", setup("battery")),
+    "modules/accounts/system/disk-password": ("Muda", disk_password),
+    "modules/security/system/setup": ("Muda", security),
 }
 
 

@@ -13,10 +13,6 @@ local M = {}
 local state   = desk.state
 local leaving = {}
 
-local function window(address)
-    return hl.get_window("address:" .. address)
-end
-
 local function rect_on(win, mon)
     return { x = win.at.x - mon.x, y = win.at.y - mon.y, w = win.size.x, h = win.size.y }
 end
@@ -27,7 +23,7 @@ end
 
 local function is_free(win)
     return win.floating and win.mapped ~= false and win.monitor and windows.fullscreen(win) == 0
-        and not (win.workspace and win.workspace.special)
+        and not windows.is_special(win)
 end
 
 function M.desktop_leaves(ws)
@@ -59,13 +55,13 @@ end
 local function is_settled(kept, win, desktops_are_home)
     local free = win and is_free(win)
     return not win or free and was_moved(kept, win)
-        or desktops_are_home and desk.named(kept.home) and not (free and win.monitor.name == kept.home)
+        or desktops_are_home and windows.monitor(kept.home) and not (free and win.monitor.name == kept.home)
 end
 
 function M.stand(desktops_are_home)
     local displays, waiting = require("hyprland.displays"), {}
     for address, kept in pairs(state.places) do
-        local win = window(address)
+        local win = windows.find(address)
         if is_settled(kept, win, desktops_are_home) then
             state.places[address] = nil
         elseif is_free(win) then
@@ -94,7 +90,7 @@ end
 
 function M.send_home()
     for address, guest in pairs(state.homes) do
-        local win, home = window(address), desk.owner(guest.id)
+        local win, home = windows.find(address), desk.owner(guest.id)
         if home and win and win.workspace and win.workspace.id == guest.into then
             desk.move_window(win, guest.id, home)
         end

@@ -116,6 +116,7 @@ PanelView {
 
                         Layout.fillWidth: true
                         services: root.services
+                        live: root.visible
                         collapsed: root.collapsed
                         force2CharDayOfWeek: root.force2CharDayOfWeek
                     }

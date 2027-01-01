@@ -35,18 +35,21 @@ QtObject {
         return root.active && Players.active?.positionSupported ? Players.active.position : 0;
     }
 
-    function playPause() {
-        if (Players.active?.canTogglePlaying)
-            Players.active.togglePlaying();
+    // Stop what plays after a time: offered, on, left, status, choices(), choose(value), cancel() (services/StopAfter.qml)
+    readonly property var stopAfter: StopAfter
+
+    // Only one plays at a time: on, setOn(on) (services/OnePlays.qml)
+    readonly property var oneAtATime: Players.oneAtATime
+
+    function playPause(): void {
+        Players.tell("togglePlaying");
     }
 
-    function next() {
-        if (Players.active?.canGoNext)
-            Players.active.next();
+    function next(): void {
+        Players.tell("next");
     }
 
-    function previous() {
-        if (Players.active?.canGoPrevious)
-            Players.active.previous();
+    function previous(): void {
+        Players.tell("previous");
     }
 }

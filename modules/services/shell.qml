@@ -30,6 +30,7 @@ ShellRoot {
         model: engine
         faceOf: style => Qt.resolvedUrl(`${style}/Face.qml`)
         name: engine.tr("Services")
+        appId: "muda-services"
         iconName: "preferences-system-services"
         // The face draws its own, or the compositor does
         titleShown: false

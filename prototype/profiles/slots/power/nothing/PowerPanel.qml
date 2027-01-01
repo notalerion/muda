@@ -34,7 +34,7 @@ PowerContent {
     }
 
     motion: way
-    choices: root.services.session.offers(["lock", "suspend", "poweroff", "reboot", "logout", "switchUser", "taskManager"])
+    choices: root.services.session.offers(["lock", "suspend", "screenOff", "poweroff", "reboot", "logout", "switchUser", "taskManager"])
     otherKeys: ({ [Qt.Key_K]: Qt.Key_Up, [Qt.Key_J]: Qt.Key_Down })
     onVisibleChanged: root.count(root.visible)
     Component.onCompleted: root.count(root.visible)

@@ -205,10 +205,7 @@ Item {
                 onRequestExpand: expand => wrapper.expanded = expand
                 onSwiped: wrapper.forEachPopup(n => popups.dismiss(n))
                 onDismissed: wrapper.forEachPopup(n => n.dismiss())
-                onClicked: event => {
-                    if (GlobalConfig.notifs.actionOnClick && event.button === Qt.LeftButton && !dragged && card.single)
-                        card.notifs[0].invokeDefaultAction();
-                }
+                onTapped: card.press()
 
                 NotifGroupCard {
                     id: card
@@ -218,7 +215,7 @@ Item {
                     expanded: wrapper.expanded
                     onRequestExpand: expand => wrapper.expanded = expand
                     onSwiped: notif => popups.dismiss(notif)
-                    onLinkActivated: notif => popups.dismiss(notif)
+                    onOpened: notif => popups.dismiss(notif)
                 }
             }
         }

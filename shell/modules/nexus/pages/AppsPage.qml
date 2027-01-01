@@ -3,11 +3,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Widgets
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
 import qs.components
 import qs.components.containers
 import qs.utils
@@ -79,14 +77,14 @@ PageBase {
             icon: "apps"
             text: Tr.tr("All apps")
             subtext: Tr.tr("Browse installed apps, set favourites and hidden")
-            onClicked: root.nState.openSubPage(1)
+            onClicked: root.nState.openSubPage("apps/AllApps.qml")
         }
 
         NavRow {
             icon: "terminal"
             text: Tr.tr("Terminal")
             subtext: Tr.tr("Text size, transparency and margins")
-            onClicked: root.nState.openSubPage(4)
+            onClicked: root.nState.openSubPage("apps/TerminalPage.qml")
         }
 
         NavRow {
@@ -94,7 +92,7 @@ PageBase {
             icon: "rocket_launch"
             text: Tr.tr("Startup apps")
             subtext: Tr.tr("What starts by itself when you sign in")
-            onClicked: root.nState.openSubPage(3)
+            onClicked: root.nState.openSubPage("apps/StartupApps.qml")
         }
     }
 
@@ -149,47 +147,12 @@ PageBase {
                         row.selected(modelData);
                     }
 
-                    RowLayout {
+                    ProgramWords {
                         id: itemLayout
 
                         anchors.fill: parent
                         anchors.margins: Tokens.padding.medium
-                        spacing: Tokens.spacing.medium
-
-                        IconImage {
-                            asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
-                            implicitSize: Math.round(Tokens.font.icon.large.pointSize * 1.8)
-                            source: Icons.apps.icon(appItem.modelData.icon ?? "") || Icons.appPicture(appItem.modelData.id ?? "")
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                text: appItem.modelData.name
-                                font: Tokens.font.body.small
-                                elide: Text.ElideRight
-                            }
-
-                            StyledText {
-                                Layout.fillWidth: true
-                                visible: text
-                                text: (appItem.modelData.comment || appItem.modelData.genericName) ?? ""
-                                color: Colours.palette.onSurfaceVariant
-                                font: Tokens.font.label.small
-                                elide: Text.ElideRight
-                            }
-                        }
-
-                        MaterialIcon {
-                            visible: Strings.testRegexList(GlobalConfig.launcher.favouriteApps, appItem.modelData.id)
-                            text: "favorite"
-                            fill: 1
-                            color: Colours.palette.primary
-                            fontStyle: Tokens.font.icon.small
-                        }
+                        app: appItem.modelData
                     }
                 }
             }

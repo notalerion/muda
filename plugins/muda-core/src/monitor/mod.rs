@@ -11,13 +11,16 @@
 //! Ends when stdin closes, so nothing stays behind when the window is gone.
 //!
 //!   muda-core task-monitor --startup [ID on|off]   the startup apps as JSON, for Settings
+//!   muda-core task-monitor --held                  whether heat holds the processor back in the next two seconds, for the repair
 
+mod heat;
 mod hypr;
 mod machine;
 mod processes;
 mod startup;
 
 use crate::util;
+use processes::{seconds_of, Wanted};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::io::{self, Write};
@@ -26,6 +29,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
+const LOOK_FOR: Duration = Duration::from_secs(2);
 const KILL_AFTER: Duration = Duration::from_secs(3); // between asking a program to end and forcing it
 
 // Without them the session or its sound is gone: the window asks first
@@ -83,6 +87,29 @@ fn force(mut tasks: Vec<(i32, u64)>) {
             return;
         }
         std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[derive(Default)]
+pub struct Work {
+    processes: processes::Processes,
+    awake: f64,
+    boot: f64,
+}
+
+impl Work {
+    pub fn since_last_look(&mut self) -> Option<Value> {
+        let (awake, boot) = (seconds_of(libc::CLOCK_MONOTONIC), seconds_of(libc::CLOCK_BOOTTIME));
+        let rows = self.processes.sample(Wanted { gpu: true, net: false });
+        let looked_before = self.boot > 0.0;
+        let (worked, passed) = (awake - self.awake, boot - self.boot);
+        (self.awake, self.boot) = (awake, boot);
+        if !looked_before {
+            return None;
+        }
+        let mut hypr = hypr::Hypr::new();
+        let tasks = processes::grouped(&rows, hypr.windows());
+        Some(json!({ "what": "work", "awake": worked.round(), "asleep": (passed - worked).max(0.0).round(), "programs": processes::work(&tasks, std::os::unix::process::parent_id() as i32) }))
     }
 }
 
@@ -203,11 +230,11 @@ impl Program {
         match self.active_page() {
             "processes" => {
                 Self::say(&mut self.out, "machine", self.machine.totals())?;
-                let rows = self.processes.sample(self.machine.has_gpu());
+                let rows = self.processes.sample(Wanted { gpu: self.machine.has_gpu(), net: true });
                 Self::say(&mut self.out, "tasks", Items { items: processes::grouped(&rows, self.hypr.windows()) })?;
             }
             "load" => {
-                let rows = self.processes.sample(false);
+                let rows = self.processes.sample(Wanted { gpu: false, net: false });
                 let top = processes::busiest(&processes::grouped(&rows, self.hypr.windows()), 4);
                 Self::say(&mut self.out, "load", json!({ "cores": self.machine.cores(), "speed": machine::speed(), "top": top }))?;
             }
@@ -230,7 +257,7 @@ impl Program {
     fn run(&mut self) -> io::Result<()> {
         // The first look, so that the second one has something to compare with
         self.machine.totals();
-        self.processes.sample(self.machine.has_gpu());
+        self.processes.sample(Wanted { gpu: self.machine.has_gpu(), net: true });
         let ms = Duration::from_millis;
         let mut due = Instant::now() + ms(60); // short gap so the first rates have two looks without delaying startup
         let mut rest: Vec<u8> = vec![];
@@ -294,6 +321,13 @@ pub fn main(args: &[String]) -> ExitCode {
                 }
             }
             println!("{}", json!(startup::list()));
+        }
+        Some("--held") => {
+            let mut heat = heat::Heat::new();
+            heat.look();
+            std::thread::sleep(LOOK_FOR);
+            heat.look();
+            println!("{}", json!(heat.held()));
         }
         _ => {
             let mut program = Program {

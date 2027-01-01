@@ -13,9 +13,10 @@ PageBase {
     id: root
 
     readonly property var bt: SettingsKit.services?.bluetooth ?? null
+    readonly property var phones: SettingsKit.services?.telephoneSound ?? null
     readonly property BluetoothDevice device: root.nState.selectedBtDevice
     readonly property bool connected: root.device?.state === BluetoothDeviceState.Connected
-    readonly property bool changing: root.device?.state === BluetoothDeviceState.Connecting || root.device?.state === BluetoothDeviceState.Disconnecting
+    readonly property bool changing: (!root.connected && Boolean(root.bt?.trying.includes(root.device?.address))) || root.device?.state === BluetoothDeviceState.Disconnecting
 
     onDeviceChanged: {
         // Auto close when device lost
@@ -55,10 +56,34 @@ PageBase {
         NoteText {
             bad: true
             text: root.bt?.errorId === root.device?.address ? root.bt?.error ?? "" : ""
+            action: root.bt?.errorAgain ? Tr.tr("Try again") : ""
+            onActed: root.bt.tryAgain()
+        }
+
+        Group {
+            visible: music.offered
+
+            ToggleRow {
+                id: music
+
+                readonly property string address: root.device?.address ?? ""
+                readonly property bool offered: Boolean(root.phones?.canPlay(root.bt?.devices.find(d => d.id === music.address)))
+
+                text: root.phones?.title ?? ""
+                subtext: root.phones?.hint ?? ""
+                checked: Boolean(root.phones?.isOn(music.address))
+                onToggled: root.phones.setOn(music.address, checked)
+            }
+        }
+
+        NoteText {
+            bad: true
+            text: root.phones?.errorId === root.device?.address ? root.phones?.error ?? "" : ""
         }
 
         Group {
             ToggleRow {
+                icon.name: "check"
                 text: Tr.trCtx("Trusted", "bluetooth device state")
                 subtext: Tr.tr("Allow this device to connect automatically")
                 checked: root.device?.trusted ?? false
@@ -66,6 +91,7 @@ PageBase {
             }
 
             ToggleRow {
+                icon.name: "close"
                 text: Tr.trCtx("Blocked", "bluetooth device state")
                 subtext: Tr.tr("Prevent this device from connecting")
                 checked: root.device?.blocked ?? false
@@ -73,6 +99,7 @@ PageBase {
             }
 
             ToggleRow {
+                icon.name: "power"
                 text: Tr.tr("Wake allowed")
                 subtext: Tr.tr("Allow this device to wake the system")
                 checked: root.device?.wakeAllowed ?? false

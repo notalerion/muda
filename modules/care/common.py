@@ -39,11 +39,7 @@ class Problem(Exception):
 
 
 def read(path, other):
-    try:
-        got = json.loads(Path(path).read_text())
-        return got if isinstance(got, type(other)) else other
-    except (OSError, ValueError):
-        return other
+    return hooks.read_json(Path(path)) or other
 
 
 def write(path, what):

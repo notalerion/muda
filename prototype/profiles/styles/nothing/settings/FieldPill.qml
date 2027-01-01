@@ -52,7 +52,7 @@ PillRow {
             selectionColor: root.accent
             selectedTextColor: "#ffffff"
             font.family: root.kit.monoFont
-            font.pixelSize: 14
+            font.pixelSize: root.kit.text(14)
 
             Text {
                 anchors.fill: parent

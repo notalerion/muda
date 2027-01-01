@@ -65,7 +65,7 @@ public:
         dress();
         if (m_pages) connect(m_pages, &QTabWidget::currentChanged, this, [this] { m_later.start(); });
         if (m_pages)
-            if (KUrlNavigator *address = m_address->navigator()) m_url = address->locationUrl();
+            if (KUrlNavigator *address = m_address->navigator()) tellFolder(address->locationUrl());
         m_later.start();
         if (!qEnvironmentVariableIsSet("MUDA_FILES_OPEN")) return; // not opened by modules/files/open
         m_style.addPaths({ourFolder(), ourFolder() + "/files"});
@@ -97,12 +97,18 @@ public:
 public Q_SLOTS:
     void moved(const QUrl &url)
     {
-        m_url = url;
+        tellFolder(url);
         title();
         m_later.start();
     }
 
 private:
+    void tellFolder(const QUrl &url)
+    {
+        m_url = url;
+        m_window->setWindowFilePath(url.toLocalFile());
+    }
+
     void title()
     {
         const QString ours = pageName(m_url);

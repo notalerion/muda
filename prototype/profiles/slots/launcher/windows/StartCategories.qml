@@ -24,6 +24,11 @@ ColumnLayout {
     ]
     readonly property string way: root.services.taskbar?.get("startAll") ?? "category"
 
+    readonly property var newest: {
+        const title = root.services.i18n.tr("Recently added");
+        return root.pins.newest.length > 0 ? [{ letter: title, name: title, entries: root.pins.newest }] : [];
+    }
+
     readonly property var letters: {
         const groups = [];
         if (root.way === "category")
@@ -35,7 +40,7 @@ ColumnLayout {
                 groups.push({ letter: letter, entries: [] });
             groups[groups.length - 1].entries.push(entry);
         }
-        return groups;
+        return root.newest.concat(groups);
     }
 
     readonly property var kinds: [
@@ -58,7 +63,7 @@ ColumnLayout {
             const at = root.kinds.findIndex(kind => words.some(w => kind.words.test(w)));
             groups[at < 0 ? groups.length - 1 : at].entries.push(entry);
         }
-        return groups.filter(g => g.entries.length > 0);
+        return root.newest.concat(groups.filter(g => g.entries.length > 0));
     }
 
     signal leave
@@ -233,13 +238,20 @@ ColumnLayout {
                                         implicitSize: 32
                                         tryCustomIcon: false
                                     }
+
+                                    NewMark {
+                                        visible: root.services.apps.isNew(appButton.modelData.id)
+                                        wordless: true
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                    }
                                 }
 
                                 Loader {
                                     active: appButton.shouldShowTooltip
 
                                     sourceComponent: WToolTip {
-                                        text: appButton.modelData.name
+                                        text: [appButton.modelData.name, root.services.twice.wordOf(appButton.modelData.id)].filter(Boolean).join(" · ")
                                         extraVisibleCondition: appButton.shouldShowTooltip
                                     }
                                 }
@@ -343,7 +355,7 @@ ColumnLayout {
                     Layout.rightMargin: 31
                     Layout.bottomMargin: 20
                     cellWidth: 96
-                    cellHeight: 84
+                    cellHeight: 52 + 2 * Looks.text(16)
                     clip: true
                     reuseItems: true
                     boundsBehavior: Flickable.DragOverBounds

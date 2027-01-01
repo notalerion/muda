@@ -9,6 +9,7 @@ import Caelestia.Scheme
 import Caelestia.Services
 import qs.components
 import qs.components.controls
+import qs.modules.nexus
 import qs.services
 import qs.utils
 
@@ -62,11 +63,11 @@ Column {
         asks: true
 
         KeyNavigation.up: logout
-        KeyNavigation.down: hibernate.visible ? hibernate : reboot
+        KeyNavigation.down: hibernate.visible ? hibernate : screenOff
     }
 
     Loader {
-        active: Config.paths.sessionGif.trim() !== ""
+        active: Config.paths.sessionGif.trim() !== "" && others.count === 0
 
         sourceComponent: AnimatedImage {
             width: Tokens.sizes.session.button
@@ -90,6 +91,18 @@ Column {
         name: Tr.tr("Hibernate")
 
         KeyNavigation.up: shutdown
+        KeyNavigation.down: screenOff
+    }
+
+    SessionButton {
+        id: screenOff
+
+        icon: "desktop_access_disabled"
+        command: ["screen-off"]
+        name: Tr.tr("Screen off")
+        closes: true
+
+        KeyNavigation.up: hibernate.visible ? hibernate : shutdown
         KeyNavigation.down: reboot
     }
 
@@ -101,7 +114,29 @@ Column {
         name: Tr.tr("Restart")
         asks: true
 
-        KeyNavigation.up: hibernate.visible ? hibernate : shutdown
+        KeyNavigation.up: screenOff
+        KeyNavigation.down: others.count > 0 ? others.itemAt(0) : null
+    }
+
+    Repeater {
+        id: others
+
+        model: SettingsKit.services?.session?.otherSystems ?? []
+
+        SessionButton {
+            required property var modelData
+            required property int index
+
+            icon: "swap_horiz"
+            command: []
+            name: modelData.text
+            label: modelData.name
+            asks: true
+            run: modelData.run
+
+            KeyNavigation.up: index > 0 ? others.itemAt(index - 1) : reboot
+            KeyNavigation.down: index + 1 < others.count ? others.itemAt(index + 1) : null
+        }
     }
 
     component SessionButton: IconButton {
@@ -109,7 +144,10 @@ Column {
 
         required property list<string> command
         required property string name
+        property string label: name
+        property var run: null
         property bool asks: false // ends work: a second press does it
+        property bool closes: false
         property bool armed: false
 
         function exec(): void {
@@ -119,7 +157,11 @@ Column {
                 return;
             }
             armed = false;
-            if (!Power.exec(command))
+            if (closes)
+                root.screenState.session = false;
+            if (run)
+                run();
+            else if (!Power.exec(command))
                 Quickshell.execDetached(command);
         }
 
@@ -140,7 +182,7 @@ Column {
             anchors.topMargin: Tokens.spacing.extraSmall
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(implicitWidth, button.width + root.leftPadding + root.rightPadding)
-            text: button.armed ? Tr.tr("Press again") : button.name
+            text: button.armed ? Tr.tr("Press again") : button.label
             color: button.armed ? Colours.palette.error : Colours.palette.onSurfaceVariant
             font: Tokens.font.body.small
             elide: Text.ElideRight

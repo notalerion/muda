@@ -1,17 +1,20 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.components.controls
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 KitRow {
     id: root
 
     property alias label: words.text
+    property string icon // a style may show it
     property string subtext
     property string value
     property alias placeholderText: input.placeholderText
@@ -22,6 +25,7 @@ KitRow {
     property bool smallField
     property bool secret
     readonly property alias field: input
+    readonly property string keysNote: root.secret ? SettingsKit.services?.layouts.passwordNote ?? "" : ""
 
     readonly property string text: root.useKit ? String(root.kitItem?.currentText ?? "") : input.text
 
@@ -30,7 +34,10 @@ KitRow {
     signal accepted(value: string)
 
     function clear(): void {
-        input.clear();
+        if (root.secret)
+            Secret.wipe(input);
+        else
+            input.clear();
         if (root.kitItem && typeof root.kitItem.clear === "function")
             root.kitItem.clear();
     }
@@ -58,6 +65,7 @@ KitRow {
         id: rowLayout
 
         visible: !root.useKit
+        opacity: root.enabled ? 1 : 0.5
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
@@ -70,7 +78,7 @@ KitRow {
 
             readonly property bool wrong: input.isError && root.errorText !== ""
 
-            subtext: root.subtext && words.wrong ? root.errorText : root.subtext
+            subtext: [input.activeFocus ? root.keysNote : "", root.subtext && words.wrong ? root.errorText : root.subtext].filter(Boolean).join(" · ")
             subLabel.color: words.wrong ? Colours.palette.error : Colours.palette.onSurfaceVariant
             subLabel.animate: root.errorText !== ""
         }

@@ -58,20 +58,13 @@ Scope {
     }
 
     function closeAll(screenName) {
-        const key = String(screenName ?? "");
-        if (key !== "") {
-            const active = root.openByScreen[key] ?? "";
-            if (active !== "")
-                close(active, key);
-            return;
+        const all = String(screenName ?? "") === "";
+        for (const key of all ? Object.keys(root.openByScreen) : [String(screenName)]) {
+            if (root.openByScreen[key])
+                close(root.openByScreen[key], key);
         }
-        const keys = Object.keys(root.openByScreen);
-        for (let i = 0; i < keys.length; i++) {
-            const active = root.openByScreen[keys[i]] ?? "";
-            if (active !== "")
-                close(active, keys[i]);
-        }
-        root.openByScreen = ({});
+        if (all)
+            root.openByScreen = ({});
     }
 
     Connections {

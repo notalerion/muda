@@ -2,6 +2,12 @@
 // The one place where greys take the hue of the accent, for every style and its settings kit.
 .pragma library
 
+// The greys of high contrast by the names of the tokens. The line reads 4.5:1 against the ground and against the text
+var highContrast = {
+    dark: { bg: "#000000", surface: "#000000", raised: "#262626", border: "#767676", quiet: "#a6a6a6", muted: "#e6e6e6", fg: "#ffffff" },
+    light: { bg: "#ffffff", surface: "#ffffff", raised: "#e6e6e6", border: "#767676", quiet: "#595959", muted: "#262626", fg: "#000000" }
+};
+
 // grey: any colour; accent: a colour; amount: 0..100. Lightness and alpha stay, so text stays readable.
 // An accent that is itself grey tints little or nothing.
 function tinted(grey, accent, amount) {
@@ -26,10 +32,27 @@ function glass(grey, behind) {
     return Qt.rgba(l + (v[0] - l) * k, l + (v[1] - l) * k, l + (v[2] - l) * k, c.a);
 }
 
-// Black or white, whichever reads better on the colour (WCAG contrast, always above 4.5:1)
-function textOn(colour) {
+function luminance(colour) {
     const c = Qt.color(colour);
     const lin = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    const l = 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
-    return l > 0.179 ? "#000000" : "#ffffff";
+    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+}
+
+// Black or white, whichever reads better on the colour (WCAG contrast, always above 4.5:1)
+function textOn(colour) {
+    return luminance(colour) > 0.179 ? "#000000" : "#ffffff";
+}
+
+function contrast(one, other) {
+    const [low, high] = [luminance(one), luminance(other)].sort((a, b) => a - b);
+    return (high + 0.05) / (low + 0.05);
+}
+
+function legible(colour, ground) {
+    const c = Qt.color(colour);
+    const step = textOn(ground) === "#ffffff" ? 0.02 : -0.02;
+    let out = c;
+    for (let l = c.hslLightness; contrast(out, ground) < 4.5 && l > 0 && l < 1; l += step)
+        out = Qt.hsla(Math.max(0, c.hslHue), c.hslSaturation, Math.max(0, Math.min(1, l + step)), 1);
+    return out;
 }

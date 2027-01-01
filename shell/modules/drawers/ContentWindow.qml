@@ -11,6 +11,7 @@ import Caelestia.Scheme
 import Caelestia.Services
 import Caelestia.State
 import qs.components
+import qs.pieces
 import qs.components.containers
 import qs.components.effects
 import qs.services
@@ -37,7 +38,7 @@ StyledWindow {
     readonly property real borderThickness: contentItem.Config.border.thickness * (1 - fsTransitionProg)
     readonly property real roundingScale: (RuntimeState.gameMode && GlobalConfig.utilities.gameMode.options["decoration:rounding"] === 0 ? 0 : 1) * (1 - fsTransitionProg)
     readonly property real shadowOpacity: 0.7 * (1 - fsTransitionProg)
-    readonly property bool hasVisibleBlobs: bar.implicitWidth > 0 || borderThickness > 0 || (contentItem.Config.border.rounding * roundingScale > 0) || panels.dashboard.visible || panels.launcher.visible || panels.session.visible || panels.sidebar.visible || panels.osd.visible || panels.notifications.visible || panels.utilities.visible || panels.popoutsWrapper.visible
+    readonly property bool hasVisibleBlobs: bar.implicitWidth > 0 || borderThickness > 0 || (contentItem.Config.border.rounding * roundingScale > 0) || panelOpen || panels.osd.visible || panels.notifications.visible || panels.popoutsWrapper.visible
     readonly property bool hasShadow: shadowOpacity > 0 && hasVisibleBlobs
     readonly property real borderLayoutThickness: hasFullscreen ? 0 : contentItem.Config.border.thickness
     readonly property bool panelsAboveToplevels: !hasFullscreen || WlrLayershell.layer === WlrLayer.Overlay
@@ -89,7 +90,7 @@ StyledWindow {
     name: "drawers"
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (specialWs && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
-    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || screenState.sidebar || interactions.utilitiesKeys || (screenState.dashboard && screenState.dashboardTyping) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || screenState.sidebar || interactions.utilitiesKeys || (screenState.dashboard && screenState.dashboardTyping) ? asker.asking ? asker.focus : WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: hasFullscreen ? emptyRegion : openMenu ? null : regions
 
@@ -104,6 +105,20 @@ StyledWindow {
 
     Behavior on surfaceColour {
         CAnim {}
+    }
+
+    KeyboardAsk {
+        id: asker
+
+        held: root.contentItem.Window.active
+    }
+
+    Connections {
+        target: root.screenState
+
+        function onDashboardKeysWanted(): void {
+            asker.asking = true;
+        }
     }
 
     Region {
@@ -159,7 +174,7 @@ StyledWindow {
         id: focusGrab
 
         active: root.wantsGrab && root.keyboardSent
-        windows: [root]
+        windows: [root, ScreenKeys.window].filter(Boolean)
         onCleared: root.closePanels()
     }
 

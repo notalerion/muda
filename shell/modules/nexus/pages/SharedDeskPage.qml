@@ -48,9 +48,6 @@ PageBase {
         }
     ]
 
-    readonly property color accentColor: SettingsKit.active
-        ? SettingsKit.colorValue("accent", Colours.palette.primary)
-        : Colours.palette.primary
     readonly property color fgColor: SettingsKit.active
         ? SettingsKit.colorValue("fg", Colours.palette.onSurface)
         : Colours.palette.onSurface
@@ -63,11 +60,6 @@ PageBase {
     readonly property color tileBorder: SettingsKit.active
         ? SettingsKit.colorValue("cardBorderColor", Colours.palette.outlineVariant)
         : Colours.palette.outlineVariant
-
-    function roleLabel(r: string): string {
-        const idx = roleValues.indexOf(r);
-        return idx >= 0 ? roleItems[idx].text : roleItems[0].text;
-    }
 
     Component.onCompleted: root.desk.hold(true)
     Component.onDestruction: root.desk.hold(false)
@@ -108,9 +100,9 @@ PageBase {
                 face: SettingsKit.active ? SettingsKit.colorValue("inputBg", root.tileBg) : root.tileBg
                 faceLit: Qt.tint(map.face, Qt.alpha(root.fgColor, 0.08))
                 line: root.tileBorder
-                accent: root.accentColor
-                myFace: SettingsKit.active ? root.fgColor : Colours.palette.primaryContainer
-                myInk: SettingsKit.active ? SettingsKit.colorValue("ink", Colours.palette.surface) : Colours.palette.onPrimaryContainer
+                accent: SettingsKit.colorValue("accent", Colours.palette.primary)
+                myFace: SettingsKit.colorValue("markColor", Colours.palette.primaryContainer)
+                myInk: SettingsKit.colorValue("markInk", Colours.palette.onPrimaryContainer)
                 radius: Math.min(12, map.cardRadius)
                 family: SettingsKit.active ? SettingsKit.kit.fontFamily : Tokens.font.body.small.family
                 hereText: Tr.tr("This computer")
@@ -156,7 +148,7 @@ PageBase {
             Layout.topMargin: Tokens.spacing.small
             icon: "build"
             text: root.desk.building ? Tr.tr("Building TwinDesk. Click to cancel") : root.desk.old ? Tr.tr("Build TwinDesk again") : Tr.tr("Build TwinDesk")
-            subtext: root.desk.building ? root.desk.buildStep : root.desk.old ? Tr.tr("Needed once: until then your computers cannot be arranged here") : Tr.tr("It is not built yet: downloads about 118 MB from github.com and npmjs.org, compiles it and turns the shared desk on")
+            subtext: root.desk.building ? `${Math.round(root.desk.buildPart * 100)} %  ·  ${root.desk.buildStep}` : root.desk.old ? Tr.tr("Needed once: until then your computers cannot be arranged here") : Tr.tr("It is not built yet: downloads about 118 MB from github.com and npmjs.org, compiles it and turns the shared desk on")
             onClicked: root.desk.building ? root.desk.stopBuild() : root.desk.build()
         }
 
@@ -196,14 +188,8 @@ PageBase {
             onClicked: root.desk.fitWall()
         }
 
-        Text {
-            visible: root.twin && root.desk.deskEnabled && root.desk.wallText !== "" && !root.desk.canOpenWall
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.spacing.small
-            text: root.desk.wallText
-            color: root.subfgColor
-            wrapMode: Text.Wrap
-            font.pixelSize: 13
+        NoteText {
+            text: root.twin && root.desk.deskEnabled && !root.desk.canOpenWall ? root.desk.wallText : ""
         }
 
         // What TwinDesk does not let others do from outside happens in its own window
@@ -227,6 +213,7 @@ PageBase {
         SelectRow {
             first: true
             visible: root.desk.installed.length > 1
+            icon: "apps"
             label: Tr.tr("Program")
             subtext: Tr.tr("Every computer needs the same one")
             menuItems: root.programItems
@@ -237,6 +224,7 @@ PageBase {
         ToggleRow {
             first: root.desk.installed.length < 2
             disabled: root.twin && !root.desk.built
+            icon.name: "shared_desk"
             text: Tr.tr("Enable shared desk")
             subtext: root.desk.statusMessage || Tr.tr("Share with paired computers on this network")
             checked: root.desk.deskEnabled
@@ -244,6 +232,7 @@ PageBase {
         }
 
         ToggleRow {
+            icon.name: "mouse"
             text: Tr.tr("Share pointer and keyboard")
             subtext: Tr.tr("Move the pointer over the edge of the screen to the next computer")
             checked: root.desk.pointerEnabled
@@ -251,6 +240,7 @@ PageBase {
         }
 
         ToggleRow {
+            icon.name: "clipboard"
             text: Tr.tr("Share clipboard")
             subtext: Tr.tr("Encrypted text and images; password-manager entries are skipped")
             checked: root.desk.clipboardEnabled
@@ -259,6 +249,7 @@ PageBase {
 
         ToggleRow {
             last: !root.twin
+            icon.name: "folder_copy"
             text: root.twin ? Tr.tr("Share files") : Tr.tr("Share copied files")
             subtext: root.twin ? Tr.tr("Drag a file against the edge and keep pushing, or copy it with Ctrl+Alt+C and paste it there with Ctrl+Alt+V. It lands in the open folder or on the desktop under the pointer, else in Downloads; a folder inside a window cannot be aimed at. Nothing is replaced or opened") : Tr.tr("Off by default; every copied file is sent at once (max 20 files within the total limit), saved in one folder, never overwritten or opened")
             checked: root.desk.filesEnabled
@@ -268,6 +259,7 @@ PageBase {
         ToggleRow {
             visible: root.twin
             last: true
+            icon.name: "phone"
             text: Tr.tr("Phone")
             subtext: Tr.tr("Lets a phone with the TwinDesk app join, also over Bluetooth. Computers you paired can then see and use a phone that is connected here")
             checked: root.desk.phoneEnabled
@@ -282,6 +274,7 @@ PageBase {
         SelectRow {
             visible: !root.twin
             first: true
+            icon: "shuffle"
             label: Tr.tr("Direction")
             subtext: Tr.tr("Control whether this computer sends, receives, or both")
             menuItems: root.roleItems
@@ -295,6 +288,7 @@ PageBase {
 
         StepperRow {
             visible: !root.twin
+            icon: "clipboard"
             label: Tr.tr("Clipboard size limit (MB)")
             subtext: Tr.tr("Copies larger than this limit are never sent")
             value: root.desk.clipboardMaxMb
@@ -306,6 +300,7 @@ PageBase {
 
         StepperRow {
             visible: !root.twin
+            icon: "draft"
             label: Tr.tr("File size limit (MB)")
             subtext: Tr.tr("Maximum total size per copied batch; larger files are refused")
             value: root.desk.fileMaxMb

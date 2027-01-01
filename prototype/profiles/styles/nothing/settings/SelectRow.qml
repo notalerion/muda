@@ -13,6 +13,7 @@ PillRow {
     property bool upward: false
     property int pointed: -1
 
+    readonly property bool held: keys.activeFocus || search.activeFocus
     readonly property string labelText: String(root.control?.label ?? "")
     readonly property var items: Array.from(root.control?.menuItems ?? [])
     readonly property int current: root.items.indexOf(root.control?.active ?? null)
@@ -31,6 +32,11 @@ PillRow {
 
     function textOf(index: int): string {
         return String(root.items[index]?.text ?? "");
+    }
+
+    function closeUnheld(): void {
+        if (!root.held)
+            root.expanded = false;
     }
 
     function choose(index: int): void {
@@ -64,12 +70,14 @@ PillRow {
 
     onExpandedChanged: {
         search.text = "";
+        if (!root.expanded && search.activeFocus)
+            keys.forceActiveFocus();
         search.focus = false;
         if (!root.expanded)
             return;
         root.pointed = root.current;
-        const below = flyout.parent.mapToItem(null, 0, root.pill.height + flyout.height).y;
-        const above = flyout.parent.mapToItem(null, 0, -flyout.height).y;
+        const below = keys.mapToItem(null, 0, root.pill.height + flyout.height).y;
+        const above = keys.mapToItem(null, 0, -flyout.height).y;
         root.upward = Boolean(root.control?.menuOnTop) || (below > root.Window.height * 0.88 && above > 0);
     }
 
@@ -78,7 +86,9 @@ PillRow {
     usable: root.control?.enabled ?? true
     over: !root.segmented && area.containsMouse
     down: !root.segmented && area.pressed
-    focused: keys.activeFocus
+    focused: root.held
+
+    onHeldChanged: Qt.callLater(root.closeUnheld)
 
     FocusScope {
         id: keys
@@ -89,25 +99,25 @@ PillRow {
         Accessible.role: Accessible.ComboBox
         Accessible.name: `${root.labelText} ${root.displayText}`
         Keys.onPressed: event => root.onKey(event)
-        onActiveFocusChanged: {
-            if (!activeFocus)
-                root.expanded = false;
-        }
 
         Rectangle {
             id: flyout
 
             readonly property int rowHeight: 48
             readonly property int head: root.searched ? 58 : 0
+            readonly property Item sheet: root.expanded ? Sheet.around(keys) : keys
+            readonly property point at: keys.mapToItem(flyout.sheet, 0, 0)
 
+            parent: flyout.sheet
+            z: 50
             visible: root.expanded && root.items.length > 0
             onVisibleChanged: {
                 if (visible)
                     (root.searched ? search : keys).forceActiveFocus();
             }
-            x: Math.min(0, root.room - width)
-            y: root.upward ? -height - 8 : parent.height + 8
-            width: Math.max(parent.width, 300)
+            x: flyout.at.x + Math.min(0, root.room - width)
+            y: flyout.at.y + (root.upward ? -height - 8 : keys.height + 8)
+            width: Math.max(keys.width, 300)
             height: (root.searched ? 7 : root.items.length) * flyout.rowHeight + 12 + flyout.head
             radius: 30
             color: root.s1
@@ -140,7 +150,7 @@ PillRow {
                     selectionColor: root.accent
                     selectedTextColor: "#ffffff"
                     font.family: root.kit.monoFont
-                    font.pixelSize: 14
+                    font.pixelSize: root.kit.text(14)
                     Accessible.name: hint.text
                     onTextEdited: root.pointed = 0
                     Keys.onPressed: event => {

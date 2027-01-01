@@ -30,7 +30,7 @@ public:
     [[nodiscard]] QQmlListProperty<NotifData> notifs();
     [[nodiscard]] QQmlListProperty<NotifGroup> groups();
 
-    Q_INVOKABLE caelestia::shell::models::NotifData* add(QObject* backer, bool popup = true);
+    Q_INVOKABLE caelestia::shell::models::NotifData* add(QObject* backer, bool popup = true, bool overFullscreen = false);
     Q_INVOKABLE void clear();
     Q_INVOKABLE void closePopups();
 

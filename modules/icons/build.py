@@ -229,6 +229,19 @@ def index_of(look: dict[str, Any]) -> str:
     return head + f"Directories={','.join(folders)}\n\n" + "\n".join(f"[{name}]\n{body}" for name, body in folders.items())
 
 
+def lay_out(folder: Path, style: str) -> None:
+    """The themes without their icons: programs find them by name from here on"""
+    for look in recipes.shades(style).values():
+        theme = folder / look["theme"]
+        for size in SIZES:
+            for context in S.CONTEXTS:
+                (theme / size / context).mkdir(parents=True, exist_ok=True)
+        if (theme / "22x22").is_dir() and not (theme / "22x22").is_symlink():
+            shutil.rmtree(theme / "22x22")
+        link(theme / "22x22", "24x24")
+        put(theme / "index.theme", index_of(look).encode())
+
+
 def build(folder: Path, choice: Choice = Choice(), own: dict[str, Path] = {}, *, workers: int | None = None) -> dict[str, Any]:
     sources = S.Sources()
     wanted = [(context, name) for context, names in sorted(sources.wanted(choice.style).items()) for name in sorted(names)]
@@ -242,15 +255,7 @@ def build(folder: Path, choice: Choice = Choice(), own: dict[str, Path] = {}, *,
             icon = button_or_file(sources, context, name)
         icons.append(icon) if icon else missing.append(f"{context}/{name}")
 
-    for look in recipes.shades(choice.style).values():
-        theme = folder / look["theme"]
-        for size in SIZES:
-            for context in S.CONTEXTS:
-                (theme / size / context).mkdir(parents=True, exist_ok=True)
-        if (theme / "22x22").is_dir() and not (theme / "22x22").is_symlink():
-            shutil.rmtree(theme / "22x22")
-        link(theme / "22x22", "24x24")
-        put(theme / "index.theme", index_of(look).encode())
+    lay_out(folder, choice.style)
     report = write(folder, choice.style, icons, workers=workers)
 
     second_names = {p["id"]: p["icon"] for p in S.usual_programs() if p["id"] != p["icon"] and S.is_safe(p["id"])}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Takes the name and the password of the first account from its page
+ConditionPathExists=/var/lib/muda/first-account.json
+
+[Socket]
+ListenStream=/run/muda-first-account.sock
+SocketUser=muda-setup
+SocketMode=0600
+Accept=yes
+MaxConnections=2

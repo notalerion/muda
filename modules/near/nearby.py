@@ -110,6 +110,32 @@ class Problem(Exception):
     pass
 
 
+def fingerprint(certificate):
+    return hashlib.sha256(certificate).hexdigest().upper()
+
+
+def claimed(card):
+    """Who a card says it is. No proof."""
+    return str(card.get("fingerprint", "")).upper()
+
+
+def exactly(size, source, short):
+    """The next size bytes of source, block by block; raises short when it ends before."""
+    while size:
+        data = source.read(min(BLOCK, size))
+        if not data:
+            raise short
+        size -= len(data)
+        yield data
+
+
+def ask_for(c, path, body, kind="application/json", size=None, most=65536):
+    """One POST: (status, what was said)"""
+    c.request("POST", API + path, body, {"Content-Type": kind, **({} if size is None else {"Content-Length": str(size)})})
+    r = c.getresponse()
+    return r.status, r.read(most)
+
+
 class Identity:
     def __init__(self, name):
         STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -131,7 +157,7 @@ class Identity:
                 raise Problem("certificate") from e
             finally:
                 os.umask(old)
-        self.id = hashlib.sha256(ssl.PEM_cert_to_DER_cert(self.cert.read_text())).hexdigest().upper()
+        self.id = fingerprint(ssl.PEM_cert_to_DER_cert(self.cert.read_text()))
         self.name = clean(name, 40) or "Linux"
 
     def _valid(self):
@@ -317,17 +343,14 @@ class Near:
 
     def register(self, host, port, timeout):
         c, who = self.connect(host, port, timeout=timeout)
-        try:
-            c.request("POST", API + "register", json.dumps(self.card()), {"Content-Type": "application/json"})
-            r = c.getresponse()
-            body = json.loads(r.read(65536)) if r.status == 200 else None
-        finally:
-            c.close()
+        with contextlib.closing(c):
+            status, said = ask_for(c, "register", json.dumps(self.card()))
+        body = json.loads(said) if status == 200 else None
         if isinstance(body, dict):
             self.seen({**body, "fingerprint": who, "port": port, "protocol": "https"}, host)
 
     def seen(self, card, host):
-        who = str(card.get("fingerprint", "")).upper()
+        who = claimed(card)
         port = card.get("port", PORT)
         if not re.fullmatch(r"[0-9A-F]{64}", who) or card.get("protocol") != "https":
             return  # without encryption anybody in the network could read along
@@ -403,7 +426,7 @@ class Near:
         except BaseException:
             raw.close()
             raise
-        is_ = hashlib.sha256(safe.getpeercert(True)).hexdigest().upper()
+        is_ = fingerprint(safe.getpeercert(True))
         if who and not hmac.compare_digest(is_, who):
             safe.close()
             raise Problem("stranger")
@@ -414,13 +437,14 @@ class Near:
     # ---- Sending ----
 
     def collect(self, paths):
-        """{ id: (path, size, name) }. Folders with all that is in them; links are left out."""
+        """{ id: (name, size, what gives its bytes) }. Folders with all that is in them; links are left out."""
         files = {}
 
         def add(path, name):
             if len(files) >= MAX_FILES:
                 raise Problem("many")
-            files[str(len(files))] = (path, path.stat().st_size, name)
+            size = path.stat().st_size
+            files[str(len(files))] = (name, size, lambda: self.chunks(path, size))
 
         for p in map(Path, paths):
             if p.is_dir():
@@ -461,48 +485,40 @@ class Near:
             text = wish.get("text")
             if text:
                 data = text.encode()
-                files, sources = {"0": {"id": "0", "fileName": "message.txt", "size": len(data), "fileType": "text/plain", "preview": text}}, {"0": data}
+                sources = {"0": ("message.txt", len(data), lambda: [data])}
             else:
                 sources = self.collect(wish.get("files", []))
-                files = {i: {"id": i, "fileName": name, "size": size, "fileType": mimetypes.guess_type(name)[0] or "application/octet-stream"}
-                         for i, (_, size, name) in sources.items()}
+            files = {i: {"id": i, "fileName": name, "size": size, "fileType": mimetypes.guess_type(name)[0] or "application/octet-stream"}
+                     for i, (name, size, _) in sources.items()}
+            if text:
+                files["0"].update(fileType="text/plain", preview=text)
             job.files, job.total = len(files), sum(f["size"] for f in files.values())
             job.tell("waiting")
             query = "?" + urlencode({"pin": wish["pin"]}) if wish.get("pin") else ""
             with connected() as c:
                 c.sock.settimeout(600)  # a person decides
-                c.request("POST", API + "prepare-upload" + query, json.dumps({"info": self.card(), "files": files}), {"Content-Type": "application/json"})
-                r = c.getresponse()
-                body = r.read(MAX_JSON)
-            if r.status not in (200, 204):
-                raise Problem({401: "pin", 403: "refused", 409: "busy", 429: "often"}.get(r.status, "other"))
-            if r.status == 200:
+                status, body = ask_for(c, "prepare-upload" + query, json.dumps({"info": self.card(), "files": files}), most=MAX_JSON)
+            if status not in (200, 204):
+                raise Problem({401: "pin", 403: "refused", 409: "busy", 429: "often"}.get(status, "other"))
+            if status == 200:
                 said = json.loads(body)
                 session, tokens = str(said["sessionId"]), said["files"]
                 job.files, job.total = len(tokens), sum(files[i]["size"] for i in tokens if i in files)
-                for i in files:
+                for i, (_, size, chunks) in sources.items():
                     if i not in tokens:
                         continue
-                    if text:
-                        chunks, size = iter([sources[i]]), len(sources[i])
-                    else:
-                        path, size, _ = sources[i]
-                        chunks = self.chunks(path, size)
 
                     def counted(chunks=chunks):
-                        for chunk in chunks:
+                        for chunk in chunks():
                             if job.cut.is_set():
                                 raise Problem("cancelled")
                             yield chunk
                             job.count(len(chunk))
 
                     with connected(30) as c:
-                        c.request("POST", API + "upload?" + urlencode({"sessionId": session, "fileId": i, "token": tokens[i]}), counted(),
-                                  {"Content-Length": str(size), "Content-Type": files[i]["fileType"]})
-                        r = c.getresponse()
-                        r.read(65536)
-                    if r.status != 200:
-                        raise Problem({403: "refused", 409: "busy"}.get(r.status, "other"))
+                        status, _ = ask_for(c, "upload?" + urlencode({"sessionId": session, "fileId": i, "token": tokens[i]}), counted(), files[i]["fileType"], size)
+                    if status != 200:
+                        raise Problem({403: "refused", 409: "busy"}.get(status, "other"))
             job.tell("done")
         except (Problem, OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException) as e:
             word = "cancelled" if job.cut.is_set() else str(e) if isinstance(e, Problem) else "lost"
@@ -517,13 +533,7 @@ class Near:
     def chunks(path, size):
         """Exactly the announced number of bytes; a file that changed meanwhile ends the transfer."""
         with open(path, "rb") as f:
-            left = size
-            while left:
-                data = f.read(min(BLOCK, left))
-                if not data:
-                    raise Problem("changed")
-                left -= len(data)
-                yield data
+            yield from exactly(size, f, Problem("changed"))
 
     @staticmethod
     def hang_up(end, line):
@@ -547,7 +557,7 @@ class Near:
     def answers(self, card, host):
         """The device it names answers at that address. No proof that this wish came from it."""
         try:
-            c, _ = self.connect(host, int(card.get("port", 0)), str(card.get("fingerprint", "")).upper(), 3)
+            c, _ = self.connect(host, int(card.get("port", 0)), claimed(card), 3)
             c.close()
             return True
         except (OSError, ValueError, TypeError, Problem, OverflowError):
@@ -667,30 +677,22 @@ class Answer(BaseHTTPRequestHandler):
                 if size < 0 or seen + size > most:
                     raise ValueError
                 seen += size
-                left = size
-                while left:
-                    data = self.rfile.read(min(BLOCK, left))
-                    if not data:
-                        raise ConnectionError
-                    left -= len(data)
-                    yield data
+                yield from exactly(size, self.rfile, ConnectionError)
                 self.rfile.readline(1024)
                 if size == 0:
                     return
         left = int(self.headers.get("Content-Length") or 0)
         if not 0 <= left <= most:
             raise ValueError
-        while left:
-            data = self.rfile.read(min(BLOCK, left))
-            if not data:
-                raise ConnectionError
-            left -= len(data)
-            yield data
+        yield from exactly(left, self.rfile, ConnectionError)
+
+    def give_card(self):
+        self.give(200, {k: v for k, v in self.near.card().items() if k not in ("port", "protocol")})
 
     def do_GET(self):
         near = self.near
         if urlsplit(self.path).path == API + "info" and (near.visible == "all" or near.looking):
-            return self.give(200, {k: v for k, v in near.card().items() if k not in ("port", "protocol")})
+            return self.give_card()
         self.no(404, "Not found")
 
     def do_POST(self):
@@ -705,11 +707,11 @@ class Answer(BaseHTTPRequestHandler):
 
     def register(self, _):
         near, card, host = self.near, self.json(), self.client_address[0]
-        who = str(card.get("fingerprint", "")).upper()
+        who = claimed(card)
         near.seen(card, host)
         if not near.shows(who):
             return self.no(403, "Not visible")
-        self.give(200, {k: v for k, v in near.card().items() if k not in ("port", "protocol")})
+        self.give_card()
 
     def prepare(self, _):
         near, host = self.near, self.client_address[0]
@@ -726,7 +728,7 @@ class Answer(BaseHTTPRequestHandler):
                              "type": str(f.get("fileType") or ""), "preview": f.get("preview")}
         if not files:
             raise ValueError
-        who = str(card.get("fingerprint", "")).upper()
+        who = claimed(card)
         known = who in near.known and near.answers(card, host)
         if near.visible == "known" and not known:
             return self.no(403, "Rejected")
@@ -741,6 +743,7 @@ class Answer(BaseHTTPRequestHandler):
         one = next(iter(files.values()))
         text = one["preview"] if len(files) == 1 and one["type"].startswith("text/") and isinstance(one["preview"], str) else None
         total = sum(f["size"] for f in files.values())
+        failed = Job(question, "in", name, len(files), total)
         try:
             near.folder.mkdir(parents=True, exist_ok=True)
             room = text is not None or shutil.disk_usage(near.folder).free > total + 64 * 1024 * 1024
@@ -748,7 +751,7 @@ class Answer(BaseHTTPRequestHandler):
             room = False
         try:
             if not room:
-                Job(question, "in", name, len(files), total).tell("error", word="space")
+                failed.tell("error", word="space")
                 return self.no(500, "No space")
             say("ask", id=question, name=name, type=str(card.get("deviceType") or "desktop"), known=known, host=host, files=len(files), size=total,
                 names=["/".join(f["name"]) for f in list(files.values())[:5]], text=None if text is None else clean(text, 200))
@@ -766,7 +769,7 @@ class Answer(BaseHTTPRequestHandler):
                         near.known[who] = name
                         near.tell_known(save=True)
                 else:
-                    Job(question, "in", name, len(files), total).tell("error", word="stranger")
+                    failed.tell("error", word="stranger")
         finally:
             with near.lock:
                 near.asks.pop(question, None)
@@ -848,9 +851,11 @@ class Answer(BaseHTTPRequestHandler):
         with s.lock:
             s.saved[i] = path
             whole = len(s.saved) == len(s.wanted)
-        if whole:
-            s.tell("done", path=str(next(iter(s.tops.values()), path)), folder=str(s.folder))
-        self.give(200)
+        try:
+            self.give(200)
+        finally:
+            if whole:
+                s.tell("done", path=str(next(iter(s.tops.values()), path)), folder=str(s.folder))
 
     def cancel(self, query):
         s = self.session(query)

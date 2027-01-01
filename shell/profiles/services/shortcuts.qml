@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// All shortcuts with a name, and another key for each (hypr/hyprland/keymap.lua, keys.json).
+// All shortcuts with a name, another key for each, and keys of the user's own that start a program (hypr/hyprland/keymap.lua, keys.json).
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.I18n
 import qs.services
 import qs.utils
 
 Scope {
     id: root
+
+    required property var apps
 
     // { id (the shipped key), key (now, "" none), keys (["Win", "V"]), group, text, changed, twin (what else is on this key) }
     property var list: []
@@ -19,13 +22,29 @@ Scope {
             delete own["SUPER + P"];
         }
         delete own.format;
+        delete own.programs;
         return own;
     }
+    // Keys of the user's own: { "firefox": { key, name, told } }, by the id that services.apps.launch takes
+    readonly property var programs: {
+        const kept = root.stored ?? {};
+        return Object.keys(kept).filter(id => typeof kept[id]?.key === "string").reduce((all, id) => Object.assign(all, { [id]: kept[id] }), {});
+    }
+    readonly property var stored: kept.values.programs
+    readonly property var shippedWithoutKey: ({ "screen-off": "System|Screen off", "hold-to-talk": "System|Open the muted microphone while held", "fetch-windows": "Windows|Bring all windows here, again: put them back", "reopen-closed": "Windows|Open the last closed window" })
+    // In the list of shortcuts a program has the id "program:firefox"
+    readonly property string programMark: "program:"
+    // The program that "Give it a key" was pressed on, until the page of Settings takes it
+    property string wished: ""
     // The one that waits for its new key
     property string waiting: ""
     // The key it was given, when that has another job already: not kept until it is pressed once more
     property string wanted: ""
-    readonly property string wantedBy: root.wanted === "" ? "" : root.othersOn(root.wanted, root.list.find(e => e.id === root.waiting))
+    readonly property string wantedBy: root.wanted === "" ? "" : root.othersOn(root.wanted, root.entryOf(root.waiting))
+    readonly property string wantedNote: root.wanted === "" ? "" : root.noteOf(root.wantedBy) || Tr.tr("Programs use this key themselves")
+    // A letter alone was pressed
+    property bool refused: false
+    readonly property string asks: root.refused ? Tr.tr("A letter needs Win, Ctrl or Alt with it") : root.wanted === "" ? Tr.tr("Press the new keys") : root.wantedBy === "" ? Tr.tr("Press them again to use them anyway") : Tr.tr("Press them again to use them for both")
     property var users: ({})
 
     readonly property var groups: ["System", "Windows", "Desktops", "Taskbar", "Programs", "Text", "Media", "Accessibility"]
@@ -41,12 +60,9 @@ Scope {
 
     function wait(id: string): void {
         root.wanted = "";
+        root.refused = false;
         root.waiting = id;
         root.hypr(`capture(${id !== ""})`);
-        if (id !== "")
-            timeout.restart();
-        else
-            timeout.stop();
     }
 
     // The keys of an event as they are written here, "CTRL + C"; "" while only Shift and the like are down
@@ -80,39 +96,89 @@ Scope {
             return true;
         }
         // A letter alone would be gone from every text
-        if (!/(CTRL|SUPER|ALT) \+ /.test(key) && !/(^| )(F\d+|Print|Pause)$/.test(key))
+        root.refused = !/(CTRL|SUPER|ALT) \+ /.test(key) && !/(^| )(F\d+|Print|Pause)$/.test(key);
+        if (root.refused)
             return false;
         const again = root.sort(key) === root.sort(root.wanted);
-        const taken = root.othersOn(key, root.list.find(e => e.id === id)) !== "";
-        root.wait(taken && !again ? id : "");
-        if (taken && !again)
+        const asksFirst = !again && (root.othersOn(key, root.entryOf(id)) !== "" || root.isForPrograms(key) && ![id, root.keyOf(id)].some(k => root.sort(k) === root.sort(key)));
+        root.wait(asksFirst ? id : "");
+        if (asksFirst)
             root.wanted = key;
         else
             root.set(id, key);
         return true;
     }
 
+    function isForPrograms(key: string): bool {
+        return !/SUPER \+ |CTRL \+ ALT \+ |(^| )(Print|Pause)$/.test(key);
+    }
+
+    function entryOf(id: string): var {
+        return root.list.find(e => e.id === id) ?? { id };
+    }
+
+    function isProgram(id: string): bool {
+        return id.startsWith(root.programMark);
+    }
+
     // What else is on a key, "?" for what has no name, "" for nothing
     function othersOn(key: string, entry: var): string {
-        const others = key === "" ? [] : (root.users[root.sort(key)] ?? []).filter(o => o.id !== entry?.id && o.text !== entry?.text);
+        const others = key === "" ? [] : (root.users[root.sort(key)] ?? []).filter(o => o.id !== entry.id && (o.text !== entry.text || root.isProgram(o.id ?? "") || root.isProgram(entry.id)));
         return others.length === 0 ? "" : others.map(o => o.text).filter(Boolean).join(", ") || "?";
     }
 
+    function noteOf(twin: string): string {
+        const names = twin === "?" ? Tr.tr("another program") : twin.split(", ").map(t => Tr.tr(t)).join(", ");
+        return twin === "" ? "" : Tr.tr("Also on this key: %1").replace("%1", names);
+    }
+
+    // The key something has now, "" for none
+    function keyOf(id: string): string {
+        return root.isProgram(id) ? root.programs[id.slice(root.programMark.length)]?.key ?? "" : root.own[id] ?? (id in root.shippedWithoutKey ? "" : id);
+    }
+
+    function keep(own: var, programs: var): void {
+        kept.put(Object.assign({}, own, { format: "2", programs }));
+    }
+
+    function setProgram(id: string, about: var): void {
+        const next = Object.assign({}, root.programs);
+        delete next[id];
+        root.keep(root.own, about ? Object.assign(next, { [id]: about }) : next);
+    }
+
+    function startProgram(id: string): void {
+        const about = root.programs[id];
+        if (!about)
+            return;
+        const gone = root.apps.isGone(id);
+        if (gone !== Boolean(about.told))
+            root.setProgram(id, Object.assign({}, about, { told: gone }));
+        if (!gone)
+            root.apps.launch(id);
+        else if (!about.told)
+            notices.tell(Tr.tr("%1 is not there any more").arg(about.name), Tr.tr("Its key %1 does nothing now.").arg(root.parts(about.key).join(" + ")), "dialog-information", {
+                buttons: [["away", Tr.tr("Take the key away")]],
+                pressed: () => root.setProgram(id, null)
+            });
+    }
+
     function set(id: string, key: string): void {
+        if (root.isProgram(id)) {
+            const program = id.slice(root.programMark.length);
+            root.setProgram(program, key === "" ? null : { key, name: root.apps.isGone(program) ? root.programs[program]?.name ?? program : root.apps.identity(program).name });
+            return;
+        }
         const next = Object.assign({}, root.own);
-        if (root.sort(key) === root.sort(id))
+        if (root.sort(key) === root.sort(id) || key === "" && id in root.shippedWithoutKey)
             delete next[id];
         else
             next[id] = key;
-        kept.put(Object.assign(next, { format: "2" }));
+        root.keep(next, root.programs);
     }
 
     function reset(id: string): void {
-        root.set(id, id);
-    }
-
-    function resetAll(): void {
-        kept.put({ format: "2" });
+        root.set(id, root.isProgram(id) ? "" : id);
     }
 
     readonly property var special: ({
@@ -174,6 +240,12 @@ Scope {
             if (!seen[id] && root.own[id] === "" && before)
                 add(`${before.group}|${before.text}|${id}`, "");
         }
+        for (const id in root.shippedWithoutKey) {
+            if (!seen[id])
+                add(`${root.shippedWithoutKey[id]}|${id}`, "");
+        }
+        for (const [id, { key, name }] of Object.entries(root.programs))
+            out.push({ id: root.programMark + id, key: key, keys: root.parts(key), group: "Programs", text: name, changed: true, twin: "" });
         const users = ({});
         const use = (key, entry) => {
             const at = root.sort(key);
@@ -182,7 +254,7 @@ Scope {
         for (const e of out)
             use(e.key, e);
         for (const b of binds) {
-            if (!b.submap && !b.release && !named(b))
+            if (!b.submap && !b.release && !named(b) && !/^muda[-:]/.test(b.description ?? ""))
                 use(keyOf(b), { text: "" });
         }
         root.users = users;
@@ -194,11 +266,26 @@ Scope {
         root.list = out;
     }
 
-    Timer {
-        id: timeout
+    Connections {
+        target: Hypr
 
-        interval: 9500
-        onTriggered: root.wait("")
+        function onConfigReloaded(): void {
+            if (root.waiting !== "")
+                root.wait("");
+        }
+
+        function onTold(topic: string, text: string): void {
+            if (topic === "noKeyCame" && root.waiting !== "")
+                root.wait("");
+            else if (topic === "event" && text.startsWith("programkey."))
+                root.startProgram(text.slice(11));
+        }
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Shortcuts")
     }
 
     Kept {

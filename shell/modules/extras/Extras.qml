@@ -54,6 +54,22 @@ Scope {
         }
     }
 
+    FullScreenWays {
+        ways: root.services?.fullScreens ?? null
+    }
+
+    Variants {
+        model: Quickshell.screens.filter(s => s.name === root.services?.allKeys.sign?.screen)
+
+        ShortSign {
+            required property ShellScreen modelData
+
+            screen: modelData
+            line: root.services.allKeys.sign?.line ?? ""
+            more: root.services.allKeys.sign?.more ?? ""
+        }
+    }
+
     LazyLoader {
         active: root.again?.asking ?? false
 

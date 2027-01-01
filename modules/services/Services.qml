@@ -33,7 +33,6 @@ Scope {
     property string selectedPort: ""
     readonly property var current: root.serviceById[root.selected] ?? null
     readonly property var currentPort: root.portById[root.selectedPort] ?? null
-    readonly property var troubled: root.services.filter(s => root.inTrouble(s))
 
     // Lists of ids: give them to a ScriptModel, so that rows stay the same ones while their figures change
     readonly property var shown: root.sorted(Find.find(root.services.filter(s => root.fits(s)), root.query, s => `${s.name} ${s.about} ${s.unit} ${s.program} ${s.ports.map(p => root.portById[p]?.port ?? "").join(" ")}`))
@@ -369,7 +368,7 @@ Scope {
         if (!p || root.busy[id])
             return;
         const body = p.vital || root.tr("The port closes. What the program has not saved is lost.");
-        root.ask(root.tr("End %1?").arg(p.program || p.name), body, root.tr("End program"), () => root.run(id, "end", ["end", id]));
+        root.ask(root.tr("End %1?").arg(p.program || p.name), body, root.tr("End program"), () => root.run(id, "end", ["end", id, String(p.pid)]));
     }
 
     function pin(id: string, on: bool): void {
@@ -494,6 +493,12 @@ Scope {
         journal.running = true;
     }
 
+    readonly property bool mayGoBack: root.logId !== ""
+
+    function back(): void {
+        root.closeLog();
+    }
+
     function closeLog(): void {
         journal.running = false;
         root.logId = root.logQuery = root.logError = "";
@@ -519,34 +524,34 @@ Scope {
         stdout: SplitParser {
             onRead: line => {
                 journal.waiting.push(JSON.parse(line));
-                gather.start();
+                if (!gather.running || gather.interval !== root.together)
+                    gather.wait(root.together);
             }
         }
         stderr: SplitParser {
             onRead: line => root.logError = line
         }
-        onStarted: quiet.restart()
+        onStarted: gather.wait(root.emptyAfter)
         onExited: root.logLoading = false
     }
 
-    // Many lines come at once: one change of the list for all
+    // Many lines come at once: one change of the list for all. An empty log says nothing at all
+    readonly property int together: 60
+    readonly property int emptyAfter: 1500
+
     Timer {
         id: gather
 
-        interval: 60
+        function wait(ms: int): void {
+            interval = ms;
+            restart();
+        }
+
         onTriggered: {
             root.logLines = root.logLines.concat(journal.waiting).slice(-2000);
             journal.waiting = [];
             root.logLoading = false;
         }
-    }
-
-    // An empty log says nothing at all
-    Timer {
-        id: quiet
-
-        interval: 1500
-        onTriggered: root.logLoading = false
     }
 
     // --- Engine ---

@@ -19,7 +19,7 @@ ContextMenu {
     readonly property bool several: root.targetCount > 1
     readonly property string path: String(root.target?.path ?? "")
     readonly property var apps: root.files?.openWith?.path === root.path ? (root.files.openWith.apps ?? []) : []
-    readonly property bool canPaste: Boolean(root.files?.hasClipboardFiles)
+    readonly property bool canPaste: Boolean(root.files?.canPaste)
     readonly property bool canShare: Boolean(root.services?.near) && !root.services.near.shut || Boolean(root.files?.canShare) && !root.isDir
 
     readonly property var line: ({ sep: true })
@@ -65,7 +65,8 @@ ContextMenu {
         if (root.targetType === "drive")
             return [
                 { id: "open", label: root.tr("Open"), image: root.themed(String(root.target?.iconName ?? "")), shortcut: "Enter" },
-                { id: "eject", label: root.tr("Eject") }
+                { id: "eject", label: root.tr("Eject") },
+                { id: "formatDrive", label: root.tr("Format...") }
             ];
         if (root.targetType === "item")
             return root.classic ? root.oldItemRows() : root.itemRows();
@@ -170,6 +171,8 @@ ContextMenu {
             list.push({ id: "openWith", label: root.tr("Open with"), icon: "open-with", submenu: root.openWithRows() });
         if (root.isDir && !root.several)
             list.push({ id: "openTerminal", label: root.tr("Open in Terminal"), image: root.terminalPicture() });
+        if (!root.isDir)
+            list.push({ id: "mail", label: root.tr("Send by mail"), image: root.themed("mail-send") });
         list.push(
             { id: "compress", label: root.tr("Compress to"), icon: "zip", submenu: root.compressRows() },
             { id: "copyPath", label: root.tr("Copy as path"), icon: "copy-path", shortcut: "Ctrl+Shift+C" },
@@ -193,7 +196,7 @@ ContextMenu {
             { id: "refresh", label: root.tr("Refresh") },
             root.line,
             { id: "paste", label: root.tr("Paste"), enabled: root.canPaste },
-            { id: "pasteLinks", label: root.tr("Paste shortcut"), enabled: root.canPaste }
+            { id: "pasteLinks", label: root.tr("Paste shortcut"), enabled: Boolean(root.files?.hasClipboardFiles) }
         ].concat(root.undoRows(""), [
             root.line,
             { id: "new", label: root.tr("New"), submenu: root.newRows() },
@@ -211,8 +214,10 @@ ContextMenu {
         const list = [{ id: "open", label: root.tr("Open") }];
         if (!root.isDir && !root.target?.isShortcut && !root.several)
             list.push({ id: "openWith", label: root.tr("Open with"), submenu: root.openWithRows() });
+        list.push({ id: "share", label: root.tr("Share"), enabled: root.canShare });
+        if (!root.isDir)
+            list.push({ id: "mail", label: root.tr("Send by mail") });
         list.push(
-            { id: "share", label: root.tr("Share"), enabled: root.canShare },
             root.line,
             { id: "copyPath", label: root.tr("Copy as path") },
             { id: "compress", label: root.tr("Compress to"), submenu: root.compressRows() },

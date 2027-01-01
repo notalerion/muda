@@ -41,6 +41,12 @@ function modesOf(o) {
     return out;
 }
 
+function calmRate(size, modes, own) {
+    const rates = modes.filter(m => m.width === size.width && m.height === size.height && m.rate >= 47).map(m => m.rate);
+    const calm = nearest(rates, rate => Math.abs(rate - 60)) ?? 0;
+    return calm < own - 1 ? calm : 0;
+}
+
 function millimetres(o) {
     const { physicalWidth: w, physicalHeight: h } = o;
     if (!(w > 0 && h > 0))
@@ -62,6 +68,7 @@ function listOf(outputs, sums) {
                 scale: Number(o.scale),
                 transform: Number(o.transform ?? 0),
                 mm: millimetres(o),
+                can: { vrr: Boolean(o.hardwareDetails?.vrrCapable), hdr: Boolean(o.hardwareDetails?.hdr && o.hardwareDetails?.bt2020) },
                 modes: modesOf(o)
             }));
 }

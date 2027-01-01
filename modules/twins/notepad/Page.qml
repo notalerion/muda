@@ -21,7 +21,6 @@ Item {
     property real zoom: 1
     property string draftName: `${Quickshell.processId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
     property bool drafted: false
-    property bool onlyForAdmin: false
     readonly property alias area: area
     readonly property string firstLine: area.length > 0 && !path ? area.getText(0, Math.min(area.length, 60)).split("\n")[0].trim().slice(0, 40) : ""
     readonly property string name: path ? path.split("/").pop() : firstLine || ui.tr("Untitled")
@@ -57,7 +56,7 @@ Item {
     onChangedChanged: root.changed ? draftSoon.restart() : root.forgetDraft()
 
     function keepDraft(): void {
-        if (!root.changed || root.onlyForAdmin)
+        if (!root.changed)
             return;
         if (!root.ready || area.inputMethodComposing)
             return draftSoon.restart();
@@ -110,14 +109,25 @@ Item {
     // The text as it is: area.text and getText() turn hard spaces into ordinary ones and U+2028
     // into a line end, only a selection does not
     function raw(): string {
+        return root.keepingPlace(() => {
+            area.selectAll();
+            return area.cursorSelection.text.replace(/\u2029/g, "\n");
+        });
+    }
+
+    function keepingPlace(act: var): var {
         const flick = view.contentItem, x = flick.contentX, y = flick.contentY;
         const start = area.selectionStart, end = area.selectionEnd, back = area.cursorPosition === start;
-        area.selectAll();
-        const text = area.cursorSelection.text.replace(/\u2029/g, "\n");
+        const said = act();
         area.select(back ? end : start, back ? start : end);
         flick.contentX = x;
         flick.contentY = y;
-        return text;
+        return said;
+    }
+
+    // Qt moves the cursor to the end with every change of readOnly: https://code.qt.io/cgit/qt/qtdeclarative.git/tree/src/quick/items/qquicktextedit.cpp
+    function lockText(locked: bool): void {
+        root.keepingPlace(() => root.ready = !locked);
     }
 
     function setForm(encoding: string, eol: string): void {
@@ -145,10 +155,10 @@ Item {
     function write(path: string, known: string, then: var): void {
         if (!root.ready)
             return;
-        root.ready = false;
+        root.lockText(true);
         const text = root.raw();
         run.call(["write", path, root.encoding, root.eol, known, root.path, root.eolPicked ? "1" : "0", String(text.length)], r => {
-            root.ready = true;
+            root.lockText(false);
             if (r.changed)
                 return root.ui.question.ask({
                     title: root.ui.tr("Notepad"),

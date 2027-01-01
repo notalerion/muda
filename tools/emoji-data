@@ -26,6 +26,16 @@ SYMBOLS = {
 }
 
 
+def plain(word):
+    """As shell/pieces/Find.js compares"""
+    return re.sub("[\u0300-\u036f]", "", unicodedata.normalize("NFD", word.lower()))
+
+
+def new_words(name, words):
+    known = {plain(w) for w in name.split()}
+    return " ".join(w for w in words.split() if plain(w) not in known and not known.add(plain(w)))
+
+
 def names(folder, lang):
     out = {}
     for name, key in ((lang + "-derived", "annotationsDerived"), (lang, "annotations")):
@@ -58,7 +68,7 @@ def main(folder, langs):
 
         def entry(char, english):
             name, words = known.get(char.replace("\ufe0f", ""), ("", ""))
-            return [char, name or english, words]
+            return [char, name or english, new_words(name or english, words)]
 
         data = {
             "emoji": [{"name": g, "items": [entry(*e) for e in items]} for g, items in emoji.items()],

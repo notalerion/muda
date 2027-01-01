@@ -9,6 +9,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
+import qs.services
 import qs.modules.nexus
 
 ColumnLayout {
@@ -28,7 +29,7 @@ ColumnLayout {
 
     Component.onCompleted: {
         root.board?.load();
-        if (root.list.length > 4 && GlobalConfig.utilities.toasts.kbLimit)
+        if (root.board?.list.length > 4 && GlobalConfig.utilities.toasts.kbLimit)
             Toaster.toast(Tr.tr("Keyboard layout limit"), Tr.tr("XKB supports only 4 layouts at a time"), "warning");
     }
 
@@ -59,11 +60,11 @@ ColumnLayout {
                 properties: "opacity"
                 from: 0
                 to: 1
-                duration: 140 * Tokens.anim.durations.scale
+                duration: 140 * Saver.motion
             }
             NumberAnimation {
                 properties: "y"
-                duration: 180 * Tokens.anim.durations.scale
+                duration: 180 * Saver.motion
                 easing.type: Easing.OutCubic
             }
         }
@@ -71,20 +72,20 @@ ColumnLayout {
             NumberAnimation {
                 properties: "opacity"
                 to: 0
-                duration: 100 * Tokens.anim.durations.scale
+                duration: 100 * Saver.motion
             }
         }
         move: Transition {
             NumberAnimation {
                 properties: "y"
-                duration: 180 * Tokens.anim.durations.scale
+                duration: 180 * Saver.motion
                 easing.type: Easing.OutCubic
             }
         }
         displaced: Transition {
             NumberAnimation {
                 properties: "y"
-                duration: 180 * Tokens.anim.durations.scale
+                duration: 180 * Saver.motion
                 easing.type: Easing.OutCubic
             }
         }
@@ -187,13 +188,13 @@ ColumnLayout {
                     target: activeRow
                     property: "opacity"
                     to: 0.0
-                    duration: 70 * Tokens.anim.durations.scale
+                    duration: 70 * Saver.motion
                 }
                 NumberAnimation {
                     target: activeRow
                     property: "scale"
                     to: 0.92
-                    duration: 70 * Tokens.anim.durations.scale
+                    duration: 70 * Saver.motion
                 }
             }
 
@@ -202,14 +203,14 @@ ColumnLayout {
                     target: activeRow
                     property: "opacity"
                     to: 1.0
-                    duration: 160 * Tokens.anim.durations.scale
+                    duration: 160 * Saver.motion
                     easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
                     target: activeRow
                     property: "scale"
                     to: 1.0
-                    duration: 220 * Tokens.anim.durations.scale
+                    duration: 220 * Saver.motion
                     easing.type: Easing.OutBack
                 }
             }

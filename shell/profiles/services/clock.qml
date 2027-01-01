@@ -1,13 +1,24 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Caelestia.I18n
 import qs.services
 
 QtObject {
     id: root
 
     property bool active: false
-    property bool twelve: false
+    property var form: "region"
+    required property var setForm
+
+    readonly property bool regionTwelve: Qt.locale().timeFormat(Locale.ShortFormat).toLowerCase().includes("a")
+    readonly property bool twelve: root.form === "region" ? root.regionTwelve : root.form
+    readonly property var forms: [
+        { text: Tr.tr("As the region has it (%1)").arg(Qt.formatTime(new Date(2000, 0, 1, 14, 9), root.regionTwelve ? "h:mm AP" : "HH:mm")), value: "region" },
+        { text: Tr.tr("12 hours"), value: true },
+        { text: Tr.tr("24 hours"), value: false }
+    ]
+    readonly property string formsText: Tr.tr("Another region counts after you sign in again")
 
     readonly property date date: root.active ? Time.date : new Date(0)
     readonly property int hours: root.active ? Time.hours : 0

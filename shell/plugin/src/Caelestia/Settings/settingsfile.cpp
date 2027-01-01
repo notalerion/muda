@@ -37,7 +37,8 @@ SettingsFile::SettingsFile(bool watch, QString path, QObject* parent)
     , m_watcher(watch ? new utils::FileWatcher(m_path, false, this) : nullptr)
     , m_saveDebounce(new QTimer(this))
     , m_loadDebounce(watch ? new QTimer(this) : nullptr)
-    , m_loadRetries(0) {
+    , m_loadRetries(0)
+    , m_diskUnread(false) {
     m_saveDebounce->setSingleShot(true);
     m_saveDebounce->setInterval(500); // Save at most once every 500ms
 
@@ -86,8 +87,9 @@ void SettingsFile::onLoadDebounced() {
 
 SettingsFile::LoadResult SettingsFile::load(bool reportErrors) {
     QFile file(m_path);
+    m_diskUnread = file.exists();
 
-    if (!file.exists()) {
+    if (!m_diskUnread) {
         if (m_lastData) {
             m_lastData = std::nullopt;
             emit changed();
@@ -121,6 +123,7 @@ SettingsFile::LoadResult SettingsFile::load(bool reportErrors) {
         return LoadResult::ParseError;
     }
 
+    m_diskUnread = false;
     const auto json = doc.isObject() ? QJsonValue(doc.object()) : QJsonValue(doc.array());
 
     if (json == m_lastData)
@@ -171,6 +174,13 @@ void SettingsFile::writeNow() {
         return;
     }
 
+    if (m_diskUnread && !keepUnread()) {
+        qCWarning(lcSettingsFile) << "Failed to keep a copy of" << m_path << "- not written over";
+        emit writeFailed(mark(u"The file cannot be read, and no copy of it can be made"_s));
+        return;
+    }
+    m_diskUnread = false;
+
     // Write atomically
     QSaveFile file(m_path);
 
@@ -195,6 +205,16 @@ void SettingsFile::writeNow() {
     // The file may have just been created, or replaced by the rename
     if (m_watcher)
         m_watcher->watch();
+}
+
+bool SettingsFile::keepUnread() const {
+    if (!QFile::exists(m_path))
+        return true;
+
+    auto kept = m_path + u".broken"_s;
+    for (int n = 2; QFile::exists(kept); ++n)
+        kept = m_path + u".broken-%1"_s.arg(n);
+    return QFile::copy(m_path, kept);
 }
 
 } // namespace caelestia::shell::settings

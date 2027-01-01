@@ -1,26 +1,19 @@
 {
-  "number": 10,
+  "number": 11,
   "points": [
     {
-      "icon": "lock",
-      "title": "Unlock and go on typing",
-      "text": "After unlocking, the window you used has the keyboard at once, wherever the pointer is.",
-      "button": "Open accounts",
-      "open": "page:accounts"
+      "icon": "notifications",
+      "title": "What came while it was quiet",
+      "text": "When Do not disturb ends, one notice says how many came meanwhile.",
+      "button": "Open notifications",
+      "open": "page:notifications"
     },
     {
-      "icon": "folder",
-      "title": "Open and Save look like Files",
-      "text": "Browsers and other programs show the file window of Muda, with your pinned folders and previews.",
-      "button": "Open Files",
-      "open": "program:explorer"
-    },
-    {
-      "icon": "history",
-      "title": "Backup keeps to its own",
-      "text": "With several computers in one place, each clears away only its own old copies.",
-      "button": "Open backup",
-      "open": "page:backup"
+      "icon": "monitor",
+      "title": "Only the screen off",
+      "text": "The power menu can switch off just the screen. Everything runs on, and a key brings the picture back. This alone does not lock.",
+      "button": "Open power",
+      "open": "page:power"
     }
   ]
 }

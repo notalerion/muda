@@ -15,6 +15,7 @@ Item {
     id: root
 
     required property AnnotationDocument document
+    property AnnotationLook look: AnnotationLook {}
     property color customColour
     property color customBackgroundColour
     property Swatches picking
@@ -209,7 +210,7 @@ Item {
         Swatches {
             background: true
             custom: root.customBackgroundColour
-            colours: [Colours.palette.surface, Colours.palette.surfaceContainerHighest, Colours.palette.primaryContainer, Colours.palette.errorContainer]
+            colours: root.look.grounds
             selectedColour: root.document.backgroundColor
             onSelected: c => root.document.backgroundColor = c
         }
@@ -217,17 +218,21 @@ Item {
 
     component ToggleButton: IconButton {
         icon: "texture"
-        isRound: true
+        isRound: root.look.soft
         isToggle: true
-        inactiveColour: Colours.palette.primaryContainer
-        inactiveOnColour: Colours.palette.onPrimaryContainer
+        defaultRadius: root.look.buttonRadius
+        checkedRadius: root.look.soft ? Tokens.rounding.medium : root.look.buttonRadius
+        activeColour: root.look.strong
+        activeOnColour: root.look.strongInk
+        inactiveColour: root.look.button
+        inactiveOnColour: root.look.buttonInk
         font: Tokens.font.body.medium
         padding: Tokens.padding.extraSmall
     }
 
     component IconLabel: MaterialIcon {
         Layout.rightMargin: -Tokens.spacing.small
-        color: Colours.palette.onSecondaryContainer
+        color: root.look.ink
         fontStyle: Tokens.font.icon.medium
     }
 
@@ -245,7 +250,7 @@ Item {
 
         StyledText {
             text: slider.from
-            color: Colours.palette.onSecondaryContainer
+            color: root.look.ink
             font: Tokens.font.label.small
         }
 
@@ -253,7 +258,8 @@ Item {
             id: sliderControl
 
             handleHeight: dragging ? 2.8 : 2.4
-            bgColour: Colours.palette.primaryContainer
+            fgColour: root.look.strong
+            bgColour: root.look.button
             from: 1
             to: 10
             stepSize: 1
@@ -262,7 +268,7 @@ Item {
 
         StyledText {
             text: slider.to
-            color: Colours.palette.onSecondaryContainer
+            color: root.look.ink
             font: Tokens.font.label.small
         }
     }
@@ -282,7 +288,7 @@ Item {
         Repeater {
             id: swatchRepeater
 
-            model: [Colours.palette.primary, Colours.palette.secondary, Colours.palette.tertiary, Colours.palette.error]
+            model: root.look.pens
 
             Swatch {
                 selected: modelData === swatches.selectedColour
@@ -337,7 +343,7 @@ Item {
 
             anchors.centerIn: parent
             implicitSize: Tokens.padding.large
-            shape: swatch.selected ? MaterialShape.VerySunny : MaterialShape.Circle
+            shape: swatch.selected && root.look.soft ? MaterialShape.VerySunny : MaterialShape.Circle
             color: swatch.modelData
 
             Behavior on color {
@@ -361,7 +367,7 @@ Item {
                 capStyle: ShapePath.RoundCap
                 fillColor: "transparent"
                 strokeWidth: 2
-                strokeColor: Colours.palette.primary
+                strokeColor: root.look.strong
 
                 PathPolyline {
                     function pointAt(angle: real): point {

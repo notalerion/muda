@@ -21,6 +21,10 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
 
 HOME = os.path.expanduser("~")
 LARGEST = 2_000_000
@@ -125,14 +129,12 @@ def docks():
 
 
 def documents():
-    text = read(os.path.join(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config", "user-dirs.dirs"))
-    found = re.search(r'^XDG_DOCUMENTS_DIR="(.+)"', text, re.M)
-    folder = found[1].replace("$HOME", HOME) if found else HOME + "/Documents"
-    return folder if os.path.isdir(folder) else HOME
+    folder = hooks.user_folder("DOCUMENTS", "Documents")
+    return str(folder) if folder and folder.is_dir() else HOME
 
 
 def files():
-    places = [documents(), HOME + "/Downloads", HOME, *glob.glob("/run/media/*/*")]
+    places = [documents(), str(hooks.user_folder("DOWNLOAD", "Downloads") or HOME), HOME, *glob.glob("/run/media/*/*")]
     found = {os.path.realpath(p) for place in places for p in glob.glob(glob.escape(place) + "/muda-screens*.json")}
     out = [{"path": p, "name": os.path.basename(p), "when": int(os.path.getmtime(p))} for p in found if os.path.isfile(p)]
     return sorted(out, key=lambda f: -f["when"])
@@ -165,16 +167,9 @@ def export(hide):
         for place in known.get("places") or []:
             (place.get("set") or {}).pop("sound", None)
         out = hidden(out)
-    base = os.path.join(documents(), time.strftime("muda-screens-%Y-%m-%d"))
-    for n in range(1, 100):
-        path = base + (f"-{n}" if n > 1 else "") + ".json"
-        try:
-            with open(path, "x") as f:  # never over another file
-                json.dump(out, f, indent=2)
-            return path
-        except FileExistsError:
-            continue
-    raise OSError("Too many files with this name")
+    path = hooks.reserve(Path(documents(), time.strftime("muda-screens-%Y-%m-%d.json")))
+    hooks.write(path, json.dumps(out, indent=2))
+    return str(path)
 
 
 def number(value, low, high):
@@ -218,20 +213,9 @@ def take(path):
             "known": {**{part: table(k.get(part)) for part in ("screens", "sets", "sound", "input")}, "places": places}}
 
 
-def main(args):
-    if args == ["look"]:
-        return {"screens": screens(), "network": network(), "docks": docks()}
-    if args == ["files"]:
-        return {"files": files()}
-    if len(args) == 2 and args[0] == "export":
-        return {"path": export(args[1] == "1")}
-    if len(args) == 2 and args[0] == "import":
-        return take(args[1])
-    raise ValueError(__doc__)
+def look():
+    return {"screens": screens(), "network": network(), "docks": docks()}
 
 
 if __name__ == "__main__":
-    try:
-        print(json.dumps({"ok": True, **main(sys.argv[1:])}))
-    except (OSError, ValueError, KeyError, AttributeError, TypeError) as e:
-        print(json.dumps({"ok": False, "error": str(e)}))
+    hooks.serve({"look": look, "files": lambda: {"files": files()}, "export": lambda hide: {"path": export(hide == "1")}, "import": take})

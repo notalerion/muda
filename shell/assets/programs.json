@@ -33,7 +33,7 @@
       ]
     },
     "music": {
-      "types": ["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-vorbis+ogg", "audio/x-opus+ogg", "audio/mp4", "audio/x-wav", "audio/aac"],
+      "types": ["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-vorbis+ogg", "audio/x-opus+ogg", "audio/mp4", "audio/vnd.wave", "audio/x-wav", "audio/aac", "audio/ac3", "audio/webm", "audio/x-matroska"],
       "programs": [
         { "id": "org.kde.elisa", "run": "elisa", "name": "Elisa", "package": "elisa" },
         { "id": "io.bassi.Amberol", "run": "amberol", "name": "Amberol", "package": "amberol" },
@@ -44,7 +44,7 @@
     },
     "video": {
       "kind": "playback",
-      "types": ["video/mp4", "video/x-matroska", "video/webm", "video/quicktime", "video/x-msvideo", "video/mpeg", "video/ogg"],
+      "types": ["video/mp4", "video/x-matroska", "video/webm", "video/quicktime", "video/vnd.avi", "video/x-msvideo", "video/mpeg", "video/ogg", "video/mp2t", "video/x-ms-wmv"],
       "programs": [
         { "id": "org.kde.haruna", "run": "haruna", "name": "Haruna", "package": "haruna" },
         { "id": "mpv", "run": "mpv", "name": "mpv", "package": "mpv" },
@@ -77,6 +77,17 @@
       "programs": [
         { "id": "org.kde.kweather", "run": "kweather", "name": "KWeather", "package": "kweather" },
         { "id": "org.gnome.Weather", "run": "gnome-weather", "name": "GNOME Weather", "package": "gnome-weather" }
+      ]
+    },
+    "mail": {
+      "types": ["x-scheme-handler/mailto"],
+      "programs": [
+        { "id": "org.mozilla.Thunderbird", "run": "thunderbird", "name": "Thunderbird", "package": "thunderbird" },
+        { "id": "org.gnome.Geary", "run": "geary", "name": "Geary", "package": "geary" },
+        { "id": "org.kde.kmail2", "run": "kmail", "name": "KMail", "package": "kmail" },
+        { "id": "muda-mail-gmail", "run": "", "name": "", "package": "" },
+        { "id": "muda-mail-outlook", "run": "", "name": "", "package": "" },
+        { "id": "muda-mail-proton", "run": "", "name": "", "package": "" }
       ]
     },
     "calendar": {

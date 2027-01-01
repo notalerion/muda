@@ -8,11 +8,12 @@
   log ID [LINES]       last lines of the log, one JSON object each: time, level (error|warning|info), text
   follow ID [LINES]    the same, and goes on
   do ID start|stop|restart|enable|disable|clear     clear forgets a failure
-  end PORT_ID          ends the program that holds the port
+  end PORT_ID PID      ends that program, when it still holds the port
   pin ID on|off        favourites, in ~/.config/muda/services.json
 
 Failures: exit 1 and one plain sentence on stderr. System services go through systemctl and polkit, which asks.
 """
+import contextlib
 import json
 import os
 import re
@@ -32,7 +33,7 @@ import hooks  # noqa: E402
 ME = os.getuid()
 CPUS = os.cpu_count() or 1
 EVERY = 2.0
-CONFIG = hooks.Kept(Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "muda/services.json")
+CONFIG = hooks.Kept(hooks.xdg("CONFIG") / "muda/services.json")
 UNIT = re.compile(r"(user|system):([\w@.:\\-]+\.service)")
 PROPS = ("Id,Description,LoadState,ActiveState,SubState,UnitFileState,MainPID,NRestarts,ControlGroup,ExecStart,"
          "ActiveEnterTimestamp,InactiveEnterTimestamp,FragmentPath")
@@ -175,12 +176,7 @@ def read(path):
 
 
 def run(*cmd, timeout=10):
-    try:
-        done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout,
-                              env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""})
-        return done.returncode, done.stdout, done.stderr
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return 1, "", str(error)
+    return hooks.ran(*cmd, within=timeout)
 
 
 def systemctl(scope, *args, timeout=10):
@@ -218,8 +214,7 @@ class Apps:
 
     def __init__(self):
         self.ids, self.programs = {}, {}
-        home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
-        for root in [home, *(os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]:
+        for root in [hooks.xdg("DATA"), *(os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]:
             for path in sorted(Path(root, "applications").glob("*.desktop")):
                 if path.stem.lower() in self.ids:
                     continue
@@ -438,12 +433,10 @@ class Ports:
                 return bool(status) and (status[1][:1] in b"23" or status[1] in (b"401", b"403"))
 
         shown = "localhost" if host in ("127.0.0.1", "::1") else f"[{host}]" if ":" in host else host
-        for secure in ([True] if port in SECURE else [False]):
-            try:
-                if question(secure):
-                    self.answers[key] = f"http{'s' if secure else ''}://{shown}:{port}"
-            except (OSError, ValueError):
-                pass
+        secure = port in SECURE
+        with contextlib.suppress(OSError, ValueError):
+            if question(secure):
+                self.answers[key] = f"http{'s' if secure else ''}://{shown}:{port}"
 
     def sample(self):
         # Of programs of other users ss knows only the control group, which names the service
@@ -579,56 +572,27 @@ def log(ident, lines, follow):
         try:
             entry = json.loads(raw_line)
         except ValueError:
-            return True
+            return
         text = entry.get("MESSAGE") or ""
         if isinstance(text, list):  # not plain text
             text = bytes(b for b in text if isinstance(b, int)).decode("utf-8", "replace")
         text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", text)
         level = int(entry.get("PRIORITY") or 6)
         any_line = True
-        try:
-            print(json.dumps({"time": int(entry.get("__REALTIME_TIMESTAMP", 0)) // 1000000,
-                              "level": "error" if level <= 3 else "warning" if level == 4 else "info", "text": text},
-                             separators=(",", ":")), flush=True)
-            return True
-        except BrokenPipeError:
-            return False
+        say({"time": int(entry.get("__REALTIME_TIMESTAMP", 0)) // 1000000, "level": "error" if level <= 3 else "warning" if level == 4 else "info", "text": text})
 
-    try:
-        if follow:
-            poller = select.poll()
-            out_fd = child.stdout.fileno()
-            poller.register(out_fd, select.POLLIN | select.POLLHUP)
-            poller.register(1, select.POLLERR | select.POLLHUP)
-            buf = b""
-            done = False
-            while not done:
-                for fd, event in poller.poll():
-                    if fd == 1:
-                        done = True
-                        break
-                    chunk = os.read(out_fd, 65536)
-                    if not chunk:
-                        done = True
-                        break
-                    *ready_lines, buf = (buf + chunk).split(b"\n")
-                    for raw_line in ready_lines:
-                        if raw_line and not emit(raw_line):
-                            return
-            if buf:
-                emit(buf)
-        else:
-            for line in child.stdout:
-                if not emit(line):
-                    return
-    finally:
-        if child.poll() is None:
-            child.terminate()
-            try:
-                child.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+    poller = select.poll()
+    poller.register(child.stdout, select.POLLIN | select.POLLHUP)
+    poller.register(1, select.POLLERR | select.POLLHUP)
+    rest = b""
+    while 1 not in (ready := dict(poller.poll())) and (chunk := os.read(child.stdout.fileno(), 65536)):
+        *whole, rest = (rest + chunk).split(b"\n")
+        for raw_line in whole:
+            emit(raw_line)
+    if 1 in ready:
+        child.terminate()
+        return
+    child.wait()
     if (not follow and child.returncode) or not any_line and scope == "system" and not may_read_log():
         fail("Only administrators may read the log of this service.")
 
@@ -667,8 +631,8 @@ def act(ident, what):
         fail("It is switched on for all users of this computer, so it still starts by itself.")
 
 
-def end(ident):
-    port = next((p for p in Everything().sample()["ports"] if p["id"] == ident), None)
+def end(ident, pid):
+    port = next((p for p in Everything().sample()["ports"] if p["id"] == ident and str(p["pid"]) == pid), None)
     if not port:
         fail("This port is already closed.")
     if not port["mine"]:
@@ -701,8 +665,8 @@ def main():
             log(ident, int(lines[0]) if lines else 200, how == "follow")
         case ["do", ident, what]:
             act(ident, what)
-        case ["end", ident]:
-            end(ident)
+        case ["end", ident, pid]:
+            end(ident, pid)
         case ["pin", ident, "on" | "off" as on]:
             pin(ident, on == "on")
         case _:

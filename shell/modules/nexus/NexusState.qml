@@ -17,7 +17,7 @@ QtObject {
     property string selectedWallpaperCategory
     property BluetoothDevice selectedBtDevice
     property DesktopEntry selectedApp
-    property int editingVpnIndex: -1
+    property string editingVpn
     property string selectedNetworkSsid
     property string selectedEthernetInterface
 
@@ -45,6 +45,8 @@ QtObject {
         subPageClosed();
         subPageIdxStack = subPageIdxStack.slice(0, -1);
     }
+
+    property var openForm: null
 
     // Where go() came from, for a style with a back arrow
     property var history: []

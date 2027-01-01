@@ -23,6 +23,8 @@ Item {
     readonly property int contentWeekDiff: Math.trunc(root.weekDiff)
     readonly property int base: Days.weekWhereMonthBegins(present.year, present.month, present.first)
     readonly property var focused: root.titleOf(root.contentWeekDiff)
+    readonly property var aim: root.titleOf(Math.trunc(root.targetWeekDiff))
+    property var marked: new Set()
     // The weeks above and below only show while it scrolls: made when the panel rests, not before its first picture
     property bool whole: false
 
@@ -30,6 +32,8 @@ Item {
     property real buttonSize: 40
     property real buttonSpacing: 2
     property real buttonVerticalSpacing: root.buttonSpacing
+
+    signal picked(day: string)
 
     function titleOf(diff: int): var {
         return Days.week(root.base + diff + 2, present.first, "")[6];
@@ -117,6 +121,7 @@ Item {
                             implicitWidth: root.buttonSize
                             implicitHeight: root.buttonSize
                             radius: height / 2
+                            onClicked: root.picked(button.at.key)
 
                             contentItem: Item {
                                 WText {
@@ -124,6 +129,15 @@ Item {
                                     text: String(button.at.day)
                                     font.pixelSize: Looks.font.pixelSize.large
                                     color: button.fgColor
+                                }
+
+                                Rectangle {
+                                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 6 }
+                                    visible: root.marked.has(button.at.key)
+                                    width: 4
+                                    height: 4
+                                    radius: 2
+                                    color: button.checked ? button.fgColor : Looks.colors.accent
                                 }
                             }
                         }

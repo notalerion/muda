@@ -51,6 +51,7 @@ theme() { # folder in login/
 before_sign_in() {
     mkdir -p /usr/local/lib/muda
     install -m 644 "$here/common/pictures.py" /usr/local/lib/muda/login-pictures.py
+    install -m 644 "$here/common/keys.py" /usr/local/lib/muda/login-keys.py
     # X knows the keyboard of the computer only after the first key, and the page would name the wrong one until then
     cat >/usr/local/lib/muda/login-keyboard.new <<'END'
 #!/bin/sh
@@ -58,6 +59,12 @@ before_sign_in() {
 [ ! -r /etc/vconsole.conf ] || . /etc/vconsole.conf
 [ -z "$XKBLAYOUT" ] || setxkbmap -layout "$XKBLAYOUT" -variant "$XKBVARIANT"
 timeout 3 /usr/bin/python3 -I /usr/local/lib/muda/login-pictures.py || true
+timeout 3 /usr/bin/python3 -I /usr/local/lib/muda/login-keys.py || true
+signed_in=$(timeout 3 loginctl list-users --json=short) && [ -d /run/muda-sign-in ] && (
+    umask 027
+    printf 'import QtQml\n\nQtObject {\n    readonly property var users: %s\n}\n' "${signed_in:-[]}" >/run/muda-sign-in/SignedIn.qml
+    chgrp sddm /run/muda-sign-in/SignedIn.qml
+) || true
 END
     chmod 755 /usr/local/lib/muda/login-keyboard.new
     mv -T /usr/local/lib/muda/login-keyboard{.new,}

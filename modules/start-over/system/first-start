@@ -1,0 +1,87 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: start-over writes this into the new system; it stands alone, since the Muda in there is the one of the first day
+"""Ends what start-over began, before anybody signs in. May be cut off at any time and run again.
+
+/var/lib/muda/start-over.json is what is left: { folder, people: { name: { home, uid, gid } } }
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+JOB = Path("/var/lib/muda/start-over.json")
+STAYS = (".config/user-dirs.dirs", ".config/user-dirs.locale")
+OWN = (".local/share/calendars", ".local/share/muda/security/vault")  # files of the person, no settings
+
+
+def save(job):
+    new = JOB.with_name(".start-over.json.new")
+    with open(new, "w", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
+        json.dump(job, f)
+        f.flush()
+        os.fsync(f.fileno())
+    new.replace(JOB)
+    os.sync()
+
+
+def settle_home(folder, aside_is_done):
+    """Runs as the person: nothing here can reach what is not theirs"""
+    home = Path.cwd()
+    aside = home / folder
+    if not aside_is_done:
+        aside.mkdir(mode=0o700, exist_ok=True)
+        stuck = []
+        for entry in sorted(home.iterdir()):
+            if entry.name.startswith("."):
+                try:
+                    entry.rename(aside / entry.name)
+                except OSError as e:
+                    stuck.append(f"{entry.name}: {e.strerror}")
+        if stuck:
+            print("; ".join(stuck), file=sys.stderr)
+        return
+    subprocess.run(["cp", "-dR", "--preserve=mode", "--remove-destination", "-T", "/etc/skel", str(home)], check=True)
+    for name in STAYS:
+        if (aside / name).is_file():
+            (home / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(aside / name, home / name)
+    for name in OWN:
+        if os.path.lexists(aside / name) and not os.path.lexists(home / name):
+            (home / name).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            (aside / name).rename(home / name)
+
+
+def as_person(who, *args):
+    subprocess.run([sys.executable, "-I", __file__, "home", *args], cwd=who["home"], user=who["uid"], group=who["gid"], extra_groups=[], umask=0o022,
+                   env={"PATH": "/usr/bin", "LC_ALL": "C.UTF-8"}, stdin=subprocess.DEVNULL, check=True, timeout=120)
+
+
+def finish():
+    job = json.loads(JOB.read_text())
+    for name, who in list(job["people"].items()):
+        try:
+            if not who.get("moved"):
+                as_person(who, job["folder"], "aside")
+                who["moved"] = True
+                save(job)
+            as_person(who, job["folder"], "fresh")
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"{name}: {e}", file=sys.stderr)
+            continue
+        del job["people"][name]
+        save(job)
+    if not job["people"]:
+        JOB.unlink()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["home"] and len(sys.argv) == 4 and os.geteuid():
+        settle_home(sys.argv[2], sys.argv[3] == "fresh")
+    elif len(sys.argv) == 1 and os.geteuid() == 0:
+        finish()
+    else:
+        sys.exit(__doc__)

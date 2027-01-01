@@ -1,10 +1,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtCore
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
+import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Services
 import qs.pieces
 import qs.services
@@ -15,6 +18,7 @@ Scope {
 
     // A style is in use, not Caelestia as it comes
     property bool styled: false
+    property var cast: null
 
     function formatGeometry(x, y, w, h) {
         const rx = Math.round(Number(x));
@@ -38,6 +42,37 @@ Scope {
 
     readonly property string _snip: Qt.resolvedUrl("snip.py").toString().replace(/^file:\/\//, "")
 
+    function _snipping(args: var, more: var): void {
+        snipProc.createObject(root, Object.assign({ command: ["python3", root._snip, ...args] }, more));
+    }
+
+    component CountDown: Timer {
+        property int left: 0
+
+        signal over
+
+        function begin(seconds: int): void {
+            left = seconds;
+            restart();
+        }
+
+        function drop(): void {
+            left = 0;
+            stop();
+        }
+
+        interval: left > 0 ? 1000 : 150
+        repeat: true
+        onTriggered: {
+            if (left > 0) {
+                left--;
+                return;
+            }
+            over();
+            stop();
+        }
+    }
+
     // Direct child of this shell so snip.py ends when the shell ends (or when something else is copied).
     Component {
         id: snipProc
@@ -47,12 +82,26 @@ Scope {
 
             property rect area
             property bool edit: false
+            property bool loose: false
+            property var answer: null
+
+            function tell(kept: bool): void {
+                const answer = proc.answer;
+                proc.answer = null;
+                answer?.(kept);
+            }
 
             running: true
             stdout: SplitParser {
-                onRead: file => root.show(file, proc.area, proc.edit)
+                onRead: file => {
+                    proc.tell(true);
+                    root.show(file, proc.area, proc.edit, proc.loose);
+                }
             }
-            onExited: proc.destroy() // qmllint disable signal-handler-parameters
+            onExited: { // qmllint disable signal-handler-parameters
+                proc.tell(false);
+                proc.destroy();
+            }
         }
     }
 
@@ -62,48 +111,183 @@ Scope {
     // A picture was saved, with or without such a part
     signal pictured
 
-    function show(file: string, area: rect, edit: bool): void {
+    function show(file: string, area: rect, edit: bool, loose: bool): void {
         root.pictured();
-        if (root.cardHolders > 0)
+        const screen = root.screenUnder(area);
+        if (screen !== "" && root.cardHolders > 0 && !loose)
             root.taken(file, area, edit);
         else if (edit)
-            root.markUp(file);
+            root.markUp(file, screen);
+        else if (loose)
+            root.offer(file, screen);
         else
-            notices.tell("Screenshot copied to clipboard and saved", "Select here to mark up and share the image", file, {
+            notices.tell("Screenshot copied to clipboard and saved", "Open it to mark up and share the image", file, {
                 app: "Snipping Tool",
                 options: ["-h", `string:image-path:${file}`],
                 buttons: [["default", "Open"]],
-                pressed: () => root.markUp(file)
+                pressed: () => root.markUp(file, screen)
             });
     }
 
-    function markUp(file: string): void {
-        Quickshell.execDetached(["python3", root._snip, "open", file]);
+    // Only in the clipboard: its file goes with the notice
+    function offer(file: string, screen: string): void {
+        let wanted = false;
+        notices.tell("Screenshot copied to clipboard", "It is not kept as a file", file, {
+            app: "Snipping Tool",
+            options: ["-h", `string:image-path:${file}`],
+            buttons: [["default", "Open"], ["save", "Save"]],
+            pressed: key => {
+                wanted = true;
+                if (key === "save")
+                    root.keepPicture(file);
+                else
+                    root.markUp(file, screen);
+            },
+            over: () => {
+                if (!wanted)
+                    CUtils.deleteFile(Paths.address(file));
+            }
+        });
     }
 
-    function copyPicture(file) {
-        snipProc.createObject(root, { command: ["python3", root._snip, "copy", file] });
+    signal drawingAsked(file: string, screen: string)
+
+    function screenUnder(area: rect): string {
+        return Screens.screens.find(s => area.width > 0 && Snip.has(s, area.x + area.width / 2, area.y + area.height / 2))?.name ?? "";
     }
 
-    // One that was taken elsewhere: into the folder of screenshots and the clipboard like ours, `file` itself goes
-    function keepPicture(file: string): void {
-        snipProc.createObject(root, { command: ["python3", root._snip, "keep", file] });
+    function isGoneAfterADay(file: string): bool {
+        return file.startsWith(`${root._looseFolder}/`);
+    }
+
+    function markUp(file: string, screen: string): void {
+        if (kept.values.otherEditor && root.isGoneAfterADay(file))
+            root._snipping(["keep", file, root.shotsFolder, root.usualShotsFolder], { edit: true });
+        else if (kept.values.otherEditor)
+            Quickshell.execDetached(["python3", root._snip, "open", file]);
+        else
+            root.drawingAsked(file, screen);
+    }
+
+    // Into the folder of screenshots and the clipboard, `file` itself goes
+    function keepPicture(file: string, answer = null): void {
+        root._snipping(["keep", file, root.shotsFolder, root.usualShotsFolder], { answer });
+    }
+
+    // One that was just taken elsewhere: like ours
+    function takePicture(file: string): void {
+        root._snipping(["keep", file, ...root._shotsGo], { loose: !root.keepShots });
+    }
+
+    function sayNotDrawn(why: string): void {
+        notices.tell(why, "", "camera-photo", { app: "Snipping Tool" });
     }
 
     function sayNotTaken(): void {
         notices.tell("The screenshot could not be taken", "", "camera-photo", { app: "Snipping Tool" });
     }
 
-    // points: the outline of a freeform snip inside the area, [[x, y], ...]
-    function screenshotArea(x, y, w, h, edit, points) {
+    // The screens are frozen before a panel comes: Hyprland closes open menus for one that takes the keyboard
+    readonly property var secondsToWait: [3, 5, 10]
+    readonly property int waiting: pause.left
+    property string waitScreen: ""
+    property bool freezing: false
+    readonly property bool isWaiting: pause.running || root.freezing
+    // [{ name, x, y, width, height, file }] of the screens, while a panel shows them
+    property var stills: []
+    property bool stillsTaken: false
+
+    signal frozen
+
+    onIsWaitingChanged: Hypr.extras.message(`eval require("hyprland.capture_wait").${root.isWaiting ? `hold(${root.waiting})` : "drop()"}`)
+
+    function wait(seconds: int, screen: string): void {
+        if (root.isWaiting)
+            return;
+        root.waitScreen = screen;
+        pause.begin(seconds);
+    }
+
+    function endWait(): void {
+        pause.drop();
+        root.freezing = false;
+    }
+
+    // For screenshotArea and copyTextArea, which delete them
+    function takeStills(): var {
+        root.stillsTaken = true;
+        return root.stills;
+    }
+
+    function thaw(): void {
+        if (!root.stillsTaken)
+            root.dropStills(root.stills);
+        root.stills = [];
+    }
+
+    function dropStills(stills: var): void {
+        if (stills.length > 0)
+            Quickshell.execDetached(["python3", root._snip, "thaw", JSON.stringify(stills)]);
+    }
+
+    function _freeze(): void {
+        root.freezing = true;
+        const screens = Screens.screens.map(s => ({ name: s.name, x: s.x, y: s.y, width: s.width, height: s.height }));
+        freezer.call(["freeze", JSON.stringify(screens)], said => {
+            const stills = Array.isArray(said) ? said : [];
+            if (!root.freezing)
+                return root.dropStills(stills);
+            root.freezing = false;
+            if (stills.length === 0)
+                return root.sayNotTaken();
+            root.stillsTaken = false;
+            root.stills = stills;
+            root.frozen();
+        }, null);
+    }
+
+    HelperProcess {
+        id: freezer
+
+        script: "snip.py"
+        repeats: true
+        limit: 10
+    }
+
+    CountDown {
+        id: pause
+
+        onOver: root._freeze()
+    }
+
+    function fromStills(stills: var): var {
+        return stills?.length > 0 ? ["--still", JSON.stringify(stills)] : [];
+    }
+
+    // points: the outline of a freeform snip inside the area, [[x, y], ...]; stills: of takeStills
+    function screenshotArea(x, y, w, h, edit, points, stills) {
         const geom = formatGeometry(x, y, w, h);
         if (geom === "")
             return;
-        snipProc.createObject(root, {
-            area: Qt.rect(x, y, w, h),
-            edit: Boolean(edit),
-            command: ["python3", root._snip, "image", geom, ...(points?.length > 2 ? [JSON.stringify(points)] : [])]
-        });
+        root._snipping(["image", geom, points?.length > 2 ? JSON.stringify(points) : "", ...root._shotsGo, ...root.fromStills(stills)], { area: Qt.rect(x, y, w, h), edit: Boolean(edit), loose: !root.keepShots });
+    }
+
+    // Of something longer than the screen, while the person scrolls it
+    readonly property LongPicture longPicture: longPictureService
+
+    function longArea(x: real, y: real, w: real, h: real, edit: bool): void {
+        const area = Snip.rounded(Qt.rect(x, y, w, h)), least = longPictureService.smallest;
+        if (area.width < least.width || area.height < least.height)
+            notices.tell("The part is too small for a long picture", "Mark more of what you scroll", "camera-photo", { app: "Snipping Tool" });
+        else
+            longPictureService.ask(area, edit);
+    }
+
+    LongPicture {
+        id: longPictureService
+
+        onTaken: (file, area, edit, unsure) => root._snipping(["long", file, ...root._shotsGo, ...(unsure ? ["--unsure"] : [])], { area, edit, loose: !root.keepShots })
+        onFailed: root.sayNotTaken()
     }
 
     // Text in a picture, read on this computer by tesseract
@@ -120,7 +304,34 @@ Scope {
     }
 
     function newTextFile() {
-        return `${Quickshell.env("XDG_RUNTIME_DIR")}/muda-text-${Date.now()}.png`;
+        reader.stop();
+        root.textBusy = false;
+        return `${Quickshell.env("XDG_RUNTIME_DIR")}/muda-text.png`;
+    }
+
+    // Codes that were in the picture (codes.qml), with the letters that nobody has copied yet
+    signal codesRead(codes: var, letters: string)
+    signal codesUnread(nothing: bool)
+
+    function hearCodes(said: var): void {
+        if (said.codes?.length > 0)
+            root.codesRead(said.codes, (said.lines ?? []).map(l => l.text).join("\n"));
+        else if (said.reader === false)
+            root.codesUnread(said.nothing);
+    }
+
+    Component {
+        id: readerAtOnce
+
+        Process {
+            id: reading
+
+            running: true
+            stdout: SplitParser {
+                onRead: text => root.hearCodes(JSON.parse(text))
+            }
+            onExited: reading.destroy() // qmllint disable signal-handler-parameters
+        }
     }
 
     // The file is deleted once read
@@ -128,24 +339,24 @@ Scope {
         root.textLines = [];
         root.textFailed = false;
         root.textBusy = true;
-        reader.stop();
         reader.call(["text", file, String(x), String(y), String(w), String(h)], said => {
-            root.textFailed = !Array.isArray(said);
-            root.textLines = root.textFailed ? [] : said;
+            root.textFailed = !Array.isArray(said.lines);
+            root.textLines = root.textFailed ? [] : said.lines;
             root.textBusy = false;
+            root.hearCodes(said);
         }, null);
     }
 
     // Marked on the screen, read, into the clipboard; a notification says how many lines
-    function copyTextArea(x, y, w, h) {
+    function copyTextArea(x, y, w, h, stills) {
         const geom = formatGeometry(x, y, w, h);
         if (geom !== "")
-            Quickshell.execDetached(["python3", root._snip, "copytext", geom]);
+            readerAtOnce.createObject(root, { command: ["python3", root._snip, "copytext", geom, ...root.fromStills(stills)] });
     }
 
     // The same from a picture, which is deleted once read
     function copyTextOf(file) {
-        Quickshell.execDetached(["python3", root._snip, "copytext", file]);
+        readerAtOnce.createObject(root, { command: ["python3", root._snip, "copytext", file] });
     }
 
     function copyText(text) {
@@ -192,7 +403,26 @@ Scope {
     readonly property bool obsThemed: kept.values.obsThemed
     readonly property bool useObs: root.wantsObs && root.hasObs
 
-    readonly property string folder: root.styled ? `${LibConfig.recordingsDir.replace(/\/[^\/]+\/?$/, "")}/Screen recordings` : LibConfig.recordingsDir
+    // Where both go: what was chosen, else the usual folder. The helpers take the usual one while the chosen one cannot be used
+    readonly property bool keepShots: kept.values.keepShots
+    readonly property string usualShotsFolder: {
+        const pictures = Paths.location(StandardPaths.PicturesLocation).replace(/\/+$/, "");
+        return `${pictures === "" || pictures === Paths.home ? `${Paths.home}/Pictures` : pictures}/Screenshots`;
+    }
+    readonly property string shotsFolder: kept.values.shotsFolder || root.usualShotsFolder
+    readonly property string _looseFolder: `${Paths.cache}/screenshots`
+    readonly property var _shotsGo: root.keepShots ? [root.shotsFolder, root.usualShotsFolder] : [root._looseFolder, root._looseFolder, "--loose"]
+    readonly property string folder: kept.values.filmsFolder || root.usualFolder
+    readonly property string _styledFolder: `${LibConfig.recordingsDir.replace(/\/[^\/]+\/?$/, "")}/Screen recordings`
+    readonly property string usualFolder: root.styled ? root._styledFolder : LibConfig.recordingsDir
+
+    function chooseShotsFolder(): void {
+        FilePick.folder(Tr.tr("Choose the folder for screenshots"), path => root.set("shotsFolder", path === root.usualShotsFolder ? "" : path));
+    }
+
+    function chooseFolder(): void {
+        FilePick.folder(Tr.tr("Choose the folder for recordings"), path => root.set("filmsFolder", path === root.usualFolder ? "" : path));
+    }
 
     function set(name: string, value: var): void {
         if (!(name in kept.standards))
@@ -214,9 +444,10 @@ Scope {
 
         name: "record"
         folder: Paths.state
-        standards: ({ wantsObs: false, sound: true, mic: false, countdown: true, hideNotifications: false, obsThemed: false })
+        standards: ({ wantsObs: false, sound: true, mic: false, countdown: true, hideNotifications: false, obsThemed: false, otherEditor: false, keepShots: true, shotsFolder: "", filmsFolder: "" })
         onSaved: root.sendCover()
         onRead: root.sendCover()
+        onSettledChanged: root.toRecorder("rescue", root.folder, root._styledFolder, LibConfig.recordingsDir)
     }
 
     Notices {
@@ -230,6 +461,8 @@ Scope {
 
         installed: root.hasObs
         folder: root.folder
+        usualFolder: root.usualFolder
+        onSavesInstead: notices.tell("The folder for recordings cannot be used", `${root.folder} is gone, full or read only. The recording goes to ${root.usualFolder}`, "media-record")
         themed: root.obsThemed
         onThemedChanged: {
             if (themed && !root.obsThemed)
@@ -267,34 +500,29 @@ Scope {
         path: root.ownRecording && !root.job ? `${Quickshell.env("XDG_RUNTIME_DIR")}/caelestia/record.json` : ""
         printErrors: false
         onLoaded: {
-            try {
-                const said = JSON.parse(text());
+            const said = Json.read(text(), null, "record.json");
+            if (said)
                 root.job = root.jobFor(String(said.region || said.screen || ""));
-            } catch (e) {
-                console.warn(`[capture] record.json: ${e}`);
-            }
         }
     }
 
-    function countTime(): void {
-        const o = root.obs;
-        root.obsSeconds = Math.floor((o.recordedBefore + (o.paused ? 0 : Date.now() - o.recordedSince)) / 1000);
-        root.streamSeconds = o.streaming ? Math.floor((Date.now() - o.streamedSince) / 1000) : 0;
-    }
+    readonly property int obsSeconds: root.secondsOf(root.obs.recordedBefore + (root.obs.paused ? 0 : root.now - root.obs.recordedSince))
+    readonly property int streamSeconds: root.obs.streaming ? root.secondsOf(root.now - root.obs.streamedSince) : 0
+    readonly property real now: Math.max(second.date.getTime(), root.obs.recordedSince)
 
-    property int obsSeconds: 0
-    property int streamSeconds: 0
+    function secondsOf(ms: real): int {
+        return Math.max(0, Math.floor(ms / 1000));
+    }
 
     ServiceRef {
         service: root.ownRecording ? Recorder : null
     }
 
-    Timer {
-        interval: 1000
-        repeat: true
-        triggeredOnStart: true
-        running: (root.obs.recording && !root.obs.paused) || root.obs.streaming
-        onTriggered: root.countTime()
+    SystemClock {
+        id: second
+
+        enabled: root.obs.recording && !root.obs.paused || root.obs.streaming
+        precision: SystemClock.Seconds
     }
 
     onRecordingChanged: {
@@ -322,49 +550,37 @@ Scope {
     }
 
     // 3, 2, 1 before it starts; 0 when nothing waits
-    property int counting: 0
+    readonly property int counting: beginning.left
 
     // target as for jobFor
     function startRecording(target: string): void {
-        if (root.recording || root.counting > 0)
+        if (root.recording || beginning.running)
             return;
         const job = root.jobFor(target);
         root.job = root.useObs ? Object.assign(job, { area: null }) : job;
-        if (root.countdown)
-            root.counting = 3;
-        else
-            root._begin();
+        beginning.begin(root.countdown ? 3 : 0);
     }
 
     function cancelCountdown(): void {
-        root.counting = 0;
+        beginning.drop();
         root.job = null;
     }
 
     function _begin(): void {
+        if (SessionManager.locked) {
+            root.job = null;
+            return;
+        }
         if (root.useObs)
             root.obs.order("record", "");
         else
-            AppRun.start(["python3", root._record, "start", root.folder, root.job.target, ...root.heard], "");
+            AppRun.start(["python3", root._record, "start", root.folder, root.usualFolder, root.job.target, ...root.heard], "");
     }
 
-    Timer {
-        interval: 1000
-        repeat: true
-        running: root.counting > 0
-        onTriggered: {
-            root.counting--;
-            // The number has to be off the screen first
-            if (root.counting === 0)
-                begin.start();
-        }
-    }
+    CountDown {
+        id: beginning
 
-    Timer {
-        id: begin
-
-        interval: 150
-        onTriggered: root._begin()
+        onOver: root._begin()
     }
 
     // sound: also when it is switched off
@@ -376,13 +592,18 @@ Scope {
             root.startRecording(geom);
     }
 
-    function stopRecording() {
-        if (root.counting > 0)
-            root.cancelCountdown();
-        else if (root.ownRecording)
-            root.toRecorder("stop");
+    function tell(what: string): void {
+        if (root.ownRecording)
+            root.toRecorder(what);
         else if (root.obs.recording)
-            root.obs.order("stop", "");
+            root.obs.order(what, "");
+    }
+
+    function stopRecording() {
+        if (beginning.running)
+            root.cancelCountdown();
+        else
+            root.tell("stop");
     }
 
     function discardRecording(): void {
@@ -391,18 +612,33 @@ Scope {
     }
 
     function togglePause() {
-        if (root.ownRecording)
-            root.toRecorder("pause");
-        else if (root.obs.recording)
-            root.obs.order("pause", "");
+        root.tell("pause");
     }
 
     // The last 30 seconds. Not kept over a login: it uses the graphics card all the time
     readonly property int replaySeconds: 30
     readonly property bool replaying: root.useObs ? root.obs.replay : replay.running
     property int fps: -1
+    readonly property bool behindLock: SessionManager.locked
+    property bool replayReturns: false
+
+    onBehindLockChanged: {
+        if (root.behindLock && replay.running) {
+            root.replayReturns = true;
+            replay.running = false;
+        } else {
+            root.replayAgain();
+        }
+    }
 
     signal replaySaved(file: string)
+
+    function replayAgain(): void {
+        if (!root.replayReturns || root.behindLock || replay.running)
+            return;
+        root.replayReturns = false;
+        replay.running = true;
+    }
 
     function toggleReplay(): void {
         if (root.useObs)
@@ -419,31 +655,34 @@ Scope {
         if (root.useObs)
             root.obs.order("save", "");
         else
-            root.toRecorder("replay-save");
+            root.toRecorder("replay-save", root.folder);
     }
 
     Process {
         id: replay
 
-        command: ["python3", root._record, "replay", root.folder, Hypr.focusedMonitor?.name ?? "", String(root.replaySeconds), ...root.heard]
+        command: ["python3", root._record, "replay", root.usualFolder, Hypr.focusedMonitor?.name ?? "", String(root.replaySeconds), ...root.heard]
         stdout: SplitParser {
             onRead: text => {
-                try {
-                    const said = JSON.parse(text);
-                    if (said.saved) {
-                        root.replaySaved(said.saved);
-                        notices.tell("The last 30 seconds are saved", said.saved.split("/").pop(), "media-record");
-                    } else {
-                        root.fps = said.fps;
-                    }
-                } catch (e) {}
+                const said = Json.read(text, root, "replay");
+                if (said.saved) {
+                    root.replaySaved(said.saved);
+                    notices.tell("The last 30 seconds are saved", said.saved.split("/").pop(), "media-record");
+                } else {
+                    root.fps = said.fps;
+                }
             }
         }
-        onExited: root.fps = -1 // qmllint disable signal-handler-parameters
+        onRunningChanged: {
+            if (replay.running)
+                return;
+            root.fps = -1;
+            root.replayAgain();
+        }
     }
 
     function openFolder(): void {
-        Quickshell.execDetached(["sh", "-c", 'mkdir -p "$1" && exec "$2" "$1"', "sh", root.folder, `${Paths.modules}/files/open`]);
+        Quickshell.execDetached(["sh", "-c", 'mkdir -p "$2"; [ -d "$1" ] || set -- "$2" "$2" "$3"; exec "$3" "$1"', "sh", root.folder, root.usualFolder, `${Paths.modules}/files/open`]);
     }
 
     // Graphics card, while a panel shows it
@@ -473,8 +712,12 @@ Scope {
             out.push({ name: "OBS (live)", time: Days.clock(root.streamSeconds), stop: () => root.obs.order("stream", "") });
         if (root.replaying)
             out.push({ name: root.useObs ? "OBS (replay)" : "Last 30 seconds", time: "", stop: () => root.toggleReplay() });
+        if (root.cast?.showing)
+            out.push({ name: root.cast.name, time: "", stop: () => root.cast.end() });
         const seen = [];
         for (const node of root._shares) {
+            if (root.cast?.sending && node.properties?.["application.process.binary"] === "gnome-network-displays-stream")
+                continue;
             const name = node.properties?.["application.name"] || node.description || node.nickname || node.name;
             // OBS that already says it records does not need a second line
             if (seen.includes(name) || (/^obs/i.test(name) && (root.obs.recording || root.obs.streaming)))

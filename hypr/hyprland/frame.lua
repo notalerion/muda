@@ -54,10 +54,22 @@ local function text_on(accent)
     return light > 0.179 and "rgb(000000)" or "rgb(ffffff)"
 end
 
+local HIGH_CONTRAST = {
+    dark  = { bar = "rgb(000000)", text = "rgb(ffffff)", text_inactive = "rgb(a6a6a6)", hover = "rgb(767676)", border = "rgb(767676)", border_active = "rgb(ffffff)" },
+    light = { bar = "rgb(ffffff)", text = "rgb(000000)", text_inactive = "rgb(595959)", hover = "rgb(a6a6a6)", border = "rgb(767676)", border_active = "rgb(000000)" },
+}
+
 local function palette(frame, look)
     local out = {}
     for name, colour in pairs(frame[look.mode]) do
         out[name] = colour
+    end
+    if decoration.is_contrast() then
+        for name, colour in pairs(HIGH_CONTRAST[look.mode]) do
+            out[name] = colour
+        end
+        out.bar_inactive = out.bar
+        return out
     end
     if frame.follows_choices then
         for _, name in ipairs({ "bar", "border", "border_active" }) do
@@ -126,6 +138,9 @@ function M.paint(ctx, frame)
     if frame.follows_choices then
         ctx.set_config(chosen_shape(look, reduced))
         one_rule_for_each_fade(ctx, look, reduced)
+    end
+    if decoration.is_contrast() then
+        ctx.set_config({ general = { border_size = decoration.contrast_border } })
     end
     sync_glass(ctx)
 end

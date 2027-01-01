@@ -28,7 +28,7 @@ PanelSurface {
 
         CardFrame {
             anchors.centerIn: parent
-            width: Math.min(300, picture.width - 32)
+            width: Math.min(368, picture.width - 32)
             height: 150
             bgColor: root.bgColor
             borderColor: root.borderColor
@@ -58,7 +58,7 @@ PanelSurface {
                     spacing: 8
 
                     Repeater {
-                        model: root.services.session.offers(["lock", "suspend", "reboot", "poweroff"])
+                        model: root.services.session.offers(["lock", "suspend", "screenOff", "reboot", "poweroff"])
 
                         Rectangle {
                             id: actionBtn

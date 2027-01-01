@@ -230,7 +230,7 @@ Column {
 
         anchors.horizontalCenter: parent.horizontalCenter
 
-        implicitWidth: saver.implicitHeight + balance.implicitHeight + perf.implicitHeight + Tokens.padding.medium * 2 + Tokens.spacing.largeIncreased * 2
+        implicitWidth: saver.implicitHeight + balance.implicitHeight + (perf.visible ? perf.implicitHeight + Tokens.spacing.largeIncreased : 0) + Tokens.padding.medium * 2 + Tokens.spacing.largeIncreased
         implicitHeight: Math.max(saver.implicitHeight, balance.implicitHeight, perf.implicitHeight) + Tokens.padding.small
 
         color: Colours.tPalette.surfaceContainer
@@ -286,7 +286,8 @@ Column {
         Profile {
             id: balance
 
-            anchors.centerIn: parent
+            anchors.verticalCenter: parent.verticalCenter
+            x: perf.visible ? (parent.width - width) / 2 : parent.width - width - Tokens.padding.extraSmall
 
             mode: "balanced"
             icon: "balance"
@@ -295,6 +296,7 @@ Column {
         Profile {
             id: perf
 
+            visible: Power.canPerform
             anchors.verticalCenter: parent.verticalCenter
             anchors.right: parent.right
             anchors.rightMargin: Tokens.padding.extraSmall

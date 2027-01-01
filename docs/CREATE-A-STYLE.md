@@ -519,8 +519,7 @@ PanelWindow {
     readonly property string surfaceNamespace: WlrLayershell.namespace
     readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
-    readonly property bool mine: root.services.wm.focusedMonitor === root.screenName
-    readonly property var shown: root.open ? root.services.notifications.list : root.mine ? root.services.notifications.popups : []
+    readonly property var shown: root.open ? root.services.notifications.list : root.services.notifications.popupsOn(root.screenName)
 
     function close(): void {
         root.bus.close("notifications", root.screenName);

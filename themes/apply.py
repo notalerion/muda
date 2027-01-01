@@ -22,13 +22,15 @@ import json
 import os
 import re
 import shutil
-from collections.abc import Iterable, Sequence
+import signal
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import colours
+import flatpak
 import give_back
 from give_back import Runner, hooks, ini, run
 
@@ -36,6 +38,7 @@ MODES = ("dark", "light")
 HERE = Path(__file__).resolve().parent
 PROFILES = HERE / "profiles"
 TERMINAL_THEMES = HERE.parent / "modules/terminal/kitty/themes"
+TERMINAL_TINT = "muda/terminal/tint.conf"
 
 STATE = "theme-state.json"
 OWN_SCHEME = "qtengine/muda.colors"
@@ -45,6 +48,7 @@ KVANTUM_ROOT = Path("/usr/share/Kvantum")
 GTK_CSS = ("gtk-3.0/gtk.css", "gtk-4.0/gtk.css", "gtk-4.0/gtk-dark.css")
 MANAGED = "/* Managed by muda themes/apply.py */\n"
 INTERFACE = "org.gnome.desktop.interface"
+CONTRAST = "org.gnome.desktop.a11y.interface:high-contrast"
 POINTER = (f"{INTERFACE}:cursor-theme", f"{INTERFACE}:cursor-size")
 
 Look = dict[str, Any]
@@ -171,6 +175,12 @@ def resolve_profile(spec: dict[str, Any], mode: str, paths: SearchPaths, run: Ru
     }
 
 
+def in_contrast(look: Look, paths: SearchPaths | None = None) -> Look:
+    """Themes with colours built in go; both names are inside GTK: gtk/theme/HighContrast of its sources"""
+    qt = {"qt_style": "Breeze" if paths.has_qt_style("Breeze") else "Fusion", "kvantum_theme": None} if paths else {}
+    return {**look, **qt, "contrast": True, "gtk_theme": "HighContrastInverse" if look["mode"] == "dark" else "HighContrast", "gtk_theme_dir": None}
+
+
 def own_fonts(state_dir: Path, installed: set[str]) -> Look:
     """The fonts of programs the user chose in the settings go before those of the style"""
     chosen, out = hooks.read_json(state_dir / "program-fonts.json") or {}, {}
@@ -199,9 +209,23 @@ def shell_look(state_dir: Path) -> Look | None:
     }
 
 
+def users_fonts(config_dir: Path, state_dir: Path) -> Look:
+    """What Qt and KDE programs have without a style, to be made larger"""
+    said = give_back.before(config_dir, state_dir, "kdeglobals", {("General", "font"): "Noto Sans,10", ("General", "fixed"): "monospace,10"})
+    out: Look = {}
+    for key, text in zip(("font", "mono_font"), said):
+        family, size, *_ = [*text.split(","), ""]
+        out |= {key: family, f"{key}_size": hooks.clamp(size, 6, 32, 10)}
+    return out
+
+
+def qt_size(look: Look, key: str, most: int = 99) -> int:
+    return hooks.larger(min(look[f"{key}_size"], most), look.get("text_scale", 1))
+
+
 def font(look: Look, key: str, most: int = 99) -> str | None:
     """Regular weight. In this short form Qt 5 and 6 both use the old scale: 50 is regular, 400 the heaviest"""
-    return f"{look[key]},{min(look[f'{key}_size'], most)},-1,5,50,0,0,0,0,0" if look.get(key) else None
+    return f"{look[key]},{qt_size(look, key, most)},-1,5,50,0,0,0,0,0" if look.get(key) else None
 
 
 def gtk_font(look: Look, key: str) -> str | None:
@@ -223,6 +247,8 @@ def color_scheme(look: Look) -> tuple[str, str | None]:
     if look.get("colours"):
         text = colours.filled(text, look["colours"], dark)
     scheme = ini.read(text)
+    if look.get("contrast"):
+        scheme = colours.strong(scheme, dark)
     if look.get("tint"):
         scheme = colours.tinted(scheme, look["hue"], look["tint"])
     if look.get("accent"):
@@ -242,7 +268,7 @@ def qt_files(config_dir: Path, look: Look) -> Wanted:
     kde["WM"] = {**kde.get("WM", {}), **known({"activeFont": general})}
     kde["Icons"] = known({"Theme": icons})
     # The shades KDE derives from our colours: none, else bars get a grey of their own
-    kde["KDE"] = known({"widgetStyle": qt, "contrast": "0" if own else None})
+    kde["KDE"] = known({"widgetStyle": qt, "contrast": "10" if look.get("contrast") else "0" if own else None})
     kde["General"] = known({
         **dict.fromkeys(("font", "menuFont", "toolBarFont"), general),
         "smallestReadableFont": font(look, "font", 8),
@@ -262,9 +288,9 @@ def qt_files(config_dir: Path, look: Look) -> Wanted:
         "theme.style": qt,
         "theme.iconTheme": icons,
         "theme.colorScheme": str(config_dir / OWN_SCHEME) if own else look.get("kde_color_scheme_file"),
-        **{f"theme.{name}.{part}": look[key + end]
+        **{f"theme.{name}.{part}": value
            for name, key in (("font", "font"), ("fontFixed", "mono_font")) if look.get(key)
-           for part, end in (("family", ""), ("size", "_size"))},
+           for part, value in (("family", look[key]), ("size", qt_size(look, key)))},
     })
     files: Wanted = {
         "ini": {"kdeglobals": kde, "qt6ct/qt6ct.conf": qt6ct},
@@ -288,6 +314,8 @@ def gtk_css(look: Look, name: str) -> str | None:
     if not look["gtk_theme"]:
         return None
     gtk4, dark = name.startswith("gtk-4.0"), look["mode"] == "dark"
+    if look.get("contrast"):
+        return MANAGED + (colours.gtk_accent(look["accent"], dark, gtk4) if look.get("accent") else "")
     text = "" if gtk4 else MANAGED
     theme = Path(look["gtk_theme_dir"]) / name
     if gtk4 and look["gtk4_css"] and theme.is_file():
@@ -303,8 +331,12 @@ def gtk_css(look: Look, name: str) -> str | None:
 
 
 def terminal_tint(look: Look) -> str | None:
-    theme = TERMINAL_THEMES / f"{look['profile']}{'-light' if look['mode'] == 'light' else ''}.conf"
-    return colours.terminal(hooks.read(theme), look["hue"], look["tint"])
+    if look.get("contrast"):
+        return colours.strong_terminal(look["mode"] == "dark")
+    if not look.get("tint"):
+        return None
+    theme = hooks.terminal_colours([*look["styles"], "default"], look["mode"], TERMINAL_THEMES)
+    return colours.terminal(hooks.read(theme), look["hue"], look["tint"]) if theme else None
 
 
 def all_files(config_dir: Path, look: Look) -> Wanted:
@@ -320,13 +352,14 @@ def all_files(config_dir: Path, look: Look) -> Wanted:
     })}
     files["ini"].update({"gtk-3.0/settings.ini": settings, "gtk-4.0/settings.ini": settings})
     files["css"].update({name: gtk_css(look, name) for name in GTK_CSS})
-    files["css"]["muda/terminal/tint.conf"] = terminal_tint(look) if look.get("tint") else None
+    files["css"][TERMINAL_TINT] = terminal_tint(look)
     return files
 
 
 def desktop_settings(look: Look) -> dict[str, str]:
     return known({
         f"{INTERFACE}:color-scheme": look["color_scheme"],
+        CONTRAST: "true" if look.get("contrast") else None,
         "org.gnome.desktop.wm.preferences:button-layout": look.get("gtk_decoration_layout") or None,
         f"{INTERFACE}:gtk-theme": look.get("gtk_theme"),
         f"{INTERFACE}:icon-theme": look.get("icon_theme"),
@@ -348,8 +381,18 @@ def offer_scheme(config_dir: Path, scheme: str | None) -> None:
         offered.unlink(missing_ok=True)
 
 
+def terminals_follow(config_dir: Path) -> bool:
+    stored = hooks.read_json(config_dir / "muda/modules.json") or {}
+    values = stored.get("settings", {}).get("terminal", {}).get("values", {})
+    return "terminal" in stored.get("enabled", {}) and values.get("liveReload", True) is not False
+
+
 def wear(files: Wanted, settings: dict[str, str], scheme: str | None, config_dir: Path, state_dir: Path, live: bool, run: Runner) -> list[str]:
+    tint = config_dir / TERMINAL_TINT
+    tint_before = hooks.read(tint)
     warnings, changed = give_back.set_all(config_dir, state_dir, files, settings if live else None, run)
+    if live and hooks.read(tint) != tint_before and terminals_follow(config_dir):
+        hooks.signal_open(("kitty",), signal.SIGUSR1)
     offer_scheme(config_dir, scheme)
     theme, size = (({**settings, **changed}).get(key) for key in POINTER)
     if live and theme and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
@@ -359,31 +402,55 @@ def wear(files: Wanted, settings: dict[str, str], scheme: str | None, config_dir
     return warnings
 
 
+def in_flatpak(step: Callable[[], None]) -> list[str]:
+    """A program in a box without the look is no reason for all the others to go without it"""
+    try:
+        step()
+        return []
+    except (OSError, shutil.Error) as error:
+        return [f"flatpak: {error}"]
+
+
 def apply_profile(
     profile: str, *, mode: str = "dark", fallback: str | None = None, accent: str | None = None, tint: int = 0,
-    hue: str | None = None, pointer: Sequence[str] = (), config_dir: Path, state_dir: Path, profiles_dir: Path = PROFILES,
+    hue: str | None = None, pointer: Sequence[str] = (), contrast: bool = False, config_dir: Path, state_dir: Path, profiles_dir: Path = PROFILES,
     search_paths: SearchPaths | None = None, live: bool = True, run: Runner = run,
 ) -> dict[str, Any]:
     if accent and not is_colour(accent):
         raise ValueError(f"invalid accent colour: {accent!r}; expected #rrggbb")
 
+    larger = hooks.text_scale(run) if live else 1.0
     if profile == "default" or (fallback == "default" and not (profiles_dir / f"{profile}.json").is_file()):
         look = shell_look(state_dir)
         if look is None:
             return reset_profile(config_dir=config_dir, state_dir=state_dir, live=live, run=run)
+        if larger != 1:
+            look |= {**users_fonts(config_dir, state_dir), "text_scale": larger}
         profile, fallback, spec_path, warnings = "default", None, None, []
+        if contrast:
+            look = in_contrast(look)
         files = qt_files(config_dir, look)
         files["json"][SHELL_CONFIG] = {"theme.targets.qt": False}
+        if contrast:
+            files["json"][SHELL_CONFIG]["theme.targets.gtk"] = False
+            files["css"].update({name: gtk_css(look, name) for name in GTK_CSS})
+            files["css"][TERMINAL_TINT] = terminal_tint(look)
+        warnings += in_flatpak(lambda: flatpak.give(state_dir))
     else:
         spec, spec_path = load_profile_spec(profile, fallback, profiles_dir)
         paths = search_paths or SearchPaths.system_defaults(config_dir)
-        look = {**resolve_profile(spec, mode, paths, run, pointer), **own_fonts(state_dir, paths.fonts(run))}
+        look = {**resolve_profile(spec, mode, paths, run, pointer), **own_fonts(state_dir, paths.fonts(run)), "text_scale": larger}
         if accent:
             look["accent"] = accent.lower()
-        if tint > 0 and is_colour(hue or accent):
-            look.update(tint=min(tint, 100), hue=str(hue or accent).lower(), profile=profile)
+        if contrast:
+            look = in_contrast(look, paths)
+        elif tint > 0 and is_colour(hue or accent):
+            look.update(tint=min(tint, 100), hue=str(hue or accent).lower(), styles=[profile, *([fallback] if fallback else [])])
         warnings = [f"{key}: no installed theme matched; leaving user setting unchanged"
                     for key in ("gtk_theme", "qt_style", "icon_theme", "cursor_theme", "font", "mono_font") if not look[key]]
+        if live and config_dir == hooks.xdg("CONFIG"):
+            warnings += in_flatpak(lambda: flatpak.wear(
+                look, gtk_css(look, GTK_CSS[0]) or "", qt_files(config_dir, look)["ini"]["kdeglobals"], paths.gtk_dirs, paths.icon_dirs, state_dir))
         files = all_files(config_dir, look)
         files["json"][SHELL_CONFIG] = {"theme.targets.gtk": False, "theme.targets.qt": False}
 
@@ -407,7 +474,7 @@ def apply_profile(
 def reset_profile(*, config_dir: Path, state_dir: Path, live: bool = True, run: Runner = run) -> dict[str, Any]:
     with hooks.locked(state_dir / "theme.lock"):
         restored = (state_dir / give_back.BACKUP).exists()
-        warnings = wear({}, {}, None, config_dir, state_dir, live, run)
+        warnings = wear({}, {}, None, config_dir, state_dir, live, run) + in_flatpak(lambda: flatpak.give(state_dir))
         state = {"active": "default", "fallback": None, "mode": None, "applied": False, "restored": restored, "warnings": warnings}
         hooks.write_json(state_dir / STATE, state)
         return state
@@ -438,6 +505,7 @@ def parsed(argv: Sequence[str] | None) -> argparse.Namespace:
     wearing.add_argument("--accent", help="Accent colour #rrggbb in place of the profile's own")
     wearing.add_argument("--tint", type=int, default=0, help="0-100: how far greys go towards --hue")
     wearing.add_argument("--hue", help="Accent colour the tint takes its hue from")
+    wearing.add_argument("--contrast", action="store_true", help="High contrast: black, white and strong lines")
     wearing.add_argument("--pointer", default="", help="STYLE,THEME,...: pointers the profile of the shell names itself")
     resetting = commands.add_parser("reset", help="Give back what was there before")
     status = commands.add_parser("status", help="What is worn, as JSON")
@@ -462,7 +530,7 @@ def answer(args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "reset":
         return reset_profile(config_dir=config_dir, state_dir=state_dir, live=not args.no_live)
     return apply_profile(
-        args.profile, mode=args.mode, fallback=args.fallback, accent=args.accent, tint=args.tint, hue=args.hue,
+        args.profile, mode=args.mode, fallback=args.fallback, accent=args.accent, tint=args.tint, hue=args.hue, contrast=args.contrast,
         pointer=args.pointer.split(",") if args.pointer else (), config_dir=config_dir, state_dir=state_dir,
         profiles_dir=args.profiles_dir, live=not args.no_live)
 

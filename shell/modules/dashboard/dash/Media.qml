@@ -57,12 +57,9 @@ Item {
         }
     }
 
-    Timer {
-        running: root.visible && (Players.active?.isPlaying ?? false)
-        interval: GlobalConfig.dashboard.mediaUpdateInterval
-        triggeredOnStart: true
-        repeat: true
-        onTriggered: Players.active?.positionChanged()
+    SongBeat {
+        song: Players.active
+        seen: root.visible
     }
 
     ServiceRef {
@@ -99,57 +96,36 @@ Item {
         implicitHeight: width
     }
 
-    StyledText {
+    Words {
         id: title
 
-        visible: root.playing
         anchors.top: cover.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Tokens.spacing.medium
 
-        animate: true
-        horizontalAlignment: Text.AlignHCenter
         text: (Players.active?.trackTitle ?? "") || Tr.tr("Unknown title")
         color: Colours.palette.primary
         font: Tokens.font.title.small
-
-        width: parent.implicitWidth - Tokens.padding.extraLargeIncreased
-        elide: Text.ElideRight
     }
 
-    StyledText {
+    Words {
         id: album
 
-        visible: root.playing
         anchors.top: title.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Tokens.spacing.small
 
-        animate: true
-        horizontalAlignment: Text.AlignHCenter
         text: Players.active?.trackAlbum ?? ""
         color: Colours.palette.onSurfaceVariant
         font: Tokens.font.body.small
-
-        width: parent.implicitWidth - Tokens.padding.extraLargeIncreased
-        elide: Text.ElideRight
     }
 
-    StyledText {
+    Words {
         id: artist
 
-        visible: root.playing
         anchors.top: album.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Tokens.spacing.small
 
-        animate: true
-        horizontalAlignment: Text.AlignHCenter
         text: Players.active?.trackArtist ?? ""
         color: Colours.palette.secondary
-
-        width: parent.implicitWidth - Tokens.padding.extraLargeIncreased
-        elide: Text.ElideRight
     }
 
     ButtonRow {
@@ -210,5 +186,14 @@ Item {
         source: Config.paths.mediaGif.trim() !== "" ? Paths.absolutePath(Config.paths.mediaGif) : ""
         asynchronous: true
         fillMode: AnimatedImage.PreserveAspectFit
+    }
+
+    component Words: StyledText {
+        visible: root.playing
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: parent.implicitWidth - Tokens.padding.extraLargeIncreased
+        animate: true
+        horizontalAlignment: Text.AlignHCenter
+        elide: Text.ElideRight
     }
 }

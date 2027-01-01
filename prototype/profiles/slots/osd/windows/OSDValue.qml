@@ -11,6 +11,9 @@ Item {
 
     required property string iconName
     required property real value
+    property bool iconFilled: false
+    property string words: ""
+    property real loudest: 1
     property bool barAtBottom: true
     property bool showNumber: true
     property bool leaving: false
@@ -47,10 +50,12 @@ Item {
         borderColor: Looks.colors.ambientShadow
 
         contentItem: Item {
-            implicitWidth: root.showNumber ? 190 : 168
+            implicitWidth: root.words !== "" ? line.implicitWidth + 24 : root.showNumber ? 190 : 168
             implicitHeight: 44
 
             RowLayout {
+                id: line
+
                 anchors.fill: parent
                 anchors.margins: 12
                 spacing: 12
@@ -59,13 +64,21 @@ Item {
                     Layout.alignment: Qt.AlignVCenter
                     genuine: true
                     icon: root.iconName
+                    filled: root.iconFilled
                     implicitSize: 16
                 }
 
+                WText {
+                    visible: root.words !== ""
+                    text: root.words
+                }
+
                 WProgressBar {
+                    visible: root.words === ""
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
                     Layout.rightMargin: root.showNumber ? 0 : 3
+                    to: root.loudest
                     value: root.value
                 }
 

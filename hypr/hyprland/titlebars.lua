@@ -4,12 +4,10 @@
 -- values in `frame` (hypr/profiles/windows.lua, nothing.lua); without the plugin there are no bars.
 -- From: hypr/profiles/windows.lua and nothing.lua, which each had their own.
 
+local files = require("utils.files")
 local icons = require("hyprland.icons")
 
 local M = {}
-
-local MODULES = os.getenv("MUDA_MODULES_ROOT")
-    or (debug.getinfo(1, "S").source:match("^@(.+)/hyprland/[^/]+$") or ".") .. "/../modules"
 
 local NO_SHADOW = "rgba(00000000)"
 
@@ -139,7 +137,7 @@ function M.start(ctx, frame)
     end
 
     local found, programs = pcall(function()
-        return dofile(MODULES .. "/apps/identity.lua").load(frame.style, MODULES)
+        return dofile(files.modules .. "/apps/identity.lua").load(frame.style, files.modules)
     end)
     shown = { bars = bars, frame = frame, programs = found and programs or nil }
     icons.reset()

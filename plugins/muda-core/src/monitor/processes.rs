@@ -4,7 +4,7 @@
 use super::hypr::Window;
 use crate::util;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::CStr;
 use std::fmt::Write as _;
 use std::fs::{self, File};
@@ -26,6 +26,7 @@ pub struct Stat {
     pub state: u8,
     pub parent: i32,
     pub ticks: u64,
+    ticks_of_ended_children: u64,
     pub start: u64,
 }
 
@@ -57,8 +58,9 @@ impl Reader {
         let state = rest.next()?.as_bytes()[0];
         let parent = rest.next()?.parse().ok()?;
         let ticks = rest.nth(9)?.parse::<u64>().ok()? + rest.next()?.parse::<u64>().ok()?;
-        let start = rest.nth(6)?.parse().ok()?;
-        Some(Stat { comm: text[text.find('(')? + 1..end].to_owned(), state, parent, ticks, start })
+        let ended = rest.next()?.parse::<u64>().ok()? + rest.next()?.parse::<u64>().ok()?;
+        let start = rest.nth(4)?.parse().ok()?;
+        Some(Stat { comm: text[text.find('(')? + 1..end].to_owned(), state, parent, ticks, ticks_of_ended_children: ended, start })
     }
 }
 
@@ -93,6 +95,7 @@ struct Facts {
     mine: bool,
     critical: bool,
     gpu: Option<Vec<String>>,
+    nvidia: Rc<str>,
     no_drm: HashSet<String>,
 }
 
@@ -108,15 +111,20 @@ pub struct Row {
     critical: bool,
     stopped: bool,
     cpu: f64,
+    ended: f64,
     mem: i64,
     disk: f64,
     net: f64,
     gpu: f64,
+    card: Rc<str>,
 }
 
+#[derive(Default)]
 struct Before {
+    parent: i32,
     start: u64,
     ticks: u64,
+    ended: u64,
     disk: u64,
     gpu: u64,
 }
@@ -130,6 +138,7 @@ pub struct Processes {
     users: HashMap<u32, Rc<str>>,
     link: Option<Netlink>,
     at: Option<Instant>,
+    at_since_boot: f64,
     scan: i32,
     reader: Reader,
 }
@@ -137,6 +146,33 @@ pub struct Processes {
 pub fn round(value: f64, digits: i32) -> f64 {
     let by = 10f64.powi(digits);
     (value * by).round() / by
+}
+
+pub fn seconds_of(clock: libc::clockid_t) -> f64 {
+    let mut at = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(clock, &mut at) };
+    at.tv_sec as f64 + at.tv_nsec as f64 / 1e9
+}
+
+fn counted_already_by_living_ancestor(before: &HashMap<i32, Before>, now: &HashMap<i32, Before>) -> HashMap<i32, u64> {
+    let lives = |pid: i32| now.get(&pid).is_some_and(|n| before.get(&pid).is_none_or(|b| b.start == n.start));
+    let mut counted = HashMap::new();
+    for (_, gone) in before.iter().filter(|(pid, _)| !lives(**pid)) {
+        let mut heir = gone.parent;
+        for _ in 0..before.len() {
+            match before.get(&heir) {
+                Some(above) if !lives(heir) => heir = above.parent,
+                _ => break,
+            }
+        }
+        *counted.entry(heir).or_default() += gone.ticks + gone.ended;
+    }
+    counted
+}
+
+pub struct Wanted {
+    pub gpu: bool,
+    pub net: bool,
 }
 
 impl Processes {
@@ -183,28 +219,34 @@ impl Processes {
             exe: exe.into(),
             user,
             command: args.join(" ").chars().take(300).collect::<String>().into(),
-            mine: uid == unsafe { libc::getuid() },
+            mine: uid == crate::bins::me(),
             critical,
             gpu: None,
+            nvidia: "".into(),
             no_drm: HashSet::new(),
         };
         self.known.insert(pid, facts);
     }
 
-    /// Time on the graphics card in ns. Which files belong to it is looked up now and then only
-    fn gpu_time(&mut self, pid: i32) -> u64 {
-        let Some(facts) = self.known.get_mut(&pid).filter(|f| f.mine) else { return 0 };
+    fn time_on_cards(&mut self, pid: i32) -> (u64, Rc<str>) {
+        let Some(facts) = self.known.get_mut(&pid).filter(|f| f.mine) else { return (0, "".into()) };
         if facts.gpu.is_none() || self.scan % 16 == pid % 16 {
             let mut found = vec![];
+            let mut nvidia: Rc<str> = "".into();
             for item in fs::read_dir(format!("/proc/{pid}/fd")).into_iter().flatten().flatten() {
                 let name = item.file_name().to_string_lossy().into_owned();
-                if !facts.no_drm.contains(&name) && fs::read_link(item.path()).is_ok_and(|l| l.starts_with("/dev/dri")) {
+                let Ok(link) = fs::read_link(item.path()) else { continue };
+                if link.starts_with("/dev/dri") && !facts.no_drm.contains(&name) {
                     found.push(name);
+                } else if let Some(slot) = link.to_str().and_then(|l| l.strip_prefix("/dev/nvidia")?.parse().ok()).and_then(super::machine::nvidia_slot) {
+                    nvidia = slot.into();
                 }
             }
             facts.gpu = Some(found);
+            facts.nvidia = nvidia;
         }
         let (mut total, mut clients) = (0, vec![]);
+        let mut by_card: HashMap<Rc<str>, u64> = HashMap::new();
         for fd in facts.gpu.take().unwrap_or_default() {
             let text = String::from_utf8_lossy(self.reader.read(pid, &format!("fdinfo/{fd}")));
             if !text.contains("drm-engine-") {
@@ -215,12 +257,17 @@ impl Processes {
             let client = text.lines().find_map(|l| l.strip_prefix("drm-client-id:")).map(|c| c.trim().to_owned());
             let Some(client) = client.filter(|c| !clients.contains(c)) else { continue };
             clients.push(client);
+            let before = total;
             for line in text.lines().filter_map(|l| l.strip_prefix("drm-engine-")).filter(|l| !l.starts_with("capacity")) {
                 total += line.split_once(':').and_then(|(_, n)| n.trim().strip_suffix(" ns")?.trim().parse::<u64>().ok()).unwrap_or(0);
             }
+            if let Some(slot) = text.lines().find_map(|l| l.strip_prefix("drm-pdev:")) {
+                *by_card.entry(slot.trim().into()).or_default() += total - before;
+            }
         }
         facts.gpu.get_or_insert_default();
-        total
+        let busiest = by_card.into_iter().filter(|(_, time)| *time > 0).max_by_key(|(_, time)| *time).map(|(slot, _)| slot);
+        (total, if facts.nvidia.is_empty() { busiest.unwrap_or_default() } else { facts.nvidia.clone() })
     }
 
     fn find_owners(&mut self, mut wanted: HashSet<u32>) {
@@ -266,12 +313,13 @@ impl Processes {
         rates
     }
 
-    pub fn sample(&mut self, want_gpu: bool) -> Vec<Row> {
+    pub fn sample(&mut self, want: Wanted) -> Vec<Row> {
         let now = Instant::now();
         let seconds = self.at.map_or(0.0, |at| (now - at).as_secs_f64().max(0.05));
         self.at = Some(now);
         self.scan += 1;
-        let net = self.network(if seconds > 0.0 { seconds } else { 1.0 });
+        let last_look = std::mem::replace(&mut self.at_since_boot, seconds_of(libc::CLOCK_BOOTTIME));
+        let net = if want.net { self.network(if seconds > 0.0 { seconds } else { 1.0 }) } else { HashMap::new() };
         let (page, tick) = unsafe { (libc::sysconf(libc::_SC_PAGESIZE), libc::sysconf(libc::_SC_CLK_TCK) as f64) };
         let cpus = super::machine::cpus() as f64;
         let mut rows = Vec::with_capacity(self.before.len() + 16);
@@ -294,15 +342,20 @@ impl Processes {
                     }
                 }
             }
-            let gpu = if want_gpu { self.gpu_time(pid) } else { 0 };
+            let (gpu, card) = if want.gpu { self.time_on_cards(pid) } else { (0, "".into()) };
             let facts = &self.known[&pid];
             let (mut cpu_rate, mut disk_rate, mut gpu_rate) = (0.0, 0.0, 0.0);
-            if let Some(old) = self.before.get(&pid).filter(|o| o.start == stat.start && seconds > 0.0) {
+            let unborn = Before { start: stat.start, ..Before::default() };
+            let known = self.before.get(&pid).filter(|o| o.start == stat.start);
+            let old = known.or((stat.start as f64 / tick >= last_look).then_some(&unborn)).filter(|_| seconds > 0.0);
+            let mut ended = 0;
+            if let Some(old) = old {
+                ended = stat.ticks_of_ended_children.saturating_sub(old.ended);
                 cpu_rate = stat.ticks.saturating_sub(old.ticks) as f64 / tick / seconds / cpus * 100.0;
                 disk_rate = disk.saturating_sub(old.disk) as f64 / seconds;
                 gpu_rate = (gpu.saturating_sub(old.gpu) as f64 / 1e9 / seconds * 100.0).min(100.0);
             }
-            before.insert(pid, Before { start: stat.start, ticks: stat.ticks, disk, gpu });
+            before.insert(pid, Before { parent: stat.parent, start: stat.start, ticks: stat.ticks, ended: stat.ticks_of_ended_children, disk, gpu });
             rows.push(Row {
                 pid,
                 parent: stat.parent,
@@ -315,11 +368,18 @@ impl Processes {
                 critical: facts.critical,
                 stopped: matches!(stat.state, b'T' | b't'),
                 cpu: round(cpu_rate, 2),
+                ended: ended as f64,
                 mem,
                 disk: disk_rate.round(),
                 net: net.get(&pid).map_or(0.0, |n| n.round()),
                 gpu: round(gpu_rate, 1),
+                card,
             });
+        }
+        let counted = counted_already_by_living_ancestor(&self.before, &before);
+        for row in &mut rows {
+            let ticks = (row.ended - counted.get(&row.pid).map_or(0.0, |c| *c as f64)).max(0.0);
+            row.ended = if seconds > 0.0 { ticks / tick / seconds / cpus * 100.0 } else { 0.0 };
         }
         self.known.retain(|pid, _| before.contains_key(pid));
         self.before = before;
@@ -435,6 +495,7 @@ struct Part<'a> {
     disk: f64,
     net: f64,
     gpu: f64,
+    card: &'a str,
     command: &'a str,
 }
 
@@ -451,10 +512,13 @@ pub struct Task<'a> {
     class: &'a str,
     titles: Vec<&'a str>,
     cpu: f64,
+    #[serde(skip)]
+    ended: f64,
     mem: i64,
     disk: f64,
     net: f64,
     gpu: f64,
+    card: &'a str,
     stopped: bool,
     parts: Vec<Part<'a>>,
 }
@@ -517,14 +581,16 @@ pub fn grouped<'a>(rows: &'a [Row], windows: &'a [Window]) -> Vec<Task<'a>> {
             class: shown.map_or("", |w| &w[0].class),
             titles: shown.map_or(vec![], |w| w.iter().map(|w| w.title.as_str()).collect()),
             cpu: sum(|r| r.cpu),
+            ended: members.iter().map(|r| r.ended).sum(),
             mem: members.iter().map(|r| r.mem).sum(),
             disk: sum(|r| r.disk),
             net: sum(|r| r.net),
             gpu: sum(|r| r.gpu),
+            card: members.iter().filter(|r| !r.card.is_empty()).max_by(|a, b| a.gpu.total_cmp(&b.gpu)).map_or("", |r| &r.card),
             stopped: members.iter().all(|r| r.stopped),
             parts: members
                 .iter()
-                .map(|r| Part { pid: r.pid, start: r.start, name: &r.name, cpu: r.cpu, mem: r.mem, disk: r.disk, net: r.net, gpu: r.gpu, command: &r.command })
+                .map(|r| Part { pid: r.pid, start: r.start, name: &r.name, cpu: r.cpu, mem: r.mem, disk: r.disk, net: r.net, gpu: r.gpu, card: &r.card, command: &r.command })
                 .collect(),
         });
     }
@@ -547,6 +613,33 @@ pub fn busiest(tasks: &[Task], many: usize) -> Vec<Busy> {
     out.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then_with(|| a.name.cmp(&b.name)));
     out.truncate(many);
     out
+}
+
+/// How much each program worked, processor and graphics together as in the column "Power" of the task manager, here also
+/// what it started and what has ended since. "@desktop" is the desktop itself, "@system" what runs for other users
+pub fn work(tasks: &[Task], shell: i32) -> BTreeMap<String, f64> {
+    let group = |pid: i32| util::read(format!("/proc/{pid}/cgroup"));
+    let of_the_desktop = group(shell);
+    let mut sums = BTreeMap::new();
+    for task in tasks {
+        let load = task.cpu + task.ended + task.gpu;
+        if load < 0.001 {
+            continue;
+        }
+        let name = if task.pid == shell {
+            "@desktop"
+        } else if !task.class.is_empty() {
+            task.class
+        } else if !task.mine {
+            "@system"
+        } else if task.critical || group(task.pid) == of_the_desktop {
+            "@desktop"
+        } else {
+            task.name
+        };
+        *sums.entry(name.to_owned()).or_default() += load;
+    }
+    sums
 }
 
 /// How many programs run, those of the kernel too

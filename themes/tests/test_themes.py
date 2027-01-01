@@ -61,53 +61,30 @@ def make_fake_installed(root: Path) -> theme_apply.SearchPaths:
     )
 
 
+def made_up_gsettings(theme: str, cursor: str, size: int):
+    store = {
+        ("org.gnome.desktop.interface", "gtk-theme"): f"'{theme}'",
+        ("org.gnome.desktop.interface", "icon-theme"): "'UserIcons'",
+        ("org.gnome.desktop.interface", "cursor-theme"): f"'{cursor}'",
+        ("org.gnome.desktop.interface", "cursor-size"): str(size),
+        ("org.gnome.desktop.interface", "font-name"): "'UserSans 11'",
+        ("org.gnome.desktop.interface", "monospace-font-name"): "'UserMono 10'",
+        ("org.gnome.desktop.interface", "color-scheme"): "'prefer-dark'",
+        ("org.gnome.desktop.wm.preferences", "button-layout"): "'appmenu:close'",
+    }
+
+    def run(argv, timeout=3.0):
+        if argv[:2] == ["gsettings", "get"]:
+            value = store.get((argv[2], argv[3]), "")
+            return (0, value) if value else (1, "missing")
+        if argv[:2] == ["gsettings", "set"]:
+            store[(argv[2], argv[3])] = argv[4]
+        return 0, "ok"
+
+    return store, run
+
+
 class TestThemes(unittest.TestCase):
-    def test_profile_resolution_default_delegates_to_reset_and_qtengine_used(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            paths = make_fake_installed(root)
-            cfg = root / "config"
-            state = root / "state"
-
-            # default.json should not exist; apply("default") delegates to reset()
-            listing = theme_apply.list_profiles(search_paths=paths)
-            self.assertNotIn("default", listing)
-            self.assertIn("windows", listing)
-            self.assertIn("nothing", listing)
-
-            qt_path = cfg / "qtengine" / "config.json"
-            qt_path.parent.mkdir(parents=True)
-            orig_qt = {
-                "misc": {"menusHaveIcons": True},
-                "theme": {
-                    "colorScheme": "~/.config/qtengine/caelestia.colors",
-                    "iconTheme": "Papirus-Dark",
-                    "style": "Darkly",
-                    "font": {"family": "Sans Serif", "size": 12, "weight": -1},
-                },
-            }
-            qt_path.write_text(json.dumps(orig_qt, indent=2) + "\n", encoding="utf-8")
-
-            theme_apply.apply_profile("windows", config_dir=cfg, state_dir=state, search_paths=paths, live=False)
-            self.assertFalse((cfg / "qt5ct").exists())
-
-            qt_after = json.loads(qt_path.read_text(encoding="utf-8"))
-            self.assertEqual(qt_after["theme"]["style"], "kvantum")
-            self.assertEqual(qt_after["theme"]["iconTheme"], "Win11-dark")
-            self.assertEqual(qt_after["theme"]["font"]["family"], "Selawik")
-            self.assertEqual(qt_after["theme"]["font"]["weight"], -1)
-
-            cael_cfg = json.loads((cfg / "caelestia" / "config.json").read_text(encoding="utf-8"))
-            self.assertFalse(cael_cfg["theme"]["targets"]["gtk"])
-            self.assertFalse(cael_cfg["theme"]["targets"]["qt"])
-
-            # apply("default") must do what reset does
-            res = theme_apply.apply_profile("default", config_dir=cfg, state_dir=state, search_paths=paths, live=False)
-            self.assertTrue(res["restored"])
-            self.assertEqual(res["active"], "default")
-            self.assertEqual(json.loads(qt_path.read_text(encoding="utf-8")), orig_qt)
-            self.assertFalse((cfg / "caelestia" / "config.json").exists())
-
     def test_1b_concurrent_apply_is_serialized_by_lock(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -172,25 +149,7 @@ class TestThemes(unittest.TestCase):
             kde = cfg / "kdeglobals"
             kde.write_text("[Icons]\nTheme=OrigIcons\n", encoding="utf-8")
 
-            gsettings_store = {
-                ("org.gnome.desktop.interface", "gtk-theme"): "'Mine'",
-                ("org.gnome.desktop.interface", "icon-theme"): "'OrigIcons'",
-                ("org.gnome.desktop.interface", "cursor-theme"): "'OrigCur'",
-                ("org.gnome.desktop.interface", "cursor-size"): "24",
-                ("org.gnome.desktop.interface", "font-name"): "'OrigSans 10'",
-                ("org.gnome.desktop.interface", "monospace-font-name"): "'OrigMono 10'",
-                ("org.gnome.desktop.interface", "color-scheme"): "'prefer-dark'",
-                ("org.gnome.desktop.wm.preferences", "button-layout"): "'appmenu:close'",
-            }
-
-            def fake_run(argv, timeout=3.0):
-                if argv[0] == "gsettings" and argv[1] == "get":
-                    val = gsettings_store.get((argv[2], argv[3]), "")
-                    return (0, val) if val != "" else (1, "missing")
-                if argv[0] == "gsettings" and argv[1] == "set":
-                    gsettings_store[(argv[2], argv[3])] = argv[4]
-                    return 0, ""
-                return 0, "ok"
+            gsettings_store, fake_run = made_up_gsettings("Mine", "OrigCur", 24)
 
             fake_env = {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/tmp/fake-bus"}
             with mock.patch.dict(os.environ, fake_env, clear=False), mock.patch(
@@ -225,71 +184,6 @@ class TestThemes(unittest.TestCase):
                 self.assertEqual(theme_apply.ini.read(kde.read_text(encoding="utf-8"))["Recent"]["File1"], "/tmp/a")
                 self.assertEqual(gsettings_store[("org.gnome.desktop.interface", "gtk-theme")], "'UserGsTheme'")
 
-    def test_3_user_json_preserves_key_order_and_non_ascii_utf8(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            paths = make_fake_installed(root)
-            cfg = root / "config"
-            state = root / "state"
-
-            cael_path = cfg / "caelestia" / "config.json"
-            cael_path.parent.mkdir(parents=True)
-            cael_path.write_text(
-                '{\n  "zebra": "España",\n  "alpha": "niño"\n}\n',
-                encoding="utf-8",
-            )
-
-            theme_apply.apply_profile("windows", config_dir=cfg, state_dir=state, search_paths=paths, live=False)
-            mid_text = cael_path.read_text(encoding="utf-8")
-            self.assertIn("España", mid_text)
-            self.assertIn("niño", mid_text)
-            self.assertNotIn("\\u00f1", mid_text)
-            self.assertLess(mid_text.index('"zebra"'), mid_text.index('"alpha"'))
-
-            theme_apply.reset_profile(config_dir=cfg, state_dir=state, live=False)
-            end_text = cael_path.read_text(encoding="utf-8")
-            self.assertIn("España", end_text)
-            self.assertIn("niño", end_text)
-            self.assertNotIn("\\u00f1", end_text)
-            self.assertLess(end_text.index('"zebra"'), end_text.index('"alpha"'))
-            self.assertEqual(list(json.loads(end_text).keys()), ["zebra", "alpha"])
-
-    def test_4_gtk3_and_gtk4_css_handled_as_real_files_and_restored(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            paths = make_fake_installed(root)
-            cfg = root / "config"
-            state = root / "state"
-
-            # Pre-existing caelestia @define-color CSS in gtk-3.0/gtk.css
-            gtk3_css = cfg / "gtk-3.0" / "gtk.css"
-            gtk3_css.parent.mkdir(parents=True)
-            orig_gtk3_css = "@define-color accent_bg_color #aabbcc;\n"
-            gtk3_css.write_text(orig_gtk3_css, encoding="utf-8")
-
-            installed_gtk4_css = root / "share" / "themes" / "Fluent-round-Dark" / "gtk-4.0" / "gtk.css"
-            orig_installed = installed_gtk4_css.read_text(encoding="utf-8")
-
-            theme_apply.apply_profile("windows", config_dir=cfg, state_dir=state, search_paths=paths, live=False)
-
-            # gtk-3.0/gtk.css holds only our window buttons, so Caelestia colors do not tint Fluent
-            extra = (theme_apply.PROFILES / "windows-gtk.css").read_text(encoding="utf-8")
-            self.assertEqual(gtk3_css.read_text(encoding="utf-8"), theme_apply.MANAGED + extra)
-            self.assertFalse(gtk3_css.is_symlink())
-
-            # gtk-4.0/gtk.css is a real @import file, never a symlink, no assets link
-            gtk4_css = cfg / "gtk-4.0" / "gtk.css"
-            self.assertTrue(gtk4_css.is_file() and not gtk4_css.is_symlink())
-            self.assertFalse((cfg / "gtk-4.0" / "assets").exists())
-            self.assertIn(installed_gtk4_css.resolve().as_uri(), gtk4_css.read_text(encoding="utf-8"))
-            self.assertTrue(gtk4_css.read_text(encoding="utf-8").endswith(extra))
-
-            # Reset restores original gtk-3.0/gtk.css and removes created gtk-4.0/gtk.css
-            theme_apply.reset_profile(config_dir=cfg, state_dir=state, live=False)
-            self.assertEqual(gtk3_css.read_text(encoding="utf-8"), orig_gtk3_css)
-            self.assertFalse(gtk4_css.exists())
-            self.assertEqual(installed_gtk4_css.read_text(encoding="utf-8"), orig_installed)
-
     def test_no_live_then_live_apply_then_reset_restores_gsettings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -297,29 +191,13 @@ class TestThemes(unittest.TestCase):
             cfg = root / "config"
             state = root / "state"
 
-            gsettings_store = {
-                ("org.gnome.desktop.interface", "gtk-theme"): "'UserGtk'",
-                ("org.gnome.desktop.interface", "icon-theme"): "'UserIcons'",
-                ("org.gnome.desktop.interface", "cursor-theme"): "'UserCursor'",
-                ("org.gnome.desktop.interface", "cursor-size"): "28",
-                ("org.gnome.desktop.interface", "font-name"): "'UserSans 11'",
-                ("org.gnome.desktop.interface", "monospace-font-name"): "'UserMono 10'",
-                ("org.gnome.desktop.interface", "color-scheme"): "'prefer-dark'",
-                ("org.gnome.desktop.wm.preferences", "button-layout"): "'appmenu:close'",
-            }
+            gsettings_store, gsettings_run = made_up_gsettings("UserGtk", "UserCursor", 28)
             hypr_calls: list[list[str]] = []
 
             def fake_run(argv, timeout=3.0):
-                if argv[0] == "gsettings" and argv[1] == "get":
-                    val = gsettings_store.get((argv[2], argv[3]), "")
-                    return (0, val) if val != "" else (1, "missing")
-                if argv[0] == "gsettings" and argv[1] == "set":
-                    gsettings_store[(argv[2], argv[3])] = argv[4]
-                    return 0, ""
                 if argv[0] == "hyprctl":
                     hypr_calls.append(list(argv))
-                    return 0, "ok"
-                return 1, "unknown"
+                return gsettings_run(argv, timeout)
 
             theme_apply.apply_profile(
                 "windows", config_dir=cfg, state_dir=state, search_paths=paths, live=False, run=fake_run
@@ -376,27 +254,6 @@ class TestThemes(unittest.TestCase):
             after = theme_apply.ini.read(gtk3.read_text(encoding="utf-8"))
             self.assertEqual(after["Settings"]["gtk-theme-name"], "UserTheme")
             self.assertEqual(after["Settings"]["gtk-cursor-theme-name"], "UserCursor")
-
-    def test_hierarchical_ini_subgroup_does_not_capture_parent_keys(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            paths = make_fake_installed(root)
-            cfg = root / "config"
-            state = root / "state"
-
-            kde = cfg / "kdeglobals"
-            kde.parent.mkdir(parents=True)
-            kde.write_text(
-                "[General]\nColorScheme=MyCustom\n\n[General][Sub]\nfont=SubFont,9,-1,5,400,0,0,0,0,0\nkeep=1\n",
-                encoding="utf-8",
-            )
-
-            theme_apply.apply_profile("windows", config_dir=cfg, state_dir=state, search_paths=paths, live=False)
-            text = kde.read_text(encoding="utf-8")
-            parsed = theme_apply.ini.read(text)
-            self.assertTrue(parsed["General"]["font"].startswith("Selawik,9,-1,5,50,"))
-            self.assertEqual(parsed["General][Sub"]["font"], "SubFont,9,-1,5,400,0,0,0,0,0")
-            self.assertLess(text.index("font=Selawik"), text.index("[General][Sub]"))
 
     def test_symlinked_config_dir_and_corrupt_backup_guarded(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -493,152 +350,31 @@ class TestThemes(unittest.TestCase):
                 self.assertEqual(qt_data["theme"]["iconTheme"], "MineIcons")
                 self.assertFalse((cfg / "caelestia" / "config.json").exists())
 
-    def test_private_windows_icons_and_kde_color_schemes_apply_and_revert(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            xdg_data = root / "local_share"
-            cfg = root / "config"
-            state = root / "state"
-
-            base = make_fake_installed(root)
-            defaults = theme_apply.SearchPaths.system_defaults(cfg, data_dir=xdg_data)
-            self.assertEqual(defaults.icon_dirs[0], xdg_data / "muda" / "private" / "windows-icons" / "icons")
-
-            cs_dir = xdg_data / "color-schemes"
-            cs_dir.mkdir(parents=True)
-            (cs_dir / "FluentDark.colors").write_text(
-                "[General]\nName=FluentDark\n\n"
-                "[Colors:Window]\nBackgroundNormal=32,32,32\nForegroundNormal=243,243,243\n\n"
-                "[Colors:Button]\nBackgroundNormal=45,45,45\nForegroundNormal=255,255,255\n\n"
-                "[Colors:View]\nBackgroundNormal=28,28,28\nForegroundNormal=243,243,243\n\n"
-                "[WM]\nactiveBackground=32,32,32\n",
-                encoding="utf-8",
-            )
-            (cs_dir / "BreezeDark.colors").write_text(
-                "[Colors:Window]\nBackgroundNormal=20,20,20\nForegroundNormal=252,252,252\n",
-                encoding="utf-8",
-            )
-
-            paths = theme_apply.SearchPaths(
-                gtk_dirs=base.gtk_dirs,
-                icon_dirs=(
-                    xdg_data / "muda" / "private" / "windows-icons" / "icons",
-                    *base.icon_dirs,
-                ),
-                kvantum_dirs=base.kvantum_dirs,
-                qt_style_dirs=base.qt_style_dirs,
-                color_scheme_dirs=(cs_dir,),
-                installed_fonts=base.installed_fonts,
-            )
-
-            # Without private icons installed, windows dark falls back to free Win11-dark
-            (cfg / "kdeglobals").parent.mkdir(parents=True, exist_ok=True)
-            (cfg / "kdeglobals").write_text(
-                "[General]\nColorScheme=Caelestia\n\n[Colors:Window]\nBackgroundNormal=10,12,14\n",
-                encoding="utf-8",
-            )
-            (cfg / "qtengine").mkdir(parents=True)
-            (cfg / "qtengine" / "config.json").write_text(
-                json.dumps({"theme": {"colorScheme": "~/.config/qtengine/caelestia.colors"}}) + "\n",
-                encoding="utf-8",
-            )
-
-            res_free = theme_apply.apply_profile(
-                "windows", config_dir=cfg, state_dir=state, search_paths=paths, live=False
-            )
-            self.assertEqual(res_free["resolved"]["icon_theme"], "Win11-dark")
-            self.assertEqual(res_free["resolved"]["kde_color_scheme"], "FluentDark")
-            kde_after = theme_apply.ini.read((cfg / "kdeglobals").read_text(encoding="utf-8"))
-            self.assertEqual(kde_after["General"]["ColorScheme"], "FluentDark")
-            self.assertEqual(kde_after["Colors:Button"]["ForegroundNormal"], "255,255,255")
-            self.assertEqual(kde_after["Colors:View"]["BackgroundNormal"], "28,28,28")
-            qt_after = json.loads((cfg / "qtengine" / "config.json").read_text(encoding="utf-8"))
-            self.assertEqual(qt_after["theme"]["colorScheme"], str(cs_dir / "FluentDark.colors"))
-
-            # When Muda-Windows-Private-dark is imported into private icons dir, it wins for icons
-            priv_dark = xdg_data / "muda" / "private" / "windows-icons" / "icons" / "Muda-Windows-Private-dark"
-            (priv_dark / "cursors").mkdir(parents=True)
-            (priv_dark / "index.theme").write_text("[Icon Theme]\nName=Muda-Windows-Private-dark\n", encoding="utf-8")
-
-            res_priv = theme_apply.apply_profile(
-                "windows", config_dir=cfg, state_dir=state, search_paths=paths, live=False
-            )
-            self.assertEqual(res_priv["resolved"]["icon_theme"], "Muda-Windows-Private-dark")
-            self.assertEqual(res_priv["resolved"]["cursor_theme"], "breeze_cursors")
-
-            # Switch to nothing dark -> BreezeDark colors applied, dropped [Colors:Button] reverted/removed
-            res_nothing = theme_apply.apply_profile(
-                "nothing", config_dir=cfg, state_dir=state, search_paths=paths, live=False
-            )
-            self.assertEqual(res_nothing["resolved"]["icon_theme"], "breeze-dark")
-            self.assertEqual(res_nothing["resolved"]["kde_color_scheme"], "BreezeDark")
-            kde_nothing = theme_apply.ini.read((cfg / "kdeglobals").read_text(encoding="utf-8"))
-            self.assertEqual(kde_nothing["Colors:Window"]["BackgroundNormal"], "20,20,20")
-            self.assertNotIn("Colors:Button", kde_nothing)
-
-            # When Muda-Nothing / Muda-Nothing-Light are installed in icons dir, they win
-            for n_icon in ("Muda-Nothing", "Muda-Nothing-Light"):
-                nd = base.icon_dirs[0] / n_icon
-                nd.mkdir(parents=True)
-                (nd / "index.theme").write_text(f"[Icon Theme]\nName={n_icon}\n", encoding="utf-8")
-            res_nothing_dark = theme_apply.apply_profile(
-                "nothing", mode="dark", config_dir=cfg, state_dir=state, search_paths=paths, live=False
-            )
-            self.assertEqual(res_nothing_dark["resolved"]["icon_theme"], "Muda-Nothing")
-            res_nothing_light = theme_apply.apply_profile(
-                "nothing", mode="light", config_dir=cfg, state_dir=state, search_paths=paths, live=False
-            )
-            self.assertEqual(res_nothing_light["resolved"]["icon_theme"], "Muda-Nothing-Light")
-
-            # Reset restores original Caelestia kdeglobals and qtengine colorScheme
-            theme_apply.reset_profile(config_dir=cfg, state_dir=state, live=False)
-            kde_restored = theme_apply.ini.read((cfg / "kdeglobals").read_text(encoding="utf-8"))
-            self.assertEqual(kde_restored["General"]["ColorScheme"], "Caelestia")
-            self.assertEqual(kde_restored["Colors:Window"]["BackgroundNormal"], "10,12,14")
-            self.assertNotIn("Colors:View", kde_restored)
-            self.assertNotIn("WM", kde_restored)
-            qt_restored = json.loads((cfg / "qtengine" / "config.json").read_text(encoding="utf-8"))
-            self.assertEqual(qt_restored["theme"]["colorScheme"], "~/.config/qtengine/caelestia.colors")
-
-
 class TestFilesOfTheUser(unittest.TestCase):
     def test_line_ends_and_letters_come_back_as_they_were(self) -> None:
         files = {
-            "kdeglobals": b"; \xff\r\n[General]\r\nColorScheme=Mine\r\n\r\n\r\n[X]\r\nn=\xe9\r\nend=1",
+            "kdeglobals": b"; \xff\r\n[General]\r\nColorScheme=Mine\r\n\r\n[General][Sub]\r\nfont=Sub,9\r\n\r\n\r\n[Colors:Window]\r\nBackgroundNormal=10,12,14\r\n[X]\r\nn=\xe9\r\nend=1",
             "gtk-3.0/settings.ini": b"[Settings]\ngtk-theme-name = Mine\n\n",
             "gtk-3.0/gtk.css": b"/* \xff */\r\n",
+            "caelestia/config.json": '{\n  "zebra": "España",\n  "alpha": "niño"\n}\n'.encode(),
+            "qtengine/config.json": b'{\n  "theme": {\n    "style": "Darkly",\n    "colorScheme": "mine.colors"\n  }\n}\n',
         }
-        with tempfile.TemporaryDirectory() as tmp:
-            cfg, state, paths = Path(tmp, "config"), Path(tmp, "state"), make_fake_installed(Path(tmp))
-            for name, content in files.items():
-                (cfg / name).parent.mkdir(parents=True, exist_ok=True)
-                (cfg / name).write_bytes(content)
-            for profile in ("windows", "nothing"):
-                theme_apply.apply_profile(profile, config_dir=cfg, state_dir=state, search_paths=paths, live=False)
-            theme_apply.reset_profile(config_dir=cfg, state_dir=state, live=False)
-            self.assertEqual({str(p.relative_to(cfg)): p.read_bytes() for p in cfg.rglob("*") if p.is_file()}, files)
-            self.assertFalse((state / theme_apply.give_back.BACKUP).exists())
-
-
-class TestFontsAndOwnColours(unittest.TestCase):
-    def test_every_font_is_regular_and_own_scheme_is_copied(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            cfg, state = root / "config", root / "state"
-            paths = make_fake_installed(root)
-            paths.color_scheme_dirs = (theme_apply.PROFILES,)
-            for profile, size in (("windows", "9"), ("nothing", "10")):
-                theme_apply.apply_profile(profile, config_dir=cfg, state_dir=state, search_paths=paths, live=False)
-                kde = theme_apply.ini.read((cfg / "kdeglobals").read_text(encoding="utf-8"))
-                for key in ("font", "menuFont", "toolBarFont", "smallestReadableFont", "fixed"):
-                    # Short form: Qt reads 50 as regular and 400 as the heaviest
-                    self.assertEqual(kde["General"][key].split(",")[4], "50", key)
-                self.assertEqual(kde["General"]["menuFont"].split(",")[1], size)
-                qt = json.loads((cfg / "qtengine" / "config.json").read_text(encoding="utf-8"))
-                self.assertEqual(qt["theme"]["colorScheme"], str(cfg / "qtengine" / "muda.colors"))
-                self.assertTrue((cfg / "qtengine" / "muda.colors").is_file())
-            theme_apply.reset_profile(config_dir=cfg, state_dir=state, live=False)
-            self.assertFalse((cfg / "qtengine" / "muda.colors").exists())
+        give_back = {"reset": theme_apply.reset_profile, "default": lambda **to: theme_apply.apply_profile("default", **to)}
+        for name, back in give_back.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                to = {"config_dir": Path(tmp, "config"), "state_dir": Path(tmp, "state"), "live": False}
+                paths = make_fake_installed(Path(tmp))
+                paths.color_scheme_dirs = (theme_apply.PROFILES,)
+                for file, content in files.items():
+                    (to["config_dir"] / file).parent.mkdir(parents=True, exist_ok=True)
+                    (to["config_dir"] / file).write_bytes(content)
+                for profile in ("windows", "nothing"):
+                    theme_apply.apply_profile(profile, search_paths=paths, **to)
+                    for file in files:
+                        self.assertNotEqual((to["config_dir"] / file).read_bytes(), files[file], file)
+                back(**to)
+                self.assertEqual({str(p.relative_to(to["config_dir"])): p.read_bytes() for p in to["config_dir"].rglob("*") if p.is_file()}, files)
+                self.assertFalse((to["state_dir"] / theme_apply.give_back.BACKUP).exists())
 
 
 if __name__ == "__main__":

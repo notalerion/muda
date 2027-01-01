@@ -10,6 +10,7 @@ Column {
     property var tokens: ({})
 
     spacing: 8
+    bottomPadding: 16
 
     Text {
         text: String(root.control?.headline ?? "")

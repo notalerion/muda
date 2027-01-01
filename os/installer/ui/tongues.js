@@ -301,6 +301,7 @@ const words = {
     "Keep it pressed for 3 seconds": ["Mantenlo pulsado 3 segundos", "Mantenha premido durante 3 segundos", "3 Sekunden gedrückt halten"],
     "Keep the recovery key in a safe place, not in this PC.": ["Guarda la clave de recuperación en un lugar seguro, no en este PC.", "Guarde a chave de recuperação num lugar seguro, não neste PC.", "Bewahre den Wiederherstellungsschlüssel sicher auf, nicht in diesem PC."],
     "Keyboard": ["Teclado", "Teclado", "Tastatur"],
+    "Caps Lock is on": ["Las mayúsculas están activadas", "As maiúsculas estão ativadas", "Die Feststelltaste ist an"],
     "Keyboard: %1": ["Teclado: %1", "Teclado: %1", "Tastatur: %1"],
     "Keyboard light": ["Luz del teclado", "Luz do teclado", "Tastaturlicht"],
     "Leave it as it is": ["Dejarlo como está", "Deixar como está", "So lassen, wie sie ist"],

@@ -57,6 +57,9 @@ AcrylicButton {
         text: root.tip
     }
 
+    property real far: -1
+    property bool failed: false
+    property bool waits: false
     // Second plate behind an app with several windows
     property bool stacked: false
     // Can be moved along the bar. The place of the pointer is told in the coordinates of the parent
@@ -79,11 +82,13 @@ AcrylicButton {
     readonly property color fg: root.dark ? Looks.darkColors.fg : Looks.lightColors.fg
     readonly property color subfg: root.dark ? Looks.darkColors.subfg : Looks.lightColors.subfg
 
+    readonly property var strong: !Looks.contrast ? null : root.dark ? Looks.darkColors : Looks.lightColors
+
     function plateColor(onDark: string, onLight: string): color {
         const c = Qt.color(root.dark ? onDark : onLight);
         return Qt.rgba(c.r, c.g, c.b, Math.min(1, c.a * (root.options?.get("plateStrength") ?? 100) / 100));
     }
-    readonly property bool plateVisible: root.plate && (root.hovered || root.checked || root.down)
+    readonly property bool plateVisible: root.waits || root.plate && (root.hovered || root.checked || root.down)
 
     background: Item {
         // Only the edge that sticks out: the plates are translucent
@@ -105,8 +110,8 @@ AcrylicButton {
                 }
                 width: 16
                 radius: Looks.radius.medium
-                color: root.plateColor("#0AFFFFFF", "#4DFFFFFF")
-                border.color: root.plateColor("#18FFFFFF", "#0F000000")
+                color: root.strong?.bg1Hover ?? root.plateColor("#0AFFFFFF", "#4DFFFFFF")
+                border.color: root.strong?.bg1Border ?? root.plateColor("#18FFFFFF", "#0F000000")
             }
         }
 
@@ -115,15 +120,39 @@ AcrylicButton {
             anchors.rightMargin: root.stacked ? 4 : 0
             radius: Looks.radius.medium
             opacity: root.plateVisible ? 1 : 0
-            color: root.down ? root.plateColor("#0AFFFFFF", "#4DFFFFFF")
+            color: root.waits ? ColorUtils.applyAlpha(Looks.colors.warning, 0.4) : root.strong ? root.strong.bg1Hover : root.down ? root.plateColor("#0AFFFFFF", "#4DFFFFFF")
                 : root.checked && root.hovered ? root.plateColor("#17FFFFFF", "#B3FFFFFF") : root.plateColor("#0FFFFFFF", "#80FFFFFF")
-            border.color: root.plateColor("#18FFFFFF", "#0F000000")
+            border.color: root.strong?.bg1Border ?? root.plateColor("#18FFFFFF", "#0F000000")
 
             Behavior on color {
                 ColorFade {}
             }
             Behavior on opacity {
                 Fade {}
+            }
+        }
+
+        Item {
+            id: filled
+
+            readonly property real whole: parent.width - (root.stacked ? 4 : 0)
+
+            visible: root.far >= 0
+            width: filled.whole * Math.max(0, root.far)
+            height: parent.height
+            clip: true
+
+            Rectangle {
+                width: filled.whole
+                height: parent.height
+                radius: Looks.radius.medium
+                color: ColorUtils.applyAlpha(root.failed ? Looks.colors.danger : Looks.colors.success, root.failed ? 0.6 : 0.4)
+            }
+
+            Behavior on width {
+                enabled: filled.visible
+
+                Move {}
             }
         }
     }

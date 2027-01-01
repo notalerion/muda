@@ -63,7 +63,7 @@ Item {
                     ui: root.ui
                     accent: deed.main
                     text: deed.text
-                    onClicked: root.model.doDeed(modelData)
+                    onClicked: deed.run()
                 }
             }
         }
@@ -240,12 +240,15 @@ Item {
                 bare: true
                 glyph: "more"
                 text: root.model.tr("More")
-                onClicked: root.ui.menuAt(more, width - 200, height + 4, [
-                    { text: root.model.tr("Open"), off: !root.model.canOpen(row.modelData), act: () => root.model.launch(row.modelData) },
-                    { text: root.model.tr("Show in the store"), act: () => root.model.visit("app", row.modelData) },
-                    null,
-                    { text: root.model.tr("Remove"), off: !root.model.canRemove(row.modelData), act: () => root.model.remove(row.modelData) }
-                ])
+                onClicked: {
+                    const id = row.modelData, model = root.model;
+                    root.ui.menuAt(more, width - 200, height + 4, [
+                        { text: model.tr("Open"), off: !model.canOpen(id), act: () => model.launch(id) },
+                        { text: model.tr("Show in the store"), act: () => model.visit("app", id) },
+                        null,
+                        { text: model.tr("Remove"), off: !model.canRemove(id), act: () => { if (model.canRemove(id)) model.remove(id); } }
+                    ]);
+                }
             }
         }
     }

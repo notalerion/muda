@@ -55,7 +55,7 @@ MAKERS = ("Acer", "Alienware", "Apple", "ASRock", "ASUS", "AZW", "Biostar", "Chu
 SPELLED = {"asustek": "ASUS", "micro-star": "MSI", "hewlett": "HP", "innotek": "other"}
 SIGNALS = ("SIGSEGV", "SIGABRT", "SIGBUS", "SIGILL", "SIGFPE", "SIGTRAP", "SIGSYS", "SIGKILL")
 PROGRAMS = ("Hyprland", "shell", "quickshell", "qs", "dolphin", "python3", "muda-core", "muda-find", "muda-store", "lan-mouse")
-OWN_PLUGINS = "hyprbars|dynamic-cursors|muda-explorer|minimize-request"
+OWN_PLUGINS = "hyprbars|dynamic-cursors|muda-explorer|minimize-request|screen-edges"
 LIBRARIES = rf"(?:{OWN_PLUGINS})|lib(?:Qt6\w+|wayland-(?:client|server)|hypr\w+|aquamarine|gallium|EGL\w*|GL\w*|vulkan\w*|nvidia[\w-]*|drm\w*|gbm|input|pipewire[\w.-]*|glib-2|gobject-2|KF6\w+|caelestia\w*)"
 CAUSES = {"opened empty": r"^\[panels\] [a-zA-Z]+ opened empty", "cannot read a property of undefined": r"Cannot read property .* of undefined", "cannot read a property of null": r"Cannot read property .* of null",
           "not a function": r"is not a function", "not defined": r"ReferenceError|is not defined", "cannot call a method": r"Cannot call method", "assigned undefined": r"Unable to assign \[undefined\]",
@@ -92,7 +92,7 @@ TOOLS = ("cryptsetup", "mkfs.btrfs", "mkfs.ext4", "mkfs.fat", "mkfs.vfat", "mksw
 ERRORS = ("Refused", "KeyboardInterrupt", "OSError", "FileNotFoundError", "PermissionError", "FileExistsError", "NotADirectoryError", "IsADirectoryError", "BlockingIOError", "TimeoutError", "TimeoutExpired", "CalledProcessError", "ValueError",
           "KeyError", "IndexError", "TypeError", "AttributeError", "StopIteration", "UnicodeDecodeError", "JSONDecodeError", "MemoryError", "RuntimeError", "AssertionError", "other")
 PARTS = ("Disk controller", "Network card", "Graphics card", "Sound or video card", "USB controller", "Wireless card", "programs", "graphics driver", "choices", "services", "groups")
-UNITS = ("muda-icons-watch.service", "muda-net.service", "muda-lan-mouse.service", "muda-shared-input.service", "muda-finish.service", "muda-keys.service", "muda-update.service", "muda-accounts.service", "muda-care.service", "muda-twindesk.service", "muda-icons-watch.path", "muda-care.timer", "muda-accounts.timer",
+UNITS = ("muda-icons-watch.service", "muda-net.service", "muda-lan-mouse.service", "muda-shared-input.service", "muda-finish.service", "muda-keys.service", "muda-update.service", "muda-care.service", "muda-twindesk.service", "muda-icons-watch.path", "muda-care.timer",
          "muda-net-back.timer", "muda-data.socket", "other")
 MODES = ("whole", "beside", "custom")
 
@@ -146,6 +146,7 @@ FAULT = {
 NOT_THE_FAULT = ("first", "times", "style", "near", "late")
 
 FIELDS = {
+    **{name: FAULT[name] for name in ("times", "style", "signal", "libraries", "near", "level", "xid", "module", "unit", "late", "beside")},
     "faults": several(fields(FAULT, ("kind", "times")), IN_ONE),
     "format": lambda value: type(value) is int and value == 2,
     "number": form(r"[0-9a-f]{8}"),
@@ -155,25 +156,14 @@ FIELDS = {
     "model": form(r"[A-Za-z0-9][A-Za-z0-9 ()/+.,_-]{1,47}"),
     "graphics": several(form(CHIP), 4),
     "wifi": several(form(CHIP), 4),
-    "style": one_of(STYLES),
-    "times": whole(99999),
-    "program": lambda value: one_of(PROGRAMS)(value) or one_of(TOOLS)(value) or form(r"modules/[a-z0-9/_-]{1,60}\.py")(value),
-    "signal": one_of(SIGNALS),
-    "libraries": several(form(LIBRARIES), 4),
-    "level": whole(3),
-    "cause": lambda value: one_of(REASONS)(value) or one_of(CARD)(value) or one_of(PROGRAM_CAUSES)(value) or one_of(FINISH_CAUSES)(value) or value == "did not come",
-    "xid": whole(999),
-    "module": form(r"[a-z0-9-]{2,30}"),
-    "unit": one_of(UNITS),
-    "near": NEAR,
-    "step": lambda value: one_of(STEPS)(value) or one_of(UPDATE_STEPS)(value) or one_of(PROGRAM_STEPS)(value),
+    "program": lambda value: FAULT["program"](value) or one_of(TOOLS)(value),
+    "cause": one_of(("did not come", *REASONS, *CARD, *PROGRAM_CAUSES, *FINISH_CAUSES)),
+    "step": one_of((*STEPS, *UPDATE_STEPS, *PROGRAM_STEPS)),
     "place": several(form(PLACE), 6),
     "code": whole(255),
     "error": one_of(ERRORS),
     "mode": one_of(MODES),
     "minutes": whole(1440),
-    "late": whole(60000),
-    "beside": one_of(BESIDE),
     "missing": several(one_of(PARTS), len(PARTS)),
 }
 NEEDED = ("format", "number", "kind", "version")
@@ -357,7 +347,7 @@ def remember(records):
     found = [(fault, r["version"].split("-")[0], r["n"]) for r in records if (fault := told(r, records))]
     if not found:
         return
-    with alone():
+    with d.alone(BASE):
         ledger = book()
         faults = ledger["faults"]
         for fault, version, times in found:
@@ -394,7 +384,7 @@ def pack():
     keep_book(ledger)
     for _, body in bodies:
         if fits(body):
-            write(WAITING / f"{body['number']}.json", as_bytes(body))
+            d.private_write(WAITING / f"{body['number']}.json", as_bytes(body))
 
 
 def put(body, ledger):
@@ -409,7 +399,7 @@ def put(body, ledger):
         return ""
     ledger["seen"] = {k: v for k, v in ledger["seen"].items() if 0 <= now - v["t"] < SAME} | {fault: {"t": int(now), "id": body["number"]}}
     keep_book(ledger)
-    write(WAITING / f"{body['number']}.json", as_bytes(body))
+    d.private_write(WAITING / f"{body['number']}.json", as_bytes(body))
     return body["number"]
 
 
@@ -432,12 +422,7 @@ def whole_entry(kept):
 
 
 def keep_book(ledger):
-    write(LEDGER, json.dumps(ledger).encode())
-
-
-def write(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    d.hooks.write(path, data, private=True)
+    d.private_write(LEDGER, json.dumps(ledger).encode())
 
 
 def wanted():
@@ -458,7 +443,8 @@ def networked():
 
 def may_send():
     """Read anew each time: the switch can move between two reports"""
-    return wanted() and d.switched_on() and d.CHOICES.read().get("told") is True and bool(d.address())
+    asks_nothing = d.load(d.STATE / "internet.json", {}).get("quiet") is True
+    return not asks_nothing and wanted() and d.switched_on() and d.CHOICES.read().get("told") is True and bool(d.address())
 
 
 def waiting():
@@ -558,7 +544,7 @@ def empty():
 
 
 def sample():
-    with alone():
+    with d.alone(BASE):
         if not wanted():
             from_the_finish()
             return empty()
@@ -580,7 +566,7 @@ def take_in(ident, text, when):
         return
     body = json.loads(text)
     if fits(body) and body["number"] == ident:
-        write(path, as_bytes(body))
+        d.private_write(path, as_bytes(body))
         os.utime(path, (when, when))
     for old in sorted(INBOX.glob("*.json"), key=lambda p: p.stat().st_mtime)[:-IN_THE_INBOX]:
         old.unlink()
@@ -646,15 +632,6 @@ def grouped_text():
     return "\n\n".join("\n".join([title, *(line for g in found for line in as_lines(g))]) for title, found in parts if found) or "No report came by itself"
 
 
-@contextlib.contextmanager
-def alone():
-    import fcntl
-    BASE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with open(BASE / ".lock", "w", encoding="ascii") as file:
-        fcntl.flock(file, fcntl.LOCK_EX)
-        yield
-
-
 def answer():
     config = d.CHOICES.read()
     sent = [{"id": p.stem, "sent": int(p.stat().st_mtime), "body": d.read(p, BYTES)} for p in SENT.glob("*.json")]
@@ -687,7 +664,7 @@ def set_choice(**what):
     """What broke before this moment is never told"""
     agreed = wanted() and d.CHOICES.read().get("told") is True
     choose(told=True, heard=SENTENCE, **what, **({} if agreed else {"since": int(time.time())}))
-    with alone():
+    with d.alone(BASE):
         if not wanted():
             empty()
     return answer()
@@ -695,12 +672,12 @@ def set_choice(**what):
 
 def fail():
     asked = json.load(sys.stdin)
-    with alone():
+    with d.alone(BASE):
         return failed(asked) if may_send() else {"id": "", "sent": False, "body": ""}
 
 
 def send_now():
-    with alone():
+    with d.alone(BASE):
         go(now=True)
     return answer()
 

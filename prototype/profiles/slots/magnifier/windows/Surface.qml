@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/windows"
 
 WKeyPanel {
@@ -15,33 +16,24 @@ WKeyPanel {
     seen: root.services.magnifier.pointer
 
     // The seen part moves with the pointer, the strip does not: it goes, and the next key brings it back
-    Timer {
-        id: goAway
-
-        running: root.open && !root.hovered
+    GoesAway {
+        panel: root
+        hovered: root.hovered
+        sign: root.services.magnifier.zoom
         interval: 4000
-        onTriggered: root.dismiss()
-    }
-
-    Connections {
-        target: root.services.magnifier
-
-        function onZoomChanged(): void {
-            if (root.open)
-                goAway.restart();
-        }
     }
 
     card: Rectangle {
-        implicitWidth: row.width
-        implicitHeight: 48
+        implicitWidth: Math.max(row.width, hint.visible ? hint.implicitWidth + 24 : 0)
+        implicitHeight: hint.visible ? 72 : 48
         width: implicitWidth
-        height: 48
+        height: implicitHeight
         color: Looks.colors.bgPanelBody
 
         Row {
             id: row
 
+            anchors.horizontalCenter: parent.horizontalCenter
             padding: 4
             spacing: 2
 
@@ -74,6 +66,16 @@ WKeyPanel {
                     }
                 }
             }
+        }
+
+        WText {
+            id: hint
+
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 46
+            visible: text !== ""
+            text: root.services.magnifier.wayOut
+            color: Looks.colors.subfg
         }
     }
 }

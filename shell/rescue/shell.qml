@@ -37,6 +37,13 @@ ShellRoot {
         }
     }
 
+    LazyLoader {
+        id: standsAlsoWithoutLock
+
+        active: true
+        source: "Door.qml"
+    }
+
     function tell(text: string): void {
         if (text.trim() === "")
             return;

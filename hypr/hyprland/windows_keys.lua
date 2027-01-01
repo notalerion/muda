@@ -18,6 +18,7 @@ end
 --- Keys that the nothing style has too
 local function shared()
     return {
+        { "SUPER + K",             shell("toggle>>cast"), nil, "System|Show the screen on a television" },
         { "SUPER + V",             shell("toggle>>clipboard"), nil, "Text|Clipboard history" },
         { "SUPER + Period",        shell("toggle>>emoji"), nil, "Text|Emoji, symbols and kaomoji" },
         { "SUPER + Semicolon",     shell("toggle>>emoji"), nil, "Text|Emoji, symbols and kaomoji" },
@@ -40,14 +41,13 @@ local M = { shared = shared }
 
 function M.tiling_keys_unknown_to_windows()
     local keys = {
-        "SUPER + mouse:272", "SUPER + mouse:273",
+        "SUPER + mouse:273",
         "SUPER + mouse_down", "SUPER + mouse_up", "SUPER + Page_Down", "SUPER + Page_Up",
         "CTRL + SUPER + mouse_down", "CTRL + SUPER + mouse_up",
         "SUPER + ALT + mouse_down", "SUPER + ALT + mouse_up", "SUPER + ALT + Page_Down", "SUPER + ALT + Page_Up",
         "CTRL + SUPER + SHIFT + Right", "CTRL + SUPER + SHIFT + Left", "CTRL + SUPER + ALT + Right", "CTRL + SUPER + ALT + Left",
         "SUPER + ALT + S", "CTRL + SUPER + SHIFT + Up", "CTRL + SUPER + SHIFT + Down",
         "CTRL + ALT + TAB", "CTRL + SHIFT + ALT + TAB", "SUPER + SHIFT + Comma",
-        "SUPER + SHIFT + Up", "SUPER + SHIFT + Down",
         "SUPER + ALT + Left", "SUPER + ALT + Right", "SUPER + ALT + Up", "SUPER + ALT + Down",
         "SUPER + SHIFT + Minus", "SUPER + SHIFT + Equal",
         "CTRL + SUPER + Backslash", "CTRL + SUPER + ALT + Backslash", "SUPER + ALT + Backslash",
@@ -71,12 +71,12 @@ function M.windows(snap, floating)
     add("SUPER + I", hl.dsp.global("caelestia:nexus"), nil, "System|Settings")
     add("SUPER + U", shell("settings>>accessibility"), nil, "Accessibility|Accessibility settings")
     add("SUPER + Pause", shell("settings>>about"), nil, "System|About this computer")
-    add("SUPER + S", hl.dsp.global("caelestia:launcher"), nil, "System|Search") -- Search is the Start menu here
-    add("SUPER + Q", hl.dsp.global("caelestia:launcher"), nil, "System|Search")
+    add("SUPER + S", hl.dsp.global("caelestia:launcherMeant"), nil, "System|Search") -- Search is the Start menu here
+    add("SUPER + Q", hl.dsp.global("caelestia:launcherMeant"), nil, "System|Search")
     add("SUPER + R", shell("toggle>>run"), nil, "System|Run")
     add("SUPER + W", shell("toggle>>widgets"), nil, "System|Widgets")
-    add("SUPER + SHIFT + S", shell("toggle>>screenshot"), nil, "System|Screenshot of a part of the screen")
-    add("Print", shell("toggle>>screenshot"), nil, "System|Screenshot of a part of the screen")
+    add("SUPER + SHIFT + S", shell("capture>>region"), nil, "System|Screenshot of a part of the screen")
+    add("Print", shell("capture>>region"), nil, "System|Screenshot of a part of the screen")
     add("SUPER + SHIFT + R", shell("capture>>record-region"), nil, "System|Record a part of the screen, or stop")
     add("SUPER + G", shell("toggle>>recorder"), nil, "System|Game Bar: record, sound and performance")
     add("SUPER + ALT + R", shell("capture>>record"), nil, "System|Record the screen, or stop")
@@ -106,6 +106,8 @@ function M.windows(snap, floating)
     add("SUPER + Home", function() tools.only_this() end, nil, "Windows|Minimize all but this window")
     add("SUPER + SHIFT + left", function() tools.to_screen(-1, snap) end, nil, "Windows|To the screen at the left")
     add("SUPER + SHIFT + right", function() tools.to_screen(1, snap) end, nil, "Windows|To the screen at the right")
+    add("SUPER + SHIFT + up", function() floating.show_edge("up") end, nil, "Windows|Upper edge of a window taller than the screen")
+    add("SUPER + SHIFT + down", function() floating.show_edge("down") end, nil, "Windows|Lower edge of a window taller than the screen")
     local about = { left = "Snap to the left", right = "Snap to the right", up = "Maximize", down = "Restore, then minimize" }
     for _, direction in ipairs({ "left", "right", "up", "down" }) do
         add("SUPER + " .. direction, function() snap.arrow(direction) end, nil, "Windows|" .. about[direction])

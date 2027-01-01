@@ -69,7 +69,9 @@ Item {
         return "";
     }
 
-    readonly property string stateMsg: {
+    readonly property string stateMsg: [pam.keyAsks ? Tr.tr("Touch your security key") : "", LaptopKeys.wayBack, root.keyboardMsg].filter(Boolean).join("\n")
+
+    readonly property string keyboardMsg: {
         if (Hypr.kbLayout !== Hypr.defaultKbLayout) {
             if (Hypr.capsLock && Hypr.numLock)
                 // TRANSLATORS: %1 = the active keyboard layout name, e.g. "English (US)"

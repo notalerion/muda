@@ -22,7 +22,7 @@ Skin {
 
     readonly property bool logOpen: model.logId !== ""
     property string opened: ""             // the line that shows more
-    property bool settled: false           // no movement while the window builds itself
+    property bool settled: false
     // Which services the search and the groups leave in, for the dots
     readonly property var lit: (ports ? model.services.map(s => s.id) : model.shown).reduce((all, id) => { all[id] = true; return all; }, {})
 
@@ -32,21 +32,13 @@ Skin {
     }
 
     function use(id: string): void {
+        root.settled = true;
         root.model.choose(id);
         root.opened = root.opened === id ? "" : id;
     }
 
-    // The opened line comes into view when it has its height
-    onOpenedChanged: if (opened) unfolded.restart()
-
-    Timer {
-        id: unfolded
-
-        interval: 180
-        onTriggered: list.show()
-    }
-
     function find(id: string): void {
+        root.settled = true;
         root.model.goToService(id);
         root.opened = id;
         root.takeKeys();
@@ -96,12 +88,6 @@ Skin {
             if (search.text !== root.model.query)
                 search.text = root.model.query;
         }
-    }
-
-    Timer {
-        running: root.model.ready && !root.settled
-        interval: 300
-        onTriggered: root.settled = true
     }
 
     Parts.Form {
@@ -264,6 +250,7 @@ Skin {
 
                 width: list.width - 10
                 height: heading ? 40 : content.height + 1
+                onHeightChanged: if (open) Qt.callLater(list.show)
                 Accessible.role: heading ? Accessible.Heading : Accessible.ListItem
                 Accessible.name: heading ? modelData.slice(1) : root.model.nameOf(modelData)
                 Accessible.selected: current

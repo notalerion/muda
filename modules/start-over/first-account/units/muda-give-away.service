@@ -1,0 +1,14 @@
+[Unit]
+Description=Empties this computer before somebody else gets it
+ConditionPathExists=/var/lib/muda/give-away.json
+RequiresMountsFor=/home /var/log /var/cache /.snapshots /swap
+After=local-fs.target swap.target muda-back.service
+Before=plymouth-quit.service plymouth-quit-wait.service systemd-user-sessions.service display-manager.service sddm.service muda-first-account.service muda-first-account-text.service muda-finish.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/muda/first-account/give-away
+TimeoutStartSec=infinity
+Restart=on-failure
+RestartSec=30

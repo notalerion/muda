@@ -99,7 +99,7 @@ AppButton {
         { type: "separator" },
         {
             text: root.services.i18n.tr("Shut down or sign out"),
-            children: root.services.session.offers(["logout", "suspend", "hibernate", "poweroff", "reboot"]).map(o => ({ text: o.text, action: o.run }))
+            children: root.services.session.offers(["logout", "suspend", "screenOff", "hibernate", "poweroff", "reboot"]).map(o => ({ text: o.text, action: o.run }))
         },
         { text: root.services.i18n.tr("Desktop"), action: () => root.services.wm.showDesktop() }
     ]

@@ -1,0 +1,162 @@
+diff --git a/src/nd-dummy-wfd-sink.c b/src/nd-dummy-wfd-sink.c
+index a8b2fdf..0e4ba95 100644
+--- a/src/nd-dummy-wfd-sink.c
++++ b/src/nd-dummy-wfd-sink.c
+@@ -277,7 +277,7 @@ nd_dummy_wfd_sink_sink_start_stream (NdSink *sink)
+   g_return_val_if_fail (self->state == ND_SINK_STATE_DISCONNECTED, NULL);
+ 
+   g_assert (self->server == NULL);
+-  self->server = wfd_server_new ();
++  self->server = wfd_server_new ("127.0.0.1");
+ 
+   have_wfd_codecs = wfd_server_lookup_encoders (self->server,
+                                                 &missing_video,
+diff --git a/src/nd-wfd-mice-sink.c b/src/nd-wfd-mice-sink.c
+index c9eb3d9..f1cab17 100644
+--- a/src/nd-wfd-mice-sink.c
++++ b/src/nd-wfd-mice-sink.c
+@@ -523,7 +523,7 @@ nd_wfd_mice_sink_sink_start_stream (NdSink *sink)
+     }
+ 
+   g_assert (self->server == NULL);
+-  self->server = wfd_server_new ();
++  self->server = wfd_server_new (self->ip);
+ 
+   have_wfd_codecs = wfd_server_lookup_encoders (self->server,
+                                                 &missing_video,
+diff --git a/src/nd-wfd-p2p-sink.c b/src/nd-wfd-p2p-sink.c
+index e623270..73eed9c 100644
+--- a/src/nd-wfd-p2p-sink.c
++++ b/src/nd-wfd-p2p-sink.c
+@@ -456,7 +456,7 @@ p2p_connected (GObject      *source_object,
+   sink->nm_ac = ac;
+ 
+   g_assert (sink->server == NULL);
+-  sink->server = wfd_server_new ();
++  sink->server = wfd_server_new ("p2p-");
+ 
+   have_wfd_codecs = wfd_server_lookup_encoders (sink->server,
+                                                 &missing_video,
+diff --git a/src/wfd/wfd-server.c b/src/wfd/wfd-server.c
+index 8e092dc..15d1d99 100644
+--- a/src/wfd/wfd-server.c
++++ b/src/wfd/wfd-server.c
+@@ -3,12 +3,17 @@
+ #include "wfd-media-factory.h"
+ #include "wfd-session-pool.h"
+ 
++#include <arpa/inet.h>
++#include <ifaddrs.h>
++#include <netinet/in.h>
++
+ struct _WfdServer
+ {
+   GstRTSPServer    parent_instance;
+ 
+   WfdMediaFactory *factory;
+   guint            clean_pool_source_id;
++  gchar           *only;
+ };
+ 
+ G_DEFINE_TYPE (WfdServer, wfd_server, GST_TYPE_RTSP_SERVER)
+@@ -22,15 +27,66 @@ enum {
+ static guint signals[NR_SIGNALS];
+ 
+ 
++/* Only the display that was chosen gets the picture: its IPv4 address, or
++ * the beginning of the name of the interfaces it can be reached by. */
+ WfdServer *
+-wfd_server_new (void)
++wfd_server_new (const gchar *only)
+ {
++  WfdServer *self;
++
+   /* We use our own session pool. The only reason to do so is
+    * to shorten the session ID to 15 characters!
+    */
+-  return g_object_new (WFD_TYPE_SERVER,
++  self = g_object_new (WFD_TYPE_SERVER,
+                        "session-pool", wfd_session_pool_new (),
+                        NULL);
++  self->only = g_strdup (only);
++
++  return self;
++}
++
++static gboolean
++is_on_interface (const gchar *address, const gchar *prefix)
++{
++  struct ifaddrs *all = NULL;
++  struct in_addr peer;
++  gboolean found = FALSE;
++
++  if (inet_pton (AF_INET, address, &peer) != 1 || getifaddrs (&all) != 0)
++    return FALSE;
++
++  for (struct ifaddrs *i = all; i && !found; i = i->ifa_next)
++    {
++      if (!i->ifa_addr || !i->ifa_netmask || i->ifa_addr->sa_family != AF_INET || !g_str_has_prefix (i->ifa_name, prefix))
++        continue;
++
++      in_addr_t own = ((struct sockaddr_in *) i->ifa_addr)->sin_addr.s_addr;
++      in_addr_t mask = ((struct sockaddr_in *) i->ifa_netmask)->sin_addr.s_addr;
++      found = mask != 0 && (own & mask) == (peer.s_addr & mask);
++    }
++
++  freeifaddrs (all);
++
++  return found;
++}
++
++static GstRTSPStatusCode
++only_the_chosen_display (GstRTSPClient *client, GstRTSPContext *ctx, const gchar *only)
++{
++  const gchar *address = ctx->conn ? gst_rtsp_connection_get_ip (ctx->conn) : NULL;
++
++  if (address && only && (g_str_equal (address, only) || is_on_interface (address, only)))
++    return GST_RTSP_STS_OK;
++
++  g_warning ("WfdServer: Refused a request that is not from the chosen display");
++
++  return GST_RTSP_STS_FORBIDDEN;
++}
++
++static void
++free_only (gpointer only, GClosure *closure)
++{
++  g_free (only);
+ }
+ 
+ static void
+@@ -42,6 +98,7 @@ wfd_server_finalize (GObject *object)
+ 
+   g_source_remove (self->clean_pool_source_id);
+   self->clean_pool_source_id = 0;
++  g_clear_pointer (&self->only, g_free);
+ 
+   G_OBJECT_CLASS (wfd_server_parent_class)->finalize (object);
+ }
+@@ -60,6 +117,10 @@ wfd_server_create_client (GstRTSPServer *server)
+   client = wfd_client_new ();
+   rtsp_client = GST_RTSP_CLIENT (client);
+ 
++  for (const gchar **request = (const gchar *[]) { "pre-describe-request", "pre-setup-request", "pre-play-request", NULL }; *request; request++)
++    g_signal_connect_data (rtsp_client, *request, G_CALLBACK (only_the_chosen_display),
++                           g_strdup (WFD_SERVER (server)->only), free_only, 0);
++
+   session_pool = gst_rtsp_server_get_session_pool (server);
+   gst_rtsp_client_set_session_pool (rtsp_client, session_pool);
+   mount_points = gst_rtsp_server_get_mount_points (server);
+diff --git a/src/wfd/wfd-server.h b/src/wfd/wfd-server.h
+index 59bc7cf..2ca85e1 100644
+--- a/src/wfd/wfd-server.h
++++ b/src/wfd/wfd-server.h
+@@ -11,7 +11,7 @@ G_BEGIN_DECLS
+ 
+ G_DECLARE_FINAL_TYPE (WfdServer, wfd_server, WFD, SERVER, GstRTSPServer)
+ 
+-WfdServer * wfd_server_new (void);
++WfdServer * wfd_server_new (const gchar *only);
+ gboolean wfd_server_lookup_encoders (WfdServer *self,
+                                      GStrv     *missing_video,
+                                      GStrv     *missing_audio);

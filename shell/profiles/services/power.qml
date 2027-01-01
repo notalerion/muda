@@ -41,7 +41,7 @@ QtObject {
     // Keep awake. awakeUntil: ms since 1970, 0 is until switched off
     readonly property bool awake: Power.awake
     readonly property real awakeUntil: Power.awakeUntil
-    // [{ kind: user, program, media, window or app, name, detail }]; windows only between holdReasons(true) and (false)
+    // [{ kind: user, program, media, window or app, name, detail, since, cookie, passed, player }]; in words: choices.holders. Windows only between holdReasons(true) and (false)
     readonly property var awakeReasons: Power.awakeReasons
 
     // Asked for by hand, not because of a program
@@ -57,6 +57,9 @@ QtObject {
     readonly property var awakePrograms: Power.awakePrograms
     // Programs with a window, to choose from; read at holdReasons(true)
     readonly property var openPrograms: Power.openPrograms
+
+    // Shut down or sleep later: on, status, left, what, actions, choices(), chosen, choose(value), chooseTime("23:30"), chooseWhat(what), cancel()... (services/Later.qml)
+    readonly property var later: Later
 
     readonly property PowerChoices choices: PowerChoices {
         power: root
@@ -92,6 +95,11 @@ QtObject {
     // Minutes; 0: until switched off, -1: off
     function keepAwake(minutes) {
         Power.keepAwake(minutes);
+    }
+
+    // Sleep all the same, until the program takes its request back
+    function passOver(cookie, on) {
+        Power.passOver(cookie, on);
     }
 
     function holdReasons(on) {

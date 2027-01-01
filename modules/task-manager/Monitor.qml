@@ -48,14 +48,18 @@ Scope {
     readonly property var startupEntry: root.startup.find(s => s.id === root.selectedStartup) ?? null
     readonly property var unit: root.services.find(s => root.serviceKey(s) === root.selectedService) ?? null
     readonly property var verbs: [["start", root.tr("Start")], ["stop", root.tr("Stop")], ["restart", root.tr("Restart")]]
-        .map(([verb, word]) => ({ verb, word, can: root.unit !== null && (verb === "start") !== (root.unit.state === "active") }))
+        .map(([verb, word]) => ({ verb, word }))
+
+    function canService(verb: string): bool {
+        return root.unit !== null && (verb === "start") !== (root.unit.state === "active");
+    }
 
     // The rows of these two pages: { key, name, about, state, on, alarm, icon }
     readonly property bool listsStartup: root.page === "startup"
     readonly property string listed: root.listsStartup ? root.selectedStartup : root.selectedService
     readonly property string nothingListed: root.listsStartup ? root.tr("There are no startup apps to show.") : root.tr("There are no services to show.")
     readonly property var list: root.listsStartup ? root.shownStartup.map(s => ({
-                key: s.id, name: s.name, about: s.comment || s.command, on: s.on, alarm: false, state: root.startupWord(s), icon: root.startupPicture(s)
+                key: s.id, name: s.name, about: [s.cost || s.on ? `${root.tr("Slows the start")}: ${root.costWord(s)}` : "", s.comment || s.command].filter(Boolean).join(" · "), on: s.on, alarm: false, state: root.startupWord(s), icon: root.startupPicture(s)
             })) : root.page === "services" ? root.shownServices.map(s => ({
                 key: root.serviceKey(s), name: root.shortName(s), about: s.about, on: s.state === "active", alarm: s.state === "failed", state: root.serviceWord(s), icon: ""
             })) : []
@@ -81,6 +85,13 @@ Scope {
 
     function startupWord(s: var): string {
         return s.on ? root.tr("Enabled") : root.tr("Disabled");
+    }
+
+    readonly property var costs: ["little", "some", "much"]
+
+    function costWord(s: var): string {
+        const words = { little: root.tr("Little"), some: root.tr("Some"), much: root.tr("Much") };
+        return words[s.cost] ?? (s.on ? root.tr("Not measured yet") : "");
     }
 
     readonly property alias options: options
@@ -281,12 +292,16 @@ Scope {
     readonly property var powerWords: [root.tr("Very low"), root.tr("Low"), root.tr("Moderate"), root.tr("High"), root.tr("Very high")]
 
     function load(row: var, column: string): real {
+        if (column === "card")
+            return Math.max(-1, root.cards.findIndex(c => c.slot === row.card));
         return column === "power" ? row.cpu + row.gpu : row[column];
     }
 
     function cell(row: var, column: string): string {
         const value = root.load(row, column);
         switch (column) {
+        case "card":
+            return root.cardName(row.card ?? "");
         case "power":
             return root.powerWords[root.heat(row, column)];
         case "cpu":
@@ -310,9 +325,20 @@ Scope {
                 mem: [268435456, 2147483648, 4294967296, 8589934592],
                 disk: [1048576, 10485760, 52428800, 209715200],
                 net: [12500, 1250000, 6250000, 25000000],
-                power: [1, 5, 15, 35]
+                power: [1, 5, 15, 35],
+                card: []
             })[column];
         return steps.filter(s => root.load(row, column) >= s).length;
+    }
+
+    readonly property var cards: root.machine?.cards ?? []
+
+    function cardName(slot: string): string {
+        const at = root.cards.findIndex(c => c.slot === slot);
+        if (at < 0)
+            return "";
+        const maker = c => c.name.split(" ")[0];
+        return root.cards.filter(c => maker(c) === maker(root.cards[at])).length > 1 ? root.tr("GPU %1").arg(at) : maker(root.cards[at]);
     }
 
     readonly property var columns: [
@@ -321,8 +347,9 @@ Scope {
         { id: "disk", title: root.tr("Disk"), total: root.machine ? root.percent(Math.max(0, ...root.machine.disks.map(d => d.active))) : "" },
         { id: "net", title: root.tr("Network"), total: root.machine ? root.percent(Math.max(0, ...root.machine.nets.map(n => n.speed ? 800 * Math.max(n.receive, n.send) / (n.speed * 1e6) : 0))) : "" },
         { id: "gpu", title: root.tr("GPU"), total: root.machine?.gpus.length ? root.percent(Math.max(...root.machine.gpus.map(g => g.busy))) : "" },
+        { id: "card", title: root.tr("GPU engine"), total: "" },
         { id: "power", title: root.tr("Power"), total: "" }
-    ].filter(c => c.id === "power" ? UPower.displayDevice.isLaptopBattery : c.id !== "gpu" || c.total !== "")
+    ].filter(c => c.id === "card" ? root.cards.length > 1 : c.id === "power" ? UPower.displayDevice.isLaptopBattery : c.id !== "gpu" || c.total !== "")
 
     // --- Names and icons: from the desktop entries, so a style's own names show here too ---
 
@@ -342,7 +369,8 @@ Scope {
     readonly property var entryByProgram: {
         const found = {};
         for (const entry of root.entries) {
-            const program = String(entry.command[0] ?? "").split("/").pop();
+            const words = String(entry.command[0] ?? "").endsWith("/graphics/run") ? entry.command.slice(entry.command.indexOf("--") + 1) : entry.command;
+            const program = String(words[0] ?? "").split("/").pop();
             // A program with many entries, or one that only runs others, says nothing about the app
             if (program && !/^(sh|bash|zsh|env|sudo|pkexec|python[\d.]*|perl|node|java|electron\d*|flatpak|xdg-open)$/.test(program))
                 found[program] = program in found ? null : entry;
@@ -492,7 +520,7 @@ Scope {
                 return;
             task.titles.forEach((title, i) => out.push({ type: "window", icon: icon, key: `${task.key}/w${i}`, label: title, pid: task.pid, start: task.start }));
             if (task.parts.length > 1)
-                task.parts.forEach(p => out.push(Object.assign({ type: "part", icon: p.name === task.name ? icon : root.iconOf(p), key: `${task.key}/${p.pid}`, label: p.name, mine: task.mine, critical: task.critical, exe: task.exe }, p)));
+                task.parts.forEach(p => out.push(Object.assign({ type: "part", icon: p.name === task.name ? icon : root.iconOf(p), key: `${task.key}/${p.pid}:${p.start}`, label: p.name, mine: task.mine, critical: task.critical, exe: task.exe }, p)));
         };
         if (root.sortBy !== "name" || !root.byType) {
             list.forEach(add);
@@ -521,7 +549,11 @@ Scope {
     readonly property bool canEnd: root.selectedRow !== null && root.selectedRow.type !== "head"
 
     function endSelected(): void {
-        const row = root.selectedRow;
+        root.end(root.selected);
+    }
+
+    function end(key: string): void {
+        const row = root.rows.find(r => r.key === key);
         if (!row || row.type === "head")
             return;
         const members = row.type === "task" ? row.parts : [row];
@@ -589,7 +621,7 @@ Scope {
     }
 
     // --- Performance: one description that every style draws ---
-    // graphs: { label, top, bottom, max, lines: [{ values, dashed }] }; big: [label, value]; small: the same
+    // note: a sentence above the graphs, or nothing. graphs: { label, top, bottom, max, lines: [{ values, dashed }] }; big: [label, value]; small: the same
 
     function roundUp(value: real): real {
         for (const step of [1e5, 5e5, 1e6, 5e6, 1e7, 5e7, 1e8, 5e8, 1e9])
@@ -598,13 +630,26 @@ Scope {
         return 1e10;
     }
 
+    readonly property int looksBeforeWord: 10 // seconds: the start of a program makes a short peak
+
+    function span(seconds: real): string {
+        return seconds < 120 ? root.tr("%1 s").arg(Math.round(seconds)) : root.tr("%1 min").arg(Math.round(seconds / 60));
+    }
+
+    function heldBack(held: var): string {
+        if (!held?.much || held.over < root.looksBeforeWord)
+            return "";
+        const long = root.tr("The processor holds back because it is hot: %1 of the last %2.").arg(root.span(held.seconds)).arg(root.span(held.over));
+        return `${long} ${root.tr("Keep the openings free, put the computer on something hard, or choose a quieter power mode.")}`;
+    }
+
     function describe(m: var): var {
         const h = root.history;
         const minute = root.tr("60 seconds");
         const out = [];
         const caches = root.facts.caches ?? {};
         out.push({
-            id: "cpu", kind: "cpu", title: root.tr("CPU"), about: root.facts.model, value: m.cpu, lines: [`${root.percent(m.cpu)}  ${root.ghz(m.speed)}`],
+            id: "cpu", kind: "cpu", title: root.tr("CPU"), about: root.facts.model, note: root.heldBack(m.held), value: m.cpu, lines: [`${root.percent(m.cpu)}  ${root.ghz(m.speed)}`],
             graphs: [{ label: root.tr("% Utilization"), top: "100%", bottom: minute, max: 100, lines: [{ values: h["cpu"] ?? [] }] }],
             big: [[root.tr("Utilization"), root.percent(m.cpu)], [root.tr("Speed"), root.ghz(m.speed)], null, [root.tr("Processes"), m.processes], [root.tr("Threads"), m.threads], [root.tr("Handles"), m.handles], [root.tr("Up time"), root.duration(m.uptime)]],
             small: [[root.tr("Base speed:"), root.ghz(root.facts.base)], [root.tr("Sockets:"), root.facts.sockets], [root.tr("Cores:"), root.facts.cores], [root.tr("Logical processors:"), root.facts.threads], [root.tr("Virtualization:"), root.facts.virtual ? root.tr("Enabled") : root.tr("Disabled")], ...["1", "2", "3"].filter(l => caches[l]).map(l => [root.tr("L%1 cache:").arg(l), root.size(caches[l])])]

@@ -113,9 +113,14 @@ give)
         before=$(git rev-parse "$branch")
         if text=$(git -C "$main" merge -q --ff-only "$(git rev-parse HEAD)" 2>&1); then
             echo "$n commits are in $branch, the last: $(git log -1 --format='%h %s')"
-            if [[ -d $main/build/iso/packages || -d $main/build/iso/disk/packages ]] && ! git diff --quiet "$before" HEAD -- shell/plugin shell/CMakeLists.txt shell/scripts plugins tools/build; then
-                CPUS=8 setsid "$main/os/iso/build" compile >"$main/build/iso/compile.log" 2>&1 </dev/null 9>&- &
-                echo "compiled code changed: it is made ready in the background, build/iso/compile.log"
+            if ! git diff --quiet "$before" HEAD -- shell/plugin shell/CMakeLists.txt; then
+                systemd-run --user --collect -q --unit="muda-shell-build-$(git rev-parse --short HEAD)" --working-directory="$main" -E PATH="$PATH" -E HCOM_DIR="$main/.hcom" \
+                    -p MemoryMax=5G -p MemorySwapMax=0 -p RuntimeMaxSec=2h nice taskset -c 0-5 tools/build/after-give 9>&- \
+                    && echo "compiled code of the shell changed: it is built by itself, you start nothing and wait for nothing; a fault in it comes to you"
+            fi
+            if ! git diff --quiet "$before" HEAD -- plugins; then
+                echo "compiled code changed: build that part in $main (plugins/NAME/build.sh), from 6 GB free, in the background:"
+                echo "  systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 nice taskset -c 0-5 PART"
             fi
             exit 0
         fi

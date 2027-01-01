@@ -8,6 +8,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import Caelestia.I18n
+import qs.pieces
 import qs.services
 import qs.utils
 
@@ -16,14 +17,13 @@ Scope {
 
     property var system: null
     property var notifications: null
+    property var apps: null
     // Changes the style; only the shell can
     property var switchStyle: null
     property string style: ""
 
     // off, ask or always
     readonly property string mode: root.stored.mode ?? "off"
-    // Classes that never open again
-    readonly property var skipped: root.stored.skipped ?? []
     // [{ name, windows, style, dnd, gameMode }]
     readonly property var sets: root.stored.sets ?? []
     readonly property alias stored: kept.stored
@@ -31,7 +31,6 @@ Scope {
     // What was open when the computer was left; empty once answered
     property var before: []
     property bool asking: false
-    property bool busy: false
     property string error: ""
 
     readonly property string folder: Paths.kept
@@ -52,14 +51,29 @@ Scope {
             quiet.restart();
     }
 
-    function skip(kind: string, on: bool): void {
-        root.save({ skipped: on ? [...root.skipped.filter(k => k !== kind), kind] : root.skipped.filter(k => k !== kind) });
+    function programsOf(windows: var): string {
+        const nameOf = id => {
+            const name = root.apps?.identity(id).name ?? id;
+            return name === id ? id.split(".").pop() : name;
+        };
+        return [...new Set(windows.map(w => nameOf(w.app || w.class)))].join(", ");
     }
 
-    function open(windows: var, take: bool): void {
+    function troubleOf(said: var): string {
+        if (!said.ok)
+            return Tr.tr("The programs could not be opened");
+        return [
+            said.failed.length > 0 ? Tr.tr("Not installed any more: %1").arg(root.programsOf(said.failed)) : "",
+            said.moved ? Tr.tr("A screen is not there, its programs are on another one") : ""
+        ].filter(t => t !== "").join(". ");
+    }
+
+    // how: "--take" moves what is open already, "--one" is a single window closed a moment ago, "" after signing in
+    function open(windows: var, how: string, done = null): void {
         root.error = "";
-        helper.call(["open", ...(take ? ["--take"] : [])], said => {
-            root.error = !said.ok ? Tr.tr("The programs could not be opened") : said.failed.length > 0 ? Tr.tr("Not installed any more: %1").arg(said.failed.join(", ")) : "";
+        helper.call(["open", ...(how === "" ? [] : [how])], said => {
+            root.error = root.troubleOf(said);
+            done?.();
         }, null, JSON.stringify(windows) + "\n");
     }
 
@@ -67,7 +81,7 @@ Scope {
     function answer(yes: bool): void {
         root.asking = false;
         if (yes)
-            root.open(root.before.filter(w => !root.skipped.includes(w.class)), false);
+            root.open(root.before, "");
         root.before = [];
         quiet.restart();
     }
@@ -98,11 +112,10 @@ Scope {
             return;
         if (set.style && set.style !== root.style)
             root.switchStyle?.(set.style);
-        if (root.notifications && Boolean(set.dnd) !== root.notifications.dnd)
-            root.notifications.toggleDnd();
+        root.notifications?.setDndByHand(Boolean(set.dnd));
         if (root.system && Boolean(set.gameMode) !== root.system.gameMode)
             root.system.toggleGameMode();
-        root.open(set.windows, true);
+        root.open(set.windows, "--take");
     }
 
     readonly property bool ending: Leaving.state !== ""
@@ -169,9 +182,7 @@ Scope {
             if (root.ready)
                 return;
             root.ready = true;
-            try {
-                root.before = JSON.parse(text()).windows ?? [];
-            } catch (e) {}
+            root.before = Json.read(text(), {}, root.list).windows ?? [];
             root.save({ session: root.session });
             if (root.before.length === 0)
                 return;

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Any colour: how strong and how light in the field, which one in the strip below.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 Item {
@@ -25,6 +27,22 @@ Item {
 
     function part(value: real, size: real): real {
         return Math.max(0, Math.min(1, value / size));
+    }
+
+    component Pull: MouseArea {
+        id: area
+
+        signal pulled(x: real, y: real)
+
+        anchors.fill: parent
+        preventStealing: true
+        onPressed: event => {
+            root.held = true;
+            area.pulled(event.x, event.y);
+        }
+        onPositionChanged: event => area.pulled(event.x, event.y)
+        onReleased: root.held = false
+        onCanceled: root.held = false
     }
 
     Rectangle {
@@ -76,19 +94,9 @@ Item {
             border.width: 2
             border.color: root.own.hsvValue > 0.6 && root.own.hsvSaturation < 0.5 ? "black" : "white"
         }
-        MouseArea {
-            anchors.fill: parent
-            preventStealing: true
-            onPressed: event => {
-                root.held = true;
-                pick(event);
-            }
-            onPositionChanged: event => pick(event)
-            onReleased: root.held = false
-            onCanceled: root.held = false
-
-            function pick(event: var): void {
-                root.picked(Qt.hsva(root.hue, root.part(event.x, width), 1 - root.part(event.y, height), 1).toString());
+        Pull {
+            onPulled: (x, y) => {
+                root.picked(Qt.hsva(root.hue, root.part(x, width), 1 - root.part(y, height), 1).toString());
             }
         }
     }
@@ -123,19 +131,9 @@ Item {
             border.width: 2
             border.color: "white"
         }
-        MouseArea {
-            anchors.fill: parent
-            preventStealing: true
-            onPressed: event => {
-                root.held = true;
-                pick(event);
-            }
-            onPositionChanged: event => pick(event)
-            onReleased: root.held = false
-            onCanceled: root.held = false
-
-            function pick(event: var): void {
-                root.hue = Math.min(0.999, root.part(event.x, width));
+        Pull {
+            onPulled: (x, y) => {
+                root.hue = Math.min(0.999, root.part(x, width));
                 root.picked(Qt.hsva(root.hue, Math.max(0.6, root.own.hsvSaturation), Math.max(0.6, root.own.hsvValue), 1).toString());
             }
         }

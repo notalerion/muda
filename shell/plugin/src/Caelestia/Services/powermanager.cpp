@@ -1,10 +1,10 @@
 #include "powermanager.hpp"
 
+#include <qdatetime.h>
 #include <qdbusargument.h>
 #include <qdbusconnection.h>
 #include <qdbusconnectioninterface.h>
 #include <qdbuspendingcall.h>
-#include <qdbusservicewatcher.h>
 #include <qloggingcategory.h>
 
 #include <algorithm>
@@ -36,8 +36,10 @@ QDBusMessage loginCall(const QString& method, const QVariantList& args = {}) {
 
 PowerManager::PowerManager(QObject* parent)
     : QObject(parent)
-    , m_screenSaver(new ScreenSaverServer(this)) {
+    , m_screenSaver(new ScreenSaverServer(this))
+    , m_powerManagement(new PowerManagementServer(this)) {
     connect(m_screenSaver, &ScreenSaverServer::inhibitorsChanged, this, &PowerManager::inhibitorsChanged);
+    connect(m_powerManagement, &PowerManagementServer::inhibitorsChanged, this, &PowerManager::inhibitorsChanged);
 
     auto bus = QDBusConnection::systemBus();
     if (!bus.isConnected())
@@ -82,20 +84,6 @@ void PowerManager::refresh() {
     };
     able(u"CanSuspend"_s, m_canSuspend);
     able(u"CanHibernate"_s, m_canHibernate);
-
-    // The daemon may be there without running yet
-    for (const auto& method : { u"ListNames"_s, u"ListActivatableNames"_s }) {
-        ask(QDBusMessage::createMethodCall(
-                u"org.freedesktop.DBus"_s, u"/org/freedesktop/DBus"_s, u"org.freedesktop.DBus"_s, method),
-            [this](const QDBusMessage& reply) {
-                const auto names = reply.arguments().value(0).toStringList();
-                if (!m_hasProfiles && (names.contains(u"net.hadess.PowerProfiles"_s) ||
-                                          names.contains(u"org.freedesktop.UPower.PowerProfiles"_s))) {
-                    m_hasProfiles = true;
-                    emit abilitiesChanged();
-                }
-            });
-    }
 }
 
 void PowerManager::handleLoginChanged(
@@ -121,11 +109,22 @@ void PowerManager::readInhibitors() {
             const auto kinds = what.split(u':');
             const bool idle = kinds.contains(u"idle"_s);
             const bool sleep = kinds.contains(u"sleep"_s);
-            if (mode.startsWith(u"block") && (idle || sleep))
-                found.append(QVariantMap{
-                    { u"who"_s, who }, { u"why"_s, why }, { u"idle"_s, idle }, { u"sleep"_s, sleep } });
+            if (!mode.startsWith(u"block") || !(idle || sleep))
+                continue;
+            QVariantMap hold{ { u"who"_s, who }, { u"why"_s, why }, { u"idle"_s, idle }, { u"sleep"_s, sleep },
+                { u"pid"_s, pid }, { u"cookie"_s, 0u } };
+            const auto known = std::ranges::find_if(m_loginInhibitors, [&hold](const QVariant& old) {
+                auto same = old.toMap();
+                same.remove(u"since"_s);
+                return same == hold;
+            });
+            const qint64 seen = m_loginRead ? QDateTime::currentMSecsSinceEpoch() : 0;
+            hold.insert(u"since"_s,
+                known != m_loginInhibitors.end() ? known->toMap().value(u"since"_s) : QVariant::fromValue(seen));
+            found.append(hold);
         }
         list.endArray();
+        m_loginRead = true;
         if (found != m_loginInhibitors) {
             m_loginInhibitors = found;
             emit inhibitorsChanged();
@@ -134,7 +133,7 @@ void PowerManager::readInhibitors() {
 }
 
 QVariantList PowerManager::inhibitors() const {
-    return m_loginInhibitors + m_screenSaver->inhibitors();
+    return m_loginInhibitors + m_screenSaver->inhibitors() + m_powerManagement->inhibitors();
 }
 
 void PowerManager::handleUPowerChanged(const QString& iface, const QVariantMap& changed, const QStringList&) {
@@ -205,28 +204,33 @@ void PowerManager::setLocked(bool on) {
     emit lockedChanged();
 }
 
-ScreenSaverServer::ScreenSaverServer(QObject* parent)
-    : QObject(parent) {
+HoldServer::HoldServer(bool keepsScreen, QObject* parent)
+    : QObject(parent)
+    , m_keepsScreen(keepsScreen)
+    , m_clients(new QDBusServiceWatcher(this)) {
+    m_clients->setConnection(QDBusConnection::sessionBus());
+    m_clients->setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
+    connect(m_clients, &QDBusServiceWatcher::serviceUnregistered, this, &HoldServer::drop);
+}
+
+void HoldServer::serve(const QStringList& names, const QStringList& paths) {
     auto bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return;
-    // Somebody else may offer it already; then programs ask there
-    if (bus.interface()->registerService(u"org.freedesktop.ScreenSaver"_s).value() !=
-        QDBusConnectionInterface::ServiceRegistered) {
-        qCInfo(lcPower) << "org.freedesktop.ScreenSaver is offered by another program";
+    // Somebody else may offer a name already; then programs ask there
+    const auto ours = std::ranges::count_if(names, [&bus](const QString& name) {
+        const bool got = bus.interface()->registerService(name).value() == QDBusConnectionInterface::ServiceRegistered;
+        if (!got)
+            qCInfo(lcPower) << name << "is offered by another program";
+        return got;
+    });
+    if (ours == 0)
         return;
-    }
-    bus.registerObject(u"/org/freedesktop/ScreenSaver"_s, this, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals);
-    bus.registerObject(u"/ScreenSaver"_s, this, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals);
-
-    auto* watcher = new QDBusServiceWatcher(this);
-    watcher->setObjectName(u"clients"_s);
-    watcher->setConnection(bus);
-    watcher->setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
-    connect(watcher, &QDBusServiceWatcher::serviceUnregistered, this, &ScreenSaverServer::drop);
+    for (const auto& path : paths)
+        bus.registerObject(path, this, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals);
 }
 
-uint ScreenSaverServer::Inhibit(const QString& application, const QString& reason) {
+uint HoldServer::hold(const QString& application, const QString& reason) {
     const auto client = message().service();
     const auto held = std::ranges::count_if(m_entries, [&client](const Entry& e) {
         return e.client == client;
@@ -235,20 +239,59 @@ uint ScreenSaverServer::Inhibit(const QString& application, const QString& reaso
         sendErrorReply(QDBusError::LimitsExceeded, u"Too many requests"_s);
         return 0;
     }
-    while (++m_last == 0 || m_entries.contains(m_last)) {
+    while (++s_last == 0 || m_entries.contains(s_last)) {
     }
-    m_entries.insert(m_last, { client, application.left(100), reason.left(200) });
-    findChild<QDBusServiceWatcher*>(u"clients"_s)->addWatchedService(client);
+    const uint cookie = s_last;
+    m_entries.insert(cookie, { client, application.left(100), reason.left(200), QDateTime::currentMSecsSinceEpoch() });
+    m_clients->addWatchedService(client);
     emit inhibitorsChanged();
-    return m_last;
+    return cookie;
 }
 
-void ScreenSaverServer::UnInhibit(uint cookie) {
+void HoldServer::release(uint cookie) {
     const auto it = m_entries.constFind(cookie);
     if (it == m_entries.constEnd() || it->client != message().service())
         return;
     m_entries.erase(it);
     emit inhibitorsChanged();
+}
+
+bool HoldServer::holds() const {
+    return !m_entries.isEmpty();
+}
+
+void HoldServer::drop(const QString& client) {
+    m_clients->removeWatchedService(client);
+    if (m_entries.removeIf([&client](const auto& it) {
+            return it->client == client;
+        }) > 0)
+        emit inhibitorsChanged();
+}
+
+QVariantList HoldServer::inhibitors() const {
+    QVariantList list;
+    auto keys = m_entries.keys();
+    std::ranges::sort(keys);
+    for (const auto key : std::as_const(keys)) {
+        const auto& e = m_entries[key];
+        list.append(QVariantMap{
+            { u"who"_s, e.application }, { u"why"_s, e.reason }, { u"idle"_s, m_keepsScreen }, { u"sleep"_s, true },
+            { u"since"_s, e.since }, { u"cookie"_s, key } });
+    }
+    return list;
+}
+
+ScreenSaverServer::ScreenSaverServer(QObject* parent)
+    : HoldServer(true, parent) {
+    serve({ u"org.freedesktop.ScreenSaver"_s }, { u"/org/freedesktop/ScreenSaver"_s, u"/ScreenSaver"_s });
+}
+
+uint ScreenSaverServer::Inhibit(const QString& application, const QString& reason) {
+    return hold(application, reason);
+}
+
+void ScreenSaverServer::UnInhibit(uint cookie) {
+    release(cookie);
 }
 
 bool ScreenSaverServer::GetActive() const {
@@ -262,24 +305,29 @@ void ScreenSaverServer::setActive(bool on) {
     emit ActiveChanged(on);
 }
 
-void ScreenSaverServer::drop(const QString& client) {
-    findChild<QDBusServiceWatcher*>(u"clients"_s)->removeWatchedService(client);
-    if (m_entries.removeIf([&client](const auto& it) {
-            return it->client == client;
-        }) > 0)
-        emit inhibitorsChanged();
+PowerManagementServer::PowerManagementServer(QObject* parent)
+    : HoldServer(false, parent) {
+    connect(this, &HoldServer::inhibitorsChanged, this, [this] {
+        if (m_told == holds())
+            return;
+        m_told = holds();
+        emit HasInhibitChanged(m_told);
+    });
+    // KDE asks the first name, browsers and VLC the second, all at the same path
+    serve({ u"org.freedesktop.PowerManagement.Inhibit"_s, u"org.freedesktop.PowerManagement"_s },
+        { u"/org/freedesktop/PowerManagement/Inhibit"_s });
 }
 
-QVariantList ScreenSaverServer::inhibitors() const {
-    QVariantList list;
-    auto keys = m_entries.keys();
-    std::ranges::sort(keys);
-    for (const auto key : std::as_const(keys)) {
-        const auto& e = m_entries[key];
-        list.append(QVariantMap{
-            { u"who"_s, e.application }, { u"why"_s, e.reason }, { u"idle"_s, true }, { u"sleep"_s, true } });
-    }
-    return list;
+uint PowerManagementServer::Inhibit(const QString& application, const QString& reason) {
+    return hold(application, reason);
+}
+
+void PowerManagementServer::UnInhibit(uint cookie) {
+    release(cookie);
+}
+
+bool PowerManagementServer::HasInhibit() const {
+    return holds();
 }
 
 } // namespace caelestia::shell::services

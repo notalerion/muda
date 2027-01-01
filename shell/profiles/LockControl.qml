@@ -56,7 +56,7 @@ Scope {
         }
 
         function isLocked(): bool {
-            return SessionManager.locked;
+            return SessionManager.secure;
         }
 
         target: "lock"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import qs.pieces
 import ".." as Style
 import "pages"
 
@@ -22,7 +23,9 @@ Rectangle {
     readonly property color thumbBorder: root.kit.thumbBorder
     readonly property string fontFamily: root.kit.fontFamily
 
-    readonly property real value: Math.max(0, Math.min(1, Number(root.control?.value ?? 0)))
+    readonly property real to: Number(root.control?.to ?? 1)
+    readonly property real mark: Number(root.control?.mark ?? 1)
+    readonly property real value: Math.max(0, Math.min(1, Number(root.control?.value ?? 0) / root.to))
     readonly property bool rowEnabled: root.control ? Boolean(root.control.enabled) : true
     readonly property string labelText: String(root.control?.label ?? "")
     readonly property string valueText: String(root.control?.valueLabel ?? "")
@@ -36,7 +39,7 @@ Rectangle {
     function emitMoved(nextVal: real): void {
         const clamped = Math.max(0, Math.min(1, nextVal));
         if (root.control && typeof root.control.moved === "function")
-            root.control.moved(clamped);
+            root.control.moved(clamped * root.to);
     }
 
     color: root.drawCard ? root.cardBg : "transparent"
@@ -71,7 +74,7 @@ Rectangle {
             text: root.labelText
             color: root.fgColor
             font.family: root.fontFamily
-            font.pixelSize: 14
+            font.pixelSize: Style.Looks.text(14)
             elide: Text.ElideRight
         }
 
@@ -80,7 +83,7 @@ Rectangle {
             text: root.valueText
             color: root.fgColor
             font.family: root.fontFamily
-            font.pixelSize: 14
+            font.pixelSize: Style.Looks.text(14)
         }
 
         // Fluent horizontal slider
@@ -99,6 +102,16 @@ Rectangle {
                 height: 4
                 radius: 2
                 color: root.trackBg
+
+                Rectangle {
+                    visible: root.mark < 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: Math.round((track.width - thumb.width) * root.mark + (thumb.width - width) / 2)
+                    width: 2
+                    height: 12
+                    radius: 1
+                    color: root.trackBg
+                }
 
                 Rectangle {
                     anchors.left: parent.left
@@ -137,23 +150,30 @@ Rectangle {
                 }
             }
 
-            Tap {
+            TapArea {
                 id: sliderMouse
 
                 anchors.fill: parent
                 enabled: root.rowEnabled
 
+                property real grab: 0
+
                 function updateFromX(mx: real): void {
                     const usable = Math.max(1, sliderTrackArea.width - thumb.width);
-                    const ratio = (mx - thumb.width / 2) / usable;
-                    root.emitMoved(ratio);
+                    root.emitMoved(Loud.held((mx - sliderMouse.grab - thumb.width / 2) / usable, root.mark));
                 }
 
                 presses: false
-                Keys.onLeftPressed: root.emitMoved(root.value - 0.05)
-                Keys.onRightPressed: root.emitMoved(root.value + 0.05)
+                Keys.onLeftPressed: root.emitMoved(root.value - 0.05 / Math.max(1, root.to))
+                Keys.onRightPressed: root.emitMoved(root.value + 0.05 / Math.max(1, root.to))
 
-                onPressed: mouse => updateFromX(mouse.x)
+                onPressed: mouse => {
+                    const off = mouse.x - thumb.x - thumb.width / 2;
+                    const onThumb = Math.abs(off) <= thumb.width / 2;
+                    sliderMouse.grab = onThumb ? off : 0;
+                    if (!onThumb)
+                        sliderMouse.updateFromX(mouse.x);
+                }
                 onPositionChanged: mouse => {
                     if (pressed)
                         updateFromX(mouse.x);

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The equaliser: one set of ten bands for every output, speakers and headphones of one sound card apart.
+// The equaliser and the leveller of quiet and loud, for every output, speakers and headphones of one sound card apart.
 // PipeWire's own filter-chain does the work, one small program for each output in use where it is on.
 // Why this one and how: docs/plans/48-1-found.md, 48-2-plan.md.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.pieces
 import qs.utils
 import "equaliser.js" as Sums
 import Caelestia.I18n
@@ -15,11 +15,10 @@ import qs.services
 Scope {
     id: root
 
-    // Given by the shell: PipeWire's name of the output in use, the filters [{ name, id }], a dialog
-    // to choose a file as in fonts.qml
-    property string sink: ""
-    property string sinks: ""
-    property var filters: []
+    // PipeWire's name of the output in use, the filters [{ name, id }]
+    readonly property string sink: Audio.sink?.name ?? ""
+    property var names: null
+    readonly property var filters: Audio.filters
 
     readonly property var bands: Sums.bands
     readonly property var labels: Sums.labels
@@ -43,9 +42,22 @@ Scope {
     ]
 
     // Every output: [{ key, name, sink, map, active, able }]. The one in use is `current`
-    property var outputs: []
+    readonly property var outputs: {
+        const all = (root.names?.all ?? []).filter(s => s.kind === "out" && !s.id.startsWith("muda-"));
+        // The names of sockets count, also while only one is plugged in
+        const many = socket => all.filter(s => s.id === socket.id).length > 1;
+        return all.filter(s => s.now || s.plugged !== false).map(s => ({
+                    key: many(s) ? `${s.id}|${s.port}` : s.id,
+                    name: root.names.nameOfSocket(s.id, s.port) || (many(s) ? `${s.word || s.port} (${Audio.names[s.id]})` : Audio.names[s.id] ?? s.id),
+                    sink: s.id,
+                    map: s.map,
+                    active: s.now,
+                    able: Sums.placesOf(s.map) !== null
+                }));
+    }
     readonly property string current: root.outputs.find(o => o.sink === root.sink && o.active)?.key ?? ""
-    property bool looked: false
+    property bool checked: false
+    readonly property bool looked: root.checked && Boolean(root.names?.looked)
     property string missing: ""
     // Why there is no equaliser for this output, "" when there is one
     readonly property string problem: root.missing !== "" ? Tr.tr("The equaliser needs %1").arg(root.missing) : root.looked && root.current === "" ? Tr.tr("No output device found") : root.output(root.current)?.able === false ? Tr.tr("Not for this device: its channels have no names") : ""
@@ -64,7 +76,7 @@ Scope {
         root.holders = Math.max(0, root.holders + (on ? 1 : -1));
         if (on) {
             root.error = root.message = "";
-            root.look();
+            root.check();
         }
     }
 
@@ -74,6 +86,51 @@ Scope {
 
     function isOn(key: string): bool {
         return root.stored[key]?.on === true;
+    }
+
+    readonly property string levellerPackage: "swh-plugins"
+    property bool levellerInstalled: false
+    property bool levellerRefused: false
+    readonly property bool levels: root.levellerInstalled && !root.levellerRefused
+    // One that was evened keeps its filter, at rest, until the shell ends: taking it out would be heard
+    property var filtered: []
+
+    function activeKey(sink: string): string {
+        return root.outputs.find(o => o.sink === sink && o.active)?.key ?? "";
+    }
+
+    function canEven(key: string): bool {
+        return root.levels && root.output(key)?.able === true;
+    }
+
+    function isEvened(key: string): bool {
+        return root.stored[key]?.even === true;
+    }
+
+    function setEvened(key: string, on: bool): void {
+        if (!root.filtered.includes(key))
+            root.filtered = [...root.filtered, key];
+        root.change(key, { even: on });
+    }
+
+    function evenText(key: string): string {
+        if (root.levellerRefused)
+            return Tr.tr("It did not start; the sound goes on without it");
+        if (root.missing === "" && root.looked && !root.levellerInstalled)
+            return Tr.tr("Needs the package %1").arg(root.levellerPackage);
+        return root.canEven(key) ? Tr.tr("Voices come up, explosions go down") : root.missing !== "" ? root.problem : root.output(key) ? Tr.tr("Not for this device: its channels have no names") : "";
+    }
+
+    function heardGains(key: string): var {
+        return root.isOn(key) ? root.gains(key) : Sums.flat();
+    }
+
+    function hasLeveller(key: string): bool {
+        return root.levels && (root.isEvened(key) || root.filtered.includes(key));
+    }
+
+    function heardEvened(key: string): var {
+        return root.hasLeveller(key) ? root.isEvened(key) : null;
     }
 
     function gains(key: string): var {
@@ -98,7 +155,7 @@ Scope {
             return;
         root.error = root.message = "";
         kept.change({ outputs: Object.assign({}, root.stored, {
-                [key]: Object.assign({ on: false, preset: "flat", gains: Sums.flat() }, root.stored[key], part)
+                [key]: Object.assign({ on: false, even: false, preset: "flat", gains: Sums.flat() }, root.stored[key], part)
             }) });
         sender.restart();
     }
@@ -176,10 +233,7 @@ Scope {
         FilePick.ask(Tr.tr("Choose an equaliser preset"), ["*.json"], path => {
             root.error = root.message = "";
             shell.call(["-c", 'exec head -c 20000 -- "$1"', "sh", path], said => {
-                let read = null;
-                try {
-                    read = JSON.parse(said.text);
-                } catch (e) {}
+                const read = Json.read(said.text, null);
                 if (read?.kind === "muda equaliser" && root.put(read.name, read.gains))
                     root.pick(key, `own:${Sums.cleanName(read.name)}`);
                 else
@@ -199,31 +253,22 @@ Scope {
     }
 
     readonly property var own: kept.values.own.map(p => ({ name: Sums.cleanName(p?.name), gains: Sums.clean(p?.gains) })).filter(p => p.name !== "" && p.gains)
-    readonly property var stored: root.each(kept.values.outputs, e => ({ on: e?.on === true, preset: String(e?.preset ?? ""), gains: Sums.clean(e?.gains) ?? Sums.flat() }))
+    readonly property var stored: root.each(kept.values.outputs, e => ({ on: e?.on === true, even: e?.even === true, preset: String(e?.preset ?? ""), gains: Sums.clean(e?.gains) ?? Sums.flat() }))
 
-    // Which outputs there are, and which socket each one uses. Looked at while it matters only
+    readonly property bool wanted: root.holders > 0 || Object.values(root.stored).some(e => e.on || e.even)
 
-    readonly property bool wanted: root.holders > 0 || Object.values(root.stored).some(e => e.on)
-
-    function look(): void {
+    function check(): void {
         shell.call(["-c", `for p in pipewire pw-cli pactl setpriv; do command -v $p >/dev/null || { echo "missing $p"; exit; }; done
-            LC_ALL=C.UTF-8 exec pactl -f json list sinks`], said => root.read(said.text), null);
+            [ -e /usr/lib/ladspa/sc4_1882.so ] && [ -e /usr/lib/ladspa/fast_lookahead_limiter_1913.so ] && echo levels`], said => {
+            root.missing = said.text.startsWith("missing ") ? said.text.slice(8).trim() : "";
+            root.levellerInstalled = said.text.trim() === "levels";
+            root.checked = true;
+        }, null);
     }
 
     onWantedChanged: {
         if (root.wanted)
-            root.look();
-    }
-    onSinksChanged: {
-        if (root.wanted)
-            soon.restart();
-    }
-
-    Timer {
-        id: soon
-
-        interval: 250
-        onTriggered: root.look()
+            root.check();
     }
 
     HelperProcess {
@@ -233,104 +278,40 @@ Scope {
         text: true
     }
 
-    function read(text: string): void {
-        root.missing = text.startsWith("missing ") ? text.slice(8).trim() : "";
-        let list = [];
-        try {
-            if (root.missing === "")
-                list = JSON.parse(text);
-        } catch (e) {
-            // The sound system starts later or again; its list of devices will tell
-            return;
-        }
-        const found = [];
-        for (const s of list.filter(s => !s.name.startsWith("muda-eq"))) {
-            const device = String(s.description || s.name);
-            const ports = (s.ports ?? []).filter(p => p.availability !== "not available" || p.name === s.active_port);
-            const able = Sums.config(s.name, s.channel_map, Sums.flat()) !== null;
-            // The names of sockets count, also while only one is plugged in
-            if ((s.ports ?? []).length < 2)
-                found.push({ key: s.name, name: device, sink: s.name, map: s.channel_map, active: true, able });
-            else
-                for (const p of ports)
-                    found.push({ key: `${s.name}|${p.name}`, name: `${p.description || p.name} (${device})`, sink: s.name, map: s.channel_map, active: p.name === s.active_port, able });
-        }
-        if (JSON.stringify(found) !== JSON.stringify(root.outputs))
-            root.outputs = found;
-        root.looked = true;
-    }
-
-    // Says when a plug goes in or out
-    Process {
-        id: plugs
-
-        readonly property bool needed: root.wanted && root.looked && root.missing === ""
-
-        running: needed
-        command: ["setpriv", "--pdeathsig", "TERM", "env", "LC_ALL=C.UTF-8", "pactl", "subscribe"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (/'change' on (card|sink) /.test(line))
-                    soon.restart();
-            }
-        }
-        // The sound system was started again
-        onExited: plugsAgain.restart() // qmllint disable signal-handler-parameters
-    }
-
-    Timer {
-        id: plugsAgain
-
-        interval: 3000
-        onTriggered: {
-            plugs.running = Qt.binding(() => plugs.needed);
-            if (root.wanted)
-                root.look();
-        }
-    }
-
     // The filters. The text of a new one has the bands as they are at its start; after that they are sent
 
-    readonly property var running: root.outputs.filter(o => o.active && o.able && root.isOn(o.key))
+    readonly property var running: root.outputs.filter(o => root.checked && root.missing === "" && o.active && o.able && (root.isOn(o.key) || root.hasLeveller(o.key)))
 
     onFiltersChanged: sender.restart()
     onRunningChanged: sender.restart()
 
     Instantiator {
         model: ScriptModel {
-            values: root.running.map(o => `${o.sink}\n${o.map}`)
+            values: root.running.map(o => `${o.sink}\n${o.map}\n${root.hasLeveller(o.key)}`)
         }
 
-        delegate: Process {
+        delegate: FilterProgram {
             id: filter
 
             required property string modelData
             readonly property var parts: modelData.split("\n")
-            property int falls: 0
-            // It ends when the sound system is started again; five times, then something is wrong
-            readonly property Timer again: Timer {
-                interval: 3000
-                onTriggered: filter.running = true
-            }
+            readonly property string key: root.running.find(o => o.sink === parts[0])?.key ?? ""
+            property int refusals: 0
+            readonly property bool stands: root.filters.some(f => f.name === `muda-eq.${parts[0]}`)
 
-            Component.onCompleted: {
-                const now = root.running.find(o => o.sink === parts[0]);
-                // Its own folder, only for this user, gone when the user signs out
-                command = ["setpriv", "--pdeathsig", "TERM", "sh", "-c", `umask 077; dir=\${XDG_RUNTIME_DIR:?}/muda-eq; mkdir -p "$dir"
-                    file=$dir/$(printf %s "$1" | cksum | cut -d " " -f 1).conf
-                    printf %s "$2" >"$file"; exec pipewire -c "$file"`, "sh", parts[0], Sums.config(parts[0], parts[1], root.gains(now?.key ?? ""))];
-                running = true;
+            folder: "muda-eq"
+            subject: parts[0]
+            module: Sums.config(parts[0], parts[1], root.heardGains(key), root.heardEvened(key))
+            onStandsChanged: {
+                if (stands)
+                    refusals = -1;
             }
-            stderr: SplitParser {
-                onRead: line => console.warn(`Equaliser: ${line}`)
+            onExited: { // qmllint disable signal-handler-parameters
+                const neverStoodTwice = ++filter.refusals >= 2;
+                if (neverStoodTwice && parts[2] === "true")
+                    root.levellerRefused = true;
             }
-            onExited: code => { // qmllint disable signal-handler-parameters
-                console.warn(`Equaliser ended with ${code}`);
-                if (++filter.falls <= 5)
-                    filter.again.restart();
-                else
-                    root.error = Tr.tr("The equaliser stopped; the sound goes on without it");
-            }
+            onGaveUp: root.error = Tr.tr("The equaliser stopped; the sound goes on without it")
         }
     }
 
@@ -342,7 +323,7 @@ Scope {
             for (const o of root.running) {
                 const filter = root.filters.find(f => f.name === `muda-eq.${o.sink}`);
                 if (filter)
-                    Quickshell.execDetached(["pw-cli", "set-param", String(filter.id), "Props", Sums.params(root.gains(o.key))]);
+                    Quickshell.execDetached(["pw-cli", "set-param", String(filter.id), "Props", Sums.params(o.map, root.heardGains(o.key), root.heardEvened(o.key))]);
             }
         }
     }

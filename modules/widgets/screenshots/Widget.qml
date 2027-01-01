@@ -12,8 +12,17 @@ Item {
     property bool asked: false
     readonly property int rows: root.w.small ? 1 : root.w.large ? 4 : 2
 
+    readonly property string folder: root.w.services.capture?.shotsFolder ?? ""
+
+    onFolderChanged: {
+        if (root.asked)
+            root.read();
+    }
+
     function read(): void {
-        root.w.ask(["pictures", "screenshots", "8"], 5, said => {
+        if (root.folder === "")
+            return;
+        root.w.ask(["pictures", root.folder, "8"], 5, said => {
             root.asked = true;
             root.list = said.pictures ?? [];
         });

@@ -9,7 +9,7 @@ Rectangle {
     property var ui: null
     property string ident: ""
     property var app: ui.model.appById[ident] ?? null
-    property string under: app?.source === "aur" ? `${ui.model.sourceName("aur")}. ${app.summary}` : app?.summary ?? ""
+    property string under: app?.source === "aur" ? `${ui.model.sourceName("aur")}. ${app.summary}` : ui.model.summaryOf(ident)
     property bool wrong: false
     property bool get: true
     default property alias end: end.data

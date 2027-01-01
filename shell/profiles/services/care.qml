@@ -7,6 +7,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.modules.nexus
+import qs.pieces
 import qs.utils
 
 Scope {
@@ -15,6 +17,7 @@ Scope {
     property var clock: null
     // For the sizes, and to look again after cleaning
     property var storage: null
+    property var openTasks: () => {}
 
     readonly property string folder: `${Paths.modules}/care`
     readonly property string runtime: `${String(Quickshell.env("XDG_RUNTIME_DIR") || "")}/muda-care`
@@ -41,25 +44,25 @@ Scope {
     // page: the name of the settings page where the user goes on by hand
     readonly property var areas: [
         { id: "sound", icon: "volume_up", page: "sound", title: Tr.tr("Sound"), sub: Tr.tr("Nothing is heard, or the microphone does not work") },
-        { id: "network", icon: "wifi", page: "network", title: Tr.tr("Network and internet"), sub: Tr.tr("Pages do not load, Wi-Fi does not connect") },
+        { id: "network", icon: "wifi", page: "network", title: Tr.tr("Network and internet"), sub: Tr.tr("Pages do not load or come slowly, Wi-Fi does not connect") },
         { id: "bluetooth", icon: "bluetooth", page: "bluetooth", title: Tr.tr("Bluetooth"), sub: Tr.tr("Headphones, mouse or phone do not connect") },
         { id: "printer", icon: "print", page: "printers", title: Tr.tr("Printer"), sub: Tr.tr("Nothing comes out") },
         { id: "screen", icon: "monitor", page: "display", title: Tr.tr("Screen"), sub: Tr.tr("A screen stays black, is dark or slow") },
         { id: "updates", icon: "update", page: "updates", title: Tr.tr("Updates"), sub: Tr.tr("They stop with an error") },
-        { id: "slow", icon: "speed", page: "storage", title: Tr.tr("The computer is slow"), sub: Tr.tr("Programs, memory, disk, heat") }
+        { id: "slow", icon: "speed", page: "storage", title: Tr.tr("The computer is slow"), sub: Tr.tr("Programs, memory, disk, heat, the start") }
     ]
     property string area: ""
     readonly property var current: root.areas.find(a => a.id === root.area) ?? null
     // [{ id, state: good|bad|note, detail, fix, title, sub }]
     property var steps: []
-    // "", "looking", "repairing", "done"
+    // "", "looking", "repairing", "measuring", "done"
     property string phase: ""
     // Sentences: what was done, what did not work
     property var did: []
     property bool again: false
     // Why it could not look to the end
     property string broke: ""
-    readonly property bool busy: root.phase === "looking" || root.phase === "repairing"
+    readonly property bool busy: ["looking", "repairing", "measuring"].includes(root.phase)
     // Offered once: what is still wrong after a repair needs the user
     readonly property bool mendable: root.phase === "done" && root.repairable.length > 0 && !root.again
     readonly property var wrong: root.steps.filter(s => s.state === "bad")
@@ -69,6 +72,8 @@ Scope {
             return root.again ? Tr.tr("Looking whether it works now...") : Tr.tr("Looking for the cause...");
         if (root.phase === "repairing")
             return Tr.tr("Repairing...");
+        if (root.phase === "measuring")
+            return Tr.tr("Measuring the line...");
         if (root.phase !== "done")
             return "";
         if (root.broke !== "")
@@ -123,12 +128,50 @@ Scope {
         });
     }
 
+    function press(step: var): void {
+        if (step.act === "tasks")
+            root.openTasks();
+        else if (step.act === "measure")
+            root.measure(step);
+        else
+            root.repair([step.fix]);
+    }
+
+    function measure(step: var): void {
+        const area = root.area;
+        if (root.phase !== "done")
+            return;
+        root.phase = "measuring";
+        root.did = [];
+        let answer = { ok: false, detail: "" };
+        looker.call(["fix", area, step.costs ? "measure-anyway" : "measure"], () => {
+            if (area !== root.area)
+                return;
+            root.phase = "done";
+            const countsNow = Object.assign({}, step, { costs: true });
+            if (answer.detail === "counts")
+                root.steps = root.steps.map(s => s.id === step.id ? Object.assign(countsNow, words.step(area, countsNow)) : s);
+            else
+                root.did = [{ good: answer.ok, text: words.measured(answer) }];
+        }, said => {
+            if (said.did)
+                answer = said;
+        });
+    }
+
     function leave(): void {
         if (root.phase !== "repairing") {
             looker.stop();
             root.area = "";
             root.phase = "";
         }
+    }
+
+    // The programs that start by themselves are weighed by their first half minute
+    Timer {
+        running: true
+        interval: 35000
+        onTriggered: Quickshell.execDetached(["python3", "-B", `${root.folder}/start.py`, "note"])
     }
 
     // --- Cleaning by itself ---
@@ -138,7 +181,6 @@ Scope {
     property var lastClean: ({})
     // What would go now: [{ id, size, count, names, title }]; null: not looked yet
     property var toClean: null
-    readonly property real toCleanSize: (root.toClean ?? []).filter(i => i.id !== "downloads").reduce((n, i) => n + i.size, 0)
     property var packagesAlone: null
     property real logs: 0
     readonly property bool cleaning: cleaner.running === "run" || cleaner.running === "logs"
@@ -216,6 +258,17 @@ Scope {
     readonly property var last: root.backup.last ?? ({})
     readonly property var tested: root.backup.test ?? ({})
     readonly property var missing: (root.last.missing ?? []).filter(f => (root.plan.folders ?? []).includes(f))
+    // [{ folder, was, now }]: they lost nearly all their files. Until somebody answers no old copy is thinned
+    property var doubt: []
+    readonly property int readingTime: 500
+    property real doubtShownAt: 0
+    property string doubtTold: ""
+
+    onDoubtTextChanged: root.doubtShownAt = Date.now()
+
+    readonly property string doubtText: root.doubt.map(d => (d.now === 0 ? Tr.trN("%1 is empty, before it had %n file.", "%1 is empty, before it had %n files.", d.was) : Tr.trN("%1 has %n file, before it had %2.", "%1 has %n files, before it had %2.", d.now)).arg(d.folder).arg(d.was)).join(" ")
+    readonly property string doubtAdvice: Tr.tr("If a disk belongs there, connect it and look again. No older copy goes until you answer.")
+    readonly property string doubtAsks: root.doubt.length ? `${root.doubtText} ${root.doubtAdvice}` : ""
     // { running, part, left, files, size } while one runs, by whomever it was started
     property var progress: ({})
     readonly property bool running: Boolean(root.progress.running)
@@ -228,17 +281,20 @@ Scope {
     // Days since the last copy; -1 when there is none
     readonly property int days: root.last.time ? Math.max(0, Math.floor((Date.now() / 1000 - root.last.time) / 86400)) : -1
     // "off", "running", "bad", "good", "new" (nothing copied yet)
-    readonly property string level: !root.target ? "off" : root.running ? "running" : root.last.error || root.backup.late || root.tested.error || root.missing.length ? "bad" : root.last.time ? "good" : "new"
-    readonly property string sentence: {
+    readonly property string level: !root.target ? "off" : root.running ? "running" : root.last.error || root.backup.late || root.tested.error || root.doubt.length || root.missing.length ? "bad" : root.last.time ? "good" : "new"
+    readonly property string costText: root.backup.waits && !root.running ? Tr.tr("The next copy waits for another network, this one counts what it loads. Started by hand it goes anyway.") : ""
+    readonly property string sentence: [root.stateText, root.costText].filter(Boolean).join(" ")
+    readonly property string stateText: {
         if (root.ready && !root.backup.tool)
             return Tr.tr("Backups need the package restic, which is not installed.");
         switch (root.level) {
         case "off":
             return Tr.tr("There is no backup. If the disk fails, your files are gone.");
         case "running":
-            return root.progress.part > 0 ? Tr.tr("Copying: %1 %, %2 files").arg(Math.floor(root.progress.part * 100)).arg(root.progress.files ?? 0) : Tr.tr("Looking for what is new...");
+            return [root.progress.part > 0 ? Tr.trN("Copying: %1 %, %n file", "Copying: %1 %, %n files", root.progress.files ?? 0).arg(Math.floor(root.progress.part * 100)) : Tr.tr("Looking for what is new..."), root.doubtAsks].filter(Boolean).join(" ");
         case "bad":
-            return root.last.error ? words.problem(root.last.error) : root.tested.error ? Tr.tr("The backup could not be read back: %1").arg(words.problem(root.tested.error)) : root.backup.late ? Tr.tr("There was no backup for a while.") : Tr.tr("Not in the last copy, because it is not there: %1. Older copies are kept until it is back or off the list.").arg(root.missing.join(", "));
+            const trouble = root.last.error ? words.problem(root.last.error) : root.tested.error ? Tr.tr("The backup could not be read back: %1").arg(words.problem(root.tested.error)) : root.backup.late ? Tr.tr("There was no backup for a while.") : "";
+            return [trouble, root.doubtAsks].filter(Boolean).join(" ") || Tr.tr("Not in the last copy, because it is not there: %1. Older copies are kept until it is back or off the list.").arg(root.missing.join(", "));
         case "new":
             return Tr.tr("Ready. Nothing is copied yet.");
         }
@@ -279,8 +335,10 @@ Scope {
 
     function loadBackup(): void {
         helper.call(["status"], said => {
-            if (root.heard(said))
-                root.backup = said;
+            if (!root.heard(said))
+                return;
+            root.backup = said;
+            root.doubt = said.doubt;
         }, null);
     }
 
@@ -361,6 +419,8 @@ Scope {
             root.loadBackup();
             if (!said.ok)
                 return;
+            doubtFile.path = "";
+            doubtFile.path = doubtFile.place;
             root.start();
             done();
         }, null, JSON.stringify({ target, password, secret }));
@@ -370,6 +430,33 @@ Scope {
     function start(): void {
         root.error = "";
         Quickshell.execDetached(["python3", "-B", `${root.folder}/backup.py`, "run"]);
+    }
+
+    function wasMe(folders: var): void {
+        root.act(["mine", ...folders]);
+    }
+
+    function wasMeAll(): void {
+        if (Date.now() - root.doubtShownAt >= root.readingTime)
+            root.wasMe(root.doubt.map(d => d.folder));
+    }
+
+    function askAbout(known: var): void {
+        const doubt = known.doubt ?? [];
+        root.doubt = doubt;
+        if (doubt.length === 0)
+            notices.takeBack("doubt");
+        if (doubt.length === 0 || known.told || notices.lies("doubt") && root.doubtTold === root.doubtText)
+            return;
+        notices.takeBack("doubt");
+        root.doubtTold = root.doubtText;
+        const folders = doubt.map(d => d.folder);
+        notices.tell(Tr.tr("A folder of the backup is nearly empty"), root.doubtAsks, "dialog-warning", {
+            about: "doubt",
+            buttons: [["default", Tr.tr("Open")], ["mine", Tr.tr("It was me, go on")], ["look", Tr.tr("Look again")]],
+            pressed: key => key === "mine" ? root.wasMe(folders) : key === "look" ? root.start() : WindowFactory.openPage("backup")
+        });
+        helper.call(["told"], () => {}, null);
     }
 
     function stop(): void {
@@ -447,7 +534,7 @@ Scope {
     }
 
     function copyFacts(copy: var): string {
-        return Tr.tr("%1 files, %2").arg(copy.files).arg(root.size(copy.size));
+        return Tr.trN("%n file, %1", "%n files, %1", copy.files).arg(root.size(copy.size));
     }
 
     function entryFacts(entry: var): string {
@@ -470,16 +557,12 @@ Scope {
     // `muda care versions PATH` leaves the path here and opens the page
     function takeWanted(): bool {
         wanted.reload();
-        try {
-            const got = JSON.parse(wanted.text());
-            if (Date.now() / 1000 - got.time > 30 || got.time === wanted.taken)
-                return false;
-            wanted.taken = got.time;
-            root.versions(got.path);
-            return true;
-        } catch (e) {
+        const got = Json.read(wanted.text(), null, "backup, wanted.json");
+        if (!got || Date.now() / 1000 - got.time > 30 || got.time === wanted.taken)
             return false;
-        }
+        wanted.taken = got.time;
+        root.versions(got.path);
+        return true;
     }
 
     FileView {
@@ -507,11 +590,7 @@ Scope {
 
         function take(text: string): void {
             const was = root.running;
-            try {
-                root.progress = JSON.parse(text);
-            } catch (e) {
-                root.progress = {};
-            }
+            root.progress = Json.read(text, {}, "backup.json");
             if (was && !root.running) {
                 root.copies = null;
                 root.loadBackup();
@@ -524,6 +603,28 @@ Scope {
         onFileChanged: reload()
         onLoaded: take(text())
         onLoadFailed: take("")
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Backup")
+    }
+
+    FileView {
+        id: doubtFile
+
+        readonly property string place: `${root.stateDir}/folders.json`
+
+        path: doubtFile.place
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            const said = Json.read(text(), null, "backup, folders.json");
+            if (said)
+                root.askAbout(said);
+        }
     }
 
     HelperProcess {

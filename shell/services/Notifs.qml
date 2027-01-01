@@ -9,10 +9,12 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Models
+import Caelestia.Services
 import Caelestia.State
 import qs.profiles.services
 import qs.services
 import qs.utils
+import "senders.js" as Senders
 
 Singleton {
     id: root
@@ -21,24 +23,55 @@ Singleton {
     readonly property alias list: store.notifs
     readonly property alias groups: store.groups
 
+    readonly property var fullScreens: Hypr.monitors.values.filter(m => Hypr.hasFullscreenWindowOnWs(m?.activeWorkspace ?? null)).map(m => m.name)
+    readonly property bool overFullscreen: Number(GlobalConfig.notifs.fullscreen) === NotifsFullscreen.On
+    // The names of the screens where the style draws popups, null: on each
+    property var usualScreens: null
+    readonly property var popupScreens: {
+        const all = (root.usualScreens ? Quickshell.screens : Screens.screens).map(s => s.name);
+        const usual = root.usualScreens ? all.filter(name => root.usualScreens.includes(name)) : all;
+        const free = all.filter(name => !root.fullScreens.includes(name));
+        const both = usual.filter(name => free.includes(name));
+        if (both.length > 0)
+            return both;
+        return free.length > 0 ? free.slice(0, 1) : root.overFullscreen ? usual : [];
+    }
+    readonly property bool reachesFreeScreen: root.popupScreens.some(name => !root.fullScreens.includes(name))
+    // { id: names of screens } of popups that came while a screen was full; the others are where they always are
+    property var placed: ({})
+
     function hasFullscreen(): bool {
-        return Hypr.monitors.values.some(m => Hypr.hasFullscreenWindowOnWs(m?.activeWorkspace ?? null));
+        return root.fullScreens.length > 0;
+    }
+
+    function keep(notice: var, shown: bool, chosen: bool): var {
+        const kept = store.add(notice, shown, chosen);
+        if (shown && !chosen && root.hasFullscreen()) {
+            const ids = new Set([...store.notifs].map(n => String(n.id)));
+            const there = Object.keys(root.placed).filter(id => ids.has(id));
+            root.placed = there.reduce((all, id) => Object.assign(all, { [id]: root.placed[id] }), { [String(kept.id)]: root.popupScreens });
+        }
+        return kept;
     }
 
     property var quietReasons: []
-    property bool quietLifted: false
-    property string lastReason: ""
-    property int missed: 0
-    readonly property bool held: root.quietReasons.length > 0 && !root.quietLifted
+    property var liftedReasons: []
+    // What came while it was quiet and nobody has looked at yet: [{ id, reason }], "" is by hand
+    property var missed: []
+    readonly property var holding: root.quietReasons.filter(r => !root.liftedReasons.includes(r))
+    readonly property bool held: root.holding.length > 0
     readonly property bool quiet: PersistentState.doNotDisturb || root.held
 
+    signal cleared()
+
     function clear(): void {
+        root.cleared();
         store.clear();
     }
 
     function setQuiet(on: bool): void {
         const byItself = root.quietReasons.length > 0;
-        root.quietLifted = !on && byItself;
+        root.liftedReasons = on ? [] : root.quietReasons;
         PersistentState.doNotDisturb = on && (!byItself || PersistentState.doNotDisturb);
     }
 
@@ -46,48 +79,85 @@ Singleton {
         return urgency === NotificationUrgency.Critical || String(hints?.["category"] ?? "").startsWith("call");
     }
 
-    function shouldShowPopup(notice: var): bool {
-        if (PersistentState.doNotDisturb || ShellState.anySidebarOpen())
-            return false;
-        return !root.held || root.comesThrough(notice.urgency, notice.hints);
+    function shouldShowPopup(notice: var, chosen: bool): bool {
+        return !ShellState.anySidebarOpen() && root.mayDisturb(notice, chosen);
     }
 
-    onQuietReasonsChanged: {
-        if (root.quietReasons.length > 0) {
-            root.lastReason = root.quietReasons[0];
-            quietOver.stop();
-        } else if (root.lastReason !== "") {
-            quietOver.restart();
-        }
+    function mayDisturb(notice: var, chosen: bool): bool {
+        return !root.quiet || chosen || !PersistentState.doNotDisturb && root.comesThrough(notice.urgency, notice.hints);
+    }
+
+    function chosenToDisturb(choice: var, hints: var): bool {
+        return choice.on && choice.through && !NoticeFlash.watched && !root.sentByScript(hints);
+    }
+
+    // notify-send and the like can give any name; who hides its process cannot be told
+    function sentByScript(hints: var): bool {
+        const process = root.program(hints).toLowerCase();
+        return process !== "" && root.kinds.find(k => k.id === "script").from.test(process);
     }
 
     readonly property int pauseBetweenShares: 3000
 
-    Timer {
-        id: quietOver
-
-        interval: root.pauseBetweenShares
-        onTriggered: {
-            const count = root.missed, reason = root.lastReason;
-            root.missed = 0;
-            root.lastReason = "";
-            root.quietLifted = false;
-            if (count > 0 && !PersistentState.doNotDisturb)
-                root.tellMissed(count, reason);
-        }
+    onQuietReasonsChanged: {
+        if (root.liftedReasons.some(r => !root.quietReasons.includes(r)))
+            reasonsOver.restart();
+        else
+            reasonsOver.stop();
     }
 
-    function tellMissed(count: int, reason: string): void {
-        const words = ({
-                record: count === 1 ? Tr.tr("1 notice while you were recording") : Tr.tr("%1 notices while you were recording").arg(count),
-                share: count === 1 ? Tr.tr("1 notice while you were sharing") : Tr.tr("%1 notices while you were sharing").arg(count),
-                game: count === 1 ? Tr.tr("1 notice while you were playing") : Tr.tr("%1 notices while you were playing").arg(count)
-            })[reason];
-        missedNotices.tell(words, "", "preferences-desktop-notification", {
-            options: ["-e"],
+    Timer {
+        id: reasonsOver
+
+        interval: root.pauseBetweenShares
+        onTriggered: root.liftedReasons = root.liftedReasons.filter(r => root.quietReasons.includes(r))
+    }
+
+    readonly property bool mayTellMissed: root.missed.length > 0 && !root.quiet && !SessionManager.locked && !NoticeFlash.watched && root.reachesFreeScreen
+
+    Timer {
+        interval: root.pauseBetweenShares
+        running: root.mayTellMissed
+        onTriggered: root.tellMissed()
+    }
+
+    readonly property bool listOpen: ShellState.anySidebarOpen()
+    onListOpenChanged: root.forgetMissed()
+
+    function forgetMissed(): void {
+        root.missed = [];
+    }
+
+    function stillThere(missed: var): var {
+        const ids = new Set([...store.notifs].map(n => n.id));
+        return missed.filter(m => ids.has(m.id));
+    }
+
+    function tellMissed(): void {
+        const missed = root.stillThere(root.missed);
+        root.forgetMissed();
+        if (missed.length === 0)
+            return;
+        const ids = new Set(missed.map(m => m.id));
+        const names = [...new Set([...store.notifs].filter(n => ids.has(n.id)).map(n => n.appName))];
+        const reason = missed.every(m => m.reason === missed[0].reason) ? missed[0].reason : "";
+        missedNotices.tell(root.missedTitle(missed.length, reason), names.slice(0, root.mostNames).join(", ") + (names.length > root.mostNames ? ", …" : ""), "preferences-desktop-notification", {
+            options: ["-e", "-h", "boolean:suppress-sound:true"],
             buttons: [["default", Tr.tr("Open")]],
             pressed: () => ShellState.forActive().sidebar = true
         });
+    }
+
+    readonly property int mostNames: 5
+
+    function missedTitle(count: int, reason: string): string {
+        const words = ({
+                record: count === 1 ? Tr.tr("1 notice while you were recording") : Tr.tr("%1 notices while you were recording").arg(count),
+                share: count === 1 ? Tr.tr("1 notice while you were sharing") : Tr.tr("%1 notices while you were sharing").arg(count),
+                game: count === 1 ? Tr.tr("1 notice while you were playing") : Tr.tr("%1 notices while you were playing").arg(count),
+                time: count === 1 ? Tr.tr("1 notice in the quiet time") : Tr.tr("%1 notices in the quiet time").arg(count)
+            });
+        return words[reason] ?? (count === 1 ? Tr.tr("1 notice came meanwhile") : Tr.tr("%1 notices came meanwhile").arg(count));
     }
 
     Notices {
@@ -98,17 +168,18 @@ Singleton {
 
     // --- Every notice gets a name people know and an icon that exists, here for all styles ---
 
-    // Parts of the system. from: how they call themselves, words: what their text is about, in the languages we have
+    // Parts of the system. from: how they call themselves, words: what their text is about, in the languages we have,
+    // quietable: the user may turn it off; the others warn, or pass on what many programs say
     readonly property var kinds: [
         { id: "memory", name: Tr.tr("Memory"), icons: ["memory", "device-memory", "utilities-system-monitor"], from: /^(oom[-_]?notifier|linux kernel|earlyoom|systemd-oomd|nohang)$/, words: /low memory|out of memory|memory shortage|poca memoria|falta de memoria|escasez de memoria|pouca mem[oó]ria|falta de mem[oó]ria/ },
-        { id: "bluetooth", name: Tr.tr("Bluetooth"), icons: ["preferences-system-bluetooth", "bluetooth"], from: /^(bluedevil|blueman.*|blueberry.*)$/, words: /bluetooth/ },
-        { id: "usb", name: Tr.tr("USB"), icons: ["drive-removable-media-usb", "drive-removable-media"], from: /^(devicenotifications?|udiskie)$/, words: /\busb\b/ },
+        { id: "bluetooth", quietable: true, name: Tr.tr("Bluetooth"), icons: ["preferences-system-bluetooth", "bluetooth"], from: /^(bluedevil|blueman.*|blueberry.*)$/, words: /bluetooth/ },
+        { id: "usb", quietable: true, name: Tr.tr("USB"), icons: ["drive-removable-media-usb", "drive-removable-media"], from: /^(devicenotifications?|udiskie)$/, words: /\busb\b/ },
         { id: "storage", name: Tr.tr("Storage"), icons: ["drive-harddisk"], from: /^(freespacenotifier|org\.kde\.kded\.smart|smartd|smart-notifier)$/, words: /disk space|\bdis[ck]o? (is )?(full|lleno|cheio)|espacio en disco|espaço em disco/ },
-        { id: "updates", name: Tr.tr("Updates"), icons: ["system-software-update"], from: /^(packagekit.*|fwupd.*|arch-update|updates?)$/, words: /\bupdates?\b|actualizaci|atualiza/ },
+        { id: "updates", quietable: true, name: Tr.tr("Updates"), icons: ["system-software-update"], from: /^(packagekit.*|fwupd.*|arch-update|updates?)$/, words: /\bupdates?\b|actualizaci|atualiza/ },
         { id: "battery", name: Tr.tr("Battery"), icons: ["battery-low", "battery", "preferences-system-power-management"], from: /^(powerdevil|poweralertd?|batsignal|cbatticon|upower|power)$/, words: /\bbattery|bater[ií]a/ },
-        { id: "network", name: Tr.tr("Network"), icons: ["network-wireless", "preferences-system-network", "network-wired"], from: /^(networkmanagement|networkmanager.*|nm-applet|network)$/, words: /\bnetwork|wi-?fi|\bvpn\b|internet|conexi[oó]n de red|\brede\b/ },
+        { id: "network", quietable: true, name: Tr.tr("Network"), icons: ["network-wireless", "preferences-system-network", "network-wired"], from: /^(networkmanagement|networkmanager.*|nm-applet|network)$/, words: /\bnetwork|wi-?fi|\bvpn\b|internet|conexi[oó]n de red|\brede\b/ },
         { id: "security", name: Tr.tr("Security"), icons: ["security-high", "preferences-security-firewall"], from: /^(polkit-.*|ksecretd|kwalletd?\d?|firewalld?|security)$/, words: /firewall|password|contraseña|palavra-passe/ },
-        { id: "printer", name: Tr.tr("Printer"), icons: ["printer"], from: /^(printmanager|cups.*|system-config-printer.*)$/, words: /\bprinter|impresora|impressora/ },
+        { id: "printer", quietable: true, name: Tr.tr("Printer"), icons: ["printer"], from: /^(printmanager|cups.*|system-config-printer.*)$/, words: /\bprinter|impresora|impressora/ },
         { id: "script", name: Tr.tr("Script"), icons: ["utilities-terminal", "text-x-script"], from: /^(notify-send|bash|sh|zsh|fish|python[\d.]*|perl)?$/, words: null },
         { id: "system", name: Tr.tr("System"), icons: ["preferences-system", "applications-system"], from: /^(plasma_workspace|kwin.*|libnotificationmanager|kaccess|ksmserver|xdg-desktop-portal.*|systembus-notify|system notifications|systemd.*|kded\d?)$/, words: null }
     ]
@@ -118,12 +189,22 @@ Singleton {
         return names.find(n => Icons.apps.icon(n) !== "") ?? "";
     }
 
+    function kindOf(appName: string, hints: var): var {
+        const entryId = String(hints?.["desktop-entry"] ?? "");
+        const from = [String(hints?.["x-kde-appname"] ?? ""), entryId.replace(/^org\.kde\./, ""), entryId, appName].map(n => n.trim().toLowerCase()).filter(n => n !== "");
+        return from.length === 0 ? root.kinds.find(k => k.id === "script") : root.kinds.find(k => from.some(n => k.from.test(n)));
+    }
+
+    // { id, name, within, icon } of who sent it, null when nothing can be chosen for it
+    function senderOf(notif: Notification, said: var): var {
+        const who = Senders.identity(notif.appName, notif.body, notif.hints, root.kindOf(notif.appName, notif.hints));
+        return who ? { id: who.id, name: Senders.plain(who.page || said.name || notif.appName), within: who.page ? Senders.plain(said.name) : "", icon: said.icon } : null;
+    }
+
     // { kind, name, icon } for what the sender says; hints: only for a new one
     function known(appName: string, appIcon: string, summary: string, body: string, hints: var): var {
-        const component = String(hints?.["x-kde-appname"] ?? ""), entryId = String(hints?.["desktop-entry"] ?? "");
-        const from = [component, entryId.replace(/^org\.kde\./, ""), entryId, appName].map(n => n.trim().toLowerCase());
-        const told = from.filter(n => n !== "");
-        let kind = told.length === 0 ? root.kinds.find(k => k.id === "script") : root.kinds.find(k => told.some(n => k.from.test(n)));
+        const entryId = String(hints?.["desktop-entry"] ?? "");
+        let kind = root.kindOf(appName, hints);
         // Who only passes messages on says little: the text knows more
         if (kind && !kind.words) {
             const text = `${summary}\n${body}`.toLowerCase();
@@ -192,21 +273,35 @@ Singleton {
         return kind === "memory" ? kind : JSON.stringify([notice.appName, notice.summary, notice.body]);
     }
 
-    // Quiet ones: who plays a sound of their own, the unimportant, progress and what replaces itself
+    // Quiet ones: who plays a sound of their own, and what is no news
     function sounds(notif: Notification): bool {
+        return !notif.hints["suppress-sound"] && root.isNews(notif);
+    }
+
+    // Not the unimportant, progress and what replaces itself
+    function isNews(notif: Notification): bool {
         const hints = notif.hints;
-        return !hints["suppress-sound"] && notif.urgency !== NotificationUrgency.Low && hints["value"] === undefined && hints["x-canonical-private-synchronous"] === undefined;
+        return notif.urgency !== NotificationUrgency.Low && hints["value"] === undefined && hints["x-canonical-private-synchronous"] === undefined;
     }
 
     function receive(notif: Notification): void {
-        if (root.sounds(notif))
-            Sounds.happened("notice");
+        const said = root.known(notif.appName, notif.appIcon, notif.summary, notif.body, notif.hints);
+        const sender = root.senderOf(notif, said);
+        const choice = NoticeSenders.choiceFor(sender);
+        const chosen = root.chosenToDisturb(choice, notif.hints);
+        if (choice.on && choice.sound && root.sounds(notif))
+            chosen ? Sounds.happenedThroughQuiet("notice") : Sounds.happened("notice");
+        if (choice.on && root.isNews(notif) && root.mayDisturb(notif, chosen))
+            NoticeFlash.came();
+        const remember = kept => {
+            if (sender && kept)
+                NoticeSenders.heard(sender, kept.id, [...store.notifs].map(n => n.id));
+        };
         // The store asks the message itself whether it may outlive the session ("transient", a word QML keeps for itself):
         // one that is right already goes there as it is
         if (notif["transient"]) {
-            const said = root.known(notif.appName, notif.appIcon, notif.summary, notif.body, notif.hints);
             if (said.kind !== "memory" && said.name === notif.appName && said.icon === notif.appIcon) {
-                store.add(notif, root.shouldShowPopup(notif));
+                remember(root.keep(notif, choice.on && root.shouldShowPopup(notif, chosen), chosen));
                 return;
             }
         }
@@ -226,10 +321,13 @@ Singleton {
             clean.others = before.closed;
             clean.take();
         }
-        const shown = root.shouldShowPopup(clean);
-        if (!shown && root.held && !ShellState.anySidebarOpen())
-            root.missed++;
-        const kept = store.add(clean, shown);
+        const shown = choice.on && root.shouldShowPopup(clean, chosen);
+        const kept = root.keep(clean, shown, chosen);
+        const heldBack = !shown && root.quiet;
+        const goneTooSoon = shown && kept.stands && !root.reachesFreeScreen;
+        if (choice.on && (heldBack || goneTooSoon) && !root.listOpen && !notif["transient"])
+            root.missed = [...root.stillThere(root.missed), { id: kept.id, reason: PersistentState.doNotDisturb ? "" : root.holding[0] ?? "" }];
+        remember(kept);
         old?.dismiss();
         if (counts)
             next[key] = { id: kept.id, at: now, times: clean.times, closed: [...clean.closedNow, ...clean.others] };

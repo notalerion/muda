@@ -72,11 +72,10 @@ def opened():
         return False
     if os.path.exists(f"{STOP}/waits"):
         os.remove(f"{STOP}/waits")
-    r = subprocess.run(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0", eye.LAB, "start", "bus", "--dots"],
-                       capture_output=True, text=True)
-    if r.returncode:
-        say("no sandbox:", (r.stdout + r.stderr)[-300:])
-    return not r.returncode
+    code, text = eye.lab("start", "bus", "--most", "2G", "--dots", limit=130)
+    if code:
+        say("no sandbox:", text[-300:])
+    return not code
 
 
 def seeing():
@@ -340,71 +339,14 @@ def renew():
         os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
-def machine(paths):
-    """notes for the virtual machine: each begins anew from the machine that was saved before its step (os/iso/vm)"""
-    notes = {}
-    for p in paths:
-        with open(p, encoding="utf-8") as f:
-            n = json.load(f)
-        n = notes.setdefault(json.dumps([n["tree"], n["vm"]]), {**n, "by": [], "paths": []})
-        n["by"].append({k: json.load(open(p, encoding="utf-8"))[k] for k in ("session", "name")})
-        n["paths"].append(p)
-    for n in notes.values():
-        r = subprocess.run(["docker", "ps", "-q", "--filter", "name=^muda-.*-vm$"], capture_output=True, text=True)
-        if eye.free() < 6 or len(r.stdout.split()) > 1 or os.path.exists(HOLD):
-            return  # they stay
-        tree = f"{ROOT}/build/trees/{n['tree']}" if n["tree"] else ROOT
-        if not os.path.exists(f"{tree}/.git"):
-            tree, n["tree"] = ROOT, ""
-        step, cmd = n["vm"]
-        begun, bad = time.time(), None
-
-        def vm(*args, limit):
-            env = {**os.environ, "NAME": "bus", "MEM": "4G", "LIMIT": "600"}
-            try:
-                r = subprocess.run([f"{tree}/os/iso/vm", *args], capture_output=True, text=True, errors="replace", timeout=limit, env=env)
-                return r.returncode, (r.stdout + r.stderr).strip()
-            except subprocess.TimeoutExpired:
-                return 124, f"not done within {limit} s"
-        code, came = vm("from", step, limit=300)
-        if code:
-            bad = {"step": f"--vm {step}", "came": f"not tried, the saved machine does not go on: {came[-300:]}", "picture": ""}
-        else:
-            code, came = vm("run", cmd, limit=660)
-            if code:
-                shot = f"use-{n['id']}"
-                picture = f"{tree}/build/shots/iso-{shot}.png"
-                bad = {"step": cmd, "came": came[-400:] or f"status {code}", "picture": "" if vm("shot", shot, limit=30)[0] else picture}
-        vm("stop", limit=60)
-        for p in n["paths"]:
-            os.remove(p)
-        if bad:
-            answer([(n, "machine", bad)])
-        say(f"machine from {step}, {len(n['paths'])} notes, {'a fault' if bad else 'right'}, {time.time() - begun:.0f} s:", n["what"])
-
-
-def machines():
-    """its own way: a machine takes minutes, and nobody at the desktop waits for it"""
-    last = time.time()
-    while time.time() - last < REST and not os.path.exists(HOLD):
-        renew()
-        paths = sorted(glob.glob(f"{STOP}/*.vmnote"))
-        if paths:
-            machine(paths)
-            last = time.time()
-        time.sleep(5)
-
-
 def main():
     os.makedirs(STOP, exist_ok=True)
-    one = open(f"{STOP}/lock{'-vm' if 'vm' in sys.argv else ''}", "a")
+    one = open(f"{STOP}/lock", "a")
     try:
         fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return
     os.set_inheritable(one.fileno(), False)
-    if "vm" in sys.argv:
-        return machines()
     for p in glob.glob(f"{STOP}/*.png"):
         if time.time() - os.path.getmtime(p) > 86400:
             os.remove(p)

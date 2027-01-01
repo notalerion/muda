@@ -12,8 +12,8 @@ KitRow {
     id: root
 
     property alias icon: icon.text
-    property alias label: label.text
-    property alias status: status.text
+    property alias label: words.text
+    property alias status: words.subtext
     property bool keepPopupAsChild
     readonly property alias popup: popup
     default required property Item content
@@ -47,29 +47,12 @@ KitRow {
             fontStyle: Tokens.font.icon.medium
         }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
+        RowWords {
+            id: words
 
-            StyledText {
-                id: label
-
-                Layout.fillWidth: true
-                color: root.kitStyled ? SettingsKit.colorValue("fg", Colours.palette.onSurface) : Colours.palette.onSurface
-                font: Tokens.font.body.small
-                elide: Text.ElideRight
-            }
-
-            StyledText {
-                id: status
-
-                Layout.fillWidth: true
-                visible: text
-                color: root.kitStyled ? SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant) : Colours.palette.onSurfaceVariant
-                font: Tokens.font.label.small
-                elide: Text.ElideRight
-                animate: true
-            }
+            label.color: root.kitStyled ? SettingsKit.colorValue("fg", Colours.palette.onSurface) : Colours.palette.onSurface
+            subLabel.color: root.kitStyled ? SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant) : Colours.palette.onSurfaceVariant
+            subLabel.animate: true
         }
 
         Item {

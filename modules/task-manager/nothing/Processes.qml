@@ -3,6 +3,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import ".." as Tasks
+import "../kit" as Kit
 
 Item {
     id: root
@@ -97,8 +99,10 @@ Item {
         }
     }
 
-    ListView {
+    Tasks.TaskList {
         id: list
+
+        monitor: root.monitor
 
         x: 16
         anchors.top: head.bottom
@@ -106,37 +110,14 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 12
         width: parent.width - 24
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        reuseItems: true
-        // Rows come and go at the end only and look up what they show. A list as model would build
-        // every row again each second, and a click between press and release would be lost.
-        model: ListModel {
-            readonly property int wanted: root.monitor?.rows.length ?? 0
-
-            function fit(): void {
-                while (count < wanted)
-                    append({ slot: 0 });
-                if (count > wanted)
-                    remove(wanted, count - wanted);
-            }
-
-            onWantedChanged: fit()
-            Component.onCompleted: fit()
-        }
         ScrollBar.vertical: Bar {
             ui: root.ui
         }
 
-        delegate: Item {
+        delegate: Tasks.TaskRow {
             id: row
 
-            required property int index
-            readonly property var item: root.monitor?.rows[index] ?? ({ type: "head", key: "", label: "" })
-            readonly property bool title: item.type === "head"
-            readonly property bool numbers: item.type === "task" || item.type === "part"
-            readonly property bool current: !title && root.monitor.selected === item.key
-
+            ui: root.ui
             width: head.width
             height: title ? 40 : 32
 
@@ -161,16 +142,16 @@ Item {
                 text: row.item.label
             }
 
-            Image {
-                visible: row.item.type === "task"
+            Kit.ProgramPicture {
+                grey: true
+                visible: row.task
                 x: 12
                 anchors.verticalCenter: parent.verticalCenter
                 width: 20
                 height: 20
                 sourceSize: Qt.size(40, 40)
-                mipmap: true
                 asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
-                source: row.item.type === "task" ? row.item.icon : ""
+                source: row.task ? row.item.icon : ""
             }
 
             Words {
@@ -179,8 +160,8 @@ Item {
                 width: root.nameWidth - x - 8
                 anchors.verticalCenter: parent.verticalCenter
                 ui: root.ui
-                color: row.item.type === "task" ? root.ui.text : root.ui.dim
-                text: row.item.type === "task" && row.item.count > 1 ? `${row.item.label}  ${row.item.count}` : row.item.label
+                color: row.task ? root.ui.text : root.ui.dim
+                text: row.label
             }
 
             MouseArea {
@@ -189,12 +170,8 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 enabled: !row.title
-                onPressed: {
-                    root.ui.takeKeys();
-                    root.monitor.selected = row.item.key;
-                }
-                onDoubleClicked: if (row.item.canOpen)
-                    root.monitor.toggle(row.item.key)
+                onPressed: row.pick()
+                onDoubleClicked: row.toggle()
             }
 
             Repeater {

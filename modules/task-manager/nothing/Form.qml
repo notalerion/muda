@@ -19,7 +19,6 @@ Item {
     property bool deep: false
     property bool searches: true
     readonly property bool flat: stage.width < 1200
-    readonly property real pageWidth: page.width
     readonly property alias names: names
     default property alias body: body.data
     property alias tools: tools.data

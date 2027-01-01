@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import qs.pieces
 import QtQuick.Layouts
 import "pages"
+import ".." as Style
 
 Rectangle {
     id: root
@@ -21,6 +23,7 @@ Rectangle {
     readonly property string fontFamily: root.kit.fontFamily
 
     readonly property bool isActive: Boolean(root.control?.active ?? false)
+    readonly property string picture: String(root.control?.picture ?? "")
     readonly property string labelText: String(root.control?.label ?? "")
     readonly property string iconKey: {
         const raw = String(root.control?.icon ?? "");
@@ -61,8 +64,17 @@ Rectangle {
             }
         }
 
+        Image {
+            visible: root.picture !== ""
+            source: root.picture
+            sourceSize: Qt.size(64, 64)
+            fillMode: Image.PreserveAspectFit
+            Layout.preferredWidth: 32
+            Layout.preferredHeight: 32
+        }
+
         SettingsIcon {
-            visible: root.iconKey !== ""
+            visible: root.picture === "" && root.iconKey !== ""
             name: root.iconKey
             size: 16
             color: root.fgColor
@@ -73,7 +85,7 @@ Rectangle {
             text: root.labelText
             color: root.fgColor
             font.family: root.fontFamily
-            font.pixelSize: 14
+            font.pixelSize: Style.Looks.text(14)
             elide: Text.ElideRight
         }
 
@@ -82,11 +94,11 @@ Rectangle {
             visible: root.isActive && text !== ""
             color: root.subfgColor
             font.family: root.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Style.Looks.text(12)
         }
     }
 
-    Tap {
+    TapArea {
         id: rowMouse
 
         anchors.fill: parent

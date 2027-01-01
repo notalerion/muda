@@ -2,6 +2,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
+import "../.." as Style
 
 // A picture to click; the chosen one has a frame of the accent
 Rectangle {
@@ -25,7 +27,16 @@ Rectangle {
     readonly property var wall: root.page?.services?.wallpaper ?? null
     readonly property string still: root.wall?.thumbOf?.(root.path) ?? root.path
 
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 4
+        visible: picture.status !== Image.Ready
+        radius: 4
+        color: root.page?.kit.cardColor ?? "transparent"
+    }
     Image {
+        id: picture
+
         anchors.fill: parent
         anchors.margins: 4
         source: root.still !== "" ? "file://" + root.still : ""
@@ -61,11 +72,11 @@ Rectangle {
             elide: Text.ElideRight
             textFormat: Text.PlainText
             color: "#ffffff"
-            font.pixelSize: 12
+            font.pixelSize: Style.Looks.text(12)
             text: root.coming ? root.page.tr("Downloading…") : root.away ? `↓ ${root.name}` : root.name
         }
     }
-    Tap {
+    TapArea {
         id: area
 
         anchors.fill: parent

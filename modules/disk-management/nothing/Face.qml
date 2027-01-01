@@ -4,27 +4,12 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import "../kit" as Kit
 import "parts" as Parts
 
-FocusScope {
+Parts.Skin {
     id: root
 
-    required property var model
-    required property var look
-
-    readonly property bool dark: look.dark
-    readonly property color base: look.base
-    readonly property color card: look.content
-    readonly property color hover: look.hover
-    readonly property color line: look.line
-    readonly property color text: look.text
-    readonly property color dim: look.dim
-    readonly property color red: look.bad
-    readonly property color point: look.mark
-    readonly property color quiet: look.quiet
-    readonly property string font: look.font
-    readonly property string monoFont: look.monoFont
-    readonly property string dotFont: look.dotFont
     readonly property alias whole: form.whole
     readonly property string rootName: model.tr("System")
 
@@ -56,6 +41,8 @@ FocusScope {
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape)
             root.look.frame.askClose();
+        else if (event.key === Qt.Key_F5)
+            root.model.read();
         else if (event.key === Qt.Key_Down)
             root.move(1);
         else if (event.key === Qt.Key_Up)
@@ -144,7 +131,10 @@ FocusScope {
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: false
             activeFocusOnTab: true
-            model: root.parts
+            model: Kit.KeyedRows {
+                objectProp: "device"
+                rows: root.parts
+            }
             ScrollBar.vertical: Parts.Bar {
                 ui: root
             }
@@ -254,7 +244,10 @@ FocusScope {
                     spacing: 8
 
                     Repeater {
-                        model: row.open ? root.actions(row.modelData) : []
+                        model: Kit.KeyedRows {
+                            objectProp: "text"
+                            rows: row.open ? root.actions(row.modelData) : []
+                        }
 
                         Parts.Pill {
                             required property var modelData
@@ -275,6 +268,8 @@ FocusScope {
         }
 
         Parts.Words {
+            id: emptyWords
+
             anchors.centerIn: parent
             width: Math.min(460, parent.width)
             horizontalAlignment: Text.AlignHCenter
@@ -284,6 +279,16 @@ FocusScope {
             size: 15
             color: root.dim
             text: root.model.emptyText || root.model.tr("Nothing is on this disk")
+        }
+
+        Parts.Pill {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: emptyWords.bottom
+            anchors.topMargin: 20
+            visible: root.model.failed !== ""
+            ui: root
+            text: root.model.tr("Try again")
+            onClicked: root.model.read()
         }
     }
 }

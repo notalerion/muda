@@ -26,8 +26,7 @@ Item {
     }
 
     function pageAfterStyle(): int {
-        const session = SettingsKit.services?.session;
-        const known = root.ownAndParentNames.map(name => session?.findSettingsPage(name) ?? -1).find(idx => idx >= 0);
+        const known = root.ownAndParentNames.map(name => WindowFactory.findPage(name)).find(idx => idx >= 0);
         return known ?? Math.max(0, SettingsKit.homePage);
     }
 
@@ -52,7 +51,7 @@ Item {
 
         sharedUrl = SettingsKit.sharedUrl(idx);
         ownAndParentNames = root.namesOf(idx);
-        const comp = sharedUrl ? sharedPageComp : SettingsKit.pageUrl(idx) ? kitPageComp : (PageCompRegistry.pageComps[idx] ?? PageCompRegistry.placeholderComp);
+        const comp = sharedUrl ? sharedPageComp : SettingsKit.pageUrl(idx) ? kitPageComp : placeholderComp;
         const incubator = comp.incubateObject(container, {
             nState
         }, Component.Asynchronous);
@@ -78,17 +77,12 @@ Item {
             };
     }
 
-    Timer {
-        id: initialPageTimer
-
-        interval: 0
-        repeat: false
-        running: true
-        onTriggered: {
-            if (!root.currentItem && root.loadTurn === 0)
-                root.loadPage(root.nState.currentPageIdx);
-        }
+    function loadFirstPage(): void {
+        if (!root.currentItem && root.loadTurn === 0 && !switchAnim.running)
+            root.loadPage(root.nState.currentPageIdx);
     }
+
+    Component.onCompleted: Qt.callLater(root.loadFirstPage)
 
     Item {
         id: container
@@ -112,8 +106,14 @@ Item {
         id: sharedPageComp
 
         StackPage {
-            pageUrls: [root.sharedUrl]
+            firstPage: root.sharedUrl
         }
+    }
+
+    Component {
+        id: placeholderComp
+
+        PagePlaceholder {}
     }
 
     // A page of a style is gone with the style
@@ -136,7 +136,6 @@ Item {
                 root.lastPageIdx = root.nState.currentPageIdx;
                 return;
             }
-            initialPageTimer.stop();
             switchAnim.complete();
             root.animOff = root.Tokens.padding.extraLarge * (root.nState.currentPageIdx > root.lastPageIdx ? 1 : -1);
             switchAnim.start();

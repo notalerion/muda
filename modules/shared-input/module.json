@@ -97,7 +97,8 @@
       "key": "announce",
       "type": "bool",
       "default": false,
-      "label": "Announce over mDNS"
+      "label": "Announce over mDNS",
+      "description": "Only while Network discovery is switched on in Services; everyone in the network can then see this computer"
     },
     {
       "key": "guard",

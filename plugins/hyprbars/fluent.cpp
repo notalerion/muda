@@ -3,7 +3,6 @@
 #include "fluent.hpp"
 
 #include <hyprland/src/protocols/core/Compositor.hpp>
-#include <hyprland/src/render/pass/PassElement.hpp>
 
 static constexpr double     TITLE_GAP = 6, TITLE_END = 8;
 static const CHyprColor     WHITE{1, 1, 1, 1};
@@ -139,7 +138,7 @@ void CHyprBar::makeTitle(int room, const CHyprColor& ink, float scale) {
 
 // Hyprland rounds all four corners of the content, also the two under the bar, where the
 // bar's colour would show. This decoration draws those two corners again, square.
-class CCornerPassElement : public IPassElement {
+class CCornerPassElement : public CPlainPassElement {
   public:
     SP<CWLSurfaceResource> surface;
     CBox                   box; // of the content, monitor-local, logical
@@ -158,24 +157,15 @@ class CCornerPassElement : public IPassElement {
         g_pHyprOpenGL->renderTexture(ctx, TEX, BOX, {.surface = surface, .clipRegion = corners});
         return {};
     }
-    bool needsLiveBlur(Render::CRenderContext&) override {
-        return false;
-    }
-    bool needsPrecomputeBlur(Render::CRenderContext&) override {
-        return false;
-    }
     std::optional<CBox> boundingBox(Render::CRenderContext&) override {
         return CBox{box.x, box.y, box.w, size};
     }
     const char* passName() override {
         return "CCornerPassElement";
     }
-    ePassElementType type() override {
-        return EK_CUSTOM;
-    }
 };
 
-class COwnButtonPassElement : public IPassElement {
+class COwnButtonPassElement : public CPlainPassElement {
   public:
     WP<CHyprBar>                  bar;
     Vector2D                      topRight; // monitor-local, logical
@@ -187,20 +177,11 @@ class COwnButtonPassElement : public IPassElement {
             bar->renderOwnButton(ctx, topRight, ctx.m_data.pMonitor->m_scale, a);
         return {};
     }
-    bool needsLiveBlur(Render::CRenderContext&) override {
-        return false;
-    }
-    bool needsPrecomputeBlur(Render::CRenderContext&) override {
-        return false;
-    }
     std::optional<CBox> boundingBox(Render::CRenderContext&) override {
         return CBox{topRight.x - width, topRight.y, width, 100};
     }
     const char* passName() override {
         return "COwnButtonPassElement";
-    }
-    ePassElementType type() override {
-        return EK_CUSTOM;
     }
 };
 
@@ -220,16 +201,6 @@ void CHyprBar::renderOwnButton(Render::CRenderContext& ctx, const Vector2D& topR
     if (const auto TEX = Pictures::glyph(Pictures::CLOSE, barLook().dotGlyphs, WHITE, scale); TEX)
         g_pHyprOpenGL->renderTexture(ctx, TEX, CBox{PLATE.x + (PLATE.w - TEX->m_size.x) / 2, PLATE.y + (PLATE.h - TEX->m_size.y) / 2, TEX->m_size.x, TEX->m_size.y}.round(),
                                      {.a = PRESSED ? a * 0.7F : a});
-}
-
-CCornerDeco::CCornerDeco(PHLWINDOW window, SP<CHyprBar> bar) : IHyprWindowDecoration(window), m_window(window), m_bar(bar) {
-    ;
-}
-
-SDecorationPositioningInfo CCornerDeco::getPositioningInfo() {
-    SDecorationPositioningInfo info;
-    info.policy = DECORATION_POSITION_ABSOLUTE;
-    return info;
 }
 
 void CCornerDeco::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& a, const Render::SWindowRenderPresentation& presentation) {

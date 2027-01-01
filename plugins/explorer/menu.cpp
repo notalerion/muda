@@ -4,6 +4,11 @@
 #include "dolphin.hpp"
 #include <KActionCollection>
 #include <KXmlGuiWindow>
+#include <Solid/Block>
+#include <Solid/Camera>
+#include <Solid/PortableMediaPlayer>
+#include <Solid/StorageAccess>
+#include <Solid/StorageDrive>
 
 namespace muda {
 
@@ -174,6 +179,49 @@ void dressMenu(QMenu *menu)
         line();
         menu->addMenu(more);
     }
+}
+
+static bool canBeTakenOut(Solid::Device device)
+{
+    for (; device.isValid(); device = device.parent())
+        if (const auto *drive = device.as<Solid::StorageDrive>())
+            return drive->driveType() != Solid::StorageDrive::CdromDrive && (drive->isHotpluggable() || drive->isRemovable());
+    return false;
+}
+
+static QString command(const char *program, const char *file)
+{
+    const QString own = QStandardPaths::findExecutable(QLatin1String(program));
+    if (!own.isEmpty()) return own;
+    const QFileInfo beside(QFileInfo(qEnvironmentVariable("MUDA_FILES_OPEN")).dir().filePath(QLatin1String(file)));
+    return qEnvironmentVariableIsSet("MUDA_FILES_OPEN") && beside.isExecutable() ? beside.absoluteFilePath() : QString();
+}
+
+static QString placeOfPhotos(const Solid::Device &device)
+{
+    if (const auto *files = device.as<Solid::StorageAccess>())
+        return files->isAccessible() && QFileInfo(files->filePath() + "/DCIM").isDir() ? files->filePath() : QString();
+    const QString udev = QStringLiteral("/org/kde/solid/udev");
+    const bool shoots = device.is<Solid::Camera>() || device.is<Solid::PortableMediaPlayer>();
+    return shoots && device.udi().startsWith(udev) ? device.udi().mid(udev.size()) : QString();
+}
+
+static void addPhotos(QMenu *menu, const Solid::Device &device)
+{
+    const QString place = placeOfPhotos(device), program = command("muda-photos", "../photos/open");
+    if (place.isEmpty() || program.isEmpty()) return;
+    menu->addAction(QIcon::fromTheme("camera-photo"), name("photos"), menu, [program, place] { QProcess::startDetached(program, {place}); });
+}
+
+void addDeviceActions(QMenu *menu, const KFilePlacesModel *places, const QModelIndex &at)
+{
+    if (!places || !at.isValid() || !places->isDevice(at)) return;
+    const Solid::Device device = places->deviceForIndex(at);
+    addPhotos(menu, device);
+    const auto *block = device.as<Solid::Block>();
+    const QString program = command("muda-format", "../disk-management/open-format");
+    if (!block || program.isEmpty() || !canBeTakenOut(device)) return;
+    menu->addAction(QIcon::fromTheme("edit-clear-all"), name("format"), menu, [program, what = block->device()] { QProcess::startDetached(program, {what}); });
 }
 
 constexpr int textLeft = 44, chevronRoom = 36;

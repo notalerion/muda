@@ -1,0 +1,249 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: "Clean the drive" of Windows and factory resets of phones; the Muda in the new system is the one of the first day, so this stands alone
+"""Empties a computer that is given away, at its first start and before anybody signs in. May be cut off and run again.
+
+/var/lib/muda/give-away.json: { main, copies: [subvolume], places: { folder: subvolume }, disk: the locked part or "",
+mark }. Only what is named there is emptied, and all of it lies in the file system of /. MARK, at the top of that file system and
+so in no restore point, holds the same number: going back to a point with this job in it later empties nothing. Then the free room is written over, and a locked disk opens with
+HANDOVER alone until the first account gives it a password.
+"""
+
+import contextlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+JOB, KEY, TOP = Path("/var/lib/muda/give-away.json"), Path("/var/lib/muda/give-away.key"), Path("/run/muda-give-away")
+HANDOVER, MARK = b"fun", ".muda-give-away"
+SWAP = Path("/swap/swapfile")
+FILL, BLOCK = ".muda-overwrite", 16 << 20
+ENV = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8"}
+WORDS = {"en": "Emptying this computer", "es": "Vaciando este equipo", "pt": "A esvaziar este computador", "de": "Dieser Computer wird geleert"}
+FAILED = {"en": "This computer could not be emptied. Do not give it away yet", "es": "No se pudo vaciar este equipo. No lo entregues todavía",
+          "pt": "Não foi possível esvaziar este computador. Ainda não o entregue", "de": "Dieser Computer konnte nicht geleert werden. Gib ihn noch nicht weiter"}
+
+
+def run(*argv, fds=()):
+    return subprocess.run([str(a) for a in argv], capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, env=ENV, pass_fds=fds, check=False)
+
+
+def must(*argv, fds=()):
+    done = run(*argv, fds=fds)
+    if done.returncode:
+        raise OSError(f"{argv[0]} {argv[1]}: {done.stderr.strip()[-300:]}")
+    return done.stdout
+
+
+def show(words, more=""):
+    try:
+        lang = re.search(r"^LANG=\"?([a-z]{2})", Path("/etc/locale.conf").read_text(), re.M)[1]
+    except (OSError, TypeError):
+        lang = "en"
+    run("plymouth", "display-message", f"--text={words.get(lang, words['en'])}{more}")
+
+
+# --- Emptying ---
+
+def inner_volumes(place):
+    """Subvolumes below a folder, the deepest first"""
+    found = [Path(folder) / name for folder, names, _ in os.walk(place) for name in names if (Path(folder) / name).lstat().st_ino == 256 and not (Path(folder) / name).is_symlink()]
+    return sorted(found, key=lambda path: -len(path.parts))
+
+
+def delete_volume(path):
+    for inner in inner_volumes(path):
+        run("btrfs", "property", "set", "-f", inner, "ro", "false")
+        must("btrfs", "subvolume", "delete", inner)
+    must("btrfs", "subvolume", "delete", path)
+
+
+def empty(place, stays):
+    for inner in inner_volumes(place):
+        must("btrfs", "subvolume", "delete", inner)
+    for entry in place.iterdir():
+        if entry in stays:
+            continue
+        run("chattr", "-R", "-i", "-a", entry)
+        if entry.is_dir() and not entry.is_symlink():
+            if any(kept.is_relative_to(entry) for kept in stays):
+                empty(entry, stays)
+            else:
+                shutil.rmtree(entry, onexc=unless_gone)
+        else:
+            entry.unlink(missing_ok=True)
+
+
+def unless_gone(_, path, problem):
+    if not isinstance(problem, FileNotFoundError):
+        raise problem
+
+
+def only_ours(place, volume, source):
+    """Another disk that is mounted there, or below it, is never emptied"""
+    mounted = {cells[4]: cells for line in Path("/proc/self/mountinfo").read_text().splitlines() if (cells := line.split(" - ")[0].split())}
+    below = [where for where in mounted if where.startswith(f"{place}/")]
+    if place not in mounted or mounted[place][3] != f"/{volume}" or below or must("findmnt", "-no", "SOURCE", "--nofsroot", "--mountpoint", place).strip() != source:
+        raise OSError(f"{place} is not a place of this system alone: {', '.join(below)}")
+
+
+def renew_swap():
+    """The memory of the old system lies in it. In place: the file keeps its room on the disk"""
+    if not SWAP.is_file():
+        return
+    used = str(SWAP) in Path("/proc/swaps").read_text()
+    if not used and "/swap/swapfile" in Path("/etc/crypttab").read_text():
+        return  # locked with a new key at each start
+    if used:
+        must("swapoff", SWAP)
+    left = SWAP.stat().st_size
+    with open(SWAP, "r+b", buffering=0) as file:
+        while left > 0:
+            left -= file.write(os.urandom(min(BLOCK, left)))
+        os.fsync(file.fileno())
+    must("mkswap", SWAP)
+    if used:
+        run("swapon", SWAP)
+
+
+def overwrite():
+    file = TOP / FILL
+    file.unlink(missing_ok=True)
+    file.touch(0o600)
+    must("chattr", "+C", file)  # else btrfs packs the data and fewer blocks are written
+    all_of_it, done = max(1, shutil.disk_usage(TOP).free), 0
+    said = -1
+    with open(file, "wb", buffering=0) as out:
+        while True:
+            try:
+                done += out.write(os.urandom(BLOCK))
+            except OSError as full:
+                if full.errno != 28:  # ENOSPC
+                    raise
+                break
+            percent = min(99, done * 100 // all_of_it)
+            if percent != said:
+                said = percent
+                show(WORDS, f"  {percent} %")
+        try:
+            os.fsync(out.fileno())
+        except OSError as full:
+            if full.errno != 28:
+                raise
+    file.unlink()
+    os.sync()
+    run("fstrim", "/")
+
+
+# --- The lock of the disk ---
+
+def cryptsetup(action, disk, *slot, key, new=None):
+    """key, new: bytes; they go through pipes"""
+    ends = []
+    try:
+        for word in (key, new):
+            if word is not None:
+                out, into = os.pipe()
+                os.write(into, word)
+                os.close(into)
+                ends.append(out)
+        names = [f"/proc/self/fd/{end}" for end in ends]
+        return run("cryptsetup", "--batch-mode", "--verbose", f"--key-file={names[0]}", action, disk, *slot, *names[1:], fds=ends)
+    finally:
+        for end in ends:
+            os.close(end)
+
+
+def slot_of(disk, key):
+    done = cryptsetup("open", disk, "--test-passphrase", key=key)
+    found = re.search(r"[Kk]ey slot (\d+) unlocked", done.stdout + done.stderr)
+    return found[1] if not done.returncode and found else None
+
+
+def hand_over_lock(disk):
+    """At no moment without a key that works; the one of start-over goes last"""
+    if not KEY.exists():
+        return
+    key = KEY.read_bytes()
+    if slot_of(disk, HANDOVER) is None and cryptsetup("luksAddKey", disk, key=key, new=HANDOVER).returncode:
+        raise OSError("the disk took no new password")
+    only_key(disk, HANDOVER, last=slot_of(disk, key))
+    KEY.unlink()
+
+
+def only_key(disk, key, last=None):
+    """Every other key of the disk goes, the one in the slot `last` at the end"""
+    stays = slot_of(disk, key)
+    if stays is None:
+        raise OSError("the password that should stay does not open the disk")
+    about = json.loads(must("cryptsetup", "luksDump", "--dump-json-metadata", disk))
+    for token in about.get("tokens", {}):
+        must("cryptsetup", "token", "remove", "--token-id", token, disk)
+    for slot in sorted(about["keyslots"], key=lambda one: one == last):
+        if slot != stays and cryptsetup("luksKillSlot", disk, slot, key=key).returncode:
+            raise OSError(f"key {slot} of the disk could not be removed")
+
+
+@contextlib.contextmanager
+def top_of_disk():
+    TOP.mkdir(mode=0o700, exist_ok=True)
+    source = must("findmnt", "-no", "SOURCE", "--nofsroot", "/").strip()
+    must("mount", "-t", "btrfs", "-o", "subvolid=5", source, TOP)
+    try:
+        yield source
+    finally:
+        run("umount", TOP)
+
+
+def marked(mark):
+    """TOP is mounted"""
+    try:
+        return bool(mark) and (TOP / MARK).read_text() == mark
+    except FileNotFoundError:
+        return False
+
+
+def main():
+    job = json.loads(JOB.read_text())
+    with top_of_disk() as source:
+        if not marked(job.get("mark")):
+            print("give-away: this is an old copy of the job, nothing is emptied", file=sys.stderr)
+            JOB.unlink()
+            KEY.unlink(missing_ok=True)
+            return
+        show(WORDS)
+        (TOP / FILL).unlink(missing_ok=True)
+        for name in job["copies"]:
+            if name != job["main"] and (TOP / name).is_dir():
+                delete_volume(TOP / name)
+        stays = {SWAP, Path("/var/log/journal", Path("/etc/machine-id").read_text().strip())}
+        for place, volume in job["places"].items():
+            only_ours(place, volume, source)
+        for place in job["places"]:
+            empty(Path(place), stays)
+        renew_swap()
+        must("btrfs", "filesystem", "sync", TOP)
+        must("btrfs", "subvolume", "sync", TOP)
+        overwrite()
+    run("systemd-tmpfiles", "--create")
+    if job["disk"]:
+        hand_over_lock(job["disk"])
+    os.sync()
+    JOB.unlink()
+    os.sync()
+    run("plymouth", "hide-message")
+    run("systemctl", "start", "--no-block", "muda-first-account.service")  # when this went well only at the second try
+
+
+if __name__ == "__main__":
+    if os.geteuid() or len(sys.argv) != 1:
+        sys.exit(__doc__)
+    try:
+        main()
+    except (OSError, ValueError, KeyError) as problem:
+        show(FAILED)
+        sys.exit(f"give-away: {problem}")

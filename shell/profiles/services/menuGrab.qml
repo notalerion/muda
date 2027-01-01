@@ -3,6 +3,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import qs.services
 
 Scope {
     id: root
@@ -22,7 +23,7 @@ Scope {
 
     HyprlandFocusGrab {
         active: root.windows.length > 0
-        windows: root.windows
+        windows: [...root.windows, ScreenKeys.window].filter(Boolean)
         onCleared: root.cleared()
     }
 }

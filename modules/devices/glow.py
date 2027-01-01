@@ -289,8 +289,8 @@ class Glow:
                 look = want["look"]
                 self.leave(want["id"])
                 with contextlib.suppress(Exception):
-                    self.engine.set_light(want["id"], {"effect": "static", "color": (look.get("colors") or ["#ffffff"])[0], "zones": look.get("zones"),
-                                                       "level": 100 * float(want.get("scale", 1))}, keep_level=True)
+                    still = {"effect": "static", "color": (look.get("colors") or ["#ffffff"])[0], "zones": look.get("zones"), "level": 100 * float(want.get("scale", 1))}
+                    self.engine.set_light(self.engine.find_light(want["id"]), still, keep_level=True)
 
     def run(self):
         rest = b""

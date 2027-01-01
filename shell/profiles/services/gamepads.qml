@@ -56,31 +56,22 @@ Scope {
         root.shown = id;
         root.now = null;
         root.error = "";
-        // The one before needs a moment to end
-        start.restart();
+        reader.call(["watch", id], said => {
+            if (said.ok === false)
+                root.error = said.error;
+        }, said => {
+            if (said.ok)
+                root.now = said;
+        });
     }
 
     function rest(): void {
-        start.stop();
         reader.stop();
         root.now = null;
     }
 
     function shake(id: string): void {
         shaker.call(["rumble", id], said => root.error = said.ok ? "" : said.error, null);
-    }
-
-    Timer {
-        id: start
-
-        interval: 50
-        onTriggered: reader.call(["watch", root.shown], said => {
-            if (said.ok === false)
-                root.error = said.error;
-        }, said => {
-            if (said.ok)
-                root.now = said;
-        })
     }
 
     HelperProcess {

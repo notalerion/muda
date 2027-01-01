@@ -19,6 +19,7 @@ PageBase {
 
     title: Tr.tr("Previous versions")
     isSubPage: true
+    Component.onCompleted: root.care?.takeWanted()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -27,7 +28,7 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         Lead {
-            text: root.file?.path.split("/").pop() ?? ""
+            text: root.file?.path.split("/").pop() ?? Tr.tr("Choose a file in the file manager: right click, Previous versions")
         }
 
         NoteText {

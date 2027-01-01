@@ -20,13 +20,7 @@ StyledRect {
     radius: Tokens.rounding.extraExtraLarge
     color: Colours.tPalette.surfaceContainer
 
-    Timer {
-        running: true
-        triggeredOnStart: true
-        repeat: true
-        interval: 900000 // 15 minutes
-        onTriggered: Weather.reload()
-    }
+    Component.onCompleted: Weather.reload()
 
     BriefInfo {
         id: brief

@@ -22,14 +22,38 @@ LONG = 3  # seconds of pause that nobody may stand and wait for
 
 # what may stand before the program itself
 BEFORE = re.compile(r"^(?:(?:do|then|else|if|while|until|!|time|exec|nohup|setsid|nice(?: -n ?\d+)?|env|sudo|bash|sh|command)\s+"
-                    r"|timeout\s+(?:-\S+\s+)*\S+\s+|\w+=\S*\s+|\S*tools/nested/mine\s+\S+\s+)+")
+                    r"|timeout\s+(?:-\S+\s+)*\S+\s+|\w+=\S*\s+)+")
 
 
 def runs(cmd):
     """(the command without the texts in it, the programs it starts with their arguments)"""
     bare = re.sub(r"<<-?\s*['\"]?(\w+)['\"]?(.*?)$.*?^\s*\1$", r"\2", cmd, flags=re.S | re.M)  # not the text of a file
     bare = re.sub(r"(\b(?:(?:ba|z|da)?sh|su)\b[^;&|\n\"']*?\s-\w*c\s+)?(\"(?:\\.|[^\"\\])*\"|'[^']*')", lambda m: m[1] + "\n" + m[2][1:-1] + "\n" if m[1] else "_", bare, flags=re.S)
+    bare = re.sub(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}", "_", bare)  # {a,b} is part of a name, not a group of commands
     return bare, [BEFORE.sub("", p.strip(), count=1) for p in re.split(r"[;&|\n(){}`]+", bare)]
+
+
+def scripts(cmd, programs, cwd):
+    """the texts that a command gives to a shell: fed to it, written and started at once, or a file of one's own, outside the tree"""
+    shell = r"(?:\S*/)?(?:ba|z|da)?sh\b"
+    fed = [m[3] for m in re.finditer(r"(?ms)^([^\n]*)<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)^\s*\2$", cmd) if re.search(rf"(^|[;&|(]\s*|\s){shell}(\s+-\w+)*\s*$", m[1])]
+    written = {os.path.basename(m[1].strip("\"'")): m[3] for m in re.finditer(r"(?ms)>\s*(\S+)[^\n]*<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)^\s*\2$", cmd)}
+    written |= {os.path.basename(m[3].strip("\"'")): m[4] for m in re.finditer(r"(?ms)<<-?\s*(['\"]?)(\w+)\1[^\n]*>\s*(\S+)[^\n]*\n(.*?)^\s*\2$", cmd)}
+    names = dict(re.findall(r"(?m)(?:^|[;&\s])(\w+)=([^\s;&\"']+)", cmd))
+    for p in programs:
+        words = re.sub(rf"^{shell}(\s+-\w+)*\s+", "", p).split()
+        if not words:
+            continue
+        at = re.sub(r"\$\{?(\w+)\}?", lambda m: names.get(m[1], os.environ.get(m[1], m[0])), words[0])
+        if os.path.basename(at) in written:
+            fed.append(written[os.path.basename(at)])
+        full = os.path.normpath(os.path.join(cwd, at))
+        if not full.startswith(ROOT + "/") and os.path.isfile(full) and os.path.getsize(full) < 100_000:
+            with open(full, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            if full.endswith(".sh") or re.match(r"#!.*sh\b", text):
+                fed.append(text)
+    return fed
 
 
 def endless(program, cwd):
@@ -65,10 +89,24 @@ def wide(program, cwd):
     return any(re.match(trees, os.path.normpath(os.path.join(cwd, p))) for p in paths)
 
 
+WALK = ("docs/goals/walk.md: parts 0 and 1 are pressed before their version. What stands there is decided by what it can break: it can lose or delete "
+        "files, lock out, stop a start, open a port, say or show a secret. All else goes into part 2, lives for one version and then goes, pressed or not. "
+        "One short line under the ### PLACE it belongs to; nothing that a picture or a file can show.")
+
+
+SECOND_LAB_MB = 9000
+
+
+def free_mb():
+    with open("/proc/meminfo") as f:
+        return next(int(l.split()[1]) // 1024 for l in f if l.startswith("MemAvailable"))
+
+
 def refusal(cmd, later, cwd=ROOT):
     if "# why:" in cmd:
         return ""
     bare, programs = runs(cmd)
+    home = cwd
     heavy = far = False
     for p in programs:
         heavy = heavy or endless(p, cwd)
@@ -80,6 +118,16 @@ def refusal(cmd, later, cwd=ROOT):
                 "`grep -r --include='*.log' WORD build/eye`, `rg -g '*.txt' WORD build/iso-disks`.")
     if "command ls" not in bare and any(re.match(r"ls\s+(?:-\S+\s+)*-(?!-)\w*t(?!=)", p) and "--time" not in p for p in programs):
         return "`ls` is eza here and its -t wants a field, so this fails and gives nothing: `command ls -t FOLDER`."
+    boots = r"\S*os/iso/vm\s+(start|from)\b|\S*os/iso/walk\b|qemu-system-\w+\s|docker\s+run\b[^;\n]*(muda-iso-vm|qemu-system)"
+    if not re.match(re.escape(ROOT) + r"/build/trees/better(-\d+)?(/|$)", home) and (
+            any(re.match(boots, p) for p in programs) or any(re.search(r"(?m)^[^#\n]*iso/vm[\"']?\s+(start|from)\b", text) for text in scripts(cmd, programs, cwd))):
+        return ("There is one place for a virtual machine, and the next version has it. Ask first: `hcom send @better- --intent request -- 'machine for TICKET: what, GB, minutes'` "
+                "and go on with another point. What can wait goes as an [M] line into docs/goals/walk.md, it is pressed in the next run. With the yes: `# why: better said yes`.")
+    opens = r"\S*tools/nested/lab\s+start\b"
+    if re.match(re.escape(ROOT) + r"/build/trees/press(files|desk)(-\d+)?(/|$)", home) and free_mb() < SECOND_LAB_MB and (
+            any(re.match(opens, p) for p in programs) or any(re.search(r"(?m)^[^#\n]*nested/lab[\"']?\s+start\b", text) for text in scripts(cmd, programs, cwd))):
+        return (f"{free_mb() / 1000:.1f} GB are free. @press- goes first with its lab, yours opens when {SECOND_LAB_MB // 1000} GB are free, so that room is left for one more (ticket 178). "
+                "Write the scripts of your next lines meanwhile, and let a background run wake you when there is room.")
     if later:
         return ""
     if far:
@@ -109,13 +157,13 @@ def refusal(cmd, later, cwd=ROOT):
     if starts(r"git\s+(-C\s+\S+\s+)?(clone|fetch)\b[^;\n]*https?:|pip\s+download\b") or re.search(r"\b(curl|wget)\b[^;\n|]*(/archive/|codeload|\.tar\.|\.zip\b)", cmd):
         return ("The line here gives 0.1 to 0.3 MB/s: this is two minutes of standing. Look in build/sources first (Hyprland and what others fetched), "
                 "else send it with run_in_background: true into build/sources/NAME-VERSION, for all, and do the next point.")
-    if starts(r"\S*tools/nested/lab\s+start\b"):
-        return ("No lab of your own (AGENTS.md, rule 1): the eye loads what you save, @think- reads it. Write one line into docs/goals/walk.md "
-                "for the one walk of the release, give, and do the next point. Only if the cause cannot be read out of the code, or a repair "
+    presses = re.match(re.escape(ROOT) + r"/build/trees/press(files|desk)?(-\d+)?(/|$)", home)
+    if starts(r"\S*tools/nested/lab\s+start\b") and not presses:
+        return ("No lab of your own (AGENTS.md, rule 1): the eye loads what you save, @think- reads it. " + WALK + " Give, and do the next point. Only if the cause cannot be read out of the code, or a repair "
                 "of this fault has failed before: one run of at most 2 minutes, with `# why: REASON`.")
     if starts(r"find\s+/(\s|$)"):
         return "`find /` goes through every disk for minutes. Name the folder: this tree, /usr/share, /usr/lib/qt6 ..."
-    if starts(r"\S*tools/nested/(session|try|look)\b"):
+    if starts(r"\S*tools/nested/session\b"):
         return ("A whole desktop for one question. The eye already loads every saved file in the three styles: read "
                 "build/eye/{windows,nothing,default}.png and just go on, faults come to you. To click yourself: "
                 "`tools/nested/lab start YOURNAME --dots`, then `lab do YOURNAME CMD`, `lab reload YOURNAME`.")
@@ -378,6 +426,9 @@ def main():
         if time.time() - began > 20:
             notes.append(f"You stood {time.time() - began:.0f} s in front of that command. What takes longer than a few seconds goes "
                          "with run_in_background: true, and you do the next point meanwhile.")
+    if "docs/goals/walk.md" in written and not mine.get("walk"):
+        mine["walk"] = True
+        notes.append(WALK)
     broken = [l for l in not_loading(top, written) if re.sub(r":\d+: ", " ", l) not in mine.setdefault("not_loading", [])]
     if broken:
         mine["not_loading"] += [re.sub(r":\d+: ", " ", l) for l in broken]

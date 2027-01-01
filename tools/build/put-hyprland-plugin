@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Puts a plugin in its place, with the commit of Hyprland it was built for and its size beside it. hypr/hyprland.lua and
+# plugins/dynamic-cursors/load.lua load nothing that does not match: a foreign or cut-off one takes the desktop down
+#   put-hyprland-plugin BUILT PLACE.so
+set -euo pipefail
+place=$2 stamp=${2%.so}.built-for
+# shellcheck disable=SC2046
+commit=$(printf '#include <hyprland/src/version.h>\nGIT_COMMIT_HASH\n' | g++ -E $(pkg-config --cflags hyprland) -x c++ - | tail -n1 | tr -d '"')
+[[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo "the headers of Hyprland do not say their commit" >&2; exit 1; }
+strip -g "$1" -o "$place.new"
+rm -f "$stamp"
+mv "$place.new" "$place" # never written over: a running Hyprland may have the old one mapped
+printf '%s\n%s\n' "$commit" "$(stat -c %s "$place")" >"$stamp.new"
+mv "$stamp.new" "$stamp"
+echo "Built $place"

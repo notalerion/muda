@@ -19,6 +19,9 @@ Scope {
     property bool recording: false
     property bool sharing: false
     property bool playing: false
+    required property var clock
+    required property var displays
+    readonly property alias times: quietTimes
     readonly property alias quietWhile: quietFile.values
 
     function setQuietWhile(reason: string, on: bool): void {
@@ -31,8 +34,15 @@ Scope {
         value: [
             root.recording && root.quietWhile.record ? "record" : "",
             root.sharing && root.quietWhile.share ? "share" : "",
-            root.playing ? "game" : ""
+            root.playing ? "game" : "",
+            quietTimes.on ? quietTimes.reason : ""
         ].filter(Boolean)
+    }
+
+    Binding {
+        target: Notifs
+        property: "usualScreens"
+        value: root.active ? Quickshell.screens.map(s => s.name).filter(name => root.displays.shows(name)) : null
     }
 
     Kept {
@@ -41,6 +51,26 @@ Scope {
         name: "quiet-while"
         folder: Paths.state
         standards: ({ record: true, share: true })
+    }
+
+    QuietTimes {
+        id: quietTimes
+
+        clock: root.clock
+    }
+
+    // Quiet, and nobody pressed for it
+    readonly property bool quietByItself: Notifs.held && !PersistentState.doNotDisturb
+    readonly property string quietText: {
+        if (!Notifs.quiet)
+            return "";
+        const words = ({
+                record: Tr.tr("Do not disturb while you record"),
+                share: Tr.tr("Do not disturb while you share the screen"),
+                game: Tr.tr("Do not disturb while you play"),
+                time: Tr.tr("Do not disturb until %1").arg(quietTimes.untilText)
+            });
+        return root.quietByItself ? words[Notifs.holding[0]] : Tr.tr("Do not disturb");
     }
 
     // A message of Muda to the user; how: as in Notices.qml
@@ -65,7 +95,7 @@ Scope {
 
             Component.onCompleted: {
                 const failed = modelData.type === Toast.Error;
-                root.tell(Tr.trMarked(modelData.title), Tr.trMarked(modelData.message), failed ? "dialog-error" : "dialog-warning", { options: failed ? ["-u", "critical"] : [] });
+                root.tell(Tr.trMarked(modelData.title), Tr.trMarked(modelData.message), failed ? "dialog-error" : "dialog-warning", { options: failed ? ["-u", "critical", "-t", "10000"] : [] });
             }
         }
     }
@@ -74,17 +104,34 @@ Scope {
         id: notifPopups
 
         store: root.active ? Notifs.store : null
-        fullscreen: root.active && Notifs.hasFullscreen()
+        fullscreen: root.active && !Notifs.reachesFreeScreen
     }
 
     readonly property int count: root.active ? Notifs.list.length : 0
     readonly property bool dnd: root.active && Notifs.quiet
-    // Not even an urgent one or a call is shown
+    // Not even an urgent one or a call is shown, only who was chosen for it
     readonly property bool muted: root.active && PersistentState.doNotDisturb
-    // The newest first: { id, summary, body, words, rich, appName, appIcon, image, urgency, timeStr, actions, buttons, opens }
+    // The newest first: { id, summary, body, words, rich, appName, appIcon, image, urgency, timeStr, actions, buttons, opens, sender }
     property var list: []
     property var arrived: []
-    readonly property var popups: root.muted || SessionManager.locked ? [] : root.arrived
+    readonly property var popups: {
+        if (SessionManager.locked)
+            return [];
+        return root.muted ? root.arrived.filter(n => n.sender?.through && !NoticeFlash.watched) : root.arrived;
+    }
+
+    // Those of `popups` that this screen draws: beside a full screen they go to one that is free
+    function popupsOn(screenName: string): var {
+        const usual = root.displays.shows(screenName);
+        const there = Quickshell.screens.map(s => s.name);
+        return root.popups.filter(n => {
+            if (n.stands && Notifs.popupScreens.length > 0)
+                return Notifs.popupScreens.includes(screenName);
+            const place = (Notifs.placed[n.id] ?? []).filter(name => there.includes(name));
+            return place.length > 0 ? place.includes(screenName) : usual;
+        });
+    }
+
     // [{ appName, appIcon, notifications }]
     readonly property var groups: {
         const all = new Map();
@@ -112,6 +159,7 @@ Scope {
         const actions = [...n.actions].map(a => ({ identifier: String(a.identifier), text: String(a.text) }));
         return {
             id: String(n.id),
+            sender: NoticeSenders.ofNotice(String(n.id)),
             summary: n.summary,
             body: n.body,
             words: Words.plain(body),
@@ -120,6 +168,7 @@ Scope {
             appIcon: n.appIcon,
             image: n.image,
             urgency: Number(n.urgency),
+            stands: Boolean(n.stands),
             timeStr: Tr.trMarked(n.timeStr),
             actions,
             buttons: actions.filter(a => a.identifier !== "default"),
@@ -169,6 +218,50 @@ Scope {
         }
     }
 
+    // Who has sent something, the latest first: { id, name, within, icon, last, on, sound, lock, through }
+    readonly property var senders: NoticeSenders.list
+    readonly property var sendersThrough: root.senders.filter(s => s.on && s.through)
+    readonly property string sendersThroughText: root.sendersThrough.map(s => s.name).join(", ") || Tr.tr("None")
+    readonly property string sendersThroughNote: Tr.tr("Chosen at each program below. Not while the screen is shared or recorded")
+    readonly property string sendersNote: Tr.tr("A program that is off still stands in the list of notifications. Alarms, a low battery, a full or failing disk, security and other messages of Muda always come.")
+
+    Connections {
+        target: root.active ? NoticeSenders : null
+
+        function onSendersChanged(): void {
+            Qt.callLater(root.refresh);
+        }
+    }
+
+    function chooseSender(id: string, part: var): void {
+        NoticeSenders.choose(id, part);
+    }
+
+    function offerFor(sender: var): var {
+        return NoticeSenders.offer(sender ?? null);
+    }
+
+    function senderState(sender: var): string {
+        return NoticeSenders.summary(sender);
+    }
+
+    // The words of a notice of `list`, for the clipboard: [{ what, text }]
+    function copiesOf(note: var): var {
+        return NoticeCopy.offer(note);
+    }
+
+    function copy(note: var, what: string): void {
+        NoticeCopy.take(note, what);
+    }
+
+    function holdPopup(id: string, on: bool): void {
+        const n = root.findNotif(id);
+        if (n && on)
+            notifPopups.hold(n);
+        else if (n)
+            notifPopups.release(n);
+    }
+
     function findNotif(id: string): var {
         return [...Notifs.list].find(n => String(n.id) === id) ?? null;
     }
@@ -195,7 +288,12 @@ Scope {
     }
 
     function clearAll() {
-        Notifs.store.clear();
+        Notifs.clear();
+    }
+
+    // By hand alone: what is quiet by itself stays so
+    function setDndByHand(on: bool): void {
+        PersistentState.doNotDisturb = on;
     }
 
     function toggleDnd() {

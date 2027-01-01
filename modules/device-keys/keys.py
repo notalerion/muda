@@ -18,7 +18,6 @@ import json
 import os
 import pathlib
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -41,14 +40,6 @@ TABLE = json.loads((HERE / "actions.json").read_text())
 ACTIONS = {a["id"]: a for a in TABLE["actions"]}
 SHIPPED = {key: a["id"] for a in TABLE["actions"] for key in [a.get("key") or a.get("shipped"), *a.get("also", [])] if key}
 MODS = ("SUPER", "CTRL", "ALT", "SHIFT")
-
-
-def read(path, usual):
-    try:
-        data = json.loads(path.read_text())
-        return data if isinstance(data, type(usual)) else usual
-    except (OSError, ValueError):
-        return usual
 
 
 def names():
@@ -98,10 +89,7 @@ def job(data, deep=True):
 
 
 def hypr(*args):
-    try:
-        return subprocess.run(["hyprctl", *args], capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    return hooks.asked(["hyprctl", *args], 5)[1]
 
 
 def kernel_keyboards():
@@ -163,19 +151,26 @@ def table():
                 continue  # the kernel acts and sends nothing
             try:
                 code, on = clean(k["code"]), str(k.get("on") or "")
+                also = [clean(other) for other in k.get("also", [])]
                 action = {"do": "action", "id": k["action"]} if k.get("action") in ACTIONS else None
                 entry = {"code": code, "name": str(k["name"])[:60], "on": on, "job": action, "place": k.get("place", ""),
                          "by": k.get("by", ""), "event": k.get("event", ""), "driver": "" if driver["id"] == "generic" else driver["name"], "own": driver.get("source") == "user"}
             except (KeyError, ValueError, TypeError) as trouble:
                 print(f"device-keys: {driver.get('id')}: {trouble}", file=sys.stderr)
                 continue
-            if (code, on) not in seen:
-                seen.add((code, on))
-                out.append(entry)
+            for one in [entry, *({**entry, "code": other, "same": code} for other in also)]:
+                if (one["code"], on) not in seen:
+                    seen.add((one["code"], on))
+                    out.append(one)
     for code, name in TABLE["usual"]:
         if not any(e["code"] == code for e in out):
             out.append({"code": code, "name": name, "on": "", "job": None, "place": "usual", "by": "", "event": "", "driver": "", "own": False})
     return out
+
+
+def folded(jobs, same):
+    """A key that sends several codes has one job, under its first code"""
+    return {**{same[c]: j for c, j in jobs.items() if c in same}, **{c: j for c, j in jobs.items() if c not in same}}
 
 
 def look():
@@ -183,12 +178,15 @@ def look():
     now = plugged()
     boards = {**{b: {**v, "away": True} for b, v in kept["boards"].items()}, **now}
     known = table()
+    same = {e["code"]: e["same"] for e in known if "same" in e}
     presets = kept["presets"]
     # Shortcuts the user moved onto one of these keys
     moved = {}
-    shortcuts = read(STATE / "keys.json", {})
+    shortcuts = hooks.read_json(STATE / "keys.json") or {}
     shortcuts.pop("format", None)
-    for name, key in shortcuts.items():
+    programs = shortcuts.pop("programs", None)
+    started = [(app, about.get("key")) for app, about in programs.items() if isinstance(about, dict)] if isinstance(programs, dict) else []
+    for name, key in [*shortcuts.items(), *started]:
         try:
             moved[clean(key)] = name
         except ValueError:
@@ -198,24 +196,25 @@ def look():
         return {"do": "action", "id": SHIPPED[code]} if code in SHIPPED else None
 
     keys, binds, take = [], [], {}
-    mine = {board: jobs for board, jobs in kept["jobs"].items() if isinstance(jobs, dict)}
+    mine = kept["jobs"] = {board: folded(jobs, same) for board, jobs in kept["jobs"].items() if isinstance(jobs, dict)}
     everywhere = mine.get("all", {})
     codes = dict.fromkeys([e["code"] for e in known] + [c for jobs in mine.values() for c in jobs])
     for code in codes:
         rows = [e for e in known if e["code"] == code]
+        first = same.get(code, code)
         general = next((e for e in rows if not e["on"]), None)
         # by board: the user's for it, the user's for all, the driver's for it, the driver's for all, as shipped
         usual = (general["job"] if general and presets else None) or shipped(code)
-        base = everywhere.get(code) or usual
+        base = everywhere.get(first) or usual
         special = {}
         for e in rows:
             if e["on"]:
-                special[e["on"]] = everywhere.get(code) or (e["job"] if presets else None) or base
-        special |= {b: jobs[code] for b, jobs in mine.items() if b != "all" and code in jobs}
+                special[e["on"]] = everywhere.get(first) or (e["job"] if presets else None) or base
+        special |= {b: jobs[first] for b, jobs in mine.items() if b != "all" and first in jobs}
         kernel = any(e["by"] == "kernel" for e in rows)
 
         for board in ["", *dict.fromkeys([*special, *(e["on"] for e in rows if e["on"])])]:
-            if board == "" and not general and code not in everywhere:
+            if code in same or (board == "" and not general and code not in everywhere):
                 continue
             row = next((e for e in rows if e["on"] == board), general) or {}
             does = special.get(board, base) if board else base
@@ -248,7 +247,7 @@ def look():
 
 def done():
     _, _, state, binds = look()
-    if read(BINDS, {}) != binds:
+    if (hooks.read_json(BINDS) or {}) != binds:
         hooks.write(BINDS, json.dumps(binds, ensure_ascii=False), private=True)
         hypr("eval", "if MUDA_KEYS then MUDA_KEYS.read() end")
     return state

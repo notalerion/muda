@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../kit" as Kit
 
 Item {
     id: root
@@ -86,15 +87,15 @@ Item {
 
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: choices.popup(0, 0)
+                        onClicked: choices.open()
                     }
 
-                    TaskMenu {
+                    Kit.Menu {
                         id: choices
 
                         ui: root.ui
                         width: 150
-                        entries: card.modelData.choices.map(c => [c[1], () => root.monitor.options[card.modelData.key] = c[0]])
+                        entries: card.modelData.choices.map(c => ({ text: c[1], act: () => root.monitor.options[card.modelData.key] = c[0] }))
                     }
                 }
             }

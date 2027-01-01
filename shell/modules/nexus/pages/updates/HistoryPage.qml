@@ -43,7 +43,7 @@ PageBase {
 
                     icon: "history"
                     text: root.updates.timeText(day.modelData.at)
-                    value: Tr.tr("%1 packages").arg(day.modelData.count)
+                    value: Tr.trN("%n package", "%n packages", day.modelData.count)
                     open: root.opened === day.modelData.at
                     onClicked: root.opened = day.open ? 0 : day.modelData.at
 

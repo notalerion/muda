@@ -36,16 +36,6 @@ void ObjectNode::resetOption(const QString& key) {
         setValue(key, fallbackNode() ? fallbackNode()->value(key) : desc->defaultValue());
 }
 
-Descriptor ObjectNode::descriptorFor(const QString& key) const {
-    const auto* desc = schema().get(key);
-    if (!desc) {
-        qCWarning(lcSettings) << "Attempted to get descriptor for unknown option" << pathFor(key);
-        return {};
-    }
-
-    return *desc;
-}
-
 QJsonValue ObjectNode::toJson(bool sparse) const {
     QJsonObject json;
 

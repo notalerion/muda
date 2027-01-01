@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Opened files, camera, microphone and screen, saved passwords, for the settings pages: read when a page asks.
-// Which program recorded last is written down when PipeWire tells of a new recording (events, no polling).
+// Which program recorded last is written down when PipeWire tells of a new recording, or a camera is opened or closed
+// (events, no polling).
 // A saved password is read only after the user's own, is kept here for 15 seconds and nowhere else.
 pragma ComponentBehavior: Bound
 
@@ -9,6 +10,7 @@ import Quickshell
 import Quickshell.Services.Pam
 import Quickshell.Services.Pipewire
 import Caelestia.I18n
+import qs.modules.nexus
 import qs.utils
 
 Scope {
@@ -23,9 +25,17 @@ Scope {
     property var access: ({ portal: true, off: {}, camera: [], microphone: [], screen: [] })
     // "camera", "microphone" or "screen": whose page is open
     property string opened: "camera"
-    // [{ kind, app, binary }] now, and { kind: { app: { binary, last } } } before
+    // [{ kind, app, binary, loopback }] now, and { kind: { app: { binary, last } } } before
     property var using: []
     readonly property alias history: kept.stored
+    // Our own recorder runs: the bars show that already
+    property bool ownRecording: false
+    property var nameOf: app => app
+    // For the signs in the bars, "" while nobody uses it. The screen has its own mark: services.capture.marks
+    readonly property var inUse: ({
+            camera: root.said("camera", Tr.tr("%1 is using your camera"), Tr.tr("%1 are using your camera")),
+            microphone: root.said("microphone", Tr.tr("%1 is using your microphone"), Tr.tr("%1 are using your microphone"))
+        })
 
     // null: not read. [{ id, label, user, where, changed }]
     property var secrets: null
@@ -102,7 +112,18 @@ Scope {
     function users(kind: string): var {
         const now = root.using.filter(u => u.kind === kind);
         const old = root.history[kind] ?? {};
-        return [...now.map(u => ({ app: u.app, binary: u.binary, now: true, last: Date.now() })), ...Object.keys(old).filter(a => !now.some(u => u.app === a)).map(a => ({ app: a, binary: old[a].binary, now: false, last: old[a].last })).sort((a, b) => b.last - a.last)];
+        return [...now.map(u => ({ app: u.app, binary: u.binary, now: true, stops: u.direct ? "" : u.program, last: Date.now() })), ...Object.keys(old).filter(a => !now.some(u => u.app === a)).map(a => ({ app: a, binary: old[a].binary, now: false, last: old[a].last })).sort((a, b) => b.last - a.last)];
+    }
+
+    function said(kind: string, one: string, several: string): string {
+        const others = root.using.filter(u => u.kind === kind && !(root.ownRecording && (u.loopback || [u.app, u.binary].includes("gpu-screen-recorder"))));
+        const names = [...new Set(others.map(u => u.app === "" ? Tr.tr("An app") : root.nameOf(u.app)))];
+        return names.length === 0 ? "" : (names.length === 1 ? one : several).arg(names.join(", "));
+    }
+
+    function openAccess(kind: string): void {
+        root.opened = kind;
+        WindowFactory.openPage("app-access");
     }
 
     function look(aloud = false): void {
@@ -127,7 +148,11 @@ Scope {
 
     readonly property int recordings: Pipewire.nodes.values.filter(n => n.isStream && n.type !== PwNodeType.AudioOutStream).length
 
-    onRecordingsChanged: soon.restart()
+    onRecordingsChanged: root.lookSoon()
+
+    function lookSoon(): void {
+        soon.restart();
+    }
 
     // The connections of a new recording come a moment after it
     Timer {
@@ -164,6 +189,9 @@ Scope {
     function hide(): void {
         hiding.stop();
         pam.wanted = "";
+        pam.buffer = "";
+        if (pam.active)
+            pam.abort();
         reader.stop();
         root.shownId = "";
         root.shownText = "";

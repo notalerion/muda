@@ -1,19 +1,25 @@
 #!/usr/bin/python3 -I
 """qml-check TREE [FILE...]: what keeps a QML file from loading and can be read without starting it, a line each, then status 1:
-a name whose import is missing, an import of a folder or file that is not there, and what is no QML. Without FILE all of shell, prototype and modules.
+a name whose import is missing, a file hidden by an import that has the same name, an import of a folder or file that is not there, several objects where a type takes one, a file under shell/ that its qmldir does not name, and what the compiler of Qt refuses. Without FILE all of shell, prototype and modules.
     --gone NAME,NAME   names that this change took away: who still uses one is told too
 Asked by tools/tree give and tools/eye/hook.py. An unknown name that no module offers is let through: it may be compiled later.
-From: /usr/lib/qt6/bin/qmllint for what is no QML. New: its import warnings are drowned in false ones about qs.*, so names are looked up here"""
-import functools, itertools, json, os, re, subprocess, sys
+From: qmlcachegen of Qt for what Qt refuses in a file by itself. New: the import warnings of qmllint are drowned in false ones about qs.*, so names are looked up here"""
+import dataclasses, functools, itertools, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-LINT = "/usr/lib/qt6/bin/qmllint"  # the one in /usr/bin is of Qt 5
+COMPILER = "/usr/lib/qt6/qmlcachegen"
+REFUSED = re.compile(r":(\d+):\d+: error: (.+)")
 EXPORT = re.compile(r'"[\w.]+/(\w+) [\d.]+"')
 IMPORT = re.compile(r'^[ \t]*import[ \t]+(?:"([^"\n]+)"|([\w.]+))(?:[ \t]+[\d.]+)?(?:[ \t]+as[ \t]+(\w+))?', re.M)
 TEXT_OR_NOTE = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
 USE = re.compile(r"(?<![\w.$])([A-Z]\w*)(?=\s*\{|\.\w|\s+on\s+\w)")
+MADE = re.compile(r"(?<![\w.$])([A-Z]\w*)\s*\{")
 OWN = re.compile(r"\b(?:component|enum|const|let|var|function|class|as)\s+([A-Z]\w*)")
+TEMPLATE = re.compile(TEXT_OR_NOTE.pattern + r"|`(?:\\.|[^`\\])*`", re.S)
+MARK = re.compile(r"\bdefault\s+(?:(?:required|readonly)\s+)*property\s+(?P<default>[\w.]+(?:\s*<)?)"
+                  r"|(?:\bcomponent\s+(?P<inline>\w+)\s*:\s*)?(?:\b(?P<alias>\w+)\.)?(?<!\w)(?P<name>[A-Z]\w*)\s*\{|[][{}]")
+MANY = {"alias", "var"}  # an alias leads to the data of an item here
 LANGUAGE = set("Math JSON Date Object Array String Number Boolean Qt Promise Map Set RegExp Error Symbol Intl Reflect Proxy Locale "
                "Infinity NaN Component".split())
 
@@ -60,6 +66,8 @@ def without_import(tree, file):
     for path, module, alias in IMPORT.findall(text):
         if alias:
             have = have | {alias}
+        elif ":" in path:  # a folder of the installed system: what it offers is not known here
+            return {}
         elif path:
             have = have | in_folder((file.parent / path).resolve())
         else:
@@ -68,17 +76,140 @@ def without_import(tree, file):
     have = have | set(OWN.findall(body))
     found = {}
     for use in USE.finditer(body):
-        if use[1] not in have:
+        if use[1] not in have and not (body.startswith(".qml", use.end(1)) and any(file.parent.rglob(f"{use[1]}.qml"))):
             found.setdefault(use[1], body.count("\n", 0, use.start()) + 1)
     return found
 
 
-def lost_paths(file):
+def hidden(tree, file):
+    """names of files beside this one that an import without `as` takes away: Qt looks into the imports first"""
+    text = read(file)
+    taken = {}
+    for path, module, alias in IMPORT.findall(text):
+        if alias or module and module.split(".")[0] != "qs":
+            continue
+        folder = (file.parent / path).resolve() if path else tree.joinpath("shell", *module.split(".")[1:])
+        if folder == file.parent:
+            return
+        taken |= dict.fromkeys(in_folder(folder), path or module)
+    beside = {p.stem for p in file.parent.glob("*.qml")} & taken.keys()
+    body = TEXT_OR_NOTE.sub(blank, IMPORT.sub(blank, text)) if beside else ""
+    beside -= set(OWN.findall(body))
+    for use in MADE.finditer(body):
+        if use[1] in beside:
+            beside.remove(use[1])
+            yield body.count("\n", 0, use.start()) + 1, f"{use[1]} is the one of {taken[use[1]]}, not the file beside this one: import {taken[use[1]]} with `as`"
+
+
+@functools.cache
+def links(tree):
+    listed = subprocess.run(["git", "-C", tree, "ls-files", "-s", "modules", "shell", "prototype"], stdout=subprocess.PIPE, text=True).stdout.splitlines()
+    return [(link, link.resolve()) for link in (tree / x.split("\t", 1)[1] for x in listed if x.startswith("120000"))]
+
+
+def seen_from(tree, file):
+    """The folders from which Qt reads the imports of this file: it takes `..` from the address, before it follows a link"""
+    real = file.resolve()
+    yield file.parent
+    for link, target in links(tree):
+        if target == real:
+            yield link.parent
+        elif target == real.parent:
+            yield link
+
+
+def lost_paths(tree, file):
     text = read(file)
     for found in IMPORT.finditer(text):
         path = found[1]
-        if path and ":" not in path and not (file.parent / path).exists():
-            yield text.count("\n", 0, found.start()) + 1, path
+        if not path or ":" in path:
+            continue
+        for folder in seen_from(tree, file):
+            if not os.path.exists(os.path.normpath(folder / path)):
+                yield text.count("\n", 0, found.start()) + 1, path, folder
+
+
+@dataclasses.dataclass
+class Object:
+    name: str
+    alias: str
+    inline: str
+    line: int
+    default: str = ""  # the type of the default property that it declares
+    children: list = dataclasses.field(default_factory=list)  # what stands in it without the name of a property
+
+
+@functools.cache
+def objects(file):
+    """all objects written in this file, the outermost first; none when its brackets cannot be followed"""
+    text = TEMPLATE.sub(blank, IMPORT.sub(blank, read(file)))
+    found, around = [], []
+    for mark in MARK.finditer(text):
+        if mark["default"]:
+            if around and around[-1]:
+                around[-1].default = mark["default"]
+        elif mark["name"]:
+            new = Object(mark["name"], mark["alias"] or "", mark["inline"] or "", text.count("\n", 0, mark.start("name")) + 1)
+            before = text[:mark.start()].rstrip(" \t")
+            begins = before[-1:] in ("{", "}", ";", "\n") and before.rstrip()[-1:] not in tuple(":,=(?&|")
+            if around and around[-1] and begins and not new.inline:
+                around[-1].children.append(new)
+            found.append(new)
+            around.append(new)
+        elif mark[0] in "[{":
+            around.append(None)
+        elif around:
+            around.pop()
+        else:
+            return []
+    return [] if around else found
+
+
+@functools.cache
+def imports(file):
+    return IMPORT.findall(read(file))
+
+
+@functools.cache
+def is_file(path):
+    return path.is_file()
+
+
+def written_in(tree, file, thing):
+    """the file and the object that make this type, or None when it is not of ours"""
+    for own in objects(file) if not thing.alias else ():
+        if own.inline == thing.name:
+            return file, own
+    folders = [] if thing.alias else [file.parent]
+    for path, module, alias in imports(file):
+        if (alias or "") == thing.alias:
+            if path:
+                folders.append((file.parent / path).resolve())
+            elif module.split(".")[0] == "qs":
+                folders.append(tree.joinpath("shell", *module.split(".")[1:]))
+    for folder in folders:
+        source = folder / f"{thing.name}.qml"
+        if source != file and is_file(source) and objects(source):
+            return source, objects(source)[0]
+    return None
+
+
+def one_place(tree, file, thing):
+    """(the type that this one's default property takes a single one of, how many are in it already), or None"""
+    made = written_in(tree, file, thing)
+    if not made:
+        return None
+    source, base = made
+    if base.default:
+        return None if base.default in MANY or base.default.endswith("<") else (base.default, 0)
+    place = one_place(tree, source, base)
+    return place and (place[0], place[1] + len(base.children))
+
+
+def too_many(tree, file):
+    for thing in objects(file):
+        if thing.children and (place := one_place(tree, file, thing)) and place[1] + len(thing.children) > 1:
+            yield thing.children[min(1, len(thing.children) - 1)].line, f"{thing.name} takes one {place[0]}, here are {place[1] + len(thing.children)}: the file does not load"
 
 
 def offered(tree):
@@ -91,24 +222,46 @@ def offered(tree):
     return out
 
 
-def linted(files):
-    return json.loads(subprocess.run([LINT, "--json", "-", *map(str, files)], capture_output=True, text=True).stdout or '{"files": []}')["files"]
+def compiled(file):
+    with tempfile.TemporaryDirectory() as folder:
+        run = subprocess.run([COMPILER, "--only-bytecode", "-o", f"{folder}/out.qmlc", file], capture_output=True, text=True)
+    return [(file, int(line), text) for line, text in REFUSED.findall(run.stderr + run.stdout)] if run.returncode else []
 
 
 def no_qml(files):
-    if not os.path.exists(LINT):
+    if not os.path.exists(COMPILER):
         return
     with ThreadPoolExecutor(12) as pool:
-        for file in itertools.chain.from_iterable(pool.map(linted, itertools.batched(files, 12))):
-            for w in file["warnings"]:
-                if w["id"] == "syntax":
-                    yield Path(file["filename"]), w.get("line", 0), w["message"]
+        yield from itertools.chain.from_iterable(pool.map(compiled, files))
+
+
+@functools.cache
+def not_listed(folder):
+    """files of a folder that its qmldir does not name: Quickshell hands out what is under shell/ and goes by that list alone"""
+    words = {w for l in read(folder / "qmldir").splitlines() for w in l.split()[-1:]}
+    return {p.stem for p in folder.glob("*.qml") if p.name not in words} if any(w.endswith(".qml") for w in words) else set()
+
+
+def unlisted(tree, file):
+    if tree / "shell" not in file.parents:  # Qt itself looks for a file beside another
+        return
+    text = read(file)
+    paths = [file.parent, *((file.parent / path).resolve() for path, _, alias in IMPORT.findall(text) if path and not alias)]
+    lost = {name: folder for folder in paths for name in not_listed(folder)}
+    body = TEXT_OR_NOTE.sub(blank, IMPORT.sub(blank, text)) if lost else ""
+    for name in set(OWN.findall(body)):
+        lost.pop(name, None)
+    for use in MADE.finditer(body):
+        if folder := lost.pop(use[1], None):
+            yield body.count("\n", 0, use.start()) + 1, f"{use[1]}.qml is not in {folder.name}/qmldir: add the line `{use[1]} 1.0 {use[1]}.qml`"
 
 
 def check(tree, files, gone=()):
     for file in files:
-        for line, path in lost_paths(file):
-            yield file, line, f"import of {path}, which is not there"
+        for line, path, folder in lost_paths(tree, file):
+            yield file, line, f"import of {path}, which is not there{'' if folder == file.parent else f' for who comes through {folder.relative_to(tree)}'}"
+        for line, text in itertools.chain(hidden(tree, file), too_many(tree, file), unlisted(tree, file)):
+            yield file, line, text
     missing = {f: names for f in files if (names := without_import(tree, f))}
     known = offered(tree) if missing else {}
     for file, names in missing.items():

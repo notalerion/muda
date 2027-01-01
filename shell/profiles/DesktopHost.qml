@@ -5,8 +5,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Caelestia.Config
-import Caelestia.Scheme
 import qs.services
 
 Scope {
@@ -17,19 +15,23 @@ Scope {
     required property bool plain
 
     readonly property bool wanted: root.plain && root.services.files.view("").showIcons
-    readonly property var tokens: {
-        const c = Colours.palette;
-        return {
-            plain: true,
-            mode: Colours.mode === ColoursImpl.Light ? "light" : "dark",
-            fontFamily: Tokens.font.body.small.family,
-            bg: String(c.surface),
-            surface: String(c.surfaceContainer),
-            fg: String(c.onSurface),
-            muted: String(c.onSurfaceVariant),
-            accent: String(c.primary),
-            border: String(c.surfaceContainerHighest)
-        };
+
+    function made(slot: string, owner: var, screen: var): var {
+        const made = Qt.createComponent(`${PlainLook.parts}/${slot}/default/Surface.qml`);
+        const part = made.createObject(owner, { screen: screen, bus: root.bus, services: root.services, tokens: Qt.binding(() => PlainLook.tokens) });
+        if (part)
+            part.committed = true;
+        else
+            console.warn(`Part ${slot}: ${made.errorString()}`);
+        made.destroy();
+        return part;
+    }
+
+    readonly property bool asked: root.plain && root.services.asks.current !== null
+    property var question: null
+    onAskedChanged: {
+        root.question?.destroy();
+        root.question = root.asked ? root.made("ask", root, null) : null;
     }
 
     Variants {
@@ -41,16 +43,7 @@ Scope {
             required property ShellScreen modelData
             property var part: null
 
-            Component.onCompleted: {
-                const dir = Quickshell.env("MUDA_PROFILES_ROOT") || Quickshell.shellPath("../prototype/profiles");
-                const made = Qt.createComponent(`file://${dir}/slots/desktop/default/Surface.qml`);
-                desk.part = made.createObject(desk, { screen: desk.modelData, bus: root.bus, services: root.services, tokens: Qt.binding(() => root.tokens) });
-                if (desk.part)
-                    desk.part.committed = true;
-                else
-                    console.warn(`Desktop icons: ${made.errorString()}`);
-                made.destroy();
-            }
+            Component.onCompleted: desk.part = root.made("desktop", desk, desk.modelData)
             Component.onDestruction: desk.part?.destroy()
         }
     }

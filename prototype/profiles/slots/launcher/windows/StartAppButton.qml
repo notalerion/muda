@@ -14,13 +14,15 @@ WButton {
     property bool inRow: false
 
     readonly property string appId: root.appEntry.id
+    readonly property string place: root.pins.services.twice.wordOf(root.appId)
+    readonly property bool isNew: root.pins.services.apps.isNew(root.appId)
 
     signal leave
 
     Keys.onMenuPressed: root.altAction()
 
     implicitWidth: 96
-    implicitHeight: root.inRow ? 40 : 84
+    implicitHeight: root.inRow ? 40 : 52 + 2 * Looks.text(16)
     horizontalPadding: root.inRow ? 10 : 4
     verticalPadding: 4
 
@@ -32,8 +34,8 @@ WButton {
     altAction: () => menu.popup()
 
     contentItem: GridLayout {
-        columns: root.inRow ? 2 : 1
-        rowSpacing: 5
+        columns: root.inRow ? 3 : 1
+        rowSpacing: root.isNew || root.place !== "" ? 2 : 5
         columnSpacing: 16
 
         WAppIcon {
@@ -52,11 +54,24 @@ WButton {
             text: root.appEntry.name
             wrapMode: Text.Wrap
             elide: Text.ElideRight
-            maximumLineCount: root.inRow ? 1 : 2
-            lineHeight: 16
+            maximumLineCount: root.inRow || root.isNew || root.place !== "" ? 1 : 2
+            lineHeight: Looks.text(16)
             lineHeightMode: Text.FixedHeight
             horizontalAlignment: root.inRow ? Text.AlignLeft : Text.AlignHCenter
             verticalAlignment: root.inRow ? Text.AlignVCenter : Text.AlignTop
+        }
+
+        WText {
+            visible: root.place !== ""
+            Layout.alignment: root.inRow ? Qt.AlignVCenter : Qt.AlignHCenter
+            height: 16
+            text: root.place
+            color: Looks.colors.subfg
+        }
+
+        NewMark {
+            visible: root.isNew && root.place === ""
+            Layout.alignment: root.inRow ? Qt.AlignVCenter : Qt.AlignHCenter
         }
     }
 
@@ -64,7 +79,7 @@ WButton {
         active: root.shouldShowTooltip && !menu.shown
 
         sourceComponent: WToolTip {
-            text: root.appEntry.name
+            text: [root.appEntry.name, root.place].filter(Boolean).join(" · ")
             extraVisibleCondition: root.shouldShowTooltip && !menu.shown
         }
     }

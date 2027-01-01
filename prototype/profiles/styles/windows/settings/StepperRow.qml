@@ -1,26 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import qs.pieces
 import QtQuick.Layouts
 import "pages"
+import ".." as Style
 
-Item {
+FluentRow {
     id: root
 
-    property var control: null
-    property var kit: null
-    property var tokens: ({})
-
-    readonly property color fgColor: root.kit.fg
-    readonly property color subfgColor: root.kit.subfg
-    readonly property color inputBg: root.kit.inputBg
-    readonly property color inputBorder: root.kit.inputBorder
-    readonly property color inputBottom: root.kit.inputBottomBorder
-    readonly property color cardHover: root.kit.cardHover
-    readonly property color cardPressed: root.kit.cardPressed
-    readonly property string fontFamily: root.kit.fontFamily
-
-    readonly property string labelText: String(root.control?.label ?? "")
-    readonly property string subText: String(root.control?.subtext ?? "")
     readonly property real minVal: Number(root.control?.from ?? 0)
     readonly property real maxVal: Number(root.control?.to ?? 99)
     readonly property real stepVal: Math.max(0.0001, Number(root.control?.stepSize ?? 1))
@@ -32,51 +19,15 @@ Item {
             root.control.moved(next);
     }
 
-    implicitWidth: 360
-    implicitHeight: Math.max(68, contentRow.implicitHeight + 24)
-
-    RowLayout {
-        id: contentRow
-
-        anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
-        anchors.topMargin: 12
-        anchors.bottomMargin: 12
-        spacing: 20
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-
-            Text {
-                Layout.fillWidth: true
-                text: root.labelText
-                color: root.fgColor
-                font.family: root.fontFamily
-                font.pixelSize: 14
-                elide: Text.ElideRight
-            }
-
-            Text {
-                Layout.fillWidth: true
-                visible: root.subText !== ""
-                text: root.subText
-                color: root.subfgColor
-                font.family: root.fontFamily
-                font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-        }
-
+    place: [
         // Fluent 2 NumberBox
         Rectangle {
             implicitWidth: 118
             implicitHeight: 32
             radius: 4
-            color: root.inputBg
+            color: root.kit.inputBg
             border.width: 1
-            border.color: root.inputBorder
+            border.color: root.kit.inputBorder
             Layout.alignment: Qt.AlignVCenter
 
             Rectangle {
@@ -86,7 +37,7 @@ Item {
                 anchors.leftMargin: 1
                 anchors.rightMargin: 1
                 height: 1
-                color: root.inputBottom
+                color: root.kit.inputBottomBorder
             }
 
             RowLayout {
@@ -97,7 +48,7 @@ Item {
                     implicitWidth: 32
                     Layout.fillHeight: true
                     radius: 3
-                    color: decArea.pressed ? root.cardPressed : (decArea.containsMouse ? root.cardHover : "transparent")
+                    color: decArea.pressed ? root.kit.cardPressed : (decArea.containsMouse ? root.kit.cardHover : "transparent")
                     opacity: root.currentVal > root.minVal ? 1.0 : 0.4
 
                     SettingsIcon {
@@ -107,7 +58,7 @@ Item {
                         color: root.fgColor
                     }
 
-                    Tap {
+                    TapArea {
                         id: decArea
 
                         anchors.fill: parent
@@ -123,14 +74,14 @@ Item {
                     text: Number.isInteger(root.currentVal) ? String(root.currentVal) : root.currentVal.toFixed(1)
                     color: root.fgColor
                     font.family: root.fontFamily
-                    font.pixelSize: 14
+                    font.pixelSize: Style.Looks.text(14)
                 }
 
                 Rectangle {
                     implicitWidth: 32
                     Layout.fillHeight: true
                     radius: 3
-                    color: incArea.pressed ? root.cardPressed : (incArea.containsMouse ? root.cardHover : "transparent")
+                    color: incArea.pressed ? root.kit.cardPressed : (incArea.containsMouse ? root.kit.cardHover : "transparent")
                     opacity: root.currentVal < root.maxVal ? 1.0 : 0.4
 
                     SettingsIcon {
@@ -140,7 +91,7 @@ Item {
                         color: root.fgColor
                     }
 
-                    Tap {
+                    TapArea {
                         id: incArea
 
                         anchors.fill: parent
@@ -150,5 +101,5 @@ Item {
                 }
             }
         }
-    }
+    ]
 }

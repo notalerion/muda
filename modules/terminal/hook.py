@@ -25,6 +25,7 @@ DEFAULT_MANAGED_FILES = [
     "remote-control.conf",
     "windows_tabs.py",
     "windows_menu.qml",
+    "command_end.py",
     "themes/default.conf",
     "themes/nothing.conf",
     "themes/windows.conf",
@@ -66,6 +67,11 @@ def kitty_conf() -> Path:
     return hooks.xdg("CONFIG") / "kitty" / "kitty.conf"
 
 
+def user_chose(option: str, their_conf: str) -> bool:
+    """Their lines stand above our block, where kitty would let ours win"""
+    return re.search(rf"^\s*{option}\s", their_conf, re.M) is not None
+
+
 def cmd_apply(payload: dict) -> None:
     if not payload.get("consentGranted"):
         raise ValueError("consent required before modifying kitty.conf")
@@ -93,7 +99,7 @@ def cmd_apply(payload: dict) -> None:
         managed_files.add(name)
 
     # The title row of the windows style. A watcher is loaded by its full name; asleep in other styles.
-    for part in (*(source / "themes").glob("*.conf"), source / "windows_tabs.py", source / "windows_menu.qml"):
+    for part in (*(source / "themes").glob("*.conf"), source / "windows_tabs.py", source / "windows_menu.qml", source / "command_end.py"):
         lay(str(part.relative_to(source)), part.read_text(encoding="utf-8"))
 
     # Materialize base kitty.conf under user configDir with purely relative includes (zero release paths).
@@ -104,11 +110,12 @@ def cmd_apply(payload: dict) -> None:
     managed_includes = [
         "include themes/default.conf",
         "include current-theme.conf",
+        "include tint.conf",
         "include settings.conf",
         "include remote-control.conf",
         "include user.conf",
     ]
-    lay("kitty.conf", "\n".join([*base_lines, f"watcher {term_cfg_dir / 'windows_tabs.py'}", *managed_includes]) + "\n")
+    lay("kitty.conf", "\n".join([*base_lines, f"watcher {term_cfg_dir / 'windows_tabs.py'}", f"watcher {term_cfg_dir / 'command_end.py'}", *managed_includes]) + "\n")
 
     theme = hooks.terminal_colours([*styles, "default"], mode, source / "themes")
     if theme is None:
@@ -123,6 +130,7 @@ def cmd_apply(payload: dict) -> None:
     padding = hooks.clamp(settings.get("padding"), 0, 32, DEFAULT_PADDING)
     cursor_trail = 1 if settings.get("cursorTrail", True) is not False else 0
     scrollback = hooks.clamp(settings.get("scrollbackLines"), 1000, 100000, 20000)
+    tells_the_end = settings.get("commandEnd", True) is not False and not user_chose("notify_on_cmd_finish", new_text)
     remote_control = settings.get("remoteControl", False) is True
     live_reload = settings.get("liveReload", True) is not False
 
@@ -140,6 +148,7 @@ def cmd_apply(payload: dict) -> None:
         f"window_padding_width {padding}",
         f"cursor_trail {cursor_trail}",
         f"scrollback_lines {scrollback}",
+        *(["notify_on_cmd_finish unfocused 30 command true muda-command-end"] if tells_the_end else []),
     ]) + "\n")
 
     # Optional socket-only remote control strictly inside $XDG_RUNTIME_DIR (never /tmp).

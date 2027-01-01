@@ -22,6 +22,9 @@ Answers {
     function showEnd(): void {
         scroll.contentY = Math.max(0, scroll.contentHeight - scroll.height);
     }
+
+    readonly property bool mayGoBack: (root.number > 0 || root.choosing !== "") && !["work", "ready", "fault"].includes(root.at)
+
     property bool starting: true
     property Item before: null
     // The chosen answer or the first field of a page has the keyboard
@@ -98,6 +101,10 @@ Answers {
     Shortcut {
         sequences: ["Shift+F10", "Ctrl+Alt+T"]
         onActivated: root.terminal(root.at === "work")
+    }
+    WayBack {
+        can: root.mayGoBack
+        onBack: root.back()
     }
 
     width: 1920
@@ -294,7 +301,7 @@ Answers {
 
                 Link {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: (root.number > 0 || root.choosing !== "") && root.at !== "ready" && root.at !== "fault"
+                    visible: root.mayGoBack
                     text: T.tr("Back")
                     font.pixelSize: 16
                     onClicked: root.back()

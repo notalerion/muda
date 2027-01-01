@@ -14,14 +14,9 @@ local files = require("utils.files")
 
 -- Create a file if it doesn't exist, optionally with initial content
 local function maybe_create(file, content)
-    local f = io.open(file)
+    if files.exists(file) then return true end
 
-    if f then
-        f:close()
-        return true
-    end
-
-    f = io.open(file, "w")
+    local f = io.open(file, "w")
     if not f then return false end
 
     if content then f:write(content) end
@@ -31,21 +26,8 @@ end
 
 -- Copy src to dst, but only if dst doesn't already exist
 local function maybe_copy(src, dst)
-    local out = io.open(dst)
-    if out then
-        out:close()
-        return
-    end
-
-    local input = io.open(src, "r")
-    if not input then return end
-
-    out = io.open(dst, "w")
-    if out then
-        out:write(input:read("*a"))
-        out:close()
-    end
-    input:close()
+    local content = not files.exists(dst) and files.text(src)
+    if content then maybe_create(dst, content) end
 end
 
 -- Maybe set current colours to defaults (fall back to scheme.default when read-only/sandboxed)
@@ -64,6 +46,11 @@ local function notify(text, icon)
             icon    = icon or "warning",
         })
     end
+end
+
+local function try(name, act, trouble, ...)
+    local ok, why = pcall(function(...) require("hyprland." .. name)[act](...) end, ...)
+    if not ok then notify(trouble .. ": " .. tostring(why), "warning") end
 end
 
 -- User variables
@@ -103,7 +90,7 @@ end
 -- Look in ~/.config/hypr first so release updates keep per-machine monitors,
 -- then fall back to next to this script.
 -- Format: return { monitors = { { output = "DP-1", mode = "preferred", position = "auto", scale = 1 } } }
-local outputs_of_user = {}
+local rules_of_user = {}
 local function load_machine_monitors()
     local path = hypr .. "/machine.local.lua"
     if not files.exists(path) then
@@ -122,7 +109,7 @@ local function load_machine_monitors()
                 if mon.output == "" then
                     has_fallback = true
                 end
-                outputs_of_user[#outputs_of_user + 1] = mon.output
+                rules_of_user[#rules_of_user + 1] = mon
                 hl.monitor(mon)
             end
         end
@@ -206,6 +193,8 @@ local function load_optional_plugins()
         end
     end
 
+    load_stamped_plugin(repo_root .. "/plugins/screen-edges/screen-edges", "screen-edges", "make -C plugins/screen-edges")
+
     -- dynamic-cursors: load only through plugins/dynamic-cursors/load.lua so
     -- its commit/size stamp guard is never bypassed.
     local dc_loader = repo_root .. "/plugins/dynamic-cursors/load.lua"
@@ -234,8 +223,13 @@ if not load_machine_monitors() then
 end
 
 -- What the user kept in Settings > Display (shell/profiles/services/displays.qml)
-for _, rule in ipairs(require("utils.screens").kept_rules(files.read(files.state("caelestia/displays.json")).screens)) do
-    pcall(hl.monitor, rule)
+local kept_displays = files.read(files.state("caelestia/displays.json"))
+local outputs_in_order = {}
+for _, rule in ipairs(rules_of_user) do
+    outputs_in_order[#outputs_in_order + 1] = rule.output
+end
+for _, rule in ipairs(require("utils.screens").kept_rules(kept_displays.screens, kept_displays.colour)) do
+    if pcall(hl.monitor, rule) then outputs_in_order[#outputs_in_order + 1] = rule.output end
 end
 
 -- Load optional compositor plugins when built and enabled
@@ -254,17 +248,24 @@ require("hyprland.rules")
 require("hyprland.hidden").apply()
 require("hyprland.gestures")
 require("hyprland.minimize")
+require("hyprland.closed_windows")
+require("hyprland.typing")
 require("hyprland.handover")
+require("hyprland.long_picture_keys")
 require("hyprland.keybinds")
-local shown, trouble = pcall(function() require("hyprland.displays").start() end)
-if not shown then notify("Main display is off: " .. tostring(trouble), "warning") end
+require("hyprland.dark")
+require("hyprland.fallen")
+try("displays", "start", "Main display is off")
+try("program_places", "start", "Programs do not open where you chose")
+try("turned", "start", "Touch does not turn with the screen")
 
 -- User configs (record user animation/curve overrides before profiles load)
 if maybe_create(home .. "/.config/caelestia/hypr-user.lua") then
     local real_hl = hl
     local proxy_hl = animations.wrap_hl(real_hl)
     rawset(proxy_hl, "monitor", function(spec)
-        outputs_of_user[#outputs_of_user + 1] = spec.output
+        rules_of_user[#rules_of_user + 1] = spec
+        outputs_in_order[#outputs_in_order + 1] = spec.output
         return real_hl.monitor(spec)
     end)
     local wrapped = pcall(function() _G.hl = proxy_hl end)
@@ -276,8 +277,11 @@ if maybe_create(home .. "/.config/caelestia/hypr-user.lua") then
         notify("Failed to load hypr-user.lua: " .. tostring(err), "error")
     end
 end
-local fitted, why = pcall(function() require("hyprland.displays").set_up_all(outputs_of_user) end)
-if not fitted then notify("New displays keep their usual resolution: " .. tostring(why), "warning") end
+try("displays", "set_up_all", "New displays keep their usual resolution", rules_of_user, outputs_in_order)
+try("compose_key", "start", "No key writes accents")
+try("find_pointer", "start", "Ctrl does not show the pointer")
+try("pointer_keys", "start", "The pointer does not follow the keys")
+try("colour_filter", "start", "The colour filter is off")
 
 -- Profiles (loaded after user configs so saved profiles stay active on reload
 -- and undo restores user overrides instead of overwriting them)

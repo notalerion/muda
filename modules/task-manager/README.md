@@ -16,14 +16,15 @@ Opened by Ctrl+Shift+Esc, right click on Start, the Ctrl+Alt+Del screen and sear
 |---|---|
 |`plugins/muda-core` (`task-monitor`)|Data, in Rust. Samples what the open page needs, nothing while minimized. Ends with the window|
 |`Monitor.qml`|Rows, sorting, search, history, what is chosen, the question and the refusal: shared by the styles|
+|`TaskList.qml`, `TaskRow.qml`|The process list and what a row of it knows and does; each style draws its row|
 |`kit`|Window, colours and pictures of all our programs (`modules/twins/kit`). A face gets `model` (Monitor) and `look`|
-|`windows/`, `nothing/`, `default/`|The three looks; `default` is made of the pieces of `modules/services/default` (`default/parts`)|
+|`windows/`, `nothing/`, `default/`|The three looks; `default` is made of the pieces of `modules/services/default` (`default/parts`), the field and the table of `windows` are those of `modules/services/windows` (`windows/parts`)|
 
 ## Safety
 - End task: `SIGTERM`, then `SIGKILL` after three seconds. The start time is compared, so a reused process number is never hit.
 - Session programs (Hyprland, the shell, sound, D-Bus, ...) and processes of other users are asked about first. There is no root helper: what belongs to root answers "Access is denied".
 - Services the session needs are asked about before Stop and Restart.
-- Startup apps: only `~/.config/autostart` is written. A system entry is switched off by a file of ours with `Hidden=true`, which goes away when it is switched on again.
+- Startup apps: "Slows the start" comes from `modules/care/start.py`: under 0.3 s of the processor in the first half minute little, over 1 s much, as Windows counts it. Only `~/.config/autostart` is written. A system entry is switched off by a file of ours with `Hidden=true`, which goes away when it is switched on again.
 
 ## Icons
 - `windows/icons/*.svg`: [microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons), MIT (`windows/icons/LICENSE-MIT.txt`).

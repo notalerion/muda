@@ -26,11 +26,6 @@ StyledRect {
     Component.onCompleted: root.forceActiveFocus()
     Keys.onEscapePressed: root.panel.close()
 
-    function record(region: bool): void {
-        root.capture.recordSoon(region);
-        root.panel.close();
-    }
-
     function tr(text: string): string {
         return root.panel.tr(text);
     }
@@ -38,7 +33,7 @@ StyledRect {
     RecorderChoices {
         id: choices
 
-        services: root.services
+        panel: root.panel
     }
 
     MouseArea {
@@ -72,42 +67,14 @@ StyledRect {
             Layout.fillWidth: true
             spacing: Tokens.spacing.small
 
-            Tile {
-                text: root.tr(root.capture.recording ? "Stop" : "Screen")
-                icon: root.capture.recording ? "stop" : "screen_record"
-                lit: true
-                disabled: root.capture.recorder === ""
-                onClicked: {
-                    if (root.capture.recording)
-                        root.capture.stopRecording();
-                    else
-                        root.record(false);
+            Repeater {
+                model: ["screen", "area", "pause", "mic", "sound"]
+
+                Tile {
+                    required property string modelData
+
+                    what: choices.keys[modelData]
                 }
-            }
-            Tile {
-                visible: !root.capture.recording && !root.capture.useObs
-                text: root.tr("Area")
-                icon: "screenshot_region"
-                disabled: root.capture.recorder === ""
-                onClicked: root.record(true)
-            }
-            Tile {
-                visible: root.capture.recording && root.capture.canPause
-                text: root.tr(root.capture.paused ? "Resume" : "Pause")
-                icon: root.capture.paused ? "play_arrow" : "pause"
-                onClicked: root.capture.togglePause()
-            }
-            Tile {
-                text: root.tr("Microphone")
-                icon: root.capture.mic ? "mic" : "mic_off"
-                lit: root.capture.mic
-                onClicked: root.capture.set("mic", !root.capture.mic)
-            }
-            Tile {
-                text: root.tr("Sound")
-                icon: root.capture.sound ? "volume_up" : "volume_off"
-                lit: root.capture.sound
-                onClicked: root.capture.set("sound", !root.capture.sound)
             }
         }
 
@@ -147,11 +114,14 @@ StyledRect {
             text: root.tr("Save the last 30 seconds")
             onClicked: root.capture.saveReplay()
         }
-        Choice {
-            what: choices.all.countdown
-        }
-        Choice {
-            what: choices.all.hideNotifications
+        Repeater {
+            model: ["countdown", "hideNotifications"]
+
+            Choice {
+                required property string modelData
+
+                what: choices.all[modelData]
+            }
         }
         Choice {
             what: choices.all.wantsObs
@@ -198,30 +168,17 @@ StyledRect {
             Layout.fillWidth: true
             spacing: Tokens.spacing.extraSmall
 
-            Word {
-                text: root.tr("Recordings")
-                onClicked: {
-                    root.panel.close();
-                    root.capture.openFolder();
+            Repeater {
+                model: ["folder", "obs", "profile", "theme"]
+
+                Word {
+                    required property string modelData
+                    readonly property var link: choices.links[modelData]
+
+                    visible: link.there
+                    text: link.text
+                    onClicked: link.press()
                 }
-            }
-            Word {
-                visible: root.capture.hasObs && !root.obs.connected
-                text: root.tr("Open OBS")
-                onClicked: {
-                    root.panel.close();
-                    root.obs.open();
-                }
-            }
-            Word {
-                visible: choices.lacksProfile
-                text: root.tr("Add a recording profile")
-                onClicked: root.obs.order("setup", "")
-            }
-            Word {
-                visible: root.capture.hasObs
-                text: choices.themeNote || root.tr("Style colors in OBS")
-                onClicked: root.obs.chooseTheme()
             }
         }
     }
@@ -229,13 +186,9 @@ StyledRect {
     component Tile: ColumnLayout {
         id: tile
 
-        required property string text
-        required property string icon
-        property bool lit: false
-        property alias disabled: key.disabled
+        required property var what
 
-        signal clicked
-
+        visible: tile.what.there
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         spacing: Tokens.spacing.extraSmall
@@ -245,17 +198,18 @@ StyledRect {
 
             Layout.fillWidth: true
             stateLayer.tab: true
-            icon: tile.icon
-            description: tile.text
-            type: tile.lit ? IconButton.Filled : IconButton.Tonal
+            icon: tile.what.icon
+            description: tile.what.text
+            disabled: !tile.what.can
+            type: tile.what.on ? IconButton.Filled : IconButton.Tonal
             font: Tokens.font.icon.large
             padding: Tokens.padding.medium
-            onClicked: tile.clicked()
+            onClicked: tile.what.press()
         }
         StyledText {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            text: tile.text
+            text: tile.what.text
             color: Colours.palette.onSurfaceVariant
             font: Tokens.font.label.medium
             elide: Text.ElideRight

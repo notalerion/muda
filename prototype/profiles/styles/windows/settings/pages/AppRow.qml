@@ -2,7 +2,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import ".."
+import "../.." as Style
 
 // A card for one app: its picture, name, a second line; at the right a text and what is put in it
 Rectangle {
@@ -10,13 +12,10 @@ Rectangle {
 
     property var page: null
     property string picture: ""
-    // A card without a picture
-    property bool bare: false
     property string title: ""
     property string sub: ""
     property string value: ""
     property bool arrow: false
-    property int edge: 16
     // Pressing the card does something
     property bool leads: root.arrow
     default property alias extra: side.data
@@ -30,7 +29,7 @@ Rectangle {
     border.width: 1
     border.color: root.page.kit.cardBorderColor
 
-    Tap {
+    TapArea {
         id: area
 
         anchors.fill: parent
@@ -51,7 +50,7 @@ Rectangle {
     }
 
     Column {
-        x: root.bare ? 16 : 64
+        x: 64
         anchors.verticalCenter: parent.verticalCenter
         width: ending.x - x - 16
         spacing: 2
@@ -70,7 +69,7 @@ Rectangle {
             text: root.sub
             textFormat: Text.PlainText
             soft: true
-            font.pixelSize: 12
+            font.pixelSize: Style.Looks.text(12)
         }
     }
 
@@ -78,7 +77,7 @@ Rectangle {
         id: ending
 
         anchors.right: parent.right
-        anchors.rightMargin: root.edge
+        anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter
         spacing: 16
 

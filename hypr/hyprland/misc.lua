@@ -1,4 +1,10 @@
+local files  = require("utils.files")
 local scheme = require("scheme.current")
+
+local function ground_of_style()
+    local kept = files.read(files.lasting("ground.json")).colour
+    return type(kept) == "string" and kept:match("^#(%x%x%x%x%x%x)$") or scheme.surface
+end
 
 hl.config({
     misc = {
@@ -14,12 +20,13 @@ hl.config({
         allow_session_lock_restore   = true,
         middle_click_paste           = false,
         focus_on_activate            = true,
+        anr_missed_pings             = 10,
         session_lock_xray            = true,
 
         mouse_move_enables_dpms      = true,
         key_press_enables_dpms       = true,
 
-        background_color             = "rgb(" .. scheme.surfaceContainer .. ")",
+        background_color             = "rgb(" .. ground_of_style() .. ")",
     },
 
     ecosystem = {

@@ -2,10 +2,13 @@ import QtQuick
 import Quickshell
 import Quickshell.Widgets
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
+import qs.services
 import qs.utils
 import qs.modules.launcher.services
+import qs.modules.nexus
 
 Item {
     id: root
@@ -66,10 +69,32 @@ Item {
                 font: Tokens.font.body.medium
             }
 
+            Row {
+                visible: NewPrograms.has(root.modelData?.id ?? "")
+                anchors.left: name.right
+                anchors.leftMargin: Tokens.spacing.medium
+                anchors.verticalCenter: name.verticalCenter
+                spacing: Tokens.spacing.small
+
+                StyledRect {
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitWidth: 6
+                    implicitHeight: 6
+                    radius: Tokens.rounding.full
+                    color: Colours.palette.primary
+                }
+
+                StyledText {
+                    text: Tr.tr("New")
+                    font: Tokens.font.body.small
+                    color: Colours.palette.primary
+                }
+            }
+
             StyledText {
                 id: comment
 
-                text: (root.modelData?.comment || root.modelData?.genericName || root.modelData?.name) ?? ""
+                text: [SettingsKit.services?.twice.wordOf(root.modelData?.id ?? ""), root.modelData?.comment || root.modelData?.genericName || root.modelData?.name].filter(Boolean).join(" · ")
                 font: Tokens.font.body.small
                 color: Colours.palette.onSurfaceVariant
 

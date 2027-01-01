@@ -224,20 +224,9 @@ bool BlobRect::isExcluded(const BlobShape* other) const {
     });
 }
 
-bool BlobRect::isCornerExcluded(const BlobShape* other) const {
-    return std::ranges::any_of(m_excludeCorners, [other](const auto& ptr) {
-        return ptr == other;
-    });
-}
-
 QQmlListProperty<BlobRect> BlobRect::exclude() {
     return { this, nullptr, &excludeAppend, &excludeCount, &excludeAt, &excludeClear, &excludeReplace,
         &excludeRemoveLast };
-}
-
-QQmlListProperty<BlobRect> BlobRect::excludeCorners() {
-    return { this, nullptr, &excludeCornersAppend, &excludeCornersCount, &excludeCornersAt, &excludeCornersClear,
-        &excludeCornersReplace, &excludeCornersRemoveLast };
 }
 
 void BlobRect::excludeAppend(QQmlListProperty<BlobRect>* prop, BlobRect* rect) {
@@ -284,52 +273,6 @@ void BlobRect::excludeRemoveLast(QQmlListProperty<BlobRect>* prop) {
     if (self->m_group)
         self->m_group->markDirty();
     emit self->excludeChanged();
-}
-
-void BlobRect::excludeCornersAppend(QQmlListProperty<BlobRect>* prop, BlobRect* rect) {
-    auto* const self = static_cast<BlobRect*>(prop->object);
-    self->m_excludeCorners.append(rect);
-    if (self->m_group)
-        self->m_group->markDirty();
-    emit self->excludeCornersChanged();
-}
-
-qsizetype BlobRect::excludeCornersCount(QQmlListProperty<BlobRect>* prop) {
-    const auto* self = static_cast<const BlobRect*>(prop->object);
-    return self->m_excludeCorners.size();
-}
-
-BlobRect* BlobRect::excludeCornersAt(QQmlListProperty<BlobRect>* prop, qsizetype index) {
-    const auto* self = static_cast<BlobRect*>(prop->object);
-    return self->m_excludeCorners.at(index);
-}
-
-void BlobRect::excludeCornersClear(QQmlListProperty<BlobRect>* prop) {
-    auto* const self = static_cast<BlobRect*>(prop->object);
-    if (self->m_excludeCorners.isEmpty())
-        return;
-    self->m_excludeCorners.clear();
-    if (self->m_group)
-        self->m_group->markDirty();
-    emit self->excludeCornersChanged();
-}
-
-void BlobRect::excludeCornersReplace(QQmlListProperty<BlobRect>* prop, qsizetype index, BlobRect* rect) {
-    auto* const self = static_cast<BlobRect*>(prop->object);
-    self->m_excludeCorners[index] = rect;
-    if (self->m_group)
-        self->m_group->markDirty();
-    emit self->excludeCornersChanged();
-}
-
-void BlobRect::excludeCornersRemoveLast(QQmlListProperty<BlobRect>* prop) {
-    auto* const self = static_cast<BlobRect*>(prop->object);
-    if (self->m_excludeCorners.isEmpty())
-        return;
-    self->m_excludeCorners.removeLast();
-    if (self->m_group)
-        self->m_group->markDirty();
-    emit self->excludeCornersChanged();
 }
 
 void BlobRect::checkAtRest(float speed) {

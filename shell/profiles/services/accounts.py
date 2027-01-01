@@ -2,32 +2,36 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Accounts of this computer, through AccountsService (org.freedesktop.Accounts) and passwd.
 
-  accounts.py list                    { ok, state, me, users, camera, login, fingers }
+  accounts.py list                    { ok, state, me, users, camera, login, fingers, keys }
                                       state: "on" or "missing" (no AccountsService)
                                       users: [{ uid, name, fullName, email, picture, admin, locked, here }]
                                       login: { can, on, why, disk }, automatic sign-in; disk: the system disk asks
                                       for a password at the start
                                       fingers: null without a reader, else the enrolled ones
+                                      keys: null when none is plugged in or taught, else { taught: [{ id, name }],
+                                      plugged, number: the one plugged in has a number of its own, why }
   accounts.py name UID TEXT           full name
   accounts.py email UID TEXT
   accounts.py picture FILE            the user's own; "" takes it away
-  accounts.py type UID admin|standard
-  accounts.py remove UID keep|delete  the files of the account
+  accounts.py type UID NAME admin|standard
+  accounts.py remove UID NAME keep|delete  the files of the account; NAME: whom the person was shown, a number is given again
   accounts.py login on|off            sign in without asking after the start
   accounts.py finger add|remove NAME  add prints { stage } for each touch
+  accounts.py key add                 reads {"name", "number", "plug"} from stdin; prints { touch } when the key waits for the finger
+  accounts.py key remove ID           a security key of the user (modules/accounts/system/key-root)
   accounts.py photo PROGRAM           runs the camera program; { ok, file }: the photo taken with it
   accounts.py password                reads {"old", "new", "disk"} from stdin: the user's own, through passwd; disk: that of
                                       the locked disks too (modules/accounts/system/disk-password)
   accounts.py wallet                  { ok, locked }: did the sign-in leave the saved passwords locked
   accounts.py add                     reads {"name", "fullName", "password", "admin"} from stdin
   accounts.py guest on|off            the account that forgets everything (modules/accounts/system/accounts-root)
-  accounts.py limits NAME             reads the limits from stdin, null takes them away
 
 Passwords come by stdin and leave by a terminal of our own or by D-Bus: never on a command line,
 in a file or in an answer. polkit asks for whatever needs the administrator.
 """
 
 import ctypes
+import hashlib
 import json
 import os
 import pathlib
@@ -53,7 +57,9 @@ PASSWD = "/usr/bin/passwd"
 WAIT = 180  # somebody types a password into polkit
 POLICY = pathlib.Path("/etc/muda/accounts.json")
 OF_ROOT = pathlib.Path("/usr/lib/muda/current/modules/accounts/system")
-ROOT_PART, DISK_PART = OF_ROOT / "accounts-root", OF_ROOT / "disk-password"
+ROOT_PART, DISK_PART, KEY_PART = OF_ROOT / "accounts-root", OF_ROOT / "disk-password", OF_ROOT / "key-root"
+KEYS = pathlib.Path("/etc/muda/security-keys")
+KEY_PART_READY = False
 NO_COPY = "The part for the administrator is not on this computer yet. Once, in a terminal: muda root-copy"
 # It changes the sign-in: False until it was read by somebody else and used in a virtual machine
 ROOT_PART_READY = False
@@ -134,10 +140,10 @@ def users():
     return sorted(out, key=lambda u: (u["name"]))
 
 
-def other(uid, may_lose_admin):
+def other(uid, name, may_lose_admin):
     """An account that may be changed: not the one in use, and never the last administrator."""
     people = users()
-    found = next((u for u in people if u["uid"] == int(uid)), None)
+    found = next((u for u in people if u["uid"] == int(uid) and u["name"] == name), None)
     if not found:
         raise OSError("This account does not exist")
     if found["uid"] == os.getuid():
@@ -147,8 +153,8 @@ def other(uid, may_lose_admin):
     return found
 
 
-def remove(uid, delete):
-    user = other(uid, True)
+def remove(uid, name, delete):
+    user = other(uid, name, True)
     here = signed_in()
     if here is None:
         raise OSError("It is not known whether this person is signed in")
@@ -156,6 +162,7 @@ def remove(uid, delete):
         raise OSError("This person is signed in. Sign them out first")
     if delete:
         own_home(user["uid"])
+    forget_keys(user["name"])
     call(ROOT, "DeleteUser", "xb", str(user["uid"]), "true" if delete else "false")
     return {"ok": True}
 
@@ -296,6 +303,73 @@ def finger(what, name):
     if proc.wait() or "enroll-completed" not in last:
         raise OSError("The finger was not learned" if "Enroll result" in last else reason(last))
     return {"ok": True}
+
+
+# ---- Security keys ----
+
+
+def plugged_keys():
+    found = []
+    for device in sorted(pathlib.Path("/sys/class/hidraw").glob("hidraw*")):
+        try:
+            facts = pathlib.Path(f"/run/udev/data/c{(device / 'dev').read_text().strip()}").read_text()
+        except OSError:
+            continue
+        if "E:ID_FIDO_TOKEN=1" in facts.splitlines():
+            found.append(f"/dev/{device.name}")
+    return found
+
+
+def taught_keys(user):
+    try:
+        handles = [key.split(",")[0] for key in (KEYS / user).read_text().strip().split(":")[1:]]
+    except (OSError, ValueError):
+        return []
+    try:
+        names = json.loads((KEYS / f"{user}.names").read_text())
+    except (OSError, ValueError):
+        names = {}
+    ids = [hashlib.sha256(handle.encode()).hexdigest()[:16] for handle in handles]
+    return [{"id": i, "name": str(names.get(i, ""))} for i in ids]
+
+
+def has_number(device):
+    return re.search(r"^options:.*\bclientPin\b", run("fido2-token", "-I", device).stdout, re.M) is not None
+
+
+def keys():
+    if not KEY_PART_READY:
+        return None
+    taught, plugged = taught_keys(pwd.getpwuid(os.getuid()).pw_name), plugged_keys()
+    if not taught and not plugged:
+        return None
+    why = "" if shutil.which("pamu2fcfg") else "The package pam-u2f is missing"
+    if not why and not KEY_PART.is_file():
+        why = NO_COPY
+    plug = (pathlib.Path("/sys/class/hidraw") / pathlib.Path(plugged[0]).name / "device").resolve().name if len(plugged) == 1 else ""
+    return {"taught": taught, "plugged": len(plugged), "plug": plug, "number": not why and len(plugged) == 1 and has_number(plugged[0]), "why": why}
+
+
+def key(*args, **more):
+    """Its stdin stays open: when this program is ended, the root part hears it and teaches nothing"""
+    proc = subprocess.Popen(["/usr/bin/pkexec", str(KEY_PART), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            stdin=subprocess.PIPE, env={**os.environ, "LC_ALL": "C"})
+    proc.stdin.write(more.get("input", ""))
+    proc.stdin.flush()
+    said = {}
+    for line in proc.stdout:
+        said = json.loads(line)
+        if "ok" not in said:
+            print(line.strip(), flush=True)
+    complaint = proc.stderr.read()
+    proc.wait()
+    return said if "ok" in said else {"ok": False, "error": reason(complaint)}
+
+
+def forget_keys(name):
+    """An account of the same name would open its lock with them"""
+    if (KEYS / name).exists() and not (said := key("forget", name))["ok"]:
+        raise OSError(said["error"])
 
 
 # ---- Pictures ----
@@ -492,6 +566,7 @@ def add():
         raise OSError("This user name is taken")
     except KeyError:
         pass
+    forget_keys(name)
     path = call(ROOT, "CreateUser", "ssi", name, full, "1" if data.get("admin") is True else "0")[0]
     try:
         set_password(path, word)
@@ -506,7 +581,7 @@ def add():
     return {"ok": True}
 
 
-# ---- Guest, limits ----
+# ---- Guest ----
 
 
 def special():
@@ -520,28 +595,20 @@ def special():
         why = "A part of muda is missing"
     try:
         data = json.loads(POLICY.read_text())
-        return {"can": not why, "why": why, "guest": data.get("guest") is not None, "limits": data.get("limits") or {}}
+        return {"can": not why, "why": why, "guest": data.get("guest") is not None}
     except (OSError, ValueError, AttributeError):
-        return {"can": not why, "why": why, "guest": False, "limits": {}}
+        return {"can": not why, "why": why, "guest": False}
 
 
-def as_root(*args, **more):
+def as_root(*args):
     state = special()
     if not state["can"]:
         raise OSError(state["why"])
-    done = run("/usr/bin/pkexec", str(ROOT_PART), *args, seconds=WAIT, **more)
+    done = run("/usr/bin/pkexec", str(ROOT_PART), *args, seconds=WAIT)
     try:
         return json.loads(done.stdout)
     except ValueError:
         raise OSError(reason(done.stderr))
-
-
-def limits(name):
-    data = json.loads(sys.stdin.readline())
-    if data is not None:
-        # The clock of the system can be in another zone than the one that is shown
-        data["zone"] = os.environ.get("MUDA_ZONE", "")
-    return as_root("limits", name, input=json.dumps(data) + "\n")
 
 
 # ---- All of it ----
@@ -549,7 +616,7 @@ def limits(name):
 
 def listing():
     me = pwd.getpwuid(os.getuid())
-    out = {"ok": True, "state": "on", "users": [], "camera": camera(), "fingers": fingers(), "login": {"can": False, "on": False, "why": "", "disk": False}, "special": special()}
+    out = {"ok": True, "state": "on", "users": [], "camera": camera(), "fingers": fingers(), "keys": keys(), "login": {"can": False, "on": False, "why": "", "disk": False}, "special": special()}
     try:
         out["users"] = users()
         out["login"] = login_state(me.pw_name, len(out["users"]))
@@ -573,14 +640,18 @@ def main(args):
             return change(int(uid), "SetEmail", "s", plain(text.strip()))
         case ["picture", file]:
             return picture(file)
-        case ["type", uid, ("admin" | "standard") as kind]:
-            return change(other(uid, kind == "standard")["uid"], "SetAccountType", "i", "1" if kind == "admin" else "0")
-        case ["remove", uid, ("keep" | "delete") as files]:
-            return remove(uid, files == "delete")
+        case ["type", uid, name, ("admin" | "standard") as kind]:
+            return change(other(uid, name, kind == "standard")["uid"], "SetAccountType", "i", "1" if kind == "admin" else "0")
+        case ["remove", uid, name, ("keep" | "delete") as files]:
+            return remove(uid, name, files == "delete")
         case ["login", ("on" | "off") as how]:
             return login(how == "on")
         case ["finger", ("add" | "remove") as what, name]:
             return finger(what, name)
+        case ["key", "add"]:
+            return key("add", input=sys.stdin.readline())
+        case ["key", "remove", which]:
+            return key("remove", which)
         case ["photo", program]:
             return photo(program)
         case ["password"]:
@@ -591,8 +662,6 @@ def main(args):
             return add()
         case ["guest", ("on" | "off") as how]:
             return as_root("guest", how)
-        case ["limits", name] if NAME.fullmatch(name):
-            return limits(name)
     raise OSError("Unknown request")
 
 

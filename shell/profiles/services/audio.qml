@@ -10,6 +10,7 @@ Scope {
 
     readonly property real volume: Audio.volume
     readonly property bool muted: Audio.muted
+    readonly property real loudest: Audio.loudest
     readonly property real micVolume: Audio.sourceVolume
     readonly property bool micMuted: Audio.sourceMuted
 
@@ -17,6 +18,22 @@ Scope {
     readonly property var sources: [...inputs.instances]
     readonly property var streams: [...programs.instances]
     readonly property var players: root.streams.filter(s => s.plays)
+
+    readonly property var listeners: Pipewire.linkGroups.values.filter(g => g.target?.isStream && !g.target.name.startsWith("muda-clean")).map(link => ({
+                link,
+                program: root.programOf(link.target),
+                microphone: root.deviceBehind(link.source)
+            })).filter(l => l.microphone?.output === false)
+
+    function sendLoudest(): void {
+        Hypr.extras.message(`eval _G._muda_loudest = ${root.loudest}`);
+    }
+
+    Component.onCompleted: {
+        root.sendLoudest();
+        Sent.hold("loudest", root.sendLoudest);
+    }
+    onLoudestChanged: root.sendLoudest()
 
     component Level: QtObject {
         required property PwNode modelData
@@ -79,8 +96,13 @@ Scope {
         return root.sinks.find(d => d.id === id) ?? root.sources.find(d => d.id === id) ?? null;
     }
 
-    function stream(id: string): var {
-        return root.streams.find(s => s.id === id) ?? null;
+    // A filter of ours stands for the device it works for
+    function deviceBehind(node: var): var {
+        return root.device(String(node?.name ?? "").replace(/^muda-(eq|both|clean)\./, ""));
+    }
+
+    function programOf(stream: var): string {
+        return String(stream.properties["application.process.id"] ?? stream.name);
     }
 
     function devicesFor(stream: var): var {
@@ -93,6 +115,10 @@ Scope {
 
     function setVolume(v) {
         Audio.setVolume(Number(v) || 0);
+    }
+
+    function stepVolume(amount: real): void {
+        Audio.stepVolume(amount);
     }
 
     function toggleMute() {
@@ -113,21 +139,5 @@ Scope {
 
     function setSource(id) {
         root.sources.find(d => d.id === id)?.use();
-    }
-
-    function setDeviceVolume(id, v) {
-        root.device(id)?.setVolume(v);
-    }
-
-    function toggleDeviceMute(id) {
-        root.device(id)?.toggleMute();
-    }
-
-    function setStreamVolume(id, v) {
-        root.stream(String(id))?.setVolume(v);
-    }
-
-    function toggleStreamMute(id) {
-        root.stream(String(id))?.toggleMute();
     }
 }

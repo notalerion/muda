@@ -10,12 +10,13 @@ Rectangle {
     id: root
 
     required property var services
+    readonly property var stopAfter: root.services.media.stopAfter
 
     function tr(text: string): string {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
     }
 
-    implicitHeight: 176
+    implicitHeight: 128 + Looks.text(48)
     implicitWidth: 358
     color: Looks.colors.bgPanelBody
 
@@ -48,6 +49,20 @@ Rectangle {
                 text: String(root.services?.media?.appName || root.tr("Media"))
                 horizontalAlignment: Text.AlignLeft
                 elide: Text.ElideRight
+            }
+
+            Item {
+                visible: root.stopAfter.offered
+                Layout.preferredWidth: stopButton.implicitWidth
+                Layout.preferredHeight: 16
+
+                StopAfterButton {
+                    id: stopButton
+
+                    anchors.centerIn: parent
+                    stopAfter: root.stopAfter
+                    says: root.stopAfter.on ? `${root.stopAfter.status}, ${root.tr("Click to turn it off")}` : root.stopAfter.status
+                }
             }
         }
 

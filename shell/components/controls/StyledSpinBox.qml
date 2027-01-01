@@ -11,22 +11,18 @@ DoubleSpinBox {
     property int repeatDecay: 50
     property int cLayer: 1
 
-    function increase(): void {
-        let newValue = Math.min(to, value + stepSize);
+    function take(next: real): void {
         // Round to avoid floating point precision errors
-        const decimals = stepSize < 1 ? Math.max(1, Math.ceil(-Math.log10(stepSize))) : 0;
-        newValue = Math.round(newValue * Math.pow(10, decimals)) / Math.pow(10, decimals);
-        value = newValue;
+        value = Math.round(next * Math.pow(10, decimals)) / Math.pow(10, decimals);
         valueModified();
     }
 
+    function increase(): void {
+        take(Math.min(to, value + stepSize));
+    }
+
     function decrease(): void {
-        let newValue = Math.max(from, value - stepSize);
-        // Round to avoid floating point precision errors
-        const decimals = stepSize < 1 ? Math.max(1, Math.ceil(-Math.log10(stepSize))) : 0;
-        newValue = Math.round(newValue * Math.pow(10, decimals)) / Math.pow(10, decimals);
-        value = newValue;
-        valueModified();
+        take(Math.max(from, value - stepSize));
     }
 
     editable: true
@@ -58,74 +54,26 @@ DoubleSpinBox {
         }
     }
 
-    down.indicator: IconButton {
+    down.indicator: StepButton {
         id: downButton
 
-        topRightRadius: pressed ? Tokens.rounding.small : Tokens.rounding.extraSmall
-        bottomRightRadius: pressed ? Tokens.rounding.small : Tokens.rounding.extraSmall
+        topRightRadius: innerRadius
+        bottomRightRadius: innerRadius
 
         icon: "remove"
-        disabledColour: Qt.alpha(Colours.palette.surfaceContainerHighest, 0.4)
-        color: disabled ? disabledColour : Colours.layer(Colours.palette.surfaceContainerHighest, root.cLayer)
-        type: IconButton.Text
-        padding: Tokens.padding.extraSmall
-        isRound: true
-        label.anchors.horizontalCenterOffset: pressed ? 0 : 2
-        disabled: !enabled
-
-        Behavior on topRightRadius {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
-
-        Behavior on bottomRightRadius {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
-
-        Behavior on label.anchors.horizontalCenterOffset {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
+        aside: 2
     }
 
-    up.indicator: IconButton {
+    up.indicator: StepButton {
         id: upButton
 
         anchors.right: parent.right
 
-        topLeftRadius: pressed ? Tokens.rounding.small : Tokens.rounding.extraSmall
-        bottomLeftRadius: pressed ? Tokens.rounding.small : Tokens.rounding.extraSmall
+        topLeftRadius: innerRadius
+        bottomLeftRadius: innerRadius
 
         icon: "add"
-        disabledColour: Qt.alpha(Colours.palette.surfaceContainerHighest, 0.4)
-        color: disabled ? disabledColour : Colours.layer(Colours.palette.surfaceContainerHighest, root.cLayer)
-        type: IconButton.Text
-        padding: Tokens.padding.extraSmall
-        isRound: true
-        label.anchors.horizontalCenterOffset: pressed ? 0 : -2
-        disabled: !enabled
-
-        Behavior on topLeftRadius {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
-
-        Behavior on bottomLeftRadius {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
-
-        Behavior on label.anchors.horizontalCenterOffset {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
+        aside: -2
     }
 
     Timer {
@@ -147,6 +95,31 @@ DoubleSpinBox {
                 root.decrease();
             if (interval > root.repeatDecay)
                 interval -= root.repeatDecay;
+        }
+    }
+
+    component StepButton: IconButton {
+        property real aside
+        property real innerRadius: pressed ? Tokens.rounding.small : Tokens.rounding.extraSmall
+
+        disabledColour: Qt.alpha(Colours.palette.surfaceContainerHighest, 0.4)
+        color: disabled ? disabledColour : Colours.layer(Colours.palette.surfaceContainerHighest, root.cLayer)
+        type: IconButton.Text
+        padding: Tokens.padding.extraSmall
+        isRound: true
+        label.anchors.horizontalCenterOffset: pressed ? 0 : aside
+        disabled: !enabled
+
+        Behavior on innerRadius {
+            Anim {
+                type: Anim.DefaultEffects
+            }
+        }
+
+        Behavior on label.anchors.horizontalCenterOffset {
+            Anim {
+                type: Anim.DefaultEffects
+            }
         }
     }
 }

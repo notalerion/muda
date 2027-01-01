@@ -12,6 +12,7 @@ OverDesktop {
     required property DesktopSkin skin
     property string title: ""
     property int dialogWidth: 440
+    property bool closesBeside: true
     // { label, primary, enabled, run }
     property var actions: []
     default property alias content: body.data
@@ -29,7 +30,7 @@ OverDesktop {
 
         MouseArea {
             anchors.fill: parent
-            onClicked: root.dismissed()
+            onClicked: if (root.closesBeside) root.dismissed()
         }
 
         Shade {
@@ -109,8 +110,19 @@ OverDesktop {
                             color: button.primary
                                 ? (mouse.pressed ? root.skin.accentPressed : (mouse.containsMouse ? root.skin.accentHover : root.skin.accent))
                                 : (mouse.pressed ? root.skin.buttonPressed : (mouse.containsMouse ? root.skin.buttonHover : root.skin.button))
-                            border.width: button.primary ? 0 : 1
-                            border.color: root.skin.buttonBorder
+                            border.width: button.activeFocus ? 2 : button.primary ? 0 : 1
+                            border.color: button.activeFocus ? root.skin.fg : root.skin.buttonBorder
+                            activeFocusOnTab: button.usable
+                            Keys.onReturnPressed: event => button.press(event)
+                            Keys.onEnterPressed: event => button.press(event)
+                            Keys.onSpacePressed: event => button.press(event)
+                            Keys.onLeftPressed: button.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+                            Keys.onRightPressed: button.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+
+                            function press(event: var): void {
+                                if (button.usable && !event.isAutoRepeat)
+                                    button.modelData.run();
+                            }
 
                             Text {
                                 anchors.centerIn: parent

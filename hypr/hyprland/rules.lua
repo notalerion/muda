@@ -1,6 +1,6 @@
 local vars = require("variables")
 
-local OUR_WINDOWS = "org.quickshell|muda-(task-manager|services|store|calculator|notepad|properties|filetools)"
+local OUR_WINDOWS = "org.quickshell|muda-(task-manager|services|store|calculator|notepad|properties|system|disk-management|filetools|photos)"
 local IMAGE_VIEWERS = "feh|imv|swappy"
 
 local PERCENT = { float_50_60 = { 50, 60 }, float_60_70 = { 60, 70 }, float_70_80 = { 70, 80 } }
@@ -58,6 +58,7 @@ local TAGS = {
         "steam_app_default", -- Lutris
         "gamescope",
     } },
+    { tag = "muda-keeps-pointer", effect = { confine_pointer = true } },
     { tag = "xwl_popup", effect = {
         no_dim    = true,
         no_shadow = true,
@@ -126,8 +127,13 @@ for _, selector in ipairs({ "w[tv1]s[false]", "f[1]s[false]" }) do
 end
 
 hl.layer_rule({ match = { namespace = "muda-curtain" }, no_anim = true })                       -- Still picture over a change of style
+hl.layer_rule({ match = { namespace = "muda-find-pointer" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "^muda-capture-count-.*$" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "muda-long-picture" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "muda-notice-flash" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "muda-widget-glass" }, blur = true, ignore_alpha = 0.2 }) -- Widgets of glass
 hl.layer_rule({ match = { namespace = "muda-proto-desktop" }, order = 1 })                      -- Desktop icons, under the widgets: they fill the screen and would take every click
+hl.layer_rule({ match = { namespace = "^muda-screen-keyboard(-sign)?$" }, order = -1, above_lock = 2 }) -- Over the lock and the question for a password, and one can press it there
 hl.layer_rule({ match = { namespace = "launcher" }, blur = true })                              -- Fuzzel
 
 return { percent = PERCENT }

@@ -5,7 +5,6 @@ import QtQuick
 import QtQuick.Layouts
 import "../../../styles/windows"
 
-// What the compositor can do for sight; Windows has Narrator, mono audio and sticky keys here too
 ControlPage {
     id: root
 
@@ -19,7 +18,8 @@ ControlPage {
     Repeater {
         model: [
             { icon: "zoom-in", text: root.tr("Magnifier"), on: Boolean(root.sys?.magnifier), set: on => root.sys.setMagnifier(on) },
-            { icon: "color", text: root.tr("Color filters"), on: Boolean(root.sys?.colorFilter), set: on => root.sys.setColorFilter(on) }
+            { icon: "color", text: root.tr("Color filters"), on: Boolean(root.sys?.colorFilter), set: on => root.sys.setColorFilter(on) },
+            { icon: "cursor", text: root.tr("Mouse keys"), on: Boolean(root.services?.access?.pointerKeys.on), set: on => root.services.access.pointerKeys.setOn(on) }
         ]
 
         delegate: RowLayout {

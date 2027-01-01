@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../.." as Style
 
 // Time and date in large at the left, the zone at the right: the top of Time & language
 Item {
@@ -44,7 +45,7 @@ Item {
 
             page: root.page
             soft: true
-            font.pixelSize: 12
+            font.pixelSize: Style.Looks.text(12)
             text: root.lang?.clock.zone ? root.lang.zones.find(z => z.id === root.lang.clock.zone)?.text ?? root.lang.zoneName(root.lang.clock.zone) : ""
         }
     }

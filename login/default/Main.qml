@@ -25,13 +25,16 @@ Login {
     }
 
     onLoginRefused: {
-        password.text = "";
+        root.wipe(password);
         password.forceActiveFocus();
     }
     onAccountChosen: {
-        password.text = "";
+        root.wipe(password);
         (root.typingName && root.currentUser === "" ? name : password).forceActiveFocus();
     }
+
+    boardLook: ({ ground: "#1c2024", key: "#31363a", ink: root.ink, corner: 14 })
+    onFieldNeeded: password.forceActiveFocus()
 
     Component.onCompleted: root.begin()
 
@@ -156,11 +159,12 @@ Login {
 
     Column {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: -root.px(40)
+        anchors.verticalCenterOffset: root.boardHeight > 0 ? -root.boardHeight / 2 : -root.px(40)
         spacing: root.px(20)
 
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.boardHeight === 0
             spacing: root.px(14)
 
             Repeater {
@@ -301,7 +305,7 @@ Login {
                 onAccepted: root.signIn(text)
                 Keys.onUpPressed: root.stepUser(-1)
                 Keys.onDownPressed: root.stepUser(1)
-                Keys.onEscapePressed: text = ""
+                Keys.onEscapePressed: root.wipe(password)
             }
             Words {
                 anchors.centerIn: parent

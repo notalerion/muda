@@ -37,10 +37,12 @@ pub fn sentence(word: &str) -> &'static str {
         "protected" => "The system or Muda needs it, so it stays.",
         "needed" => "Other programs need it, so it stays.",
         "gone" => "This program is no longer offered.",
+        "byhand" => "It was put there by hand, so the store does not know its files.",
         "missing" => "A part that is needed for this is not installed.",
         "rootcopy" => "The part for the administrator is not on this computer yet. Once, in a terminal: muda root-copy",
         "exists" => "There already is a file with this name.",
         "file" => "This file cannot be read.",
+        "open" => "It was opened in the meantime, so it was not removed. Close it, then try again.",
         "busy" => "This is already being done.",
         "battery" => "The battery is too low. Plug it in first.",
         "news" => "There is news to read first, in Settings, Updates.",
@@ -49,7 +51,7 @@ pub fn sentence(word: &str) -> &'static str {
     }
 }
 
-fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/nonexistent".into())
 }
 
@@ -69,14 +71,16 @@ pub fn data() -> PathBuf {
     xdg("XDG_DATA_HOME", ".local/share")
 }
 
-pub fn home_dir() -> PathBuf {
-    home()
-}
-
 /// The modules lie beside build/plugins, where this program is.
 pub fn modules() -> PathBuf {
     let here = env::current_exe().ok().and_then(|p| p.ancestors().nth(3).map(|p| p.join("modules")));
     env::var_os("MUDA_MODULES_ROOT").map(PathBuf::from).or(here).unwrap_or_default()
+}
+
+/// Keys and values of one part of a file such as .desktop
+pub fn part<'a>(text: &'a str, name: &str) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let body = text.split(&format!("[{name}]")).nth(1).unwrap_or("");
+    body.lines().skip(1).take_while(|l| !l.starts_with('[')).filter_map(|l| l.split_once('=')).map(|(key, value)| (key.trim(), value.trim()))
 }
 
 pub fn now() -> i64 {
@@ -108,6 +112,15 @@ pub fn command(program: &str, args: &[&str]) -> Command {
     let mut c = Command::new(program);
     c.args(args).env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE").stdin(Stdio::null());
     c
+}
+
+/// "es": of the system as it is set now. For programs of one user Flatpak asks the environment, and wants every language
+/// when it finds only the C of `command`. The same in modules/flatpak_words.py
+pub fn language() -> String {
+    let said = fs::read_to_string("/etc/locale.conf").unwrap_or_default();
+    let name = said.lines().find_map(|l| l.strip_prefix("LANG=")).unwrap_or("").trim_matches('"');
+    let short = name.split(['_', '.', '@']).next().unwrap_or("");
+    if matches!(short.len(), 2 | 3) && short != "C" { short.into() } else { "en".into() }
 }
 
 /// What pacman said, as one of our words: as `trouble` in muda-store-root.

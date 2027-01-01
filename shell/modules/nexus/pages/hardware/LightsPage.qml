@@ -72,6 +72,7 @@ PageBase {
                     title: root.hw?.together ? Tr.tr("All lights") : Tr.tr(lamp.light?.name ?? "")
 
                     ConnectedRect {
+                        useKitChrome: !SettingsKit.kit?.bareCards
                         width: parent?.width ?? 0
                         implicitHeight: picture.implicitHeight + Tokens.padding.large * 2
 
@@ -80,7 +81,7 @@ PageBase {
 
                             anchors.fill: parent
                             anchors.margins: Tokens.padding.large
-                            anchors.leftMargin: SettingsKit.active ? 0 : Tokens.padding.large
+                            anchors.leftMargin: SettingsKit.kit?.bareCards ? 0 : Tokens.padding.large
                             anchors.rightMargin: anchors.leftMargin
                             hardware: root.hw
                             light: lamp.light
@@ -114,6 +115,7 @@ PageBase {
 
                     ChoiceRow {
                         visible: choices.length > 0
+                        icon: "lightbulb"
                         label: Tr.tr("Ready looks")
                         fallbackText: Tr.tr("Choose")
                         choices: lamp.light ? root.hw.presetChoices(lamp.light.id) : []
@@ -122,6 +124,7 @@ PageBase {
 
                     ChoiceRow {
                         visible: (lamp.light?.effects.length ?? 0) > 0
+                        icon: "lightbulb"
                         label: Tr.tr("Effect")
                         fallbackText: Tr.tr("Choose")
                         choices: lamp.light ? root.hw.effectChoices(lamp.light.id) : []
@@ -160,6 +163,7 @@ PageBase {
 
                     ChoiceRow {
                         visible: (lamp.effect?.colors ?? 0) > 0
+                        icon: "palette"
                         label: Tr.tr("Colours from")
                         choices: lamp.light ? root.hw.sourceChoices(lamp.light.id) : []
                         value: lamp.light ? root.hw.sourceOf(lamp.light.id) : null
@@ -176,6 +180,7 @@ PageBase {
                     }
 
                     ConnectedRect {
+                        useKitChrome: !SettingsKit.kit?.bareCards
                         visible: lamp.ownColours
                         width: parent?.width ?? 0
                         implicitHeight: 140 + Tokens.padding.large * 2
@@ -183,7 +188,7 @@ PageBase {
                         LightField {
                             anchors.fill: parent
                             anchors.margins: Tokens.padding.large
-                            anchors.leftMargin: SettingsKit.active ? 0 : Tokens.padding.large
+                            anchors.leftMargin: SettingsKit.kit?.bareCards ? 0 : Tokens.padding.large
                             anchors.rightMargin: anchors.leftMargin
                             radius: Tokens.rounding.small
                             line: SettingsKit.colorValue("cardBorderColor", Colours.palette.outlineVariant)
@@ -209,6 +214,7 @@ PageBase {
 
                     ChoiceRow {
                         visible: Boolean(lamp.effect?.speed)
+                        icon: "speed"
                         label: Tr.tr("Speed")
                         choices: root.hw?.speeds ?? []
                         value: lamp.look.speed
@@ -300,6 +306,7 @@ PageBase {
 
             ToggleRow {
                 visible: (root.hw?.lights.length ?? 0) > 1
+                icon.name: "lightbulb"
                 text: Tr.tr("All lights together")
                 subtext: Tr.tr("One choice for every device")
                 checked: root.hw?.together ?? false
@@ -307,6 +314,7 @@ PageBase {
             }
 
             ChoiceRow {
+                icon: "schedule"
                 label: Tr.tr("Off when nobody is there")
                 choices: root.hw?.darkTimes ?? []
                 value: root.hw?.darkAfter ?? 0
@@ -315,6 +323,7 @@ PageBase {
 
             ToggleRow {
                 visible: Boolean(root.hw?.machine.battery)
+                icon.name: "battery"
                 text: Tr.tr("Off on battery")
                 checked: root.hw?.darkOnBattery ?? false
                 onToggled: root.hw.setOption("darkOnBattery", checked)
@@ -322,48 +331,26 @@ PageBase {
 
             ToggleRow {
                 visible: root.hw?.machine.kind === "laptop"
+                icon.name: "laptop"
                 text: Tr.tr("Off with the lid closed")
                 checked: root.hw?.darkLid ?? false
                 onToggled: root.hw.setOption("darkLid", checked)
             }
 
             ToggleRow {
+                icon.name: "lock"
                 text: Tr.tr("Off while the screen is locked")
                 checked: root.hw?.darkLocked ?? false
                 onToggled: root.hw.setOption("darkLocked", checked)
             }
 
             ToggleRow {
+                icon.name: "palette"
                 text: Tr.tr("Own lights for each style")
                 subtext: Tr.tr("They change with the style of the desktop")
                 checked: root.hw?.perStyle ?? false
                 onToggled: root.hw.setOption("perStyle", checked)
             }
-        }
-    }
-
-    component ColourRow: InfoRow {
-        id: colour
-
-        signal picked(color: string)
-
-        property string current: ""
-        property var colors: []
-
-        implicitHeight: 64
-
-        LightSwatches {
-            anchors.right: parent.right
-            anchors.rightMargin: Tokens.padding.largeIncreased
-            anchors.verticalCenter: parent.verticalCenter
-            colors: colour.colors
-            value: colour.current
-            ink: SettingsKit.colorValue("fg", Colours.palette.onSurface)
-            line: SettingsKit.colorValue("cardBorderColor", Colours.palette.outlineVariant)
-            field: SettingsKit.colorValue("inputBg", Colours.palette.surfaceContainerHighest)
-            fieldRadius: Tokens.rounding.small
-            font: SettingsKit.active ? Qt.font({ family: SettingsKit.kit.monoFont, pixelSize: 11 }) : Tokens.font.label.small
-            onPicked: color => colour.picked(color)
         }
     }
 }

@@ -19,14 +19,33 @@ PageBase {
 
     title: Tr.tr("App volumes")
     isSubPage: true
-    Component.onCompleted: root.sound?.hold(true)
-    Component.onDestruction: root.sound?.hold(false)
+    readonly property var unheard: SettingsKit.services?.unheard ?? null
+
+    Component.onCompleted: {
+        root.sound?.hold(true);
+        root.unheard?.hold(true);
+    }
+    Component.onDestruction: {
+        root.sound?.hold(false);
+        root.unheard?.hold(false);
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
+
+        Group {
+            visible: Boolean(root.unheard?.text)
+            first: true
+
+            InfoRow {
+                icon: "volume_off"
+                label: root.unheard?.text ?? ""
+                actions: root.unheard?.press ? [{ text: root.unheard.press, run: () => root.unheard.mend() }] : []
+            }
+        }
 
         Group {
             visible: root.streams.length === 0
@@ -57,6 +76,7 @@ PageBase {
                     icon: Icons.getVolumeIcon(stream.modelData?.volume ?? 0, stream.modelData?.muted ?? false)
                     label: stream.modelData?.name ?? ""
                     valueLabel: Strings.percentOne(value)
+                    to: root.audio?.loudest ?? 1
                     value: stream.modelData?.volume ?? 0
                     enabled: !stream.modelData?.muted
                     onMoved: v => stream.modelData.setVolume(v)
@@ -87,6 +107,7 @@ PageBase {
             title: Tr.tr("System sounds")
 
             ToggleRow {
+                icon.name: "volume_up"
                 text: Tr.tr("Play system sounds")
                 subtext: Tr.tr("Silent in do not disturb, in full screen and while a program uses the microphone")
                 checked: root.sounds?.on ?? false

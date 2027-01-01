@@ -64,7 +64,6 @@ FocusScope {
         if (key) {
             root.press(key);
             root.pressedKey = key;
-            unlight.restart();
             event.accepted = true;
         } else if (ctrl && event.key === Qt.Key_C) {
             Quickshell.clipboardText = root.calc.screen(root.point, "");
@@ -75,13 +74,11 @@ FocusScope {
             root.historyAsked();
         }
     }
-
-    Timer {
-        id: unlight
-
-        interval: 100
-        onTriggered: root.pressedKey = ""
+    Keys.onReleased: event => {
+        if (!event.isAutoRepeat)
+            root.pressedKey = "";
     }
+    onActiveFocusChanged: if (!activeFocus) pressedKey = ""
 
     // --- Display. The rows share the height as in Windows: 22, 72, 32 and 308 parts ---
     readonly property real part: height / pad.wholeParts

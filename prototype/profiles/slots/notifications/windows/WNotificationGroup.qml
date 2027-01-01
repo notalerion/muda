@@ -19,6 +19,7 @@ MouseArea {
     readonly property var sender: root.services?.apps?.sender(root.appName, String(root.notificationGroup?.appIcon ?? "")) ?? null
     property bool expanded: false
     property real dragDismissThreshold: 100
+    property var swiped: []
 
     hoverEnabled: true
     implicitWidth: contentLayout.implicitWidth
@@ -28,9 +29,9 @@ MouseArea {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
     }
 
-    function dismissAll(): void {
-        for (const n of root.notifications)
-            root.services.notifications.dismiss(n.id);
+    function dismissAll(ids: var): void {
+        for (const id of ids)
+            root.services.notifications.dismiss(id);
     }
 
     drag {
@@ -38,11 +39,14 @@ MouseArea {
         target: contentLayout
         minimumX: 0
         onActiveChanged: {
-            if (drag.active)
+            if (drag.active) {
+                root.swiped = root.notifications.map(n => n.id);
                 return;
-            if (contentLayout.x > root.dragDismissThreshold)
-                root.dismissAll();
-            else
+            }
+            const goes = contentLayout.x > root.dragDismissThreshold;
+            if (goes)
+                root.dismissAll(root.swiped);
+            if (!goes || root.notifications.some(n => !root.swiped.includes(n.id)))
                 contentLayout.x = 0;
         }
     }
@@ -165,7 +169,7 @@ MouseArea {
                 icon.name: "dismiss"
                 implicitSize: 16
                 Accessible.name: root.tr("Clear all notifications for this app")
-                onClicked: root.dismissAll()
+                onClicked: root.dismissAll(root.notifications.map(n => n.id))
             }
         }
     }

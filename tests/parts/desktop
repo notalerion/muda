@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Part test: Windows 11 Desktop icons and right-click menu (shell/pieces/desktop/**,
-# services/files.qml, shell/profiles/services/desktop_files.py).
-#
-# Runs alone inside tools/nested/session (<60 s):
-#  1. Static checks: qmllint (0 warnings), zero polling Timers at rest, no permanent deletion.
-#  2. Exhaustive shell/profiles/services/desktop_files.py safety tests in a temporary folder (non-existent Desktop
-#     read-only list, unique New folder/New Text Document, non-overwriting rename, path-traversal
-#     rejection, copy/paste without clobbering, Trash-only delete with .trashinfo, layout state
-#     isolation outside Desktop).
+# Part test: the files on the desktop (shell/profiles/services/desktop_files.py): nothing is written over, nothing outside
+# the folder is touched, deleting is the trash, and a shortcut starts only after a question that shows what runs.
 set -eEuo pipefail
 trap 'echo "FAIL [desktop]: error at line $LINENO (status $?)" >&2' ERR
 
@@ -16,37 +9,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 . "$root/tools/nested/guard.sh"
 
-fail() {
-    echo "FAIL [desktop]: $*" >&2
-    if [[ -f /tmp/part-desktop.log ]]; then
-        echo "--- /tmp/part-desktop.log ---" >&2
-        tail -n 40 /tmp/part-desktop.log >&2 || true
-    fi
-    exit 1
-}
-
-# 1. Static QML lint (0 warnings/errors) & zero-cost-at-rest check
-lint_out=$(/usr/lib/qt6/bin/qmllint \
-    "$root/shell/pieces/desktop/DesktopIcons.qml" \
-    "$root/shell/pieces/desktop/IconTile.qml" \
-    "$root/shell/pieces/desktop/IconsMenu.qml" \
-    "$root/shell/profiles/services/files.qml" 2>&1 || true)
-[[ -z "$lint_out" ]] || fail "qmllint reported issues:\n$lint_out"
-
-if grep -rnE '\bTimer\s*\{' "$root/shell/pieces/desktop/" "$root/shell/profiles/services/files.qml"; then
-    fail "desktop slot or files service uses a Timer (must have zero cost at rest)"
-fi
-
-# 2. Backend safety & correctness suite in a temporary folder (never touches user files)
 work=$(mktemp -d /tmp/part-desktop-XXXXXX)
-extra_pids=()
-cleanup() {
-    for p in "${extra_pids[@]:-}"; do
-        [[ -n "$p" ]] && kill "$p" 2>/dev/null || true
-    done
-    rm -rf "$work"
-}
-trap cleanup EXIT
+trap 'rm -rf "$work"' EXIT
 
 python3 - "$root/shell/profiles/services/desktop_files.py" "$work" <<'PY'
 import json

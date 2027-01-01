@@ -25,7 +25,7 @@ Item {
     property string greys: String(root.state.look?.ramp || "")
     property var wallpaper: null
     property bool wallpaperDark: true
-    readonly property real clear: root.state.look?.blur === true ? Math.max(0, Math.min(90, Number(root.state.look.clear) || 0)) / 100 : 0
+    readonly property real clear: !root.highContrast && root.state.look?.blur === true ? Math.max(0, Math.min(90, Number(root.state.look.clear) || 0)) / 100 : 0
 
     property string drawnFor: root.face
     readonly property var plain: root.lookOf("default", [], true)
@@ -34,7 +34,7 @@ Item {
     readonly property var shipped: root.merge(root.plain, root.lookOf(root.drawnFor, [], true) ?? {})
     readonly property bool ownGround: root.differs("base")
     readonly property bool ownTitle: root.values.ownTitle === true
-    readonly property bool borders: root.values.borders === true
+    readonly property bool borders: root.highContrast || root.values.borders === true
     readonly property bool dots: root.values.dots === true
     readonly property string icons: String(root.values.icons ?? "")
     readonly property var shape: root.values.shape ?? {}
@@ -46,6 +46,16 @@ Item {
     function time(ms: real): int {
         return Math.round(ms * root.pace);
     }
+
+    property string contrastPath: `${Quickshell.env("XDG_STATE_HOME") || `${Quickshell.env("HOME")}/.local/state`}/muda/high-contrast.json`
+    property bool highContrast: false
+    readonly property var contrastSteps: ({ ground: ["#000000", "#ffffff"], raised: ["#262626", "#e6e6e6"], line: ["#767676", "#767676"], faint: ["#a6a6a6", "#595959"], dim: ["#e6e6e6", "#262626"], text: ["#ffffff", "#000000"] })
+    readonly property var contrastRoles: ({
+            base: "ground", content: "ground", card: "ground", sheet: "ground", tile: "ground", menu: "ground",
+            control: "raised", cardHover: "raised", hover: "raised", pressed: "raised",
+            cardLine: "line", stroke: "line", line: "line", dotOff: "line",
+            off: "faint", quiet: "faint", dim: "dim", text: "text"
+        })
 
     readonly property bool fromScheme: String(root.values.colours?.base?.[2] ?? "").startsWith("scheme.")
     readonly property bool dark: root.fromScheme && root.wallpaper ? root.wallpaperDark : root.mode !== "light"
@@ -94,11 +104,14 @@ Item {
     }
 
     function tone(role: string, night: string, day: string): color {
-        const found = root.fromScheme ? root.wallpaper?.[role] : root.nearest[role];
+        const found = root.fromScheme && !root.highContrast ? root.wallpaper?.[role] : root.nearest[role];
         return found ?? (root.dark ? night : day);
     }
 
     function colour(role: string): color {
+        const step = root.highContrast ? root.contrastSteps[root.contrastRoles[role]] : undefined;
+        if (step)
+            return step[root.dark ? 0 : 1];
         return root.colourIn(root.values, role);
     }
 
@@ -256,6 +269,19 @@ Item {
         onLoaded: {
             try {
                 root.state = JSON.parse(text()) ?? {};
+            } catch (e) {}
+        }
+    }
+
+    FileView {
+        path: root.contrastPath
+        blockLoading: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                root.highContrast = JSON.parse(text()).on === true;
             } catch (e) {}
         }
     }

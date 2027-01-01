@@ -159,7 +159,7 @@ QQmlListProperty<NotifGroup> NotifStore::groups() {
     return m_groups.qmlList();
 }
 
-NotifData* NotifStore::add(QObject* backer, bool popup) {
+NotifData* NotifStore::add(QObject* backer, bool popup, bool overFullscreen) {
     if (!backer) {
         qCWarning(lcNotifStore) << "Attempted to add null backer";
         return nullptr;
@@ -177,7 +177,7 @@ NotifData* NotifStore::add(QObject* backer, bool popup) {
     emit notifsChanged();
     if (popup) {
         for (auto* const popups : std::as_const(m_popups))
-            popups->offer(notif);
+            popups->offer(notif, overFullscreen);
     }
 
     enforceLimits({ notif->m_appName });

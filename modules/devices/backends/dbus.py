@@ -13,23 +13,21 @@ A path may end in /* : each object right below it. Nothing is started for it, an
 import json
 import subprocess
 
+import hooks
+
 from . import Failed
 
 
 def bus(way, *args):
     try:
-        done = subprocess.run(["busctl", "--user" if way["dbus"] == "session" else "--system", "--json=short", "--timeout=4", "--auto-start=no",
-                               "--allow-interactive-authorization=no", *args], capture_output=True, text=True, timeout=8)
+        return hooks.bus(*args, options=("--user" if way["dbus"] == "session" else "--system", "--auto-start=no", "--allow-interactive-authorization=no"), within=4)
     except (OSError, subprocess.TimeoutExpired) as problem:
-        raise Failed(f"D-Bus does not answer: {problem}") from None
-    if done.returncode:
-        raise Failed(done.stderr.strip() or "D-Bus refused it")
-    return done.stdout
+        raise Failed(str(problem)) from None
 
 
 def there(way):
     try:
-        return "true" in bus(way, "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", "s", way["service"])
+        return bus(way, "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", "s", way["service"]) == [True]
     except Failed:
         return False
 
@@ -76,7 +74,7 @@ def read(way):
         said = bus(way, "get-property", *where, way["property"])
     else:
         said = bus(way, "call", *where, way["method"], *map(str, way.get("args", [])))
-    return plain(json.loads(said)["data"]) if said.strip() else ""
+    return "" if said is None else plain(said)
 
 
 def write(way):

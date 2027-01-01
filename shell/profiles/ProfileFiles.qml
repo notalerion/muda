@@ -192,8 +192,9 @@ Scope {
 
     function inChosenColours(name: string, spec: var): var {
         const shipped = spec.shipped;
-        const chosen = root.services?.accent?.tokensFor(name) ?? ({});
         const mode = root.services?.profile?.chosen || shipped.mode;
+        const own = root.services?.accent?.tokensFor(name) ?? ({});
+        const chosen = Object.assign({}, own, root.services?.access?.highContrast.tokensFor(mode, own.accent ?? shipped.tokens.accent, own.glass));
         const slots = ({});
         for (const slot of Object.keys(spec.slots))
             slots[slot] = Object.assign({}, spec.slots[slot], { tokens: Object.assign({ mode: mode }, shipped.tokens, shipped.slots[slot].tokens, chosen) });

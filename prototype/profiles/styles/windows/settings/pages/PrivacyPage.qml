@@ -45,7 +45,7 @@ Page {
         icon: "lock"
         title: root.tr("Sign-in options")
         sub: root.tr("Password, when to lock")
-        onOpened: root.go(1058, -1)
+        onOpened: root.go(1006, -1)
     }
 
     Heading {
@@ -59,6 +59,13 @@ Page {
         title: root.tr("Diagnostics & feedback")
         sub: root.tr("Errors, performance and reports")
         onOpened: root.go(1096, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "globe"
+        title: root.tr("What asks the internet")
+        sub: root.tr("Whom this desktop asks, when, and what it tells them")
+        onOpened: root.go(1097, -1)
     }
     LinkRow {
         page: root

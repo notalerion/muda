@@ -35,11 +35,13 @@ wireguard-tools
 nftables
 wireless-regdb
 bluez
+bluez-obex
 bluez-utils
 pipewire
 pipewire-alsa
 pipewire-jack
 pipewire-pulse
+swh-plugins
 wireplumber
 sound-theme-freedesktop
 ocean-sound-theme
@@ -51,6 +53,7 @@ smartmontools
 udisks2
 cups
 fprintd
+pam-u2f
 sddm
 keyutils
 xorg-setxkbmap

@@ -88,6 +88,7 @@ PageBase {
 
             ChoiceRow {
                 enabled: root.security?.usable.length > 0
+                icon: "vpn"
                 label: Tr.tr("The usual tunnel")
                 choices: root.security?.tunnelChoices ?? []
                 value: root.security?.tunnel
@@ -96,6 +97,7 @@ PageBase {
 
             ChoiceRow {
                 enabled: root.installed
+                icon: "vpn"
                 label: Tr.tr("The whole computer through")
                 subtext: Tr.tr("Then nothing leaves any other way, not even printers of your network")
                 choices: root.security?.everythingChoices ?? []
@@ -106,6 +108,7 @@ PageBase {
             ChoiceRow {
                 enabled: root.security?.tunnels.length > 1
                 menuOnTop: true
+                icon: "vpn"
                 label: Tr.tr("One more tunnel around all")
                 subtext: Tr.tr("Then the inner one does not see your address. Slower")
                 choices: root.security?.outerChoices ?? []

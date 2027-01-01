@@ -8,6 +8,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.pieces
 import "places.js" as Icons
+import "dragged.js" as Dragged
 
 Scope {
     id: root
@@ -80,6 +81,7 @@ Scope {
     property var trustPrompt: null
     readonly property var noShortcut: ({ path: "", name: "", execPreview: "", workDir: "", sha256: "" })
     property string chooserPath: ""
+    property string fontPath: ""
     property var shortcutPrompt: null
     property bool emptyAsked: false
     property var emptyPrompt: null
@@ -110,6 +112,7 @@ Scope {
         link: () => root.withPaths(paths => root.files.linkItems(paths, root.spot())),
         compress: v => root.withPaths(paths => root.files.compressItems(v, paths, root.spot())),
         share: () => root.withPaths(paths => root.services.near && !root.services.near.shut ? root.services.near.openSend(paths) : root.files.shareItems(paths)),
+        mail: () => root.withPaths(paths => root.files.mailItems(paths)),
         trash: () => root.withPaths(paths => {
             root.files.trashItems(paths);
             root.selectedIds = [];
@@ -117,6 +120,7 @@ Scope {
         rename: () => root.beginRename(),
         properties: () => root.showProperties(),
         eject: () => root.services.devices.eject(root.menu.entry.driveId),
+        formatDrive: () => root.services.disks.format(root.menu.entry.driveId),
         emptyTrash: () => {
             root.emptyAsked = true;
             root.files.askEmptyTrash();
@@ -140,7 +144,7 @@ Scope {
         [[Qt.Key_X], root.ctrl, () => root.act("cut")],
         [[Qt.Key_C], root.ctrl, () => root.act("copy")],
         [[Qt.Key_C], root.ctrl | root.shift, () => root.act("copyPath")],
-        [[Qt.Key_V], root.ctrl, () => root.files.hasClipboardFiles && root.files.pasteItems(-1, -1, root.spot())],
+        [[Qt.Key_V], root.ctrl, () => root.files.pasteItems(-1, -1, root.spot())],
         [[Qt.Key_A], root.ctrl, () => root.selectedIds = root.laidOutItems.map(it => it.id)],
         [[Qt.Key_Escape], -1, () => {
             root.closeMenu();
@@ -273,10 +277,15 @@ Scope {
             root.renamingId = root.chosen[0].id;
     }
 
+    function endRename(): void {
+        root.renamingId = "";
+        canvas.askWithNoButtonHeld();
+    }
+
     function rename(name: string): void {
         const entry = root.renamingItem?.entry;
         const wanted = name.trim();
-        root.renamingId = "";
+        root.endRename();
         if (entry && wanted !== "" && wanted !== String(entry.name ?? ""))
             root.files.renameItem(String(entry.path), wanted);
     }
@@ -374,8 +383,11 @@ Scope {
         root.use();
         event.accept(root.dropAction(event));
         if (!own) {
-            const from = String(event.getDataAsString("text/uri-list")).split(/\r?\n/).filter(l => l.startsWith("file:"));
-            root.files.dropFiles(verb, from, folder, at);
+            const from = Dragged.addresses(event).filter(a => a.startsWith("file:"));
+            if (from.length > 0)
+                root.files.dropFiles(verb, from, folder, at);
+            else
+                root.files.dropContent(Dragged.read(event, root.files.mostDropped), folder, at);
         } else if (bin) {
             root.files.trashItems(own.paths);
         } else if (own.paths.length > 0 && (folder !== "" || verb !== "move")) {
@@ -391,7 +403,7 @@ Scope {
         if (!root.emptyAsked)
             return;
         if (said?.token) {
-            root.emptyPrompt = { count: Number(said.count), token: String(said.token) };
+            root.emptyPrompt = { count: Number(said.count), token: String(said.token), where: root.services.bins?.where(said.bins) ?? "" };
         } else {
             root.noticeText = String(said?.error ?? "");
             root.missingPackage = String(said?.missing ?? "");
@@ -438,6 +450,8 @@ Scope {
         }
 
         function onActionFinished(action: string, ok: bool, data: var): void {
+            if (["list", "check-clipboard"].includes(action))
+                return;
             if (action === "trash-info" || action === "empty-trash" && data?.askAgain)
                 return root.heardOfTrash(data);
             if (action === "empty-trash")
@@ -456,8 +470,11 @@ Scope {
                     sha256: String(data.sha256 ?? "")
                 };
             } else if (action === "open" && data?.needsApp) {
-                root.chooserPath = String(data.path);
-            } else if (data?.error && action !== "list" && action !== "check-clipboard") {
+                if (String(data.mime).startsWith("font/"))
+                    root.fontPath = String(data.path);
+                else
+                    root.chooserPath = String(data.path);
+            } else if (data?.error) {
                 root.noticeText = String(data.error);
             }
         }
@@ -517,7 +534,7 @@ Scope {
             item: root.renamingItem
             metrics: root.metrics
             onDone: name => root.rename(name)
-            onDismissed: root.renamingId = ""
+            onDismissed: root.endRename()
         }
     }
 
@@ -601,6 +618,17 @@ Scope {
     }
 
     Loader {
+        active: root.committed && root.fontPath !== ""
+        sourceComponent: FontLook {
+            screen: root.screen
+            services: root.services
+            skin: root.skin
+            path: root.fontPath
+            onDone: root.fontPath = ""
+        }
+    }
+
+    Loader {
         active: root.committed && root.shortcutPrompt !== null
         sourceComponent: ShortcutDialog {
             screen: root.screen
@@ -633,6 +661,7 @@ Scope {
             services: root.services
             skin: root.skin
             count: root.emptyPrompt?.count ?? 0
+            where: root.emptyPrompt?.where ?? ""
             onDone: yes => {
                 const token = root.emptyPrompt.token;
                 root.emptyAsked = yes;

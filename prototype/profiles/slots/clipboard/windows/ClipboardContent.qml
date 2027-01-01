@@ -91,17 +91,12 @@ PanelView {
                 }
             }
 
-            WPanelIconButton {
+            WDismissButton {
                 id: closeButton
 
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 y: 12
-                implicitWidth: 32
-                implicitHeight: 32
-                iconName: "dismiss"
-                iconSize: 12
-                genuine: true
                 onClicked: root.closeRequested()
             }
 
@@ -132,7 +127,8 @@ PanelView {
                     current: choice.at === card.index
                     opened: root.opened === card.modelData.key
                     tr: root.tr
-                    onChosen: choice.paste(card.modelData)
+                    onChosen: modifiers => choice.take(card.modelData, modifiers)
+                    onWordsChosen: choice.pasteWords(card.modelData)
                     onMore: root.opened = card.opened ? "" : card.modelData.key
                     onPinned: choice.pin(card.modelData)
                     onRemoved: choice.remove(card.modelData)

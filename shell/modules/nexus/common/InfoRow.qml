@@ -2,11 +2,13 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.pieces
 import qs.components
 import qs.components.controls
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 KitRow {
@@ -15,13 +17,18 @@ KitRow {
     property alias label: words.text
     property string subtext
     property alias value: value.text
-    property var actions: [] // [{ text, bad, off, run }]
+    property var actions: [] // [{ text, main, bad, off, run }]
+    property real level: -1 // 0 to 1: its part of a whole; a style may show it
     property string icon
     property color iconColour: Colours.palette.onSurfaceVariant
-    property Component leadingComponent: icon ? iconComp : null
+    property string picture
+    property bool head
+    property bool dim
+    property Component leadingComponent: picture ? pictureComp : icon ? iconComp : null
 
     readonly property bool hasCustomLeading: root.leadingComponent !== null && root.leadingComponent !== iconComp
 
+    bare: root.head && Boolean(SettingsKit.kit?.bareHead)
     kitName: "InfoRow"
     plainHeight: rowLayout.implicitHeight + rowLayout.anchors.margins * 2
 
@@ -32,6 +39,15 @@ KitRow {
             text: root.icon
             color: root.iconColour
             fontStyle: Tokens.font.icon.small
+        }
+    }
+
+    Component {
+        id: pictureComp
+
+        IconImage {
+            implicitSize: 28
+            source: root.picture
         }
     }
 
@@ -76,7 +92,7 @@ KitRow {
             TextButton {
                 required property var modelData
 
-                type: TextButton.Tonal
+                type: modelData.main ? TextButton.Filled : TextButton.Tonal
                 text: modelData.text
                 disabled: Boolean(modelData.off)
                 onClicked: modelData.run()

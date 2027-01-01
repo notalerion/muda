@@ -41,7 +41,7 @@ Singleton {
                 notices.tell(Tr.tr("Profile picture changed"), Tr.tr("Profile picture changed to %1").arg(Paths.shortenHome(path)), "user-identity", { options: ["-u", "low", "-h", `STRING:image-path:${path}`] });
             } else {
                 // TRANSLATORS: %1 = a file path
-                notices.tell(Tr.tr("Unable to change profile picture"), Tr.tr("Failed to change profile picture to %1").arg(Paths.shortenHome(path)), "dialog-error", { options: ["-u", "critical"] });
+                notices.tell(Tr.tr("Unable to change profile picture"), Tr.tr("Failed to change profile picture to %1").arg(Paths.shortenHome(path)), "dialog-error");
             }
         });
     }

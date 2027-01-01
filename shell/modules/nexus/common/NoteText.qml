@@ -16,12 +16,15 @@ StyledText {
     id: root
 
     property bool bad: false
+    property string action: ""
+
+    signal acted
 
     Layout.fillWidth: true
-    leftPadding: SettingsKit.numberValue("notePadding", Tokens.padding.small)
+    leftPadding: (root.parent as GroupRows)?.joined ? SettingsKit.numberValue("insetWords", 0) : SettingsKit.numberValue("notePadding", Tokens.padding.small)
     rightPadding: Tokens.padding.small
     topPadding: Tokens.spacing.extraSmall
-    bottomPadding: Tokens.spacing.small + (setUp.active ? setUp.height + Tokens.spacing.small : 0)
+    bottomPadding: SettingsKit.numberValue("noteBelow", Tokens.spacing.small) + (button.active ? button.height + Tokens.spacing.small : 0)
     visible: text !== ""
     color: bad ? SettingsKit.colorValue("danger", Colours.palette.error) : SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant)
     font: SettingsKit.active ? Qt.font({
@@ -35,15 +38,17 @@ StyledText {
     }
 
     Loader {
-        id: setUp
+        id: button
+
+        readonly property bool setsUp: AppRun.needsRootCopy(root.text)
 
         x: root.leftPadding
         y: root.height - height - Tokens.spacing.small
-        active: AppRun.needsRootCopy(root.text)
+        active: root.text !== "" && (button.setsUp || root.action !== "")
         sourceComponent: TextButton {
             type: TextButton.Tonal
-            text: Tr.tr("Set up")
-            onClicked: AppRun.rootCopy()
+            text: button.setsUp ? Tr.tr("Set up") : root.action
+            onClicked: button.setsUp ? AppRun.rootCopy() : root.acted()
         }
     }
 }

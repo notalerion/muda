@@ -14,6 +14,20 @@ ScrollBar {
     property bool _updatingFromFlickable: false
     property bool _updatingFromUser: false
 
+    function shownPosition(): real {
+        const room = flickable.contentHeight - flickable.height;
+        return room > 0 ? Math.max(0, Math.min(1, flickable.contentY / room)) : 0;
+    }
+
+    function moveTo(newPos: real): void {
+        _updatingFromUser = true;
+        nonAnimPosition = newPos;
+        const room = (flickable?.contentHeight ?? 0) - (flickable?.height ?? 0);
+        const maxPos = 1 - size;
+        if (room > 0)
+            flickable.contentY = maxPos > 0 ? Math.max(0, Math.min(room, newPos / maxPos * room)) : 0;
+    }
+
     onHoveredChanged: {
         if (hovered)
             shouldBeActive = true;
@@ -37,13 +51,8 @@ ScrollBar {
     }
 
     Component.onCompleted: {
-        if (flickable) {
-            const contentHeight = flickable.contentHeight;
-            const height = flickable.height;
-            if (contentHeight > height) {
-                nonAnimPosition = Math.max(0, Math.min(1, flickable.contentY / (contentHeight - height)));
-            }
-        }
+        if (flickable)
+            nonAnimPosition = shownPosition();
     }
     implicitWidth: Tokens.padding.extraSmall
 
@@ -85,13 +94,7 @@ ScrollBar {
         function onContentYChanged() {
             if (!root.animating && !fullMouse.pressed) {
                 root._updatingFromFlickable = true;
-                const contentHeight = root.flickable.contentHeight;
-                const height = root.flickable.height;
-                if (contentHeight > height) {
-                    root.nonAnimPosition = Math.max(0, Math.min(1, root.flickable.contentY / (contentHeight - height)));
-                } else {
-                    root.nonAnimPosition = 0;
-                }
+                root.nonAnimPosition = root.shownPosition();
                 root._updatingFromFlickable = false;
             }
         }
@@ -122,25 +125,12 @@ ScrollBar {
 
         function onWheel(event: WheelEvent): void {
             root.animating = true;
-            root._updatingFromUser = true;
             let newPos = root.nonAnimPosition;
             if (event.angleDelta.y > 0)
                 newPos = Math.max(0, root.nonAnimPosition - 0.1);
             else if (event.angleDelta.y < 0)
                 newPos = Math.min(1 - root.size, root.nonAnimPosition + 0.1);
-            root.nonAnimPosition = newPos;
-            // Update flickable position
-            // Map scrollbar position [0, 1-size] to contentY [0, maxContentY]
-            if (root.flickable) {
-                const contentHeight = root.flickable.contentHeight;
-                const height = root.flickable.height;
-                if (contentHeight > height) {
-                    const maxContentY = contentHeight - height;
-                    const maxPos = 1 - root.size;
-                    const contentY = maxPos > 0 ? (newPos / maxPos) * maxContentY : 0;
-                    root.flickable.contentY = Math.max(0, Math.min(maxContentY, contentY));
-                }
-            }
+            root.moveTo(newPos);
         }
 
         anchors.fill: parent
@@ -148,39 +138,11 @@ ScrollBar {
 
         onPressed: event => {
             root.animating = true;
-            root._updatingFromUser = true;
-            const newPos = Math.max(0, Math.min(1 - root.size, event.y / root.height - root.size / 2));
-            root.nonAnimPosition = newPos;
-            // Update flickable position
-            // Map scrollbar position [0, 1-size] to contentY [0, maxContentY]
-            if (root.flickable) {
-                const contentHeight = root.flickable.contentHeight;
-                const height = root.flickable.height;
-                if (contentHeight > height) {
-                    const maxContentY = contentHeight - height;
-                    const maxPos = 1 - root.size;
-                    const contentY = maxPos > 0 ? (newPos / maxPos) * maxContentY : 0;
-                    root.flickable.contentY = Math.max(0, Math.min(maxContentY, contentY));
-                }
-            }
+            root.moveTo(Math.max(0, Math.min(1 - root.size, event.y / root.height - root.size / 2)));
         }
 
         onPositionChanged: event => {
-            root._updatingFromUser = true;
-            const newPos = Math.max(0, Math.min(1 - root.size, event.y / root.height - root.size / 2));
-            root.nonAnimPosition = newPos;
-            // Update flickable position
-            // Map scrollbar position [0, 1-size] to contentY [0, maxContentY]
-            if (root.flickable) {
-                const contentHeight = root.flickable.contentHeight;
-                const height = root.flickable.height;
-                if (contentHeight > height) {
-                    const maxContentY = contentHeight - height;
-                    const maxPos = 1 - root.size;
-                    const contentY = maxPos > 0 ? (newPos / maxPos) * maxContentY : 0;
-                    root.flickable.contentY = Math.max(0, Math.min(maxContentY, contentY));
-                }
-            }
+            root.moveTo(Math.max(0, Math.min(1 - root.size, event.y / root.height - root.size / 2)));
         }
     }
 

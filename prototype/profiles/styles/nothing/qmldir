@@ -19,3 +19,8 @@ KeyIcon 1.0 KeyIcon.qml
 KeySearch 1.0 KeySearch.qml
 GlyphPanel 1.0 GlyphPanel.qml
 Slide 1.0 Slide.qml
+DeskSkin 1.0 DeskSkin.qml
+ViewPanel 1.0 ViewPanel.qml
+PanelStage 1.0 PanelStage.qml
+WindowHead 1.0 WindowHead.qml
+KeyChoice 1.0 KeyChoice.qml

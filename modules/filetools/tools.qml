@@ -16,7 +16,7 @@ FloatingWindow {
     surfaceFormat.opaque: false
     implicitWidth: root.tool?.size.width ?? 600
     implicitHeight: root.tool?.size.height ?? 480
-    minimumSize: Qt.size(480, 380)
+    minimumSize: Qt.size(480, Math.min(380, root.tool?.size.height ?? 380))
     onClosed: Qt.quit()
 
     Loader {

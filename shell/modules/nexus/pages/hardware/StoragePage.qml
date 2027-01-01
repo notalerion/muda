@@ -15,6 +15,7 @@ PageBase {
     readonly property var st: SettingsKit.services?.storage ?? null
     readonly property var care: SettingsKit.services?.care ?? null
     readonly property var devices: SettingsKit.services?.devices ?? null
+    readonly property var disks: SettingsKit.services?.disks ?? null
     readonly property var temp: root.st?.temporary ?? null
     readonly property var words: ({
             apps: Tr.tr("Programs and system"), documents: Tr.tr("Documents"), pictures: Tr.tr("Pictures"), music: Tr.tr("Music"), videos: Tr.tr("Videos"),
@@ -32,6 +33,11 @@ PageBase {
         return root.st?.size(bytes) ?? "";
     }
 
+    function showLargest(kind: string): void {
+        root.st.kind = kind;
+        root.nState.openSubPage("hardware/LargestPage.qml");
+    }
+
     onChosenChanged: remove.sure = false
 
     title: Tr.tr("Storage")
@@ -41,8 +47,12 @@ PageBase {
         root.st?.measure();
         root.st?.look();
         root.care?.loadClean();
+        root.disks?.hold(true);
     }
-    Component.onDestruction: root.st?.rest()
+    Component.onDestruction: {
+        root.st?.rest();
+        root.disks?.hold(false);
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -74,6 +84,26 @@ PageBase {
         }
 
         Group {
+            visible: (root.disks?.lasting.length ?? 0) > 0
+            title: Tr.tr("Health of the disks")
+
+            Repeater {
+                model: root.disks?.lasting ?? []
+
+                InfoRow {
+                    id: disk
+
+                    required property var modelData
+
+                    icon: disk.modelData.fault ? "error" : "hard_drive"
+                    label: root.disks.called(disk.modelData)
+                    subtext: root.size(disk.modelData.size)
+                    value: root.disks.healthOf(disk.modelData)
+                }
+            }
+        }
+
+        Group {
             visible: (root.devices?.drives.length ?? 0) > 0
             title: Tr.tr("USB drives")
 
@@ -87,10 +117,11 @@ PageBase {
 
                     icon: "hard_drive"
                     label: drive.modelData.name
-                    subtext: drive.modelData.volumes.map(v => `${root.devices.title(v, null)} (${root.size(v.size)})`).join(", ")
+                    subtext: [root.devices.limitText(drive.modelData), drive.modelData.volumes.map(v => `${root.devices.title(v, null)} (${root.size(v.size)})`).join(", ")].filter(Boolean).join(" · ")
                     actions: [
                         { text: Tr.tr("Open"), off: drive.modelData.volumes.length === 0, run: () => root.devices.open(drive.modelData.volumes[0].device) },
-                        { text: Tr.tr("Eject"), off: root.devices.ejecting !== "", run: () => root.devices.eject(drive.modelData.id) }
+                        { text: Tr.tr("Eject"), off: root.devices.ejecting !== "", run: () => root.devices.eject(drive.modelData.id) },
+                        { text: Tr.tr("Format..."), run: () => SettingsKit.services.disks.format(drive.modelData.id) }
                     ]
                 }
             }
@@ -110,8 +141,16 @@ PageBase {
                     icon: root.icons[part.modelData.kind] ?? "folder"
                     label: root.words[part.modelData.kind] ?? part.modelData.kind
                     value: part.modelData.size > 0 ? root.size(part.modelData.size) : Tr.tr("Empty")
-                    actions: root.withoutFolder.includes(part.modelData.kind) ? [] : [{ text: Tr.tr("Open"), run: () => root.devices.openPath(part.modelData.path) }]
+                    level: part.modelData.size / Math.max(1, root.st.total - root.st.free)
+                    actions: root.withoutFolder.includes(part.modelData.kind) ? [] : [{ text: Tr.tr("Largest files"), run: () => root.showLargest(part.modelData.kind) }, { text: Tr.tr("Open"), run: () => root.devices.openPath(part.modelData.path) }]
                 }
+            }
+
+            NavRow {
+                icon: "file_copy"
+                text: Tr.tr("Files that are there twice")
+                subtext: Tr.tr("Copies of photos and downloads, to choose from")
+                onClicked: root.nState.openSubPage("hardware/SameFilesPage.qml")
             }
 
             NoteText {
@@ -124,6 +163,7 @@ PageBase {
             title: Tr.tr("Clean by itself")
 
             ToggleRow {
+                icon.name: "broom"
                 text: Tr.tr("Clean by itself")
                 subtext: root.care?.cleanText ?? ""
                 checked: Boolean(root.care?.rules.on)
@@ -131,6 +171,7 @@ PageBase {
             }
 
             ChoiceRow {
+                icon: "schedule"
                 label: Tr.tr("When")
                 choices: root.care?.cleanTimes ?? []
                 value: root.care?.rules.every
@@ -153,6 +194,7 @@ PageBase {
 
             ToggleRow {
                 visible: root.care?.packagesAlone !== null
+                icon.name: "broom"
                 text: Tr.tr("Old packages, once a week")
                 subtext: Tr.tr("The last three versions stay. Asks for your password")
                 checked: Boolean(root.care?.packagesAlone)
@@ -219,9 +261,10 @@ PageBase {
                 visible: (root.temp?.bin ?? 0) > 0
                 action: Tr.tr("Empty the bin")
                 question: Tr.tr("Press again to delete what is in it for good")
-                subtext: root.size(root.temp?.binSize ?? 0)
-                disabled: Boolean(root.st?.cleaning)
-                onConfirmed: root.st.emptyBin()
+                subtext: [root.size(root.st?.binTotal ?? 0), root.st?.binWhere].filter(Boolean).join("  ·  ")
+                about: root.temp?.binToken
+                disabled: !root.st?.binSeen
+                onConfirmed: root.st.emptyBin(about)
             }
 
             RowButton {

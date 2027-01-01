@@ -7,7 +7,9 @@
 -- A layer under the pointer gets it back as long as it asks: so the desktop and the notes stop asking once they lose it.
 -- New: looked at input:follow_mouse, mouse_refocus and layers_hog_keyboard_focus; none is about the click.
 
+local events   = require("utils.events")
 local minimize = require("hyprland.minimize")
+local typing   = require("hyprland.typing")
 
 local BACKGROUND, BOTTOM, TOP, OVERLAY = 0, 1, 2, 3
 local AFTER_EVENT = 1
@@ -34,20 +36,13 @@ local function after_unlock()
     end
 end
 
-for _, button in ipairs({ "mouse:272", "mouse:273" }) do
-    hl.bind(button, function()
-        if not may_take_keyboard(BACKGROUND, BOTTOM) then
-            return
-        end
-        local win = minimize.window_at_cursor()
-        if win and win.active then
-            give(win)
-        end
-    end, { non_consuming = true, transparent = true, ignore_mods = true, description = "muda: a click gives the keyboard" })
-end
+events.overhear({ "mouse:272", "mouse:273" }, function()
+    local win = may_take_keyboard(BACKGROUND, BOTTOM) and minimize.window_at_cursor()
+    if win and win.active then give(win) end
+end, "a click gives the keyboard")
 
 hl.on("window.open", function(win)
-    if win and not win.active and may_take_keyboard(BACKGROUND, BOTTOM) then
+    if win and not win.active and not typing.waits(win) and may_take_keyboard(BACKGROUND, BOTTOM) then
         give(win)
     end
 end)

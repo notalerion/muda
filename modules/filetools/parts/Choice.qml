@@ -11,6 +11,13 @@ Flow {
     property int chosen: 0
     readonly property var value: choice.options[choice.chosen]?.[1]
 
+    property var kept
+    onChosenChanged: choice.kept = choice.options[choice.chosen]?.[1]
+    onOptionsChanged: {
+        if (choice.kept !== undefined)
+            choice.chosen = Math.max(0, choice.options.findIndex(o => JSON.stringify(o[1]) === JSON.stringify(choice.kept)));
+    }
+
     spacing: 5
 
     Repeater {

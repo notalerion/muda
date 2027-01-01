@@ -3,7 +3,7 @@
 use crate::{
     aur,
     catalog::{Catalog, Entry, PICTURES, categories, card},
-    local::Local,
+    local::{self, Local},
     source::Source,
     util::{self, Fault, ask, fault},
 };
@@ -23,10 +23,10 @@ pub fn short(version: &str) -> String {
 
 /// Everybody who offers it, the best first.
 pub fn sources(cat: &Catalog, l: &Local, e: &Entry, d_flat: &str) -> Vec<Value> {
-    let here = l.of(e);
-    let best = here.as_ref().map_or_else(|| l.best(e), |h| h.0);
+    let here = l.copies(e);
+    let best = here.first().map_or_else(|| l.best(e), |h| h.0);
     let one = |source: Source, name: &str, id: &str, version: &str, size: u64, verified: bool| {
-        let there = here.as_ref().filter(|h| h.0 == source);
+        let there = here.iter().find(|h| h.0 == source);
         let (id, version, size) = there.map_or((id.to_string(), version.to_string(), size), |h| (h.1.clone(), short(&h.2.version), h.2.size));
         json!({"source": source, "name": name, "id": id, "version": version, "size": size, "installed": there.is_some(), "best": source == best, "verified": verified, "unsafe": source == Source::Aur})
     };
@@ -58,6 +58,10 @@ pub fn page(cat: &Catalog, l: &Local, e: &Entry, info: Option<&aur::Info>) -> Va
         _ => String::new(),
     };
     let version = here.as_ref().map_or(offered, |h| h.2.version.clone());
+    let entry = here.as_ref().filter(|_| l.copies(e).len() == 1).map_or_else(String::new, |(source, name, one)| match source {
+        Source::Flathub => name.clone(),
+        _ => local::menu_file(e, one).and_then(|f| Some(f.file_stem()?.to_string_lossy().into_owned())).unwrap_or_default(),
+    });
     let newer = here.as_ref().and_then(|h| l.newer.get(&h.1)).cloned().unwrap_or_default();
     let licence = if e.licence.is_empty() { p.map(|p| p.licence.clone()).unwrap_or_default() } else { e.licence.clone() };
     let closed = licence.is_empty() || ["proprietary", "custom", "unknown", "non-free", "nonfree"].iter().any(|w| licence.to_lowercase().contains(w));
@@ -67,7 +71,7 @@ pub fn page(cat: &Catalog, l: &Local, e: &Entry, info: Option<&aur::Info>) -> Va
         "homepage": e.homepage, "version": short(&version), "newVersion": short(&newer), "released": d.news.first().map_or(0, |n| n.at),
         "download": if source == Source::System { p.map_or(0, |p| p.download) } else { 0 },
         "size": here.as_ref().map_or_else(|| if source == Source::System { p.map_or(0, |p| p.size) } else { 0 }, |h| h.2.size),
-        "categories": categories(e), "open": here.is_some() && e.app, "keep": here.as_ref().is_some_and(|h| l.stays(h.0, &h.1, &h.2)),
+        "categories": categories(e), "open": here.is_some() && e.app, "entry": entry, "keep": here.as_ref().is_some_and(|h| l.stays(h.0, &h.1, &h.2)),
         "sandbox": source == Source::Flathub, "pictures": pictures,
         "news": d.news.iter().filter(|n| !n.text.is_empty()).map(|n| json!(n)).collect::<Vec<_>>(),
         "permissions": [], "sources": sources(cat, l, e, &d.flat_version), "aur": if source == Source::Aur { info.map_or(Value::Null, aur::Info::page) } else { Value::Null },
@@ -78,12 +82,12 @@ pub fn page(cat: &Catalog, l: &Local, e: &Entry, info: Option<&aur::Info>) -> Va
     said
 }
 
-/// What takes a while: Flathub is asked for the size and for what the program may do.
+/// What takes a while: Flathub is asked for the size and for what the program may do; of one that is here counts what the user has changed too.
 pub fn slow(l: &Local, e: &Entry) -> Map<String, Value> {
     let mut said = Map::new();
     let here = l.flats.contains_key(&e.flat);
-    let (good, text, _) = if here { ask("flatpak", &["info", "--show-metadata", &e.flat], 20) } else { ask("flatpak", &["remote-info", "--cached", "--show-metadata", "flathub", &e.flat], 30) };
-    if good && text.contains("[Application]") {
+    let (good, text, _) = if here { ask("flatpak", &["info", "--show-permissions", &e.flat], 20) } else { ask("flatpak", &["remote-info", "--cached", "--show-metadata", "flathub", &e.flat], 30) };
+    if good && (here || text.contains("[Application]")) {
         said.insert("permissions".into(), json!(permissions(&text)));
         said.insert("sandbox".into(), json!(!escapes(&text)));
     }
@@ -101,15 +105,15 @@ pub fn slow(l: &Local, e: &Entry) -> Map<String, Value> {
 }
 
 fn values<'a>(text: &'a str, section: &str, key: &str) -> Vec<&'a str> {
-    let part = text.split(&format!("[{section}]")).nth(1).unwrap_or("");
-    let line = part.lines().skip(1).take_while(|l| !l.starts_with('[')).find_map(|l| l.strip_prefix(key)?.strip_prefix('='));
-    line.unwrap_or("").split(';').map(str::trim).filter(|v| !v.is_empty()).collect()
+    let line = util::part(text, section).find(|(k, _)| *k == key).map_or("", |(_, value)| value);
+    line.split(';').map(str::trim).filter(|v| !v.is_empty()).collect()
 }
 
 /// It can start programs outside of its sandbox, so the sandbox holds nothing.
 fn escapes(text: &str) -> bool {
-    let part = text.split("[Session Bus Policy]").nth(1).unwrap_or("");
-    part.lines().skip(1).take_while(|l| !l.starts_with('[')).any(|l| l.starts_with("org.freedesktop.Flatpak=") && !l.ends_with("none"))
+    let starts_others = |name: &str| ["*", "org.*", "org.freedesktop.*"].contains(&name) || ["org.freedesktop.Flatpak", "org.freedesktop.systemd1"].iter().any(|n| name.strip_prefix(n).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')));
+    let reaches = |(name, how): (&str, &str)| ["talk", "own"].contains(&how) && starts_others(name);
+    values(text, "Context", "sockets").contains(&"session-bus") || util::part(text, "Session Bus Policy").any(reaches)
 }
 
 pub fn permissions(text: &str) -> Vec<Value> {
@@ -239,6 +243,10 @@ mod tests {
         assert!(said("[Context]\nfilesystems=host:ro;\n").contains("Can read all your files"));
         assert!(said("[Context]\nsockets=wayland;\n").contains("only the files that you open"));
         let out = "[Context]\nsockets=wayland;\n\n[Session Bus Policy]\norg.freedesktop.Flatpak=talk\n";
+        for way in ["[Session Bus Policy]\norg.freedesktop.systemd1=talk\n", "[Session Bus Policy]\norg.freedesktop.*=own\n", "[Context]\nsockets=wayland;session-bus;\n"] {
+            assert!(escapes(way), "{way}");
+        }
+        assert!(!escapes("[Session Bus Policy]\norg.freedesktop.Notifications=talk\norg.freedesktop.Flatpak=none\n"));
         assert!(escapes(out) && said(out).starts_with("Can start any program") && !said(out).contains("only the files"));
     }
 }

@@ -27,8 +27,12 @@ Item {
     }
 
     onHitsChanged: {
-        if (root.chosenKey !== "")
-            root.choose(Math.max(0, root.hits.findIndex(h => h.key === root.chosenKey)));
+        if (root.chosenKey === "")
+            return;
+        const at = root.hits.findIndex(h => h.key === root.chosenKey);
+        root.index = Math.max(0, at);
+        if (at < 0)
+            root.chosenKey = "";
     }
 
     function choose(at: int): void {

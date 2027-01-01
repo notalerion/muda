@@ -10,7 +10,7 @@
   clean.py logs                cuts the journal to the last four weeks; pkexec asks
 
 Rules: thumbnails, small pictures not used since; caches, folders of ~/.cache in which no file was read or written since;
-bin, what was put there before; downloads, files in Downloads that nobody touched since: these are moved to the bin.
+bin, what was put there before, only the one at home: a stick is not here each day, and nobody sees that its files go; downloads, files in Downloads that nobody touched since: these are moved to the bin.
 Folders are chosen by storage.py: no links, no other disks, nothing of the desktop itself. Models and other caches that take
 hours to come back are never taken here, only by hand on the page. /tmp and /var/tmp are emptied by systemd.
 """
@@ -20,13 +20,12 @@ import re
 import shutil
 import subprocess
 import sys
-import json
 import time
 import urllib.parse
 from datetime import datetime
 from pathlib import Path
 
-from common import HERE, STATE, Problem, lock, read, wish, wishes, write
+from common import HERE, STATE, Problem, hooks, lock, read, wish, wishes, write
 
 sys.path.insert(0, str(HERE.parents[1] / "shell" / "profiles" / "services"))
 sys.dont_write_bytecode = True
@@ -139,7 +138,7 @@ def run():
             for path, size, name in find(rule, rules[rule]):
                 try:
                     if rule == "downloads":
-                        subprocess.run(["gio", "trash", "--", path], check=True, capture_output=True)
+                        hooks.to_bin(path)
                         moved += size
                         continue
                     if os.path.isdir(path) and not os.path.islink(path):
@@ -149,7 +148,7 @@ def run():
                     if rule == "bin":
                         (storage.trash() / "info" / f"{os.path.basename(path)}.trashinfo").unlink(missing_ok=True)
                     freed += size
-                except (OSError, subprocess.CalledProcessError):
+                except OSError:
                     errors.append(name)
         write(STATE / "clean.json", {"time": time.time(), "freed": freed, "moved": moved, "errors": len(errors)})
     return {"ok": True, "freed": freed, "moved": moved, "errors": errors[:5]}
@@ -212,9 +211,5 @@ def toggle_packages(how):
 
 
 if __name__ == "__main__":
-    try:
-        said = {"status": status, "preview": preview, "run": run, "set": change, "logs": lambda: ask("pkexec", "/usr/bin/journalctl", "--rotate", "--vacuum-time=4weeks"),
-                "packages": toggle_packages}[sys.argv[1]](*sys.argv[2:])
-    except (Problem, OSError, ValueError, KeyError, TypeError, IndexError) as error:
-        said = {"ok": False, "error": str(error)}
-    print(json.dumps(said))
+    hooks.serve({"status": status, "preview": preview, "run": run, "set": change, "logs": lambda: ask("pkexec", "/usr/bin/journalctl", "--rotate", "--vacuum-time=4weeks"),
+                 "packages": toggle_packages}, Problem)

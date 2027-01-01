@@ -14,7 +14,6 @@ Rectangle {
     property int captionHeight: 32
     property var close: () => Qt.quit()
     default property alias content: content.data
-    readonly property real captionsWidth: 46 * root.captions.length
     // Hyprland calls every window maximized; the size tells the truth
     readonly property bool filled: root.win?.screen ? root.win.width >= root.win.screen.width - 24 : false
 

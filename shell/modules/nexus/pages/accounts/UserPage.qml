@@ -48,18 +48,7 @@ PageBase {
                 text: Tr.tr("Administrator")
                 subtext: Tr.tr("May change this computer and other accounts")
                 checked: root.user?.admin ?? false
-                onToggled: root.accounts.setAdmin(root.user.uid, checked)
-            }
-
-            NavRow {
-                visible: Boolean(root.accounts?.limitsOffered(root.user))
-                icon: "timer"
-                text: Tr.tr("Time limits and programs")
-                subtext: root.accounts?.limited(root.user) ? Tr.tr("On") : Tr.tr("For a child: hours, time per day, chosen programs")
-                onClicked: {
-                    root.accounts.editLimits(root.user);
-                    root.nState.openSubPage("accounts/LimitsPage.qml");
-                }
+                onToggled: root.accounts.setAdmin(root.user, checked)
             }
         }
 
@@ -82,7 +71,8 @@ PageBase {
                 question: files.checked ? Tr.tr("Press again to delete the account and all its files") : Tr.tr("Press again to remove the account")
                 subtext: root.user?.here ? Tr.tr("Sign this person out first") : ""
                 disabled: !root.can || root.user.here
-                onConfirmed: root.accounts.remove(root.user.uid, files.checked)
+                about: root.user?.name
+                onConfirmed: root.accounts.remove(root.user, files.checked)
             }
         }
 

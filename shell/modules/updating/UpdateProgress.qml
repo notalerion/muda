@@ -199,6 +199,11 @@ Column {
         text: root.updates.running ? (root.point ? Tr.tr("The system of before is saved as restore point %1. You can close this window, the update goes on.").arg(root.point) : Tr.tr("You can close this window, it goes on. Do not switch off the computer.")) : root.failed && root.updates.run.changed && root.point ? Tr.tr("You can go back to restore point %1, as the system was before.").arg(root.point) : ""
     }
 
+    StillOld {
+        width: parent.width
+        old: root.updates.running ? null : root.updates.stillOld
+    }
+
     Row {
         anchors.right: parent.right
         spacing: 8
@@ -218,6 +223,12 @@ Column {
             primary: true
             text: Tr.tr("Set up")
             onClicked: AppRun.rootCopy()
+        }
+        LookButton {
+            visible: root.failed && root.updates.wantsRoom
+            primary: true
+            text: Tr.tr("Make room")
+            onClicked: root.updates.makeRoom()
         }
         LookButton {
             visible: root.failed && root.updates.run.kind === "rest"

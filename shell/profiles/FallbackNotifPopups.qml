@@ -14,8 +14,10 @@ PanelWindow {
 
     required property var services
 
-    readonly property var popups: root.services ? root.services.notifications.popups : []
+    readonly property var place: Quickshell.screens.find(s => root.services?.notifications.popupsOn(s.name).length > 0) ?? null
+    readonly property var popups: root.place ? root.services.notifications.popupsOn(root.place.name) : []
 
+    screen: root.place
     visible: popups.length > 0
     color: "transparent"
     implicitWidth: 340

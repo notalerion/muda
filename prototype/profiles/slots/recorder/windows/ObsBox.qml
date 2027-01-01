@@ -64,7 +64,7 @@ GameBox {
                 width: parent.width
                 implicitHeight: 32
                 text: scene.modelData
-                font.pixelSize: 14
+                font.pixelSize: Looks.text(14)
                 colBackground: scene.modelData === root.obs.scene ? Looks.colors.bg2Hover : "transparent"
                 onClicked: root.obs.order("scene", scene.modelData)
 

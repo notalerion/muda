@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From: upstream/glyph-rice/config/quickshell/glyph/prefs/Prefs.qml, component Page (GPL-3.0)
 import QtQuick
+import qs.pieces
 import ".."
 import "pages"
 
@@ -33,12 +34,19 @@ Item {
             color: root.kit.fg
             accentColor: root.kit.accent
         }
-        Tap {
+        TapArea {
             id: area
 
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.control?.nState?.closeSubPage()
+            onClicked: {
+                const state = root.control?.nState;
+                const above = root.kit.table?.page(state?.currentPageIdx ?? -1)?.parent;
+                if (above && state.subPageIdxStack.length === 0)
+                    state.currentPageIdx = above;
+                else
+                    state?.closeSubPage();
+            }
         }
     }
     GlyphLabel {

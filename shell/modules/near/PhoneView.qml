@@ -357,6 +357,8 @@ Item {
             width: parent.width
             clip: true
             spacing: 8
+            currentIndex: -1
+            keyNavigationEnabled: false
             model: KeyedRows {
                 objectProp: "id"
                 rows: root.phone?.notes ?? []

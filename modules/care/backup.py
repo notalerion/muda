@@ -2,13 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Backups with restic (BSD licence, package restic): where, when, what, and getting files back.
 
-  backup.py status             { ok, tool, share, wishes, where, last, test, disks, folders, late }
+  backup.py status             { ok, tool, share, wishes, where, last, test, disks, folders, late, doubt, waits }
   backup.py setup              JSON on stdin { target, password, secret }: looks, connects, creates if there is nothing: { ok, existing }
   backup.py set KEY VALUE      on | every (hour, day, week) | keep (month, year, years, all)
   backup.py skip KIND on|off   games, machines, code, downloads
   backup.py folder add|remove PATH
   backup.py whole on|off       the whole home folder, or Documents, Pictures and so on one by one
   backup.py pattern add|remove TEXT
+  backup.py mine FOLDER...     its files went away on purpose: old copies are thinned again
+  backup.py told               the question about it was shown
   backup.py run | stop         a line of progress goes to RUNTIME/backup.json, the result to STATE/backup.json
   backup.py list               { ok, copies: [{ id, time, files, size, added }] }, newest first
   backup.py versions PATH      { ok, path, folder, now, versions: [{ copy, time, size }] }
@@ -21,6 +23,8 @@ target: { kind: "disk", uuid, name } | { kind: "folder", path } | { kind: "serve
 Passwords come on stdin and go to restic in its environment, never as an argument. They lie in the keyring, or, where none answers,
 in a file that only the user can read. A run never creates a backup: a disk that is not there is "away", and an empty
 mount folder is not filled by mistake.
+STATE/folders.json { counts: { FOLDER: files }, doubt: [{ folder, was, now }], told, emptied: [FOLDER] }: a folder that lost nearly all of
+its files is in doubt, and while one is, no old copy is thinned.
 """
 
 import contextlib
@@ -40,21 +44,26 @@ from datetime import datetime
 from pathlib import Path
 
 from clean import storage
+from metered import metered
 from common import HOME, RUNTIME, STATE, XDG, Problem, hooks, lock, read, tell, wish, wishes, write
 
 TAG = "muda"
 LAST, TEST, PROGRESS = STATE / "backup.json", STATE / "test.json", RUNTIME / "backup.json"
 LOOKS = storage.CACHE / "muda" / "care" / "look"
+KNOWN = hooks.Kept(STATE / "folders.json", private=True)
+SMALL = 200
 SECRETS = hooks.Kept(STATE / "secrets", private=True)
 HOST = re.sub(r"[^\w.-]", "-", socket.gethostname()) or "computer"
 MACHINE = Path("/etc/machine-id")
+NETWORK = ("nfs", "nfs4", "cifs", "smb3", "9p", "fuse.sshfs", "fuse.rclone", "fuse.davfs", "davfs", "fuse.gvfsd-fuse", "fuse.kio-fuse")
+LOOK_AGAIN = 30
 WAIT = {"hour": 3600, "day": 86400, "week": 7 * 86400}
 KEEP = {"month": ("--keep-hourly", "24", "--keep-daily", "30"),
         "year": ("--keep-hourly", "24", "--keep-daily", "30", "--keep-monthly", "12"),
         "years": ("--keep-hourly", "24", "--keep-daily", "30", "--keep-monthly", "12", "--keep-yearly", "3"),
         "all": ()}
 # Made again by programs, or never of use on another computer
-ALWAYS = [f"{HOME}/.cache", f"{XDG['DATA']}/Trash", f"{HOME}/.var/app/*/cache", f"{XDG['DATA']}/baloo", f"{XDG['STATE']}/muda/care", f"{XDG['DATA']}/muda/releases",
+ALWAYS = [f"{HOME}/.cache", f"{XDG['DATA']}/Trash", f"{HOME}/.var/app/*/cache", f"{XDG['DATA']}/baloo", f"{XDG['STATE']}/muda/care", f"{XDG['STATE']}/muda/battery-use.json", f"{XDG['STATE']}/muda/good/battery-use.json", f"{XDG['STATE']}/muda/data-use.json", f"{XDG['STATE']}/muda/good/data-use.json", f"{XDG['DATA']}/muda/releases",
           f"{XDG['DATA']}/muda/src", "*.part", "*.crdownload", ".~lock.*#"]
 SKIP = {"games": [f"{XDG['DATA']}/Steam", f"{HOME}/.steam", f"{HOME}/Games", f"{XDG['DATA']}/lutris", f"{HOME}/.var/app/com.valvesoftware.Steam"],
         "machines": ["*.qcow2", "*.vdi", "*.vmdk", "*.iso", f"{XDG['DATA']}/libvirt/images", f"{XDG['DATA']}/containers", f"{HOME}/VirtualBox VMs"],
@@ -271,6 +280,8 @@ def setup():
     target, word = checked(ask["target"]), str(ask.get("password") or "")
     if len(word) < 8 or "\n" in word:
         raise Problem("short")
+    if target["kind"] == "folder" and not os.path.isdir(target["path"]):
+        raise Problem("nofolder")
     share = str(ask.get("secret") or "")
     tool = Restic(target, True, word, share)
     existing = holds_copies(tool)
@@ -287,6 +298,7 @@ def setup():
         keep_secret("backup", word)
         TEST.unlink(missing_ok=True)
         LAST.unlink(missing_ok=True)
+        KNOWN.forget()
         wish("backup", target=target, on=True)
     return {"ok": True, "existing": existing}
 
@@ -299,16 +311,105 @@ def outs():
     for kind in plan["skip"]:
         found += SKIP.get(kind, [])
     if "downloads" in plan["skip"]:
-        done = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True).stdout.strip() if shutil.which("xdg-user-dir") else ""
-        if done and Path(done) != HOME:
-            found.append(done)
+        folder = hooks.user_folder("DOWNLOAD", "Downloads")
+        if folder:
+            found.append(str(folder))
     target = plan["target"] or {}
     if target.get("kind") == "folder":
         found.append(target["path"])
     return found
 
 
-def run():
+def is_within(path, folder):
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+def points(table, field):
+    """The mount points of a table of the kernel or of fstab, where a space is written \\040."""
+    try:
+        lines = Path(table).read_text(errors="surrogateescape").splitlines()
+    except OSError:
+        return set()
+    found = (line.split() for line in lines if not line.lstrip().startswith("#"))
+    return {os.path.normpath(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), words[field])) for words in found if len(words) > field and words[field].startswith("/")}
+
+
+def is_empty(folder):
+    try:
+        with os.scandir(folder) as inside:
+            return next(inside, None) is None
+    except OSError:
+        return True
+
+
+def without_disk(folder, planned, mounted_now):
+    """An empty folder where a disk of fstab belongs that is not there."""
+    real = os.path.realpath(folder)
+    return any(is_within(real, p) for p in planned - mounted_now) and is_empty(folder)
+
+
+def before_counts(tool, folders):
+    """How many files of these the last copy of this computer has."""
+    own = ("--tag", own_tags(), "--host", HOST)
+    counts = dict.fromkeys(folders, 0)
+    if folders and json.loads(tool.run("snapshots", "--json", "--latest", "1", *own) or "[]"):
+        for node in tool.objects("ls", "--json", "--recursive", "latest", *own, *folders):
+            if node.get("type") == "file":
+                count(counts, node["path"])
+    return counts
+
+
+def count(counts, path):
+    for folder in counts:
+        if is_within(path, folder):
+            counts[folder] += 1
+
+
+def judged(known, counts, chosen):
+    """What is known after a copy. A folder in doubt keeps the number of before until somebody answers or half of it is back;
+    one that was not looked at stays in doubt as long as it is chosen."""
+    before = known.get("counts", {})
+    doubted = {d["folder"] for d in known.get("doubt", [])}
+    doubt = [d for d in known.get("doubt", []) if d["folder"] not in counts and any(is_within(d["folder"], f) for f in chosen)]
+    for folder, now in counts.items():
+        was = before.get(folder, 0)
+        gone = now * 2 < was if folder in doubted else now * 10 < was
+        if gone and not (was <= SMALL and folder in known.get("emptied", [])):
+            doubt.append({"folder": folder, "was": was, "now": now})
+    names = {d["folder"] for d in doubt}
+    return {**known, "counts": {**before, **{f: n for f, n in counts.items() if f not in names}}, "doubt": doubt, "told": bool(known.get("told")) and names <= doubted}
+
+
+def mine(*folders):
+    with lock("folders", True):
+        known = KNOWN.read()
+        answered = [d for d in known.get("doubt", []) if d["folder"] in folders]
+        small = {d["folder"] for d in answered if d["was"] <= SMALL}
+        KNOWN.write({**known, "counts": {**known.get("counts", {}), **{d["folder"]: d["now"] for d in answered}}, "doubt": [d for d in known.get("doubt", []) if d not in answered],
+                     "emptied": sorted({*known.get("emptied", []), *small})})
+    return {"ok": True}
+
+
+def told():
+    with lock("folders", True):
+        KNOWN.write({**KNOWN.read(), "told": True})
+    return {"ok": True}
+
+
+def over_a_network(target):
+    if target["kind"] != "folder":
+        return target["kind"] in ("server", "share")
+    kinds = hooks.asked(["findmnt", "-n", "-o", "FSTYPE", "-T", target["path"]], 5)[1].split()
+    return not kinds or not set(NETWORK).isdisjoint(kinds)
+
+
+def waits():
+    """Nothing large by itself over a connection that counts what it loads."""
+    plan = wishes()["backup"]
+    return bool(plan["on"] and plan["target"]) and metered() and over_a_network(plan["target"])
+
+
+def run(alone=False):
     plan = wishes()["backup"]
     with lock("backup") as mine:
         if not mine:
@@ -326,35 +427,55 @@ def run():
         before = read(LAST, {})
         try:
             tell_progress(part=0)
-            folders = [f for f in plan["folders"] if os.path.isdir(f)]
+            planned, mounted_now = points("/etc/fstab", 1), points("/proc/self/mountinfo", 4)
+            folders = [f for f in plan["folders"] if os.path.isdir(f) and not without_disk(f, planned, mounted_now)]
             if not folders:
                 raise Problem("folders")
             missing = [f for f in plan["folders"] if f not in folders and f in before.get("folders", [])]
             tool = Restic()
             # Only locks that nobody holds any more
             tool.run("unlock")
+            own = {path for kind, path in storage.user_folders().items() if kind not in plan["skip"]}
+            inside = {p for p in planned | own if any(is_within(p, f) for f in folders)}
+            asked = {d["folder"] for d in KNOWN.read().get("doubt", []) if any(is_within(d["folder"], f) for f in folders)}
+            counts = dict.fromkeys([*folders, *sorted((inside | asked) - {*folders})], 0)
+            with lock("folders", True):
+                known = KNOWN.read()
+                fresh = [f for f in counts if f not in known.get("counts", {})]
+                if fresh:
+                    KNOWN.write({**known, "counts": {**known.get("counts", {}), **before_counts(tool, fresh)}})
             total = {}
             with tempfile.NamedTemporaryFile("w", suffix=".txt") as leave:
                 leave.write("\n".join(outs()))
                 leave.flush()
                 # 3: a copy was made, some files could not be read
-                with contextlib.closing(tool.objects("backup", "--json", "--tag", own_tags(), "--host", HOST, "--exclude-caches", "--exclude-file", leave.name, "--", *folders, fine=(0, 3))) as news:
+                with contextlib.closing(tool.objects("backup", "--json", "--verbose=2", "--tag", own_tags(), "--host", HOST, "--exclude-caches", "--exclude-file", leave.name, "--", *folders, fine=(0, 3))) as news:
+                    looked = time.monotonic()
                     for said in news:
+                        if alone and time.monotonic() - looked > LOOK_AGAIN:
+                            looked = time.monotonic()
+                            if waits():
+                                raise Problem("metered")
                         if said.get("message_type") == "status":
                             tell_progress(part=said.get("percent_done", 0), left=said.get("seconds_remaining", 0), files=said.get("files_done", 0), size=said.get("bytes_done", 0))
+                        elif said.get("message_type") == "verbose_status" and said["item"] and not said["item"].endswith("/"):
+                            count(counts, said["item"])
                         elif said.get("message_type") == "summary":
                             total = said
+            with lock("folders", True):
+                KNOWN.write(judged(KNOWN.read(), counts, plan["folders"]))
+                doubt = KNOWN.read()["doubt"]
             skipped = len(re.findall(r'"message_type":"error"', tool.complaints)) if tool.status == 3 else 0
             write(LAST, {"time": time.time(), "tried": time.time(), "first": before.get("first", began), "error": "", "files": total.get("total_files_processed", 0),
                          "size": total.get("total_bytes_processed", 0), "added": total.get("data_added_packed", 0), "skipped": skipped, "pruned": before.get("pruned", began),
                          "folders": [*folders, *missing], "missing": missing})
-            if not missing:
+            if not missing and not doubt:
                 tidy(tool, plan)
-            elif missing != before.get("missing"):
+            elif missing and missing != before.get("missing"):
                 tell("A folder is missing in the backup", f"{', '.join(missing)}: it is not there. Its older copies are kept.", "dialog-warning")
         except Problem as error:
-            stopped = str(error) == "stopped"
-            write(LAST, {**before, "tried": time.time(), "error": before.get("error", "") if stopped else str(error)})
+            stopped = str(error) in ("stopped", "metered")
+            write(LAST, {**before, "since": before.get("since", began), "tried": time.time(), "error": before.get("error", "") if stopped else str(error)})
             raise
         finally:
             signal.signal(signal.SIGTERM, prev_sigterm)
@@ -398,15 +519,15 @@ def on_battery():
 def due():
     forget_looks()
     plan = wishes()["backup"]
-    if not plan["on"] or not plan["target"]:
+    if not plan["on"] or not plan["target"] or waits():
         return
     last = read(LAST, {})
     # A few minutes early is right: the clock itself is not exact
     if time.time() - last.get("time", 0) > WAIT.get(plan["every"], 86400) - 900 and not on_battery():
         try:
-            run()
+            run(alone=True)
         except Problem as error:
-            if str(error) in ("busy", "stopped"):
+            if str(error) in ("busy", "stopped", "metered"):
                 return
             complain(str(error))
             return
@@ -626,6 +747,7 @@ def forget():
         drop_secrets()
         for file in (LAST, TEST):
             file.unlink(missing_ok=True)
+        KNOWN.forget()
         wish("backup", target=None, on=False)
     return {"ok": True}
 
@@ -636,13 +758,15 @@ def status():
     now = read(PROGRESS, {})
     if now and not os.path.exists(f"/proc/{now.get('pid', 0)}"):  # it was killed
         PROGRESS.unlink(missing_ok=True)
-    late = bool(plan["on"] and plan["target"] and last.get("tried") and time.time() - last.get("time", 0) > max(7 * 86400, 2 * WAIT.get(plan["every"], 86400)))
-    return {"ok": True, "tool": shutil.which("restic") is not None, "share": shutil.which("rclone") is not None, "wishes": plan, "last": last, "test": read(TEST, {}), "late": late,
+    waited = time.time() - (last.get("time") or last.get("since") or last.get("tried") or time.time())
+    late = bool(plan["on"] and plan["target"] and waited > max(7 * 86400, 2 * WAIT.get(plan["every"], 86400)))
+    return {"ok": True, "tool": shutil.which("restic") is not None, "share": shutil.which("rclone") is not None, "wishes": plan, "last": last, "test": read(TEST, {}), "late": late, "waits": waits(),
+            "doubt": [d for d in KNOWN.read().get("doubt", []) if any(is_within(d["folder"], f) for f in plan["folders"])],
             "home": str(HOME), "folders": storage.user_folders(), "keyring": not SECRETS.read(), "disks": disks() if shutil.which("lsblk") else []}
 
 
 COMMANDS = {"status": status, "setup": setup, "set": change, "skip": skip, "folder": lambda how, path: entry("folders", how, path), "whole": whole, "pattern": lambda how, text: entry("patterns", how, text),
-            "run": run, "stop": stop, "list": lambda: {"ok": True, "copies": copies(Restic())}, "versions": versions, "browse": browse, "restore": restore, "test": test, "forget": forget}
+            "mine": mine, "told": told, "run": run, "stop": stop, "list": lambda: {"ok": True, "copies": copies(Restic())}, "versions": versions, "browse": browse, "restore": restore, "test": test, "forget": forget}
 
 if __name__ == "__main__":
     os.umask(0o077)

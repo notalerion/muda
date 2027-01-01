@@ -1,74 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Icon of a program or a picture of it; until it is there, or when there is none, the first letter or a quiet symbol
 import QtQuick
-import Quickshell.Widgets
 import ".." as Store
 import "parts" as Parts
 
-ClippingRectangle {
+Store.PictureBase {
     id: root
 
     property var look: null
-    property string source: ""
-    property bool icon: true
-    property string letter: ""          // the name, for a program without icon
-    property string instead: ""         // the icon, large, when there is no picture
-    property bool fill: false           // a picture may be cut to fill its place
 
-    // A picture of a program instead of an icon: which one, loaded through the engine
-    property var model: null
-    property string shotOf: ""
-    property int shotIndex: 0
-    property string shotSize: "small"
-    readonly property string shown: shotOf ? shot.url : source
-
-    Store.ShotSource {
-        id: shot
-
-        store: root.model
-        app: root.shotOf
-        index: root.shotIndex
-        size: root.shotSize
-    }
-
+    fadeTime: look.time(200)
     radius: icon ? 0 : 20
     color: icon ? "transparent" : look.tone("surfaceContainerHigh", "#262b2f", "#e6e8f1")
-
-    Image {
-        id: image
-
-        anchors.fill: parent
-        asynchronous: !String(source).startsWith("image:")    // theme icons are not safe in the thread of the pictures
-        source: root.shown
-        // No larger in memory than it is drawn. Height only: the width follows from the shape
-        sourceSize.width: root.icon ? Math.ceil(root.width * Screen.devicePixelRatio) : 0
-        sourceSize.height: Math.ceil(root.height * Screen.devicePixelRatio)
-        fillMode: root.fill ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-        opacity: status === Image.Ready ? 1 : 0
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: root.look.time(200)
-            }
-        }
-    }
-
-    Image {
-        id: other
-
-        anchors.centerIn: parent
-        width: Math.min(128, parent.height * 0.6)
-        height: width
-        asynchronous: !String(source).startsWith("image:")    // theme icons are not safe in the thread of the pictures
-        source: shot.none ? root.instead : ""
-        sourceSize: Qt.size(width * Screen.devicePixelRatio, width * Screen.devicePixelRatio)
-    }
 
     // No icon: the first letter on a round, always in the same colour for the same name
     Rectangle {
         readonly property int tint: Array.from(root.letter).reduce((sum, c) => sum + c.codePointAt(0), 0) % 3
 
-        visible: root.icon && root.letter !== "" && image.status !== Image.Ready && image.status !== Image.Loading
+        visible: root.icon && root.letter !== "" && root.image.status !== Image.Ready && root.image.status !== Image.Loading
         anchors.fill: parent
         anchors.margins: Math.round(parent.height * 0.04)
         radius: height / 2
@@ -85,7 +34,7 @@ ClippingRectangle {
     }
 
     Parts.Symbol {
-        visible: !root.icon && image.status !== Image.Ready && other.status !== Image.Ready
+        visible: !root.icon && root.empty
         anchors.centerIn: parent
         size: Math.min(48, root.height * 0.7)
         color: root.look.off

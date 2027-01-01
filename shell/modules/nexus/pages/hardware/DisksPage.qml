@@ -12,7 +12,7 @@ import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-// Every disk with its volumes. It opens, closes and names them; it never formats, deletes or resizes
+// Every disk with its volumes. It opens, closes and names them; what can be taken out has its button to format
 PageBase {
     id: root
 
@@ -80,6 +80,7 @@ PageBase {
                 }
 
                 ConnectedRect {
+                    useKitChrome: true
                     Layout.fillWidth: true
                     first: true
                     last: disk.modelData.parts.length === 0
@@ -119,23 +120,33 @@ PageBase {
                         required property var modelData
                         required property int index
 
-                        last: part.index === disk.modelData.parts.length - 1
+                        last: disk.modelData.refused !== "" && part.index === disk.modelData.parts.length - 1
                         icon: part.modelData.free ? "check_box_outline_blank" : part.modelData.locked ? "lock" : part.modelData.system ? "computer" : part.modelData.swap ? "swap_horiz" : "hard_drive"
                         text: root.called(part.modelData)
                         subtext: [root.size(part.modelData.size), part.modelData.avail >= 0 ? Tr.tr("%1 free").arg(root.size(part.modelData.avail)) : "", part.modelData.fs, part.modelData.mounts[0]].filter(Boolean).join(" • ")
                         trailingIcon: part.modelData.free ? "" : "chevron_right"
+                        plainEnd: part.modelData.free
                         disabled: part.modelData.free
                         onClicked: {
-                            root.nState.selectedVolume = part.modelData.device;
+                            root.nState.selectedVolume = part.modelData.key;
                             root.nState.openSubPage("hardware/VolumePage.qml");
                         }
                     }
+                }
+
+                RowButton {
+                    visible: disk.modelData.refused === ""
+                    last: true
+                    icon: "cleaning_services"
+                    text: Tr.tr("Format...")
+                    subtext: Tr.tr("Deletes everything on it and makes it ready for new files")
+                    onClicked: root.service.format(disk.modelData.id)
                 }
             }
         }
 
         NoteText {
-            text: root.disks.length > 0 ? Tr.tr("Formatting, deleting and resizing: not yet.") : ""
+            text: root.disks.length > 0 ? Tr.tr("Only what can be taken out is formatted here. Deleting and resizing: not yet.") : ""
         }
     }
 }

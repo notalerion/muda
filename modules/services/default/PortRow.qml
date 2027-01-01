@@ -2,7 +2,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 
 Entry {
     id: root
@@ -82,32 +81,11 @@ Entry {
             facts: root.model.facts(root.ident, ["port", "address", "program", "pid", "service"])
         }
 
-        Flow {
+        Deeds {
             width: details.width - 40
-            spacing: 8
-
-            Repeater {
-                model: ScriptModel {
-                    values: root.model.buttons(root.ident)
-                }
-
-                Press {
-                    required property string modelData
-                    readonly property var deed: root.model.deed(root.ident, modelData)
-                    readonly property bool wordless: ["pin", "folder"].includes(modelData)
-
-                    look: root.look
-                    enabled: !deed.off
-                    filled: ["start", "stop", "web"].includes(modelData)
-                    tonal: !filled
-                    chosen: deed.on
-                    icon: ({ web: "open_in_new", address: "content_copy", service: "arrow_forward", end: "close" })[modelData]
-                    ink: modelData === "end" ? root.look.bad : filled && enabled ? root.look.accentInk : root.look.text
-                    text: wordless ? "" : deed.text
-                    says: deed.says
-                    onClicked: deed.run()
-                }
-            }
+            model: root.model
+            look: root.look
+            ident: root.ident
         }
     }
 }

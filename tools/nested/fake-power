@@ -10,7 +10,7 @@ handle-power-key...". Steer it over the bus: object /test, interface test.Power 
 org.freedesktop.login1: Battery(percent, on_battery), Lid(closed), Sleep(), Wake(), Block(on),
 Discharge(Wh when full, percent, watts, watts in power saver): from now on it empties by itself, in real time,
 so a small battery is fast motion; Plug(on). With MUDA_POWER_SUPPLY=FOLDER it also writes FOLDER/BAT0/uevent like the
-kernel. Every 5 s one line "truth PERCENT SECONDS": what is left until 2.2 %. "DEAD" when it is empty.
+kernel; Age(which battery from 0, percent of new, cycles) writes there how old it is, also without Discharge. Every 5 s one line "truth PERCENT SECONDS": what is left until 2.2 %. "DEAD" when it is empty.
 Suspend waits for delay inhibitors like the real one, at most 5 s, then sleeps until Wake().
 """
 import os
@@ -206,6 +206,13 @@ class Asusd(Thing):
 
 
 cellar = {}
+ages = {}
+
+
+def age_lines(which, full):
+    held, cycles = ages.get(which, (0, 0))
+    design = int(full / held * 100 * 1e6) if held else 0
+    return f"POWER_SUPPLY_ENERGY_FULL_DESIGN={design}\nPOWER_SUPPLY_CYCLE_COUNT={cycles}\n"
 
 
 def drain():
@@ -221,8 +228,8 @@ def drain():
         os.makedirs(folder + "/BAT0", exist_ok=True)
         volt = 4 * (3.45 + 0.007 * percent)
         with open(folder + "/BAT0/new", "w") as file:
-            file.write("DEVTYPE=power_supply\nPOWER_SUPPLY_NAME=BAT0\nPOWER_SUPPLY_TYPE=Battery\n" + "".join(f"POWER_SUPPLY_{k}={int(v * 1e6)}\n" for k, v in {
-                "VOLTAGE_MIN_DESIGN": 15.48, "VOLTAGE_NOW": volt, "POWER_NOW": shown, "ENERGY_FULL": b["full"], "ENERGY_NOW": round(b["energy"], 3)}.items()))
+            file.write("DEVTYPE=power_supply\nPOWER_SUPPLY_NAME=BAT0\nPOWER_SUPPLY_TYPE=Battery\n" + f"POWER_SUPPLY_STATUS={'Discharging' if b['on'] else 'Charging'}\n" + "".join(f"POWER_SUPPLY_{k}={int(v * 1e6)}\n" for k, v in {
+                "VOLTAGE_MIN_DESIGN": 15.48, "VOLTAGE_NOW": volt, "POWER_NOW": shown, "ENERGY_FULL": b["full"], "ENERGY_NOW": round(b["energy"], 3)}.items()) + age_lines(0, b["full"]))
         os.replace(folder + "/BAT0/new", folder + "/BAT0/uevent")
     if b["on"] and b["n"] % 5 == 0:
         say(f"truth {percent:.2f} {max(0, (b['energy'] - b['full'] * 0.022) * 3600 / use):.0f}")
@@ -244,6 +251,15 @@ class Test(dbus.service.Object):
         upower.set(OnBattery=True)
         if not cellar.get("runs"):
             cellar["runs"] = GLib.timeout_add(1000, drain)
+
+    @dbus.service.method("test.Power", in_signature="udu")
+    def Age(self, which, held, cycles):
+        ages[int(which)] = (float(held), int(cycles))
+        folder = os.environ.get("MUDA_POWER_SUPPLY")
+        if folder and not (which == 0 and cellar.get("runs")):
+            os.makedirs(f"{folder}/BAT{which}", exist_ok=True)
+            with open(f"{folder}/BAT{which}/uevent", "w") as file:
+                file.write(f"DEVTYPE=power_supply\nPOWER_SUPPLY_NAME=BAT{which}\nPOWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_ENERGY_FULL=50000000\n" + age_lines(int(which), 50))
 
     @dbus.service.method("test.Power", in_signature="b")
     def Plug(self, on):

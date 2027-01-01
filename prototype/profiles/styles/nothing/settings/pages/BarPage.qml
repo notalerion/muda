@@ -249,9 +249,13 @@ Column {
             title: root.tr("Seconds")
             sub: root.tr("Uses more power")
         }
-        Switch {
-            key: "hours12"
-            title: root.tr("12-hour clock")
+        Choice {
+            kit: root.kit
+            title: root.tr("Clock format")
+            sub: root.services?.clock?.formsText ?? ""
+            choices: root.services?.clock?.forms ?? []
+            value: root.services?.clock?.form
+            onPicked: value => root.services.clock.setForm(value)
         }
         Switch {
             key: "clipboard"

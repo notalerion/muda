@@ -362,7 +362,7 @@ fn not_of_the_system(top: &Path) -> Vec<PathBuf> {
 /// The program that builds, in a space of its own: the network and the system to read, but nothing of the user, no
 /// session, and no way to more rights.
 fn builder(folder: &Path) -> Command {
-    let (home, place) = (util::home_dir(), folder.to_string_lossy().into_owned());
+    let (home, place) = (util::home(), folder.to_string_lossy().into_owned());
     let mut c = command("bwrap", &["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/home", "--tmpfs", "/root"]);
     for path in not_of_the_system(Path::new("/")) {
         c.arg("--tmpfs").arg(path);

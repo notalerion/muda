@@ -9,7 +9,9 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.pieces
 import qs.profiles.services
+import qs.utils
 
 Singleton {
     id: root
@@ -58,6 +60,7 @@ Singleton {
     // Found by asking the DNS of the network itself, because this PC asks another one
     property bool hiddenPortal: false
     property bool portalOpen: false
+    property bool guarded: false
     property string told: ""
 
     readonly property string helper: Qt.resolvedUrl("network_helper.py").toString().replace(/^file:\/\//, "")
@@ -76,15 +79,20 @@ Singleton {
     property var trying: null
     property bool automatic: true
 
+    signal otherNetwork()
+
     function show(ssid: string, card: string, hidden: bool): void {
         if (root.busy)
             return;
+        const other = root.open && (ssid !== root.ssid || card !== root.card);
         root.ssid = ssid;
         root.card = card;
         root.hidden = hidden;
         root.reset();
         root.cat = null;
         root.open = true;
+        if (other)
+            root.otherNetwork();
     }
 
     function reset(): void {
@@ -196,10 +204,16 @@ Singleton {
             do: "change",
             uuid: uuid,
             set: changes
-        }, r => {
-            Nmcli.readSaved();
-            done?.(r.profile ?? null);
-        });
+        }, r => done?.(r.profile ?? null));
+    }
+
+    // Another password for a saved Wi-Fi; one that does not work leaves the profile as it was. done(kind)
+    function renew(uuid: string, password: string, done: var): void {
+        root.ask({
+            do: "password",
+            uuid: uuid,
+            password: password
+        }, r => done(r.kind));
     }
 
     // done({ rows, error })
@@ -224,27 +238,21 @@ Singleton {
         root.ask({
             do: "import",
             path: path
-        }, r => {
-            Nmcli.readSaved();
-            done?.({
+        }, r => done?.({
                 success: r.kind === "",
                 name: r.name ?? "",
                 error: root.importErrors[r.kind] ?? root.errorOf(r.kind)
-            });
-        });
+            }));
     }
 
     // data: { type: pppoe | gsm, card, apn, user, password, pin, name }; done({ success, error })
     function dial(data: var, done: var): void {
         root.ask(Object.assign({}, data, {
             do: "dial"
-        }), r => {
-            Nmcli.readAll();
-            done?.({
+        }), r => done?.({
                 success: r.kind === "",
                 error: root.errorOf(r.kind)
-            });
-        });
+            }));
     }
 
     // ---- Failures of the lists ----
@@ -346,50 +354,92 @@ Singleton {
     }
 
     // The helper lives as long as the page is open, and puts DNS and VPN back at its end
-    function openPortal(): void {
+    function openPortal(bySecurity: bool): void {
         if (portalOpen)
             return;
-        // A VPN that is not of NetworkManager: paused here, the others by the helper
-        const paused = VPN.connected;
-        if (paused)
-            VPN.disconnect();
         portalOpen = true;
-        ask({
+        let paused = false;
+        const network = Nmcli.activeConnection;
+        const page = ask({
             do: "portal",
             title: Tr.tr("Sign in to %1").arg(Nmcli.activeConnection),
             note: Tr.tr("This page belongs to the network, not to this computer. It closes by itself when the internet works."),
             vpnNote: Tr.tr("The VPN is off until then."),
-            vpn: paused,
-            resume: paused ? VPN.active.connectCmd : []
+            vpn: VPN.connected,
+            resume: VPN.connected ? VPN.active.connectCmd : [],
+            guard: root.guarded || bySecurity ? [`${Paths.modules}/security/security.py`, "portal", "5"] : []
         }, r => {
             portalOpen = false;
+            root.pausing = null;
+            notices.takeBack("resting");
+            root.tellGuard(r);
             if (r.off?.length)
                 notices.tell(Tr.tr("The VPN is still off"), Tr.tr("%1 could not start again after the sign-in page. Connect it by hand.").arg(r.off.join(", ")), "network-vpn");
             if (paused)
                 VPN.connect();
             Nmcli.refreshOnConnectionChange();
+        }, step => {
+            if (step === "pause") {
+                paused = VPN.connected;
+                if (paused)
+                    VPN.disconnect();
+                root.pausing = page;
+            } else if (step === "resting") {
+                notices.tell(Tr.tr("Sign in to %1").arg(network), Tr.tr("The VPN is off until then."), "network-vpn", {
+                    about: "resting"
+                });
+            }
         });
+        page.holdsInput = true;
+    }
+
+    // The helper that waits for the VPN to be off; the end of its input lets it go on
+    property var pausing: null
+    readonly property bool vpnRests: root.pausing !== null && !VPN.disconnecting
+
+    onVpnRestsChanged: {
+        if (root.vpnRests)
+            root.pausing.holdsInput = false;
+    }
+
+    function tellGuard(r: var): void {
+        const why = String(r.why ?? "");
+        if (r.needless)
+            notices.tell(Tr.tr("No sign-in needed"), Tr.tr("This network lets this computer out. If pages still don't open, the tunnel or VPN gives no answer."), "network-wireless");
+        else if (why !== "" && why !== "cancelled")
+            notices.tell(Tr.tr("The sign-in page could not be opened"), why.startsWith("missing:") ? Tr.tr("%1 is not installed.").arg(why.slice(8)) : Tr.tr("Security did not open a way for it."), "network-wireless");
     }
 
     // Once per connection, a few seconds after it is there
     function lookForPortal(): void {
+        if (root.told !== Nmcli.activeConnection)
+            notices.takeBack("portal");
         if (Nmcli.isConnected && ["limited", "none", "portal"].includes(Nmcli.connectivity))
             portalWait.restart();
         else
             portalWait.stop();
         if (!Nmcli.isConnected || Nmcli.connectivity === "full")
             root.hiddenPortal = false;
-        if (!Nmcli.isConnected)
+        if (!Nmcli.isConnected || Nmcli.connectivity === "full")
             root.told = "";
     }
 
     onPortalChanged: {
-        if (!root.portal || root.told === Nmcli.activeConnection)
+        if (!root.portal) {
+            notices.takeBack("portal");
             return;
-        root.told = Nmcli.activeConnection;
+        }
+        if (root.told === Nmcli.activeConnection)
+            return;
+        const network = Nmcli.activeConnection;
+        root.told = network;
         notices.tell(Tr.tr("Sign in to %1").arg(Nmcli.activeConnection), Tr.tr("This network wants a sign-in on its page before the internet works."), "network-wireless", {
+            about: "portal",
             buttons: [["open", Tr.tr("Open sign-in page")]],
-            pressed: () => root.openPortal()
+            pressed: () => {
+                if (root.portal && Nmcli.activeConnection === network)
+                    root.openPortal(false);
+            }
         });
     }
 
@@ -404,6 +454,15 @@ Singleton {
             root.hiddenPortal = false;
             root.lookForPortal();
         }
+    }
+
+    Timer {
+        id: signedInYet
+
+        interval: root.portal ? 5000 : 20000
+        repeat: true
+        running: Nmcli.isConnected && !root.portalOpen && ["portal", "limited"].includes(Nmcli.connectivity)
+        onTriggered: Nmcli.executeCommand(["networking", "connectivity", "check"], () => {}, "")
     }
 
     Timer {
@@ -434,23 +493,23 @@ Singleton {
             property var done
             property var step
             property var answer: null
+            property bool asked: false
+            property bool holdsInput: false
 
-            stdinEnabled: true
+            stdinEnabled: !proc.asked || proc.holdsInput
             command: ["python3", "-I", root.helper]
             onStarted: {
-                write(request);
+                write(`${request}\n`);
                 request = "";
-                stdinEnabled = false;
+                proc.asked = true;
             }
             stdout: SplitParser {
                 onRead: line => {
-                    try {
-                        const r = JSON.parse(line);
-                        if (r.done)
-                            proc.answer = r;
-                        else
-                            proc.step?.(r.step);
-                    } catch (e) {}
+                    const r = Json.read(line, null, "sign-in");
+                    if (r?.done)
+                        proc.answer = r;
+                    else if (r)
+                        proc.step?.(r.step);
                 }
             }
             onRunningChanged: {

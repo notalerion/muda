@@ -26,6 +26,5 @@ DragGhost 1.0 DragGhost.qml
 ShowDesktopButton 1.0 ShowDesktopButton.qml
 singleton OpenPopup 1.0 OpenPopup.qml
 LayoutButton 1.0 LayoutButton.qml
-AwakeButton 1.0 AwakeButton.qml
-FocusButton 1.0 FocusButton.qml
 KeyRow 1.0 KeyRow.qml
+SignButton 1.0 SignButton.qml

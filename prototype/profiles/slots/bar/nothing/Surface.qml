@@ -49,7 +49,7 @@ PanelWindow {
     readonly property var desktops: root.wm.desktopsFor(root.screenNameKey).map(d => d.id).slice(0, 10)
     readonly property var occupied: root.wm.toplevels.map(w => w.workspaceId)
 
-    readonly property bool clock24: !root.options.get("hours12")
+    readonly property bool clock24: !root.services.clock.twelve
     readonly property bool seconds: Boolean(root.options.get("seconds"))
     readonly property date now: root.seconds ? secondClock.date : root.services.clock.date
 
@@ -138,6 +138,7 @@ PanelWindow {
     Stage {
         id: stage
 
+        grows: true
         screen: root.screen
 
         Rectangle {

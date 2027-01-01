@@ -2,7 +2,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import ".."
+import "../.." as Style
 
 // Several of a few things, inside an Expander: one stays at least. choices: [{ text, value }], values: the chosen ones
 Item {
@@ -68,7 +70,7 @@ Item {
             page: root.page
             text: tick.text
         }
-        Tap {
+        TapArea {
             id: area
 
             activeFocusOnTab: false // What is around it has the keyboard
@@ -102,7 +104,7 @@ Item {
             visible: text !== ""
             text: root.sub
             soft: true
-            font.pixelSize: 12
+            font.pixelSize: Style.Looks.text(12)
         }
     }
     Flow {

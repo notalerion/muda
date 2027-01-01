@@ -8,6 +8,9 @@ QtObject {
     property string lang: "en"
     // The keyboard is used and not the mouse: show where it is
     property bool keys
+    // Caps Lock as the keyboard says it; a field for a password asks, os/installer/Live.qml answers
+    property bool caps
+    signal capsAsked
 
     function tr(text: string, ...values): string {
         if (lang !== "en" && !values.length && !Tongues.words[text]) {

@@ -55,10 +55,12 @@ Parts.Skin {
         ui: root
     }
 
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.BackButton
-        onClicked: root.model.back()
+    Connections {
+        target: root.model
+
+        function onTrailChanged(): void {
+            root.large = -1;
+        }
     }
 
     // --- Title bar, 48 px ---

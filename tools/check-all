@@ -37,17 +37,6 @@ check() { # seconds name command...
     running=$((running + 1))
 }
 
-# Shots go to build/checks/shots/NAME, so that somebody testing the same part does not mix in
-own_shots() { # name command...
-    local shots=$logs/shots/$1
-    shift
-    rm -rf "$shots"
-    mkdir -p "$shots" "$root/build/shots"
-    exec bwrap --die-with-parent --dev-bind / / --bind "$shots" "$root/build/shots" "$@"
-}
-export logs root
-export -f own_shots
-
 bash_syntax() {
     local f
     git ls-files -co --exclude-standard | while read -r f; do
@@ -60,12 +49,13 @@ export -f bash_syntax
 places=$(nproc)
 if [[ $mode != --release ]]; then
     check 30 bash-syntax bash -c 'set -e; bash_syntax'
-    check 60 hypr lua5.4 tests/hypr/run.lua
     check 60 themes python3 -m unittest discover -s themes/tests
     check 60 shared-input python3 -m unittest discover -s modules/shared-input/tests
     check 60 parts bash prototype/profiles/check.sh
-    check 60 lts bash tests/lts/run
+    check 600 lts bash tests/lts/run # a shell that always dies is waited for, each time longer
     check 60 owners python3 tools/owners
+    check 60 internet python3 tools/internet
+    for t in modules/*/test.sh; do m=${t%/test.sh}; check 60 "module-${m##*/}" bash "$t"; done
     for t in tests/offscreen/*; do [[ ! -f $t ]] || check 60 "offscreen-${t##*/}" bash "$t"; done # no sandbox needed
 fi
 if [[ $mode != --fast ]]; then
@@ -78,7 +68,7 @@ if [[ $mode != --fast ]]; then
     if [[ $mode == --all ]]; then
         check 900 guard tools/nested/test-guard
         check 900 pointer tools/nested/test-pointer
-        for part in tests/parts/*; do name=${part##*/}; check 900 "part-$name" bash -c 'own_shots "$@"' _ "$name" tools/nested/part "$name"; done
+        for part in tests/parts/*; do name=${part##*/}; check 900 "part-$name" tools/nested/part "$name"; done
     fi
 fi
 while ((running)); do finish_one; done

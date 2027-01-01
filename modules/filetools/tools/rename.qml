@@ -11,6 +11,10 @@ Tool {
     property var items: []
     property int changes: 0
     property int problems: 0
+    property string shownRule: ""
+    property string undoId: ""
+    property bool busy: false
+    readonly property bool ready: !rename.busy && rename.shownRule === JSON.stringify(rename.rule) && rename.changes > 0 && rename.problems === 0
     readonly property bool byPattern: way.value === "pattern"
     readonly property var rule: ({
             way: way.value, find: find.text, put: rename.byPattern ? pattern.text : put.text, regex: regex.on, exact: exact.on,
@@ -24,6 +28,31 @@ Tool {
     onRuleChanged: later.restart()
     Component.onCompleted: find.take()
 
+    function change(verb: string, what: var, done: var): void {
+        rename.busy = true;
+        Desk.ask(verb, what, a => {
+            rename.busy = false;
+            if (!a.ok)
+                return;
+            rename.shownRule = "";
+            Desk.files = a.files;
+            done(a);
+            later.restart();
+        });
+    }
+
+    function carryOut(): void {
+        rename.change("rename", { rule: rename.rule }, a => {
+            find.text = put.text = pattern.text = "";
+            caps.chosen = 0;
+            rename.undoId = a.id;
+        });
+    }
+
+    function takeBack(): void {
+        rename.change("undo", { id: rename.undoId }, () => rename.undoId = "");
+    }
+
     Timer {
         id: later
 
@@ -33,9 +62,11 @@ Tool {
         running: true
         onTriggered: {
             const mine = ++later.turn;
+            const asked = JSON.stringify(rename.rule);
             Desk.ask("preview", { rule: rename.rule }, a => {
                 if (mine !== later.turn || !a.ok)
                     return;
+                rename.shownRule = asked;
                 rename.items = a.items;
                 rename.changes = a.changes;
                 rename.problems = a.problems;
@@ -170,29 +201,17 @@ Tool {
     Foot {
         note: rename.problems > 0 ? Desk.tr("%1 names do not work yet").arg(rename.problems) : Desk.tr("%1 of %2 get a new name").arg(rename.changes).arg(Desk.files.length)
         go: Desk.tr("Rename")
-        ready: rename.changes > 0 && rename.problems === 0
-        onDone: Desk.ask("rename", { rule: rename.rule }, a => {
-            if (!a.ok)
-                return;
-            Desk.files = a.files;
-            find.text = put.text = pattern.text = "";
-            caps.chosen = 0;
-            undo.visible = true;
-            later.restart();
-        })
+        ready: rename.ready
+        onDone: {
+            if (rename.ready)
+                rename.carryOut();
+        }
 
         Push {
-            id: undo
-
-            visible: false
+            visible: rename.undoId !== ""
+            enabled: !rename.busy
             text: Desk.tr("Undo")
-            onClicked: Desk.ask("undo", {}, a => {
-                if (!a.ok)
-                    return;
-                Desk.files = a.files;
-                undo.visible = false;
-                later.restart();
-            })
+            onClicked: rename.takeBack()
         }
 
         Push {

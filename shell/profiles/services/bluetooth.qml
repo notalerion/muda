@@ -11,9 +11,10 @@ Scope {
     id: root
 
     readonly property BluetoothAdapter adapter: Bluetooth.defaultAdapter
+    property var lastWay: null
     // Quickshell keeps its last adapter when the service stops
     readonly property bool available: Boolean(root.adapter) && root.running
-    readonly property bool enabled: root.available && root.adapter.enabled
+    readonly property bool enabled: root.available && root.adapter.enabled && root.lastWay?.asking !== "radio"
     readonly property bool discovering: root.adapter?.discovering ?? false
     // Changing right now, so a switch can wait
     readonly property bool busy: root.adapter?.state === BluetoothAdapterState.Enabling || root.adapter?.state === BluetoothAdapterState.Disabling
@@ -49,19 +50,37 @@ Scope {
         connected: Boolean(d.connected),
         paired: Boolean(d.paired),
         pairing: Boolean(d.pairing) || root.pairing?.id === d.address,
-        connecting: d.state === BluetoothDeviceState.Connecting || d.state === BluetoothDeviceState.Disconnecting,
+        connecting: d.state === BluetoothDeviceState.Disconnecting || (!d.connected && root.trying.includes(d.address)),
         disconnecting: d.state === BluetoothDeviceState.Disconnecting,
         battery: d.batteryAvailable ? Number(d.battery) : -1,
         percent: d.batteryAvailable ? Math.round(d.battery * 100) : -1
     })).sort((a, b) => (Number(b.connected) - Number(a.connected)) || (Number(b.paired) - Number(a.paired)) || (Number(b.named) - Number(a.named)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) : []
 
+    readonly property bool mayPress: root.devices.some(d => d.connected && !/^(audio|phone|computer)/.test(d.icon))
     readonly property string connectedName: root.devices.find(d => d.connected && d.name)?.name ?? ""
 
     // The device being paired: { id, name, step, code }. step: wait, confirm (is this the
     // code on the other device?), type (type this code there) or enter (type its code here)
     property var pairing: null
+    readonly property string pairingText: ({
+            confirm: root.pairing?.code ? Tr.tr("Does the device show the same code?") : Tr.tr("Allow this device to connect?"),
+            type: Tr.tr("Type this code on the device, then press Enter there."),
+            enter: Tr.tr("Enter the code that the device shows.")
+        })[root.pairing?.step] ?? Tr.tr("Connecting...")
     property string error: ""
     property string errorId: ""
+    property bool errorAgain: false
+    property list<string> trying: []
+
+    // The words of BlueZ, https://github.com/bluez/bluez/blob/5.88/src/error.h, and what they mean, kernel's bt_to_errno().
+    // Headphones that play from a telephone are as silent as those that are off: nothing tells the two apart
+    readonly property var reasons: [
+        { words: /page-timeout|connection-timeout|host is down|timed out/i, again: true, text: Tr.tr("The device doesn't answer. It may be off, too far away, or connected to a phone or another computer. If so, disconnect it there.") },
+        { words: /refused|by-remote/i, again: true, text: Tr.tr("The device didn't accept the connection. It may be in use by a phone or another computer. If so, disconnect it there.") },
+        { words: /busy|in progress|concurrent/i, again: true, text: Tr.tr("Bluetooth on this computer is busy. Wait a moment, then try again.") },
+        { words: /key-missing/i, again: false, text: Tr.tr("Couldn't connect. The device may have forgotten this computer. Remove it here, then pair it again.") }
+    ]
+    readonly property var unknownReason: ({ again: true, text: Tr.tr("Couldn't connect. The device may be off, too far away, or connected to a phone or another computer.") })
 
     property int watchers: 0
 
@@ -70,6 +89,14 @@ Scope {
     }
 
     function setEnabled(on) {
+        if (on)
+            root.lastWay?.drop();
+        else if (root.adapter?.enabled && root.lastWay?.stops("radio", ""))
+            return;
+        root.switchRadio(on);
+    }
+
+    function switchRadio(on) {
         if (!root.adapter)
             return;
         // A radio blocked by the system does not start by itself
@@ -102,20 +129,43 @@ Scope {
     function clearError() {
         root.error = "";
         root.errorId = "";
+        root.errorAgain = false;
     }
 
-    function fail(id, text) {
+    function fail(id, text, again = false) {
         root.errorId = id;
+        root.errorAgain = again;
         root.error = text;
     }
 
     function connectDevice(id) {
         const dev = root.device(id);
-        if (!dev)
+        if (!dev || root.trying.includes(id))
             return;
         root.clearError();
-        attempt.target = dev;
-        dev.connect();
+        root.trying = [...root.trying, id];
+        attempt.createObject(root, {
+            address: id,
+            command: ["busctl", "--system", "--timeout=60", "call", "org.bluez", dev.dbusPath, "org.bluez.Device1", "Connect"]
+        });
+    }
+
+    function tryAgain() {
+        root.connectDevice(root.errorId);
+    }
+
+    function stopTrying(id) {
+        root.trying = root.trying.filter(t => t !== id);
+    }
+
+    function tried(id, worked, said) {
+        if (!root.trying.includes(id))
+            return;
+        root.stopTrying(id);
+        if (worked || !root.enabled || !root.device(id) || /already.connected/i.test(said))
+            return;
+        const reason = root.reasons.find(r => r.words.test(said)) ?? root.unknownReason;
+        root.fail(id, reason.text, reason.again);
     }
 
     function toggleDevice(id) {
@@ -123,9 +173,8 @@ Scope {
         if (!dev)
             return;
         if (dev.connected) {
-            root.clearError();
-            attempt.target = null;
-            dev.disconnect();
+            if (!root.lastWay?.stops("disconnect", id))
+                root.disconnectDevice(id);
         } else if (dev.paired) {
             root.connectDevice(id);
         } else {
@@ -165,17 +214,35 @@ Scope {
 
     function endPairing(errorText) {
         const id = root.pairing?.id ?? "";
-        const dev = root.device(id);
         root.pairing = null;
-        if (dev && !dev.paired)
-            dev.cancelPair();
         if (errorText)
             root.fail(id, errorText);
         agent.running = false;
     }
 
-    function forget(id) {
+    function disconnectDevice(id) {
         root.clearError();
+        root.stopTrying(id);
+        root.device(id)?.disconnect();
+    }
+
+    function paired(id) {
+        root.endPairing("");
+        const dev = root.device(id);
+        if (!dev)
+            return;
+        dev.trusted = true;
+        root.connectDevice(id);
+    }
+
+    function forget(id) {
+        if (!root.device(id)?.connected || !root.lastWay?.stops("forget", id))
+            root.forgetDevice(id);
+    }
+
+    function forgetDevice(id) {
+        root.clearError();
+        root.stopTrying(id);
         root.device(id)?.forget();
     }
 
@@ -185,106 +252,68 @@ Scope {
             dev.name = String(name).trim();
     }
 
-    // Pairing: told by the device itself, because the agent only carries the code
-    Connections {
-        target: root.pairing ? root.device(root.pairing.id) : null
-
-        function onPairedChanged(): void {
-            const dev = root.device(root.pairing?.id ?? "");
-            if (!dev?.paired)
-                return;
-            dev.trusted = true;
-            const id = dev.address;
-            root.endPairing("");
-            root.connectDevice(id);
-        }
-
-        function onPairingChanged(): void {
-            const dev = root.device(root.pairing?.id ?? "");
-            if (dev && !dev.pairing && !dev.paired)
-                pairingOver.start();
-        }
-    }
-
-    Timer {
-        id: pairingOver
-
-        interval: 300
-        onTriggered: {
-            const dev = root.device(root.pairing?.id ?? "");
-            if (root.pairing && !dev?.pairing && !dev?.paired)
-                root.endPairing(Tr.tr("Couldn't pair. Put the device in pairing mode and try again."));
-        }
-    }
-
-    Connections {
+    // Quickshell's connect() only logs the reason: https://github.com/quickshell-mirror/quickshell/blob/master/src/bluetooth/device.cpp
+    Component {
         id: attempt
 
-        target: null
+        Process {
+            id: asking
 
-        function onStateChanged(): void {
-            const dev = attempt.target as BluetoothDevice;
-            if (!dev || dev.state === BluetoothDeviceState.Connecting)
-                return;
-            attempt.target = null;
-            if (dev.state === BluetoothDeviceState.Disconnected)
-                root.fail(dev.address, Tr.tr("Couldn't connect. Check that the device is on and near."));
+            required property string address
+            property bool worked: false
+
+            running: true
+            environment: ({ LC_ALL: "C" })
+            stderr: StdioCollector {
+                id: said
+            }
+            onExited: code => asking.worked = code === 0 // qmllint disable signal-handler-parameters
+            onRunningChanged: {
+                if (asking.running)
+                    return;
+                root.tried(asking.address, asking.worked, said.text);
+                asking.destroy();
+            }
         }
     }
 
-    // Quickshell cannot answer the questions of pairing; the tool that comes with BlueZ can.
-    // It runs only while something is being paired
+    Connections {
+        target: root.errorId !== "" ? root.device(root.errorId) : null
+
+        function onConnectedChanged(): void {
+            if (root.device(root.errorId)?.connected)
+                root.clearError();
+        }
+    }
+
+    // Quickshell cannot answer the questions of pairing. It pairs and runs only while something is being paired
     Process {
         id: agent
 
-        property string seen: ""
-
-        command: ["bluetoothctl", "--agent", "KeyboardDisplay"]
+        command: ["python3", Qt.resolvedUrl("bluetooth_agent.py").toString().replace(/^file:\/\//, ""), root.device(root.pairing?.id ?? "")?.dbusPath ?? ""]
         stdinEnabled: true
-        environment: ({
-                LANG: "C.UTF-8",
-                LC_ALL: "C.UTF-8"
-            })
         stdout: SplitParser {
-            splitMarker: ""
-            onRead: data => agent.read(data)
+            onRead: line => agent.read(line)
         }
-        onStarted: agent.seen = ""
-        // Without the tool it never starts, and no end is told either
+        stderr: SplitParser {
+            onRead: line => console.warn(`[bluetooth] ${line}`)
+        }
+        // When it cannot start, no end is told either
         onRunningChanged: {
             if (!agent.running && root.pairing)
                 root.endPairing(Tr.tr("Couldn't pair. Try again."));
         }
 
-        function read(data: string): void {
-            // Without colours and control characters
-            agent.seen = (agent.seen + data.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x09\x0b-\x1f]/g, "")).slice(-2000);
-            const text = agent.seen;
-            const step = (name, code) => {
-                agent.seen = "";
-                root.pairing = Object.assign({}, root.pairing, {
-                    step: name,
-                    code: code
-                });
-            };
+        function read(line: string): void {
+            const said = JSON.parse(line);
             if (!root.pairing)
                 return;
-            let m;
-            if (/Agent registered/.test(text)) {
-                agent.seen = "";
-                agent.write("default-agent\n");
-            } else if (/Default agent request successful/.test(text)) {
-                agent.seen = "";
-                root.device(root.pairing.id)?.pair();
-            } else if ((m = /Confirm passkey (\d+) \(yes\/no\)/.exec(text))) {
-                step("confirm", m[1].padStart(6, "0"));
-            } else if ((m = /\] (?:Passkey|PIN code): (\w+)/.exec(text))) {
-                step("type", m[1]);
-            } else if (/Enter (?:passkey|PIN code)[^:]*:/.test(text)) {
-                step("enter", "");
-            } else if (/(?:Accept pairing|Authorize service)[^:]*:/.test(text)) {
-                step("confirm", "");
-            }
+            if (said.step === "paired")
+                root.paired(root.pairing.id);
+            else if (said.step === "failed")
+                root.endPairing(Tr.tr("Couldn't pair. Put the device in pairing mode and try again."));
+            else
+                root.pairing = Object.assign({}, root.pairing, { step: said.step, code: said.code });
         }
     }
 

@@ -4,6 +4,7 @@ import Caelestia.Config
 import Caelestia.Scheme
 import Caelestia.Shaders
 import Caelestia.State
+import qs.services
 
 Item {
     id: root
@@ -71,7 +72,7 @@ Item {
         id: transitionAnim
 
         running: false
-        duration: root.shader.duration * Tokens.anim.durations.scale
+        duration: root.shader.duration * Saver.motion
         easing: root.shader.easing
         to: 1
         onFinished: root.change()

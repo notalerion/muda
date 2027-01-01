@@ -60,6 +60,8 @@ Item {
                 onAccepted: {
                     root.services.session.authenticate(password.text);
                     password.clear();
+                    password.text = " ";
+                    password.text = "";
                 }
             }
         }

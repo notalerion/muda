@@ -18,5 +18,5 @@ Text {
     wrapMode: Text.Wrap
     color: root.bad ? root.kit.danger : root.kit.subfg
     font.family: root.kit.fontFamily
-    font.pixelSize: 12
+    font.pixelSize: root.kit.text(12)
 }

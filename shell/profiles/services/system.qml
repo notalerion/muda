@@ -12,6 +12,7 @@ import qs.utils
 Scope {
     id: root
 
+    required property var night
     property bool active: false
     property int uptimeHolders: 0
     property int statsHolders: 0
@@ -21,7 +22,7 @@ Scope {
     FileView {
         id: passwdFile
 
-        path: root.active ? "/etc/passwd" : ""
+        path: "/etc/passwd"
         printErrors: false
         watchChanges: true
         onFileChanged: reload()
@@ -137,7 +138,7 @@ Scope {
     }
 
     readonly property string user: root.active ? SysInfo.user : ""
-    readonly property string displayName: root.active ? (root.gecosName || SysInfo.user) : ""
+    readonly property string displayName: root.gecosName || SysInfo.user
     readonly property string avatar: root.active ? UserPicture.source : ""
     readonly property int uptimeSeconds: root.active ? SysInfo.uptimeSeconds : 0
     readonly property string uptime: root.active ? SysInfo.uptimeShort : ""
@@ -163,48 +164,18 @@ Scope {
         RuntimeState.gameMode = !RuntimeState.gameMode;
     }
 
-    // Night light: hyprsunset of the Hyprland project, running only while it is on
-    property bool hasNightLight: false
-    property bool nightLight: false
+    // How panels switch it; all of it is in services.nightLight
+    readonly property bool hasNightLight: root.night.there
+    readonly property bool nightLight: root.night.on
 
-    function setNightLight(on) {
-        root.nightLight = Boolean(on) && root.hasNightLight;
-        nightLightFile.put(root.nightLight);
+    function setNightLight(on: bool): void {
+        root.night.setOn(on);
     }
 
-    Process {
-        running: root.active
-        command: ["sh", "-c", "command -v hyprsunset"]
-        onExited: code => {
-            root.hasNightLight = code === 0;
-            root.nightLight = root.hasNightLight && nightLightFile.stored === true;
-        }
-    }
-
-    Process {
-        id: warm
-
-        running: root.active && root.nightLight
-        command: ["hyprsunset", "-t", "4000"]
-        // Another one is running or it cannot start: then it is not on. Asleep with the style it stays chosen
-        onExited: Qt.callLater(() => {
-            if (root.active && !warm.running)
-                root.nightLight = false;
-        })
-    }
-
-    Kept {
-        id: nightLightFile
-
-        name: "night-light"
-        folder: Paths.state
-        onRead: root.nightLight = root.hasNightLight && nightLightFile.stored === true
-    }
-
-    // Accessibility: both belong to the compositor
+    // Accessibility: both belong to the compositor; which filter and how strong: services.access.colourFilter
     property real zoom: 1
     readonly property bool magnifier: root.zoom > 1
-    property bool colorFilter: false
+    readonly property bool colorFilter: ColourFilter.on
 
     function setMagnifier(on) {
         root.zoom = on ? 2 : 1;
@@ -212,20 +183,13 @@ Scope {
     }
 
     function sendZoom() {
-        Hypr.extras.message(`eval hl.config({ cursor = { zoom_factor = ${root.zoom} } })`);
+        Hypr.extras.message(`eval hl.config({ cursor = { zoom_factor = ${root.zoom} } }) require("hyprland.hide_pointer").follow_magnifier()`);
     }
 
     onZoomChanged: Sent.hold("zoom", root.magnifier ? root.sendZoom : null)
 
     function setColorFilter(on) {
-        root.colorFilter = Boolean(on);
-        root.sendColorFilter();
-        Sent.hold("colorFilter", root.colorFilter ? root.sendColorFilter : null);
-    }
-
-    function sendColorFilter() {
-        const file = root.colorFilter ? Quickshell.shellPath("assets/shaders/grayscale.frag") : "";
-        Hypr.extras.message(`eval hl.config({ decoration = { screen_shader = ${Hypr.luaString(file)} } })`);
+        ColourFilter.setOn(Boolean(on));
     }
 
     // Projecting is the work of displays.qml

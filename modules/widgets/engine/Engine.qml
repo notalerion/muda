@@ -360,10 +360,18 @@ Scope {
             delete root.known[oldest];
     }
 
+    function asksInternet(args: var): bool {
+        return ["feed", "football", "github", "reviews"].includes(args[0]);
+    }
+
     // Asks again only when the last good answer is older than `seconds`
     function ask(args: var, seconds: real, done: var): void {
         const name = args.join("\n");
         const old = root.known[name];
+        if (root.asksInternet(args) && root.services?.internet?.may("widgets") === false) {
+            done(old?.said ?? { ok: false, error: root.tr("Switched off in Settings, What asks the internet") });
+            return;
+        }
         if (old) {
             done(old.said);
             if (Date.now() - old.at < seconds * 1000)

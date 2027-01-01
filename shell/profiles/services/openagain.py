@@ -6,24 +6,26 @@
   openagain.py keep FILE         the same, kept in FILE (only the user can read it)
   openagain.py leave FILE        { ok, commands }: the same kept in FILE unless it is "", and what still
                                  runs in the terminals, by the address of their window
-  openagain.py open [--take]     windows from stdin: starts the programs and tells Hyprland where
+  openagain.py windows           { ok, pids }: one for each open window
+  openagain.py open [--take|--one] windows from stdin: starts the programs and tells Hyprland where
                                  each window belongs (hypr/hyprland/reopen.lua). --take: windows
-                                 that are open already are moved instead of started
+                                 that are open already are moved instead of started. --one: a window
+                                 closed a moment ago, beside those that are open
 
 A window: { class, title, app, command, folder, group, screen, desktop, x, y, w, h, floating, full }.
 Places are inside the screen; `desktop` is its number there, never an id of Hyprland. Terminals come
 back in their folder, without what ran in them. Programs open their own files and tabs again.
 """
-import configparser
 import json
 import os
 import pathlib
 import re
-import shlex
+import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(pathlib.Path(__file__).resolve().parents[3] / "modules"))
+import appentry  # noqa: E402
 import hooks  # noqa: E402
 
 BLOCK = 10000
@@ -46,23 +48,15 @@ def ask(what):
 
 
 def applications():
-    """{ name in lower case: (id, Exec, path) } by file name, StartupWMClass and program"""
+    """{ name in lower case: id } by file name, StartupWMClass and the last part of the id"""
     found = {}
-    data = [os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
-            *(os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
-    for root in data:
-        for path in sorted(pathlib.Path(root, "applications").glob("**/*.desktop")):
-            parser = configparser.ConfigParser(interpolation=None, strict=False, delimiters=("=",))
-            try:
-                parser.read(path, encoding="utf-8")
-                entry = parser["Desktop Entry"]
-                words = shlex.split(entry.get("Exec", ""))
-            except (configparser.Error, KeyError, ValueError, OSError, UnicodeDecodeError):
+    for folder in appentry.folders():
+        for path in sorted(folder.glob("**/*.desktop")):
+            keys = appentry.keys_of(path)
+            if not keys.get("Exec"):
                 continue
-            if not words:
-                continue
-            app = str(path.relative_to(pathlib.Path(root, "applications"))).replace("/", "-")[:-8]
-            for name in (app, entry.get("StartupWMClass", ""), app.split(".")[-1]):
+            app = str(path.relative_to(folder)).replace("/", "-")[:-8]
+            for name in (app, keys.get("StartupWMClass", ""), app.split(".")[-1]):
                 if name:
                     found.setdefault(name.lower(), app)
     return found
@@ -194,47 +188,54 @@ def leave(path):
     return {"ok": True, "commands": running}
 
 
+def windows():
+    return {"ok": True, "pids": [w.get("pid", -1) for w in ask("clients")]}
+
+
 def start(win):
     runner = pathlib.Path(__file__).resolve().parents[2] / "assets/run-app.sh"
+    entry = appentry.file_of(f"{win['app']}.desktop") if win["app"] else None
     if win["app"]:
-        command = ["gio", "launch", entry_path(win["app"]), *win["command"]] if entry_path(win["app"]) else []
+        command = [*on_its_card(win["app"]), "gio", "launch", str(entry), *win["command"]] if entry else []
     else:
         command = list(win["command"])
     if not command:
         return False
     folder = win["folder"] if win.get("folder") and os.path.isdir(win["folder"]) else os.path.expanduser("~")
     if TERMINALS.match(win["class"]) and win["app"]:
-        words = exec_words(win["app"])  # gio starts in its own folder
-        command = words or command
+        command = appentry.start_words(appentry.keys_of(entry)) or command  # gio starts in its own folder
+    if command[0] != "gio" and not shutil.which(command[0], path=os.environ.get("PATH")):
+        return False
     subprocess.Popen([*([str(runner)] if runner.exists() else []), *command], cwd=folder, start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return True
 
 
-def entry_path(app):
-    data = [os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
-            *(os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
-    for root in data:
-        base = pathlib.Path(root, "applications")
-        for path in (base / f"{app}.desktop", base / f"{app.replace('-', '/', 1)}.desktop"):
-            if path.is_file():
-                return str(path)
-    return ""
+def on_its_card(app):
+    run = pathlib.Path(__file__).resolve().parents[3] / "modules/graphics/run"
+    return [str(run), app, "--"] if run.exists() else []
 
 
-def exec_words(app):
-    text = pathlib.Path(entry_path(app)).read_text(errors="replace") if entry_path(app) else ""
-    line = re.search(r"^Exec=(.+)$", text, re.M)
-    return [w for w in shlex.split(line[1]) if not re.fullmatch(r"%[a-zA-Z]", w)] if line else []
+def opens(win):
+    try:
+        return start(win)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return False
 
 
-def open_again(windows, take):
+def without_their_screen(windows):
+    here = {m.get(field) for m in ask("monitors") for field in ("description", "name")}
+    return any(w.get("screen") and w["screen"] not in here and w.get("output") not in here for w in windows)
+
+
+def open_again(windows, take, one):
     windows = [w for w in windows if isinstance(w, dict) and w.get("class")][:60]
     here = [w.get("initialClass") or w.get("class") for w in ask("clients")] if take else []
     # Places first: a fast program must not be quicker than its place
     path = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / "muda-places.json"
     with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
-        json.dump({"take": take, "windows": windows}, file, ensure_ascii=False)
+        json.dump({"take": take, "one": one, "windows": windows}, file, ensure_ascii=False)
     hypr("eval", f'require("hyprland.reopen").expect({json.dumps(str(path))})')
     started, groups, failed = 0, set(), []
     for win in windows:
@@ -244,27 +245,18 @@ def open_again(windows, take):
         if win.get("group") in groups and OWN_SESSION.search(win["class"]):
             continue
         groups.add(win.get("group"))
-        if start(win):
+        if opens(win):
             started += 1
         else:
-            failed.append(win["class"])
-    return {"ok": True, "started": started, "failed": failed}
-
-
-def main(args):
-    if args[:1] == ["look"]:
-        return {"ok": True, "windows": look()}
-    if args[:1] == ["keep"] and len(args) == 2:
-        return {"ok": True, "count": len(keep(args[1]))}
-    if args[:1] == ["leave"] and len(args) == 2:
-        return leave(args[1])
-    if args[:1] == ["open"]:
-        return open_again(json.loads(sys.stdin.readline() or "[]"), "--take" in args)
-    sys.exit(__doc__)
+            failed.append(win)
+    return {"ok": True, "started": started, "failed": failed, "moved": without_their_screen(windows)}
 
 
 if __name__ == "__main__":
-    try:
-        print(json.dumps(main(sys.argv[1:]), ensure_ascii=False))
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        print(json.dumps({"ok": False, "error": str(error)}))
+    hooks.serve({
+        "look": lambda: {"windows": look()},
+        "keep": lambda path: {"count": len(keep(path))},
+        "windows": windows,
+        "leave": leave,
+        "open": lambda *how: open_again(json.loads(sys.stdin.readline() or "[]"), "--take" in how, "--one" in how),
+    })

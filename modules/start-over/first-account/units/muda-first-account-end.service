@@ -1,0 +1,7 @@
+[Unit]
+Description=Takes the page for the first account away
+ConditionPathExists=!/var/lib/muda/first-account.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/muda/first-account/first-account end

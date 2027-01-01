@@ -38,6 +38,7 @@ function clean(v) {
 }
 
 const ONE = new Dec(1);
+const PI = Dec.acos(-1);
 const UNIT = { "deg": "₀", "rad": "ᵣ", "grad": "₉" };
 
 const near = v => v.toSignificantDigits(45);
@@ -114,6 +115,8 @@ const UNARY = {
     "not": ["NOT", (v, calc) => calc.wrap(v.neg().minus(1))]
 };
 
+const PREFIX = { 16: "0x", 10: "", 8: "0o", 2: "0b" };
+const bitsOfHexDigit = digit => parseInt(digit, 16).toString(2).padStart(4, "0");
 const BITS = { "and": (x, y) => x & y, "or": (x, y) => x | y, "xor": (x, y) => x ^ y };
 
 const ACTS = {
@@ -424,8 +427,10 @@ Calculator.prototype = {
                 this.finish(a.t + " " + (SIGN[this.repeat.op] || this.repeat.op) + " " + this.repeat.t + " =");
                 return;
             }
-            while (this.outer.length)
+            while (this.outer.length && !this.error)
                 this.close();
+            if (this.error)
+                return;
             const last = this.operand();
             const op = this.left[this.left.length - 1];
             this.repeat = op ? { op: op, v: last.v, t: last.t } : null;
@@ -491,11 +496,11 @@ Calculator.prototype = {
     },
 
     toRadians: function (v) {
-        return this.angle === "rad" ? v : v.times(Dec.acos(-1)).div(this.angle === "deg" ? 180 : 200);
+        return this.angle === "rad" ? v : v.times(PI).div(this.angle === "deg" ? 180 : 200);
     },
 
     fromRadians: function (v) {
-        return this.angle === "rad" ? v : v.times(this.angle === "deg" ? 180 : 200).div(Dec.acos(-1));
+        return this.angle === "rad" ? v : v.times(this.angle === "deg" ? 180 : 200).div(PI);
     },
 
     unary: function (name) {
@@ -514,7 +519,7 @@ Calculator.prototype = {
 
     constant: function (name) {
         this.startNumber();
-        this.put(name === "pi" ? Dec.acos(-1) : name === "e" ? new Dec(1).exp() : Dec.random(32));
+        this.put(name === "pi" ? PI : name === "e" ? new Dec(1).exp() : Dec.random(32));
     },
 
     // --- Memory ---
@@ -587,34 +592,19 @@ Calculator.prototype = {
         return v.isNeg() && !v.isZero() ? v.plus(new Dec(2).pow(this.bits)) : v;
     },
 
-    binaryText: function (v) {
-        let r = this.unsigned(v), text = "";
-        const chunk = new Dec(65536);
-        for (let i = 0; i < 4; i++) {
-            const q = r.div(chunk).floor();
-            text = r.minus(q.times(chunk)).toNumber().toString(2).padStart(16, "0") + text;
-            r = q;
-        }
-        return text.slice(64 - this.bits);
+    hexText: function (v) {
+        return this.unsigned(this.wrap(v)).toHexadecimal().slice(2).padStart(this.bits / 4, "0");
     },
 
     fromBase: function (text, base) {
-        const minus = text[0] === "-";
-        let r = new Dec(0);
-        for (const c of minus ? text.slice(1) : text)
-            r = r.times(base).plus(parseInt(c, 16));
-        return minus ? r.neg() : r;
+        return new Dec(text.replace(/^-?/, sign => sign + PREFIX[base]));
     },
 
     inBase: function (v, base) {
         const w = this.wrap(v);
         if (base === 10)
             return w.toFixed(0);
-        const two = this.binaryText(w), n = base === 16 ? 4 : base === 8 ? 3 : 1;
-        const full = two.padStart(Math.ceil(two.length / n) * n, "0");
-        let text = "";
-        for (let i = 0; i < full.length; i += n)
-            text += parseInt(full.slice(i, i + n), 2).toString(16).toUpperCase();
+        const text = base === 8 ? this.unsigned(w).toOctal().slice(2) : base === 16 ? this.hexText(w).toUpperCase() : [...this.hexText(w)].map(bitsOfHexDigit).join("");
         return text.replace(/^0+(?=.)/, "");
     },
 
@@ -632,11 +622,8 @@ Calculator.prototype = {
             return this.wrap(op === "lsh" ? a.times(k) : a.div(k).floor());
         }
         if (op in BITS) {
-            const x = this.binaryText(a), y = this.binaryText(b);
-            let r = "";
-            for (let i = 0; i < x.length; i++)
-                r += BITS[op](Number(x[i]), Number(y[i]));
-            return this.wrap(this.fromBase(r, 2));
+            const other = this.hexText(b);
+            return this.wrap(this.fromBase([...this.hexText(a)].map((d, i) => BITS[op](parseInt(d, 16), parseInt(other[i], 16)).toString(16)).join(""), 16));
         }
         return this.wrap(op === "+" ? a.plus(b) : op === "−" ? a.minus(b) : a.times(b));
     },

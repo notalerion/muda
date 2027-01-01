@@ -17,6 +17,7 @@ using Qt::StringLiterals::operator""_s;
 using Qt::StringLiterals::operator""_ba;
 
 constexpr qint64 k_maxBytes = 256ll * 1024 * 1024;
+constexpr qint64 k_maxAssetBytes = 32ll * 1024 * 1024;
 constexpr qint64 k_maxMetaBytes = 1024ll * 1024;
 constexpr int k_version = 1;
 constexpr qint64 k_defaultMaxAge = 60ll * 60;
@@ -162,6 +163,10 @@ QFuture<QUrl> RemoteCache::request(const QUrl& url, const Meta& meta) {
         req.setHeader(QNetworkRequest::IfModifiedSinceHeader, meta.lastModified);
 
     auto* const reply = m_manager.get(req);
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received, qint64 total) {
+        if (std::max(received, total) > k_maxAssetBytes)
+            reply->abort();
+    });
     return QtFuture::connect(reply, &QNetworkReply::finished)
         .then(this,
             [this, url, meta, reply] {

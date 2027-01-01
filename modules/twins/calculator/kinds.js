@@ -78,10 +78,12 @@ const TYPED = { "+": "+", "-": "−", "*": "×", "/": "÷", "=": "=", ".": ".", 
 const PRESSED = { [Qt.Key_Return]: "=", [Qt.Key_Enter]: "=", [Qt.Key_Escape]: "clear", [Qt.Key_Delete]: "CE", [Qt.Key_Backspace]: "back", [Qt.Key_F9]: "±" };
 const WITH_CONTROL = { [Qt.Key_M]: "mem:store", [Qt.Key_P]: "mem:add", [Qt.Key_Q]: "mem:subtract", [Qt.Key_R]: "mem:recall", [Qt.Key_L]: "mem:clear" };
 
+const MEMORY = ["mem:clear", "mem:recall", "mem:add", "mem:subtract", "mem:store", "list"].map(key => [key, 1]);
+
 const PADS = {
     "standard": {
         columns: 4, wholeParts: 420, numberParts: 70, digits: 18, drops: [],
-        memory: [["mem:clear", 1], ["mem:recall", 1], ["mem:add", 1], ["mem:subtract", 1], ["mem:store", 1], ["list", 1]],
+        memory: MEMORY,
         typed: { "%": "%", "@": "fn:sqrt", "Q": "fn:sqr", "R": "fn:inverse" },
         layout: `% CE clear back
                  fn:inverse fn:sqr fn:sqrt ÷
@@ -92,7 +94,7 @@ const PADS = {
     },
     "scientific": {
         columns: 5, wholeParts: 480, numberParts: 70, digits: 16, angle: true, drops: ["Trigonometry", "Function"],
-        memory: [["mem:clear", 1], ["mem:recall", 1], ["mem:add", 1], ["mem:subtract", 1], ["mem:store", 1], ["list", 1]],
+        memory: MEMORY,
         typed: { "%": "mod", "(": "(", ")": ")", "^": "^", "!": "fn:fact", "@": "fn:sqrt", "Q": "fn:sqr", "R": "fn:inverse", "P": "const:pi", "S": "fn:sin", "O": "fn:cos", "T": "fn:tan", "L": "fn:log", "N": "fn:ln" },
         layout: `2nd const:pi const:e clear back
                  fn:sqr|fn:cube fn:inverse fn:abs e+ mod

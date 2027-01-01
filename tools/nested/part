@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # Run one test of tests/parts, each of its sandboxes is stopped after 120 s: tools/nested/part NAME
-# A test that does not start sandboxes itself is put into one.
+# A test that does not start sandboxes itself is put into one, with the Hyprland files of Muda.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 test=$here/../../tests/parts/${1:?usage: part NAME}
 [[ $1 != */* && -f $test ]] || { echo "part: no test tests/parts/$1" >&2; exit 2; }
 test=$(realpath "$test")
-# Python tests only read files
-[[ $(head -n1 "$test") != *python* ]] || exec python3 "$test"
 export MUDA_SESSION_LIMIT=120
-if grep -qE '^[^#]*nested/(session|try|quiet)' "$test"; then exec bash "$test"; fi
-exec "$here/session" bash "$test"
+if grep -qE '^[^#]*nested/(session|quiet)' "$test"; then exec bash "$test"; fi
+exec "$here/session" --dots bash "$test"

@@ -7,6 +7,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
 import qs.modules.nexus
+import qs.pieces
 import qs.services
 import qs.utils
 
@@ -21,6 +22,8 @@ QtObject {
     readonly property bool canHibernate: Power.canHibernate
     readonly property bool busy: root.lockHost ? Boolean(root.lockHost.pamBusy) : false
     readonly property string error: root.lockHost ? String(root.lockHost.pamError || "") : ""
+
+    readonly property bool keyAsks: Boolean(root.lockHost?.keyAsks)
 
     function lock() {
         SessionManager.lockRequested();
@@ -51,10 +54,11 @@ QtObject {
         }
     ]
 
-    onLockedChanged: root.goToGreeter()
+    readonly property bool covered: SessionManager.secure
+    onCoveredChanged: root.goToGreeter()
 
     function goToGreeter() {
-        if (!root.switchWanted || !root.locked)
+        if (!root.switchWanted || !root.covered)
             return;
         root.switchWanted = false;
         Quickshell.execDetached(["busctl", "--system", "call", "org.freedesktop.DisplayManager", "/org/freedesktop/DisplayManager/Seat0", "org.freedesktop.DisplayManager.Seat", "SwitchToGreeter"]);
@@ -64,7 +68,7 @@ QtObject {
         if (!root.canSwitchUser)
             return;
         root.switchWanted = true;
-        if (root.locked)
+        if (root.covered)
             root.goToGreeter();
         else
             root.lock();
@@ -77,18 +81,35 @@ QtObject {
             switchUser: { text: Tr.tr("Switch user"), run: () => root.switchUser(), missing: !root.canSwitchUser },
             logout: { text: Tr.tr("Sign out"), run: () => root.logout() },
             suspend: { text: Tr.tr("Sleep"), run: () => root.suspend(), missing: !root.canSuspend },
+            screenOff: { text: Tr.tr("Screen off"), run: () => root.screenOff() },
             hibernate: { text: Tr.tr("Hibernate"), run: () => root.hibernate(), missing: !root.canHibernate },
             poweroff: { text: Tr.tr("Shut down"), run: () => root.poweroff() },
             reboot: { text: Tr.tr("Restart"), run: () => root.reboot() },
             password: { text: Tr.tr("Change a password"), run: () => root.changePassword() },
             taskManager: { text: Tr.tr("Task Manager"), run: () => root.execApp("taskManager") }
         };
-        return ids.filter(id => !all[id].missing).map(id => ({ id: id, text: all[id].text, run: all[id].run }));
+        return [].concat(...ids.filter(id => !all[id].missing).map(id => [{ id: id, text: all[id].text, run: all[id].run }, ...(id === "reboot" ? root.otherSystems : [])]));
     }
 
-    // The page of the style, else ours
+    // One restart into each other system of this computer: [{ id: "rebootInto", system, name, text, run }]. They follow "reboot" in offers()
+    readonly property var otherSystems: OtherSystems.list.map(s => ({
+        id: "rebootInto",
+        system: s.id,
+        name: s.name,
+        text: Tr.tr("Restart into %1").arg(s.name),
+        run: () => root.rebootInto(s.id)
+    }))
+
+    function findOtherSystems(words: string): var {
+        return words.trim().length < 2 ? [] : Find.findBeginning(root.otherSystems, words, o => o.text).map(o => Object.assign({}, o, { run: () => OtherSystems.check(o.system, () => Leaving.askInto(o.system)) }));
+    }
+
+    function rebootInto(id: string): void {
+        OtherSystems.check(id, () => Leaving.leave("reboot", true, id));
+    }
+
     function changePassword() {
-        root.openSettings(SettingsKit.pageIndex("sign-in-options") >= 0 ? "sign-in-options" : "accounts");
+        root.openSettings("sign-in-options");
     }
 
     function logout() {
@@ -97,6 +118,10 @@ QtObject {
 
     function suspend() {
         Power.sleep("suspend", true);
+    }
+
+    function screenOff() {
+        Power.act("screenOff", true);
     }
 
     function hibernate() {
@@ -120,12 +145,17 @@ QtObject {
     }
 
     // Programs of their own, so that they open and stay when the shell is in trouble: modules/NAME/open
-    readonly property var ownPrograms: ({ taskManager: "task-manager", diskManagement: "disk-management", services: "services", store: "store", explorer: "files" })
+    readonly property var ownPrograms: ({ taskManager: "task-manager", diskManagement: "disk-management", services: "services", store: "store", explorer: "files", dolphin: "files" })
 
     function execApp(role) {
         const own = root.ownPrograms[role];
         if (own) {
-            Quickshell.execDetached([`${Paths.modules}/${own}/open`]);
+            const command = [`${Paths.modules}/${own}/open`, ...(role === "dolphin" ? ["--dolphin"] : [])];
+            const entry = DesktopEntries.byId(own === "files" ? "org.kde.dolphin" : `muda-${own}`);
+            if (entry)
+                Starting.run(entry.id, entry.name, { command: command, anyWindow: true });
+            else
+                Quickshell.execDetached(command);
             return;
         }
         // sudo asks for the password in the terminal itself
@@ -140,102 +170,11 @@ QtObject {
         AppRun.role(String(role ?? ""), []);
     }
 
-    // Match against untranslated PageRegistry icon/id/category so every locale resolves cleanly.
-    function resolveSettingsPageIndex(page) {
-        const at = root.findSettingsPage(page);
-        return at < 0 && String(page ?? "").trim() !== "" ? 0 : at;
-    }
-
-    // -1 for a name that no page has
-    function findSettingsPage(page) {
-        if (typeof page === "number" && isFinite(page))
-            return Math.max(0, Math.min(PageRegistry.pages.length - 1, Math.floor(page)));
-        const key = String(page ?? "").trim().toLowerCase();
-        if (key === "")
-            return -1;
-        const own = SettingsKit.pageIndex(key);
-        if (own >= 0)
-            return own;
-        const numeric = Number(key);
-        if (Number.isFinite(numeric))
-            return Math.max(0, Math.min(PageRegistry.pages.length - 1, Math.floor(numeric)));
-        const iconForKey = {
-            appearance: "palette",
-            wallpaper: "palette",
-            network: "wifi",
-            wifi: "wifi",
-            bluetooth: "devices_other",
-            devices: "devices_other",
-            audio: "volume_up",
-            sound: "volume_up",
-            updates: "update",
-            plugins: "extension",
-            panels: "dock_to_bottom",
-            taskbar: "dock_to_bottom",
-            apps: "apps",
-            services: "build",
-            language: "globe",
-            time: "globe",
-            notifications: "build",
-            display: "monitor",
-            "volume-mixer": "volume_up",
-            region: "globe",
-            "sign-in-options": "account_circle",
-            "your-info": "account_circle",
-            "move-in": "account_circle",
-            gaming: "hard_drive",
-            storage: "hard_drive",
-            lights: "hard_drive",
-            "special-keys": "hard_drive",
-            backup: "healing",
-            versions: "healing",
-            temporary: "healing",
-            "storage-sense": "healing",
-            recovery: "update",
-            "update-history": "update",
-            battery: "coffee",
-            personalization: "palette",
-            background: "palette",
-            colors: "palette",
-            fonts: "palette",
-            themes: "widgets",
-            "lock-screen": "dock_to_bottom",
-            "installed-apps": "apps",
-            "default-apps": "apps",
-            startup: "apps",
-            vpn: "wifi",
-            hotspot: "wifi",
-            "add-device": "devices_other",
-            controllers: "devices_other",
-            "date-time": "globe",
-            typing: "hard_drive",
-            mouse: "hard_drive",
-            touchpad: "hard_drive",
-            printers: "hard_drive",
-            "other-users": "account_circle",
-            diagnostics: "shield",
-            activity: "shield",
-            "app-access": "shield",
-            credentials: "shield",
-            repair: "healing",
-            about: "info",
-            system: "info"
-        };
-        const named = PageRegistry.pages.findIndex(p => p.id === key);
-        if (named >= 0)
-            return named;
-        const targetIcon = iconForKey[key] ?? key;
-        const pictured = PageRegistry.pages.findIndex(p => p.icon === targetIcon);
-        if (pictured >= 0)
-            return pictured;
-        for (let i = 0; i < PageRegistry.pages.length; i++) {
-            if (String(PageRegistry.pages[i].category ?? "").toLowerCase() === key)
-                return i;
-        }
-        return -1;
-    }
-
     function openSettings(page) {
-        WindowFactory.open(resolveSettingsPageIndex(page));
+        WindowFactory.openPage(page);
+    }
+
+    function openProgram(id: string): void {
+        WindowFactory.openPage("app-details", DesktopEntries.byId(id));
     }
 }

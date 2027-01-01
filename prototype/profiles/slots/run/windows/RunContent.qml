@@ -142,10 +142,10 @@ PanelView {
                 y: 70
                 width: parent.width - 74
                 height: 26
-                color: Looks.dark ? "#383838" : "#FFFFFF"
+                color: Looks.contrast ? Looks.colors.inputBg : Looks.dark ? "#383838" : "#FFFFFF"
                 radius: 2
                 border.width: 1
-                border.color: input.activeFocus ? Looks.colors.accent : Looks.dark ? "#9B9B9B" : "#7A7A7A"
+                border.color: input.activeFocus ? Looks.colors.accent : Looks.contrast ? Looks.colors.line : Looks.dark ? "#9B9B9B" : "#7A7A7A"
 
                 TextInput {
                     id: input
@@ -161,7 +161,7 @@ PanelView {
                     selectionColor: Looks.colors.accent
                     selectedTextColor: Looks.colors.accentFg
                     font.family: Looks.font.family.ui
-                    font.pixelSize: 12
+                    font.pixelSize: Looks.text(12)
                     KeyNavigation.tab: ok
 
                     onAccepted: root.submit()
@@ -237,10 +237,10 @@ PanelView {
         x: box.x + 61
         y: box.y + 31 + 70 - height
         width: 337
-        height: list.rows * 22 + 2
-        color: Looks.dark ? "#383838" : "#FFFFFF"
+        height: list.rows * Looks.text(22) + 2
+        color: Looks.contrast ? Looks.colors.inputBg : Looks.dark ? "#383838" : "#FFFFFF"
         border.width: 1
-        border.color: Looks.dark ? "#9B9B9B" : "#7A7A7A"
+        border.color: Looks.contrast ? Looks.colors.line : Looks.dark ? "#9B9B9B" : "#7A7A7A"
 
         ListView {
             anchors.fill: parent
@@ -254,7 +254,7 @@ PanelView {
                 required property string modelData
 
                 width: ListView.view.width
-                height: 22
+                height: Looks.text(22)
                 color: lineArea.containsMouse ? Looks.colors.accent : "transparent"
 
                 WText {

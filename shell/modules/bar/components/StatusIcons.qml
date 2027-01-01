@@ -113,7 +113,7 @@ StyledRect {
                     roleValue: "kbLayout"
                     delegate: EntryWrapper {
                         StyledText {
-                            animate: true
+                            animate: !(SettingsKit.services?.layouts.keeps ?? false)
                             text: Hypr.kbLayout
                             color: root.colour
                             font: Tokens.font.mono.medium
@@ -166,6 +166,14 @@ StyledRect {
         }
 
         Extra {
+            name: "awake"
+            visible: Later.on
+            sign: Later.what === "sleep" ? "bedtime" : "power_settings_new"
+            label: Later.left
+            press: () => Later.cancel()
+        }
+
+        Extra {
             name: "hint-focus"
             visible: Boolean(root.services?.notifications?.focusText)
             sign: root.services?.notifications?.onBreak ? "self_improvement" : "timer"
@@ -177,6 +185,13 @@ StyledRect {
                 state.dashboardTab = 0;
                 state.dashboard = !state.dashboard;
             }
+        }
+
+        Extra {
+            name: "hint-quiet"
+            visible: Boolean(root.services?.notifications?.quietByItself)
+            sign: "notifications_off"
+            press: () => Notifs.setQuiet(false)
         }
 
         Extra {
@@ -203,6 +218,22 @@ StyledRect {
             Layout.topMargin: root.extraGap
             Layout.alignment: Qt.AlignHCenter
             colour: root.colour
+        }
+
+        Extra {
+            name: "pointerKeys"
+            visible: PointerKeys.on
+            sign: PointerKeys.holding ? "drag_pan" : "arrow_selector_tool"
+            fill: PointerKeys.moving ? 1 : 0
+            opacity: PointerKeys.moving ? 1 : 0.5
+        }
+
+        Extra {
+            name: "screenKeys"
+            visible: ScreenKeys.on
+            sign: "keyboard"
+            fill: ScreenKeys.open ? 1 : 0
+            press: () => ScreenKeys.toggle()
         }
 
         ClipboardStatus {
@@ -249,6 +280,7 @@ StyledRect {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: text !== ""
             text: extra.label
+            horizontalAlignment: Text.AlignHCenter
             color: extra.labelInk
             font: Tokens.font.label.small
         }

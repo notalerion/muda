@@ -166,6 +166,24 @@
       "desktopIds": ["muda-properties"],
       "wmClasses": ["muda-properties"]
     },
+    "photo-import": {
+      "name": "Bring photos over",
+      "icon": "camera-photo",
+      "desktopIds": ["muda-photos"],
+      "wmClasses": ["muda-photos"]
+    },
+    "file-tools": {
+      "name": "File tools",
+      "icon": "system-file-manager",
+      "desktopIds": [],
+      "wmClasses": ["muda-filetools"]
+    },
+    "format": {
+      "name": "Format",
+      "icon": "drive-removable-media",
+      "desktopIds": ["muda-format"],
+      "wmClasses": ["muda-format"]
+    },
     "shared-mouse": {
       "name": "",
       "icon": "input-mouse",

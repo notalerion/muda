@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/nothing"
 
 KeyPanel {
@@ -15,57 +16,61 @@ KeyPanel {
     seen: root.services.magnifier.pointer
 
     // The seen part moves with the pointer, the strip does not: it goes, and the next key brings it back
-    Timer {
-        id: goAway
-
-        running: root.open && !root.hovered
+    GoesAway {
+        panel: root
+        hovered: root.hovered
+        sign: root.services.magnifier.zoom
         interval: 4000
-        onTriggered: root.dismiss()
     }
 
-    Connections {
-        target: root.services.magnifier
-
-        function onZoomChanged(): void {
-            if (root.open)
-                goAway.restart();
-        }
-    }
-
-    card: Row {
+    card: Column {
         padding: 8
         spacing: 4
 
-        KeyIcon {
-            tokens: root.tokens
-            theme: root.theme
-            text: "−"
-            onPressed: root.services.magnifier.step(-1)
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 4
+
+            KeyIcon {
+                tokens: root.tokens
+                theme: root.theme
+                text: "−"
+                onPressed: root.services.magnifier.step(-1)
+            }
+
+            KeyText {
+                width: 72
+                height: 36
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                tokens: root.tokens
+                text: `${Math.round(root.services.magnifier.zoom * 100)} %`
+                color: root.theme.fg
+                px: 13
+            }
+
+            KeyIcon {
+                tokens: root.tokens
+                theme: root.theme
+                text: "+"
+                onPressed: root.services.magnifier.step(1)
+            }
+
+            KeyIcon {
+                tokens: root.tokens
+                theme: root.theme
+                name: "close"
+                onPressed: root.services.magnifier.step(0)
+            }
         }
 
         KeyText {
-            width: 72
-            height: 36
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: text !== ""
             tokens: root.tokens
-            text: `${Math.round(root.services.magnifier.zoom * 100)} %`
+            text: root.services.magnifier.wayOut
             color: root.theme.fg
-            px: 13
-        }
-
-        KeyIcon {
-            tokens: root.tokens
-            theme: root.theme
-            text: "+"
-            onPressed: root.services.magnifier.step(1)
-        }
-
-        KeyIcon {
-            tokens: root.tokens
-            theme: root.theme
-            name: "close"
-            onPressed: root.services.magnifier.step(0)
+            px: 11
         }
     }
 }

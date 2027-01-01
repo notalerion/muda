@@ -34,7 +34,9 @@ BodyRectangle {
 
     function appsFor(query: string): var {
         return root.services.apps.search(query).map(e => ({
-            group: "apps", id: e.id, name: e.name, picture: root.services.apps.iconFor(e.id), about: root.tr("App"),
+            group: "apps", id: e.id, name: e.name, picture: root.services.apps.iconFor(e.id),
+            about: e.role === "closed" ? e.comment : [root.tr("App"), root.services.twice.wordOf(e.id)].filter(Boolean).join(" · "),
+            note: e.role === "closed" ? e.comment : root.services.twice.wordOf(e.id),
             run: () => root.services.apps.launch(e.id)
         }));
     }
@@ -46,10 +48,14 @@ BodyRectangle {
         }));
     }
 
+    readonly property var otherSystems: root.services.session.findOtherSystems(root.query).map(o => ({
+        group: "power", id: o.system, name: o.text, sign: "arrow-sync", about: root.tr("Power"), note: root.tr("This once, then the usual start again"), run: o.run
+    }))
+
     readonly property var found: root.query === "" ? { apps: [], pages: [] } : { apps: root.appsFor(root.query), pages: root.pagesFor(root.query) }
     readonly property var results: {
         const lists = ({
-            all: () => root.sums.concat(root.found.apps, root.found.pages, root.files(6)),
+            all: () => root.sums.concat(root.found.apps, root.otherSystems, root.found.pages, root.files(6)),
             apps: () => root.found.apps,
             files: () => root.files(60),
             settings: () => root.found.pages,
@@ -88,6 +94,7 @@ BodyRectangle {
         const more = ({
             sum: () => [{ text: root.tr("Copy"), sign: "clipboard", leaves: true, run: result.run }],
             settings: () => [open],
+            power: () => [{ text: root.tr("Restart"), sign: "arrow-sync", leaves: true, run: result.run }],
             apps: () => [open, ...root.pins.menu(result.id).filter(e => ["favourite", "bar"].includes(e.id))]
         })[result.group];
         return more ? more() : [
@@ -308,6 +315,7 @@ BodyRectangle {
 
                             Picture {
                                 picture: resultRow.modelData.picture ?? ""
+                                sign: resultRow.modelData.sign ?? "calculator"
                                 size: resultRow.first ? 28 : 22
                                 signSize: resultRow.first ? 22 : 18
                             }
@@ -331,6 +339,10 @@ BodyRectangle {
                                     color: Looks.colors.subfg
                                     elide: Text.ElideRight
                                 }
+                            }
+
+                            NewMark {
+                                visible: resultRow.group === "apps" && root.services.apps.isNew(resultRow.modelData.id)
                             }
 
                             WBorderlessButton {
@@ -384,6 +396,7 @@ BodyRectangle {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.topMargin: 8
                         picture: root.selected?.picture ?? ""
+                        sign: root.selected?.sign ?? "calculator"
                         size: 56
                         signSize: 32
                         plate: true
@@ -493,6 +506,7 @@ BodyRectangle {
         id: sign
 
         property string picture: ""
+        property string sign: "calculator"
         property int size: 22
         property int signSize: 18
         property bool plate: false
@@ -514,7 +528,7 @@ BodyRectangle {
 
             FluentIcon {
                 anchors.centerIn: parent
-                icon: "calculator"
+                icon: sign.sign
                 implicitSize: sign.signSize
                 color: Looks.colors.accent
             }

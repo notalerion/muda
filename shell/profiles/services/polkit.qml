@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.utils
 
 // Engine-owned polkit facade; never logs or stores passwords.
 // Loads PolkitHost.qml by URL so missing Quickshell.Services.Polkit never prevents shell startup.
@@ -17,91 +18,35 @@ Scope {
     property url polkitHostUrl: Qt.resolvedUrl("../PolkitHost.qml")
     readonly property var polkitAgent: polkitLoader.item
 
-    onPolkitWantedChanged: {
-        if (polkitWanted && (!polkitLoader.item || !polkitLoader.item.isRegistered))
-            polkitRegTimer.restart();
-        else
-            polkitRegTimer.stop();
-    }
-
     // For a style without a prompt of its own: one of the system. Only one agent can be registered,
     // so ours waits until this one has ended
     property list<string> agents: ["/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1", "/usr/lib/polkit-kde-authentication-agent-1", "/usr/lib/mate-polkit/polkit-mate-authentication-agent-1", "/usr/bin/lxqt-policykit-agent"]
 
-    Process {
+    Companion {
         id: systemAgent
 
-        property bool resting: false
-        property int ends: 0
-
-        running: !root.polkitWanted && !resting
-        // Ended by itself: again, later each time. 3 = none is installed
-        onExited: code => {
-            if (root.polkitWanted || code === 3)
-                return;
-            ends += 1;
-            resting = true;
-            agentRest.restart();
-        }
+        wanted: !root.polkitWanted
+        notInstalled: 3
         command: ["sh", "-c", "for agent; do [ -x \"$agent\" ] && exec \"$agent\"; done; exit 3", "sh", ...root.agents]
     }
 
-    Timer {
-        id: agentRest
-
-        interval: Math.min(300, 2 ** systemAgent.ends) * 1000
-        onTriggered: systemAgent.resting = false
-    }
+    readonly property bool oursMayRegister: root.polkitWanted && !systemAgent.running
 
     LazyLoader {
         id: polkitLoader
 
-        active: root.polkitWanted && !systemAgent.running
+        active: root.oursMayRegister
         source: root.polkitHostUrl
-        onLoadingChanged: {
-            if (root.polkitWanted && !loading && !item) {
-                polkitRegTimer.stop();
-                console.warn("[profiles] PolkitHost failed to load (Quickshell.Services.Polkit unavailable); staying off.");
-                root.polkitDisabled = true;
-            }
-        }
-        onItemChanged: {
-            if (item && item.isRegistered)
-                polkitRegTimer.stop();
-            else if (root.polkitWanted)
-                polkitRegTimer.restart();
-        }
-    }
-
-    Connections {
-        target: root.polkitAgent
-        ignoreUnknownSignals: true
-
-        function onIsRegisteredChanged(): void {
-            if (root.polkitAgent && root.polkitAgent.isRegistered)
-                polkitRegTimer.stop();
-        }
     }
 
     Timer {
-        id: polkitRegTimer
+        id: refusedOrMissing
 
         interval: 1500
-        repeat: false
+        running: root.oursMayRegister && !root.polkitAgent?.isRegistered
         onTriggered: {
-            if (!root.polkitWanted)
-                return;
-            if (systemAgent.running) {
-                polkitRegTimer.restart();
-                return;
-            }
-            if (!polkitLoader.item) {
-                console.warn("[profiles] PolkitHost failed to load (Quickshell.Services.Polkit unavailable); staying off.");
-                root.polkitDisabled = true;
-            } else if (!polkitLoader.item.isRegistered) {
-                console.warn("[profiles] PolkitAgent did not register (another authentication agent is already active); staying off.");
-                root.polkitDisabled = true;
-            }
+            console.warn(root.polkitAgent ? "[profiles] PolkitAgent did not register (another authentication agent is already active); staying off." : "[profiles] PolkitHost failed to load (Quickshell.Services.Polkit unavailable); staying off.");
+            root.polkitDisabled = true;
         }
     }
 
@@ -134,7 +79,19 @@ Scope {
     readonly property string command: root.active ? String(root.found.command ?? "") : ""
     readonly property var flow: root.polkitAgent?.flow ?? null
 
+    property bool settled: false
+
+    Timer {
+        id: settling
+
+        interval: 500
+        onTriggered: root.settled = true
+    }
+
     onFlowChanged: {
+        root.settled = false;
+        settling.restart();
+        root.told = "";
         root.found = {};
         oursReader.ask += 1;
         oursReader.stop();
@@ -197,16 +154,12 @@ Scope {
             return Tr.tr("Switch on the guest account");
         case "guest-off":
             return Tr.tr("Switch off the guest account");
-        case "limits":
-            return Tr.tr("Change the time limits of %1").arg(names);
+        case "disk-password":
+            return names ? Tr.tr("Change the password that opens the locked disk when the computer starts: %1").arg(names) : Tr.tr("Change the password that opens the locked disk when the computer starts");
         case "security-install":
             return Tr.tr("Add Muda's protection to the system");
         case "security-remove":
             return Tr.tr("Take Muda's protection out of the system");
-        case "battery-install":
-            return Tr.tr("Add the power saving for a low battery to the system");
-        case "battery-remove":
-            return Tr.tr("Take the power saving for a low battery out of the system");
         }
         return "";
     }
@@ -259,7 +212,7 @@ Scope {
 
     function submit(pw) {
         const f = root.polkitAgent ? root.polkitAgent.flow : null;
-        if (f && f.isResponseRequired) {
+        if (f && f.isResponseRequired && root.settled) {
             root.told = "";
             f.submit(String(pw ?? ""));
         }

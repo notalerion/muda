@@ -26,11 +26,6 @@ Item {
         root.hoveredZone = String(root.cellUnderDrag?.modelData?.zone ?? "");
     }
 
-    function dragEnd(): void {
-        root.cellUnderDrag = null;
-        root.hoveredZone = "";
-    }
-
     signal zoneSelected(zone: string)
     signal closeRequested()
 

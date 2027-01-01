@@ -71,11 +71,7 @@ namespace rgbcx
 	// For each total ordering, this table indicates which other total orderings are likely to improve quality using a least squares pass. Each array is sorted by usefulness.
 	static uint16_t g_best_total_orderings4[NUM_UNIQUE_TOTAL_ORDERINGS4][MAX_TOTAL_ORDERINGS4] =
 	{
-#if RGBCX_USE_SMALLER_TABLES
-		#include "rgbcx_table4_small.h"
-#else
 		#include "rgbcx_table4.h"
-#endif
 	};
 
 	static uint8_t g_best_total_orderings3[NUM_UNIQUE_TOTAL_ORDERINGS3][32] =

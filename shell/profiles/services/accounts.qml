@@ -13,16 +13,12 @@ Scope {
     // "" not asked yet, "missing" (no AccountsService) or "on"
     property string state: ""
     // [{ uid, name, fullName, email, picture, admin, locked, here }], me among them
-    property var clock: null
     property var users: []
     property var me: null
     readonly property var others: root.users.filter(u => u.uid !== root.me?.uid && !(root.special.guest && u.name === "guest"))
-    // Guest and limits: { can, why, guest: is there one, limits: { name: { week, weekend, programs } } }
-    property var special: ({ can: false, why: "", guest: false, limits: ({}) })
+    // Guest: { can, why, guest: is there one }
+    property var special: ({ can: false, why: "", guest: false })
     readonly property bool guestOffered: root.special.can || root.special.guest
-    // The limits being edited; one password at the end, not one for each row. null = nobody's
-    property var draft: null
-    readonly property var draftRows: [0, 1, 2, 3, 4, 5].map(i => ({ part: i < 3 ? "week" : "weekend", key: ["from", "to", "minutes"][i % 3] }))
     // Automatic sign-in: { can, on, why, disk: the disk asks for a password at the start }
     property var login: ({ can: false, on: false, why: "", disk: false })
     // The camera program, "" without a camera
@@ -30,7 +26,15 @@ Scope {
     // null without a fingerprint reader, else the names of the enrolled fingers
     property var fingers: null
     property int touches: 0
+    // null while no security key is plugged in or taught, else { taught: [{ id, name }], plugged, plug: which one, number: it has one of its own, why }
+    property var keys: null
+    property bool keyWaits: false
     property bool teaching: false
+    property int keyWatchers: 0
+    readonly property bool canAddKey: root.can && root.keys?.plugged === 1 && root.keys.why === ""
+    readonly property string keyTrouble: !root.keys ? Tr.tr("Plug in the key first") : root.keys.why ? Tr.tr(root.keys.why) : root.keys?.plugged > 1 ? Tr.tr("Plug in only the key that you want to add") : root.keys?.plugged === 0 ? Tr.tr("To add another one, plug it in") : ""
+    readonly property string keyWarning: Tr.tr("Anybody can unlock this computer with this key, also when you leave it plugged in. Take it out when you go.")
+    readonly property string keyGoing: Tr.tr("Your password stays as it is. Going back to an older restore point can bring this key back.")
     readonly property bool learning: helper.running === "finger"
     readonly property bool busy: helper.busy && helper.running !== "list" || secrets.busy
     readonly property bool can: root.state === "on" && !root.busy
@@ -91,6 +95,7 @@ Scope {
             root.login = said.login;
             root.camera = said.camera;
             root.fingers = said.fingers;
+            root.keys = said.keys;
             root.special = said.special;
             root.state = said.state;
         }, null);
@@ -145,12 +150,13 @@ Scope {
         });
     }
 
-    function setAdmin(uid: int, on: bool): void {
-        root.change(["type", uid, on ? "admin" : "standard"], null);
+    // user: as the person was shown it; a number can belong to somebody else by now
+    function setAdmin(user: var, on: bool): void {
+        root.change(["type", user.uid, user.name, on ? "admin" : "standard"], null);
     }
 
-    function remove(uid: int, files: bool): void {
-        root.change(["remove", uid, files ? "delete" : "keep"], null);
+    function remove(user: var, files: bool): void {
+        root.change(["remove", user.uid, user.name, files ? "delete" : "keep"], null);
     }
 
     function setLogin(on: bool): void {
@@ -159,71 +165,6 @@ Scope {
 
     function setGuest(on: bool): void {
         root.change(["guest", on ? "on" : "off"], null);
-    }
-
-    function limited(user: var): bool {
-        return Boolean(root.special.limits[user?.name]);
-    }
-
-    function limitsOffered(user: var): bool {
-        return Boolean(user) && !user.admin && (root.special.can || root.limited(user));
-    }
-
-    // week, weekend: { from, to, minutes }, minutes of the day; programs: ids that may be used, null = all
-    function editLimits(user: var): void {
-        const day = { from: 480, to: 1260, minutes: null };
-        const now = root.special.limits[user.name];
-        root.draft = JSON.parse(JSON.stringify(Object.assign({ week: day, weekend: day, programs: null }, now, { name: user.name })));
-    }
-
-    // key: from, to or minutes. The end stays after the beginning
-    function setDraft(part: string, key: string, value: var): void {
-        const day = Object.assign({}, root.draft[part], { [key]: value });
-        if (day.from >= day.to)
-            key === "from" ? day.to = Math.min(1440, day.from + 60) : day.from = Math.max(0, day.to - 60);
-        root.draft = Object.assign({}, root.draft, { [part]: day });
-    }
-
-    function draftPrograms(ids: var): void {
-        root.draft = Object.assign({}, root.draft, { programs: ids });
-    }
-
-    // Everything, or a choice that begins with all but terminals and tools of the system. apps: entries of services.apps
-    function chooseDraft(on: bool, apps: var): void {
-        const kept = apps.filter(a => !["TerminalEmulator", "System", "PackageManager"].some(c => a.categories.includes(c)));
-        root.draftPrograms(on ? kept.map(a => root.programId(a)) : null);
-    }
-
-    function programId(app: var): string {
-        return String(app.id).replace(/\.desktop$/, "");
-    }
-
-    // The programs to choose from, by name
-    function programChoices(apps: var): var {
-        return apps.filter(a => root.programId(a) !== "muda-settings").sort((a, b) => a.name.localeCompare(b.name));
-    }
-
-    function draftProgram(id: string, on: bool): void {
-        root.draftPrograms(root.draft.programs.filter(p => p !== id).concat(on ? [id] : []));
-    }
-
-    // The values of one of draftRows
-    function draftValues(key: string): var {
-        const hours = Array.from({ length: 25 }, (_, h) => h * 60);
-        return key === "from" ? hours.slice(0, -1) : key === "to" ? hours.slice(1) : [null, 30, 60, 90, 120, 180, 240, 300, 360];
-    }
-
-    function saveDraft(done: var): void {
-        const d = root.draft;
-        root.tell(["limits", d.name], { week: d.week, weekend: d.weekend, programs: d.programs }, done);
-    }
-
-    function noLimits(name: string, done: var): void {
-        root.tell(["limits", name], null, done);
-    }
-
-    function hourText(minute: int): string {
-        return minute === 1440 && !root.clock?.twelve ? "24:00" : root.clock?.time(new Date(2000, 0, 1, 0, minute)) ?? "";
     }
 
     function addFinger(name: string): void {
@@ -240,11 +181,16 @@ Scope {
         });
     }
 
+    // The page is gone: nobody sees whose finger or key would be learned
     function stopLearning(): void {
-        if (!root.teaching)
+        const key = secrets.running === "key";
+        if (!key && !root.teaching)
             return;
-        helper.stop();
-        root.teaching = false;
+        if (key)
+            secrets.stop();
+        if (root.teaching)
+            helper.stop();
+        root.keyWaits = root.teaching = false;
         root.refresh();
     }
 
@@ -275,6 +221,36 @@ Scope {
         root.change(["finger", "remove", name], null);
     }
 
+    // number: the key's own, "" when it has none
+    function addKey(name: string, number: string, done: var): void {
+        if (secrets.busy)
+            return;
+        secrets.call(["key", "add"], said => {
+            root.keyWaits = false;
+            root.refresh();
+            done(said);
+        }, said => root.keyWaits = Boolean(said.touch), JSON.stringify({ name: name.trim(), number: number, plug: root.keys.plug }) + "\n");
+    }
+
+    function removeKey(id: string): void {
+        root.change(["key", "remove", id], null);
+    }
+
+    function keyName(key: var): string {
+        return key.name || Tr.tr("Security key");
+    }
+
+    // A page that shows the keys says so while it is there
+    function watchKeys(on: bool): void {
+        root.keyWatchers += on ? 1 : -1;
+    }
+
+    PlugWatch {
+        kinds: ["hidraw"]
+        running: root.keyWatchers > 0
+        onChanged: root.refresh()
+    }
+
     // word: { old, new, again, disk }; done({ ok, error, again, disk }); again: that field is the wrong one; disk: why that of the
     // disk is still the old one. The passwords go to stdin of the helper and are not kept
     function changePassword(word: var, done: var): void {
@@ -290,6 +266,8 @@ Scope {
         root.error = "";
         root.tell(["add"], { name: person.name, fullName: person.fullName.trim(), password: person.password, admin: person.admin }, said => {
             root.error = said.left ?? "";
+            if (said.ok && root.login.disk)
+                notices.tell(Tr.tr("The disk has a password too"), Tr.tr("This computer asks for it at each start, before anybody can sign in. %1 has to know it, or somebody else starts the computer.").arg(root.called(person)), "drive-harddisk-encrypted");
             done(said);
         });
     }

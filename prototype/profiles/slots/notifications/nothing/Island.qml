@@ -17,10 +17,14 @@ PanelWindow {
     required property var services
     property bool allowed: false
 
+    signal allWanted()
+
     property var notes: ({})
     readonly property int most: 4
-    readonly property var arrived: root.allowed ? Array.from(root.services.notifications?.popups ?? []).slice(0, root.most) : []
-    readonly property real s: Math.max(1, Theme.scaleOf(root.screen))
+    readonly property var waiting: root.allowed ? root.services.notifications?.popupsOn(root.screen?.name ?? "") ?? [] : []
+    readonly property var arrived: root.waiting.slice(0, root.most)
+    readonly property int beyond: root.waiting.length - root.arrived.length
+    readonly property real s: Math.max(1, Theme.largerOn(root.screen))
 
     function tr(text: string): string {
         return root.services.i18n?.tr(text) ?? text;
@@ -66,7 +70,7 @@ PanelWindow {
     anchors.top: true
     margins.top: Theme.barAt === "top" ? Math.ceil(78 * root.s) : 0
     implicitWidth: Math.ceil(640 * root.s)
-    implicitHeight: Math.ceil((24 + root.most * 172) * root.s)
+    implicitHeight: Math.ceil((24 + root.most * 172 + 40) * root.s)
     mask: Region { item: col }
     WlrLayershell.namespace: "muda-proto-notifications-nothing"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -127,6 +131,33 @@ PanelWindow {
 
                 Drop {}
             }
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: root.beyond > 0
+                width: beyondWords.implicitWidth + 48
+                height: 40
+                radius: Theme.corner(20)
+                color: openAll.containsMouse ? Theme.fg : Theme.surf("island")
+                border { width: 1; color: Theme.fg }
+
+                Lb {
+                    id: beyondWords
+
+                    anchors.centerIn: parent
+                    text: root.tr("%1 more").arg(root.beyond)
+                    color: openAll.containsMouse ? Theme.bg : Theme.fg
+                }
+
+                MouseArea {
+                    id: openAll
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.allWanted()
+                }
+            }
         }
     }
 
@@ -137,6 +168,8 @@ PanelWindow {
         required property string key
         required property bool leaving
         property var note: null
+        property bool choosing: false
+        readonly property bool held: over.hovered && !drop.leaving
         readonly property var latest: root.notes[drop.key] ?? null
         readonly property bool critical: Number(drop.note?.urgency ?? 1) === 2
         readonly property var choices: drop.note?.buttons.length > 0 ? drop.note.actions.filter(a => a.text).slice(0, 3) : []
@@ -164,6 +197,16 @@ PanelWindow {
             if (drop.leaving && drop.p <= 0)
                 Qt.callLater(root.forget, drop.key);
         }
+        onHeldChanged: root.services.notifications.holdPopup(drop.key, drop.held)
+        Component.onDestruction: {
+            if (drop.held)
+                root.services?.notifications.holdPopup(drop.key, false);
+        }
+
+        HoverHandler {
+            id: over
+        }
+
         Behavior on p { NumberAnimation { duration: !Theme.moving ? 0 : drop.leaving ? 220 : 700 } }
         Behavior on roomShare { NumberAnimation { duration: Theme.moving ? 220 : 0; easing.type: Easing.OutCubic } }
         onLeavingChanged: {
@@ -226,7 +269,7 @@ PanelWindow {
                 Column {
                     id: words
 
-                    anchors { left: disc.right; leftMargin: 16; right: dot.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
+                    anchors { left: disc.right; leftMargin: 16; right: more.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
 
                     Lb {
                         width: parent.width
@@ -297,6 +340,29 @@ PanelWindow {
                                 }
                             }
                         }
+                    }
+
+                    NoteChoices {
+                        width: parent.width
+                        visible: drop.choosing
+                        enabled: !drop.leaving
+                        note: drop.note
+                    }
+                }
+
+                Icon {
+                    id: more
+
+                    anchors { right: dot.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                    visible: Boolean(drop.note)
+                    text: "\u{F01D8}"
+                    font.pixelSize: 20
+                    color: drop.choosing ? Theme.fg : Theme.grey
+
+                    Tap {
+                        anchors.margins: -8
+                        enabled: !drop.leaving
+                        onTapped: drop.choosing = !drop.choosing
                     }
                 }
 

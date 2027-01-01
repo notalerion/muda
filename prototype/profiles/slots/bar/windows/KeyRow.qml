@@ -9,26 +9,28 @@ Rectangle {
 
     required property var buttons
     required property real rowHeight
-    property int at: -1
-    readonly property Item over: root.at < 0 ? null : root.buttons()[root.at] ?? null
+    property Item chosen: null
+    readonly property int at: root.chosen ? root.buttons().indexOf(root.chosen) : -1
+    readonly property Item over: root.chosen
 
     function start(): bool {
-        root.at = root.buttons().length > 0 ? 0 : -1;
-        return root.at >= 0;
+        root.chosen = root.buttons()[0] ?? null;
+        return root.chosen !== null;
     }
 
     function move(by: int): void {
-        const n = root.buttons().length;
+        const all = root.buttons(), n = all.length, at = all.indexOf(root.chosen);
         if (n > 0)
-            root.at = (root.at + by + n) % n;
+            root.chosen = all[(at + by + n) % n];
     }
 
     function end(): void {
-        root.at = -1;
+        root.chosen = null;
     }
 
-    function press(at: int): void {
-        root.buttons()[at]?.clicked();
+    function press(button: Item): void {
+        if (root.buttons().includes(button))
+            button.clicked();
     }
 
     visible: root.over !== null

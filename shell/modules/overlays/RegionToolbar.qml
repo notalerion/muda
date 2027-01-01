@@ -6,6 +6,7 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.components.annotation
+import qs.components.controls
 
 RowLayout {
     id: root
@@ -24,7 +25,7 @@ RowLayout {
 
     StyledText {
         Layout.alignment: Qt.AlignVCenter
-        text: root.rState.readText ? Tr.tr("Drag to copy the text") : Tr.tr("Drag to select a region")
+        text: root.rState.readText ? Tr.tr("Drag to copy the text") : root.rState.scrolls ? Tr.tr("Drag over the part you will scroll") : Tr.tr("Drag to select a region")
         color: Colours.palette.onSecondaryContainer
         font: Tokens.font.body.medium
     }
@@ -51,7 +52,35 @@ RowLayout {
             isToggle: true
             checked: root.rState.readText
             icon: "document_scanner"
-            onClicked: root.rState.readText = !root.rState.readText
+            onClicked: {
+                root.rState.readText = !root.rState.readText;
+                root.rState.scrolls = false;
+            }
+        }
+
+        ToolbarButton {
+            visible: root.rState.canScroll
+            isToggle: true
+            checked: root.rState.scrolls
+            icon: "swipe_vertical"
+            hint: Tr.tr("Long picture")
+            onClicked: {
+                root.rState.scrolls = !root.rState.scrolls;
+                root.rState.readText = false;
+            }
+        }
+
+        Repeater {
+            model: root.rState.secondsToWait
+
+            TextButton {
+                required property int modelData
+
+                type: TextButton.Tonal
+                text: Tr.tr("%1 s").arg(modelData)
+                description: Tr.tr("Take the picture in %1 seconds").arg(modelData)
+                onClicked: root.rState.waitAsked(modelData)
+            }
         }
 
         ToolbarButton {

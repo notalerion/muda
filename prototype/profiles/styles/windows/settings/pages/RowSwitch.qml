@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../.." as Style
 
 // "On" and a switch at the right of a card that also leads somewhere
@@ -54,7 +55,7 @@ Item {
         }
     }
 
-    Tap {
+    TapArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         onClicked: root.moved(!root.on)

@@ -13,7 +13,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
+const OFFERED: usize = 3;
 /// The part of a list's address that its pictures come from. The system's list only names pictures on servers of strangers.
 pub const PICTURES: &str = "https://dl.flathub.org/";
 const KINDS: [&str; 4] = ["desktop-application", "desktop", "console-application", "web-application"];
@@ -43,6 +44,8 @@ pub struct Entry {
     pub homepage: String,
     /// Where its long texts are.
     pub at: (u64, u32),
+    #[serde(skip)]
+    pub opens: Vec<String>,
     #[serde(skip)]
     pub lname: String,
     #[serde(skip)]
@@ -250,7 +253,7 @@ pub fn slug(name: &str) -> String {
 }
 
 /// Whose page an address is; on the large shared places the owner belongs to it.
-fn site(url: &str) -> String {
+pub fn site(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |x| x.1).to_lowercase();
     let mut parts = rest.split('/');
     let host = parts.next().unwrap_or("").trim_start_matches("www.").to_string();
@@ -276,6 +279,7 @@ fn component(xml: &str, flat: Option<&Path>, langs: &[String]) -> Option<Found> 
     e.desktop = c.children().find(|n| n.has_tag_name("launchable") && n.attribute("type") == Some("desktop-id")).map(words).unwrap_or_default();
     let list = |tag: &str, item: &str| -> Vec<String> { child(tag).iter().flat_map(|n| n.children()).filter(|n| n.has_tag_name(item)).map(words).collect() };
     e.cats = list("categories", "category");
+    e.opens = c.descendants().filter(|n| n.has_tag_name("mediatype") || n.has_tag_name("mimetype")).map(words).collect();
     // Words in the user's language, and the English ones, which many people type
     let mut more: Vec<String> = best(c, "keywords", langs).iter().flat_map(|n| n.children()).filter(|n| n.is_element()).map(words).collect();
     more.extend(list("keywords", "keyword").into_iter().take(40));
@@ -429,6 +433,10 @@ fn merge(system: Vec<Found>, flat: Vec<Found>, pkgs: &[Pkg]) -> Vec<Found> {
             !home.is_empty() && (site(&other.homepage) == home || other.pkgs.iter().any(|p| url.get(p.as_str()).is_some_and(|p| site(&p.url) == home)))
         };
         let hit = f.ids.iter().find_map(|id| by_id.get(id)).copied();
+        // Flathub lists each branch of a program
+        if hit.is_some_and(|i| all[i].entry.flat == e.flat) {
+            continue;
+        }
         let hit = hit.or_else(|| by_name.get(&slug(&e.name))?.iter().copied().find(|&i| same_site(&all[i].entry)));
         if let Some(i) = hit.filter(|&i| all[i].entry.flat.is_empty()) {
             let old = &mut all[i];
@@ -439,6 +447,7 @@ fn merge(system: Vec<Found>, flat: Vec<Found>, pkgs: &[Pkg]) -> Vec<Found> {
                 old.entry.icon = f.entry.icon;
             }
             old.entry.words += &format!(" {}", f.entry.words);
+            old.entry.opens.append(&mut f.entry.opens);
             old.detail.pictures = std::mem::take(&mut f.detail.pictures);
             old.detail.flat_version = std::mem::take(&mut f.detail.flat_version);
             let newest = |d: &Detail| d.news.first().map_or(0, |n| n.at);
@@ -481,6 +490,15 @@ fn index() -> PathBuf {
 
 fn texts() -> PathBuf {
     util::cache().join("texts.jsonl")
+}
+
+fn openers() -> PathBuf {
+    util::cache().join("kinds.json")
+}
+
+fn name_by_alias() -> HashMap<String, String> {
+    let all = fs::read_to_string("/usr/share/mime/aliases").unwrap_or_default();
+    all.lines().filter_map(|l| l.split_once(' ')).map(|(a, b)| (a.to_string(), b.to_string())).collect()
 }
 
 impl Catalog {
@@ -528,7 +546,50 @@ impl Catalog {
             }
         }
         c.link();
+        if !c.entries.is_empty() {
+            let _ = util::write(&openers(), json!({"lang": lang, "stamp": c.stamp, "kinds": c.by_kind(&name_by_alias())}).to_string().as_bytes());
+        }
+        c.entries.iter_mut().for_each(|e| e.opens = Vec::new());
         c
+    }
+
+    fn by_kind(&self, other: &HashMap<String, String>) -> HashMap<String, Vec<serde_json::Value>> {
+        let chosen: HashMap<usize, usize> = crate::openers().iter().filter_map(|k| self.by_id.get(&norm(k)).copied()).enumerate().map(|(place, i)| (i, place)).collect();
+        let mut kinds: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, e) in self.entries.iter().enumerate() {
+            let own: std::collections::HashSet<&String> = e.opens.iter().map(|k| other.get(k).unwrap_or(k)).collect();
+            own.into_iter().for_each(|k| kinds.entry(k.clone()).or_default().push(i));
+        }
+        let card = |e: &Entry| {
+            let system = e.pkgs.iter().find_map(|p| self.package(p));
+            let mut said = card(e, "none", if e.pkgs.is_empty() { Source::Flathub } else { Source::System });
+            said["size"] = json!(system.map_or(0, |p| p.size));
+            said
+        };
+        let best = |mut all: Vec<usize>| {
+            all.sort_by_key(|&i| {
+                let e = &self.entries[i];
+                let our_place = chosen.get(&i).copied().unwrap_or(usize::MAX);
+                let nobody_answers_for_it = e.pkgs.is_empty() && !e.verified;
+                (our_place, nobody_answers_for_it, e.opens.len(), i)
+            });
+            let mut seen = std::collections::HashSet::new();
+            all.retain(|&i| seen.insert(self.entries[i].pkgs.first().map_or_else(|| self.entries[i].key.clone(), |p| format!("package:{p}"))));
+            all.into_iter().take(OFFERED).map(|i| card(&self.entries[i])).collect()
+        };
+        kinds.into_iter().map(|(kind, all)| (kind, best(all))).collect()
+    }
+
+    /// The programs for one kind of file. Only the lists on this computer; they are read again when they changed.
+    pub fn openers(kind: &str, lang: &str) -> serde_json::Value {
+        let kept = || serde_json::from_slice::<serde_json::Value>(&fs::read(openers()).ok()?).ok();
+        let fresh = kept().filter(|k| k["lang"] == lang && k["stamp"] == stamp());
+        let said = fresh.or_else(|| {
+            Catalog::build(lang);
+            kept()
+        });
+        let kind = name_by_alias().remove(kind).unwrap_or_else(|| kind.to_string());
+        said.map(|mut s| s["kinds"][kind.as_str()].take()).filter(|a| a.is_array()).unwrap_or_else(|| json!([]))
     }
 
     fn link(&mut self) {
@@ -581,6 +642,12 @@ impl Catalog {
         Entry { key: format!("package:{}", p.name), name: p.name.clone(), summary: p.desc.clone(), pkgs: vec![p.name.clone()], licence: p.licence.clone(), homepage: p.url.clone(), lname: fold(&p.name), ..Entry::default() }
     }
 
+    /// A Flatpak that is here and in no list.
+    pub fn unlisted(id: &str) -> Entry {
+        let name = id.rsplit('.').next().unwrap_or(id);
+        Entry { key: id.into(), name: name.into(), lname: fold(name), flat: id.into(), icon: id.into(), app: true, ..Entry::default() }
+    }
+
     /// The best first. All words have to be somewhere.
     pub fn search(&self, asked: &str, more: &[Entry], most: usize) -> (usize, Vec<Entry>) {
         let asked = fold(asked.trim());
@@ -595,8 +662,9 @@ impl Catalog {
                 hits.push((n + 30 * i32::from(e.app) + 8 * i32::from(!e.pkgs.is_empty() || e.verified), i, false));
             }
         }
+        let own: std::collections::HashSet<&str> = more.iter().flat_map(|e| &e.pkgs).map(String::as_str).collect();
         for (i, p) in self.pkgs.iter().enumerate() {
-            if self.by_pkg.contains_key(&p.name) || p.name.ends_with("-debug") {
+            if self.by_pkg.contains_key(&p.name) || own.contains(p.name.as_str()) || p.name.ends_with("-debug") {
                 continue;
             }
             if let Some(n) = score(&asked, &parts, &p.name, "", &fold(&p.desc)) {
@@ -720,6 +788,17 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_leads_to_one_program_of_each_package_under_all_its_names() {
+        let one = |id: &str, pkg: &str, kind: &str| found(&format!(r#"<component type="desktop"><id>{id}</id><name>{id}</name><pkgname>{pkg}</pkgname><provides><mediatype>{kind}</mediatype></provides></component>"#), false).entry;
+        let mut c = Catalog { entries: vec![one("a", "p", "image/x-psd"), one("b", "p", "image/psd"), one("c", "q", "image/psd"), one("d", "r", "text/x")], ..Catalog::default() };
+        c.link();
+        let other = ["image/x-psd", "image/psd"].map(|k| (k.to_string(), "image/P".to_string())).into();
+        let all = c.by_kind(&other);
+        let keys: Vec<&str> = all["image/P"].iter().filter_map(|a| a["key"].as_str()).collect();
+        assert_eq!((keys, all.len()), (vec!["a", "c"], 2));
+    }
+
+    #[test]
     fn only_names_go_to_other_programs() {
         for good in ["gtk+", "libc++", "7zip", "ttf-a_b.c"] {
             assert!(is_pkg(good), "{good}");
@@ -731,6 +810,20 @@ mod tests {
         for bad in ["org", "-y.a", "a..b", "a.b/c", "a.b c", "org.--x"] {
             assert!(!is_flat(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_branches_of_a_program_are_one_entry() {
+        let branch = || Found { entry: Entry { key: "org.bee.Bee".into(), name: "Bee".into(), flat: "org.bee.Bee".into(), ..Entry::default() }, ids: vec!["org.bee.bee".into()], ..Found::default() };
+        assert_eq!(merge(Vec::new(), vec![branch(), branch()], &[]).len(), 1);
+    }
+
+    #[test]
+    fn an_installed_package_is_found_once() {
+        let c = Catalog { pkgs: vec![Pkg { name: "cowsay".into(), ..Pkg::default() }], ..Catalog::default() };
+        let here = Catalog::bare(&c.pkgs[0]);
+        assert_eq!(c.search("cowsay", &[], 9).0, 1);
+        assert_eq!(c.search("cowsay", &[here], 9).0, 1);
     }
 
     #[test]

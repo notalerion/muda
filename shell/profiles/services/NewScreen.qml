@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// "A new display": what to do with it, as small drawings of the screens. On the main screen.
+// "A new display": what to do with it, as small drawings of the screens. At the right edge of the main screen,
+// under the panels, and without the keys until the pointer comes: what one is using stays open.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -18,6 +19,7 @@ PanelWindow {
     required property var known
     readonly property var question: root.known.question
     property bool always: true
+    property bool touched: false
 
     readonly property color ground: Look.own ? Colours.palette.surfaceContainer : Look.said("menu")
     readonly property color low: Look.windows ? Look.said("base") : root.ground
@@ -37,10 +39,12 @@ PanelWindow {
     color: "transparent"
     implicitWidth: 460
     implicitHeight: body.height
-    exclusionMode: ExclusionMode.Ignore
+    anchors.right: true
+    margins.right: 12
+    exclusiveZone: 0
     WlrLayershell.namespace: "muda-new-screen"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    WlrLayershell.layer: Hypr.hasFullscreenWindow(Hypr.monitorFor(root.screen)) ? WlrLayer.Overlay : WlrLayer.Top
+    WlrLayershell.keyboardFocus: root.touched ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     component Words: Text {
         color: Look.fg
@@ -61,6 +65,10 @@ PanelWindow {
         border.color: root.line
         focus: true
         Keys.onEscapePressed: root.known.dismiss()
+
+        HoverHandler {
+            onHoveredChanged: root.touched = root.touched || hovered
+        }
 
         Column {
             id: column
@@ -83,6 +91,7 @@ PanelWindow {
                 }
                 Words {
                     width: parent.width
+                    wrapMode: Text.Wrap
                     color: Look.subfg
                     text: root.question?.kind === "tv" ? Tr.tr("A new TV. How do you want to use it?") : root.question?.kind === "projector" ? Tr.tr("A new projector. How do you want to use it?") : Tr.tr("A new display. How do you want to use it?")
                 }
@@ -188,8 +197,10 @@ PanelWindow {
                     height: 20
                     radius: Look.windows ? 4 : 6
                     color: root.always ? Look.accent : "transparent"
-                    border.width: root.always ? 0 : 1
-                    border.color: Look.subfg
+                    border.width: box.activeFocus ? 2 : root.always ? 0 : 1
+                    border.color: box.activeFocus ? Look.fg : Look.subfg
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: root.always = !root.always
 
                     Words {
                         anchors.centerIn: parent

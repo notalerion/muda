@@ -123,11 +123,9 @@ Scope {
 
         printErrors: false
         onLoaded: {
-            try {
-                const read = JSON.parse(text());
-                root.emoji = read.emoji;
-                root.symbols = read.symbols;
-            } catch (e) {}
+            const read = Json.read(text(), root, "emoji");
+            root.emoji = read.emoji;
+            root.symbols = read.symbols;
         }
     }
 

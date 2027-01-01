@@ -2,15 +2,25 @@
 // Adapted from end-4/dots-hyprland (GPL-3.0)
 import QtQuick
 import QtQuick.Controls
+import qs.pieces
 
 Slider {
     id: root
 
+    property var level: undefined
+    readonly property real mark: 1 / root.to
+    readonly property real wanted: root.pressed ? Loud.held(root.value / root.to, root.mark) * root.to : root.value
+    readonly property real shownPosition: root.pressed ? Loud.held(root.visualPosition, root.mark) : root.visualPosition
     property real trackWidth: 4
-    property string tooltipContent: `${Math.round(root.value * 100)}`
+    property string tooltipContent: `${Math.round(root.wanted * 100)}`
     property bool scrollable: false
     readonly property color ink: root.enabled ? Looks.colors.accent : Looks.colors.subfg
 
+    value: Number(root.level ?? 0)
+    onPressedChanged: {
+        if (!root.pressed && root.level !== undefined)
+            root.value = Qt.binding(() => Number(root.level));
+    }
     stepSize: 0.02
     leftPadding: 0
     rightPadding: 0
@@ -31,13 +41,23 @@ Slider {
                 event.accepted = false;
                 return;
             }
-            if (event.angleDelta.y > 0) {
-                root.value = Math.min(root.value + root.stepSize, root.to);
-                root.moved();
-            } else if (event.angleDelta.y < 0) {
-                root.value = Math.max(root.value - root.stepSize, root.from);
-                root.moved();
-            }
+            if (event.angleDelta.y === 0)
+                return;
+            if (event.angleDelta.y > 0)
+                root.increase();
+            else
+                root.decrease();
+            root.moved();
+        }
+
+        Rectangle {
+            visible: root.mark < 1
+            anchors.verticalCenter: parent.verticalCenter
+            x: root.mark * (parent.width - handleCircle.diameter) + (handleCircle.diameter - width) / 2
+            width: 2
+            height: 12
+            radius: 1
+            color: Looks.colors.controlBg
         }
 
         Rectangle {
@@ -49,7 +69,7 @@ Slider {
             bottomLeftRadius: root.trackWidth / 2
             color: root.ink
             implicitHeight: root.trackWidth
-            width: bgArea.width * root.visualPosition
+            width: bgArea.width * root.shownPosition
         }
 
         Rectangle {
@@ -61,7 +81,7 @@ Slider {
             bottomRightRadius: root.trackWidth / 2
             color: Looks.colors.controlBg
             implicitHeight: root.trackWidth
-            width: bgArea.width * (1 - root.visualPosition)
+            width: bgArea.width * (1 - root.shownPosition)
         }
     }
 
@@ -69,7 +89,7 @@ Slider {
         id: handleCircle
 
         anchors.verticalCenter: parent.verticalCenter
-        x: root.visualPosition * (root.width - diameter)
+        x: root.shownPosition * (root.width - diameter)
         diameter: 20
         color: Looks.colors.controlFg
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import qs.pieces
 import QtQuick.Layouts
 import ".." as Style
 import "pages"
@@ -46,7 +47,7 @@ Item {
             font.weight: Font.DemiBold
             elide: Text.ElideRight
 
-            Tap {
+            TapArea {
                 id: upArea
 
                 anchors.fill: parent

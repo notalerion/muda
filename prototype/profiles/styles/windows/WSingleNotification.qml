@@ -16,6 +16,16 @@ MouseArea {
     property bool inCard: false
     property string groupExpandControlMessage: ""
     readonly property bool isPopup: !root.inCard
+    property bool choosing: false
+    readonly property var offer: root.services?.notifications?.offerFor(root.notification?.sender) ?? { words: "", buttons: [] }
+    readonly property var copies: root.services?.notifications?.copiesOf(root.notification) ?? []
+    readonly property bool held: root.isPopup && over.hovered
+
+    onHeldChanged: root.services?.notifications?.holdPopup(root.notification?.id ?? "", root.held)
+    Component.onDestruction: {
+        if (root.held)
+            root.services?.notifications?.holdPopup(root.notification?.id ?? "", false);
+    }
     readonly property var sender: root.isPopup ? root.services?.apps?.sender(String(root.notification?.appName ?? ""), String(root.notification?.appIcon ?? "")) ?? null : null
     // Only a picture the app sends. An icon name (image://icon/kwrite) is the app again, and that is
     // already in the header; image://icon//path/file.png is a file
@@ -26,6 +36,15 @@ MouseArea {
     property string screenName: ""
 
     signal groupExpandToggle()
+
+    HoverHandler {
+        id: over
+    }
+
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: root.choosing = !root.choosing
+    }
 
     function dismiss(): void {
         if (root.isPopup)
@@ -192,6 +211,10 @@ MouseArea {
                 Layout.fillWidth: true
             }
 
+            ChoicesOfSender {
+                Layout.fillWidth: true
+            }
+
             GroupExpandButton {
                 Layout.bottomMargin: 2
             }
@@ -227,6 +250,15 @@ MouseArea {
         }
 
         NotificationHeaderButton {
+            visible: Boolean(root.notification?.sender) || root.copies.length > 0
+            opacity: root.containsMouse || hovered || activeFocus || root.isPopup || root.choosing ? 1 : 0
+            icon.name: "more"
+            implicitSize: 16
+            Accessible.name: Looks.tr("More options")
+            onClicked: root.choosing = !root.choosing
+        }
+
+        NotificationHeaderButton {
             opacity: (root.containsMouse || hovered || root.isPopup) ? 1 : 0
             icon.name: "dismiss"
             implicitSize: 16
@@ -242,29 +274,86 @@ MouseArea {
         Repeater {
             model: root.notification?.actions ?? []
 
-            delegate: WBorderedButton {
+            delegate: CardButton {
                 id: actionButton
 
                 required property var modelData
 
-                Layout.fillHeight: true
-                Layout.fillWidth: true
-                verticalPadding: 7
-                horizontalPadding: 12
                 text: String(actionButton.modelData?.text ?? "")
-                implicitHeight: actionButtonText.implicitHeight + verticalPadding * 2
-
                 onClicked: root.services.notifications.invokeAction(root.notification.id, actionButton.modelData.identifier)
+            }
+        }
+    }
 
-                contentItem: WText {
-                    id: actionButtonText
+    component ChoicesOfSender: ColumnLayout {
+        visible: root.choosing
+        spacing: 8
 
-                    text: actionButton.text
-                    font.pixelSize: Looks.font.pixelSize.large
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
+        WText {
+            Layout.fillWidth: true
+            visible: text !== ""
+            wrapMode: Text.Wrap
+            text: root.offer.words
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: root.offer.buttons.length > 0
+            uniformCellSizes: true
+
+            Repeater {
+                model: 2
+
+                delegate: CardButton {
+                    id: choice
+
+                    required property int index
+                    readonly property var button: root.offer.buttons[choice.index] ?? null
+
+                    visible: choice.button !== null
+                    text: choice.button?.text ?? ""
+                    onClicked: root.services.notifications.chooseSender(root.notification.sender.id, choice.button.part)
                 }
             }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            uniformCellSizes: true
+
+            Repeater {
+                model: 2
+
+                delegate: CardButton {
+                    id: copier
+
+                    required property int index
+                    readonly property var copy: root.copies[copier.index] ?? null
+
+                    visible: copier.copy !== null
+                    text: copier.copy?.text ?? ""
+                    onClicked: root.services.notifications.copy(root.notification, copier.copy.what)
+                }
+            }
+        }
+    }
+
+    component CardButton: WBorderedButton {
+        id: cardButton
+
+        Layout.fillHeight: true
+        Layout.fillWidth: true
+        verticalPadding: 7
+        horizontalPadding: 12
+        implicitHeight: cardButtonText.implicitHeight + verticalPadding * 2
+
+        contentItem: WText {
+            id: cardButtonText
+
+            text: cardButton.text
+            font.pixelSize: Looks.font.pixelSize.large
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
         }
     }
 

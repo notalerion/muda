@@ -16,10 +16,10 @@
 #define WLR_USE_UNSTABLE
 
 #include "flight.hpp"
+#include "hyprland-plugin.hpp"
 
 #include <lua.hpp>
 
-#include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/window/WindowBackend.hpp>
@@ -32,7 +32,6 @@
 #include <cstdlib>
 #include <format>
 #include <memory>
-#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -46,7 +45,6 @@ namespace {
         CHyprSignalListener listener;
     };
 
-    HANDLE              g_handle = nullptr;
     std::vector<SEntry> g_entries;
     CHyprSignalListener g_onOpen;
 
@@ -94,9 +92,7 @@ namespace {
 
         g_entries.push_back(SEntry{.window = ref, .listener = listener});
     }
-}
 
-namespace {
     PHLWINDOW windowAt(const char* address) {
         const auto WANTED = std::strtoull(address, nullptr, 16);
         for (const auto& window : Desktop::windowState()->windows()) {
@@ -122,21 +118,9 @@ namespace {
     }
 }
 
-APICALL EXPORT std::string PLUGIN_API_VERSION() {
-    return HYPRLAND_API_VERSION;
-}
-
 APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
-    g_handle = handle;
-
-    // Abort if built against headers from a different Hyprland build.
-    const std::string HASH        = __hyprland_api_get_hash();
-    const std::string CLIENT_HASH = __hyprland_api_get_client_hash();
-    if (HASH != CLIENT_HASH)
-        throw std::runtime_error("[minimize-request] built for a different Hyprland version: rebuild the plugin (make)");
-
-    if (!Event::bus() || !Desktop::windowState())
-        throw std::runtime_error("[minimize-request] Hyprland is not initialized yet");
+    refuseForeignHyprland("minimize-request");
+    refuseUnless(Event::bus() && Desktop::windowState(), "minimize-request", "Hyprland is not initialized yet");
 
     g_onOpen = Event::bus()->m_events.window.open.listen([](const PHLWINDOW& window) {
         try {

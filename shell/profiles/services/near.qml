@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Phones (modules/near/phone.py, KDE Connect) and sending to near devices (modules/near/nearby.py, LocalSend).
+// Phones (modules/near/phone.py, KDE Connect), sending to near devices (modules/near/nearby.py, LocalSend) and files that
+// come by Bluetooth (modules/near/bluetooth.py).
 // Nothing runs until the user switches it on: a watcher while phones are on, a server while this computer is
 // visible or somebody looks for devices. No polling.
 pragma ComponentBehavior: Bound
@@ -8,6 +9,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import Caelestia.Services
 import qs.pieces
 import qs.services
 import qs.utils
@@ -18,10 +20,11 @@ Scope {
     // Mode "strict" of the security keeps everything shut
     property var security: null
     readonly property bool shut: root.security?.mode === "strict"
+    property bool bluetoothOn: false
 
     readonly property string folder: `${Paths.modules}/near`
 
-    // { version, phone, visible, name, folder }; `trust` of older files stays in them and is not read
+    // { version, phone, visible, name, folder, takesBluetooth }; `trust` of older files stays in them and is not read
     readonly property alias stored: kept.values
     readonly property alias loaded: kept.settled
     property string error: ""
@@ -54,7 +57,9 @@ Scope {
                 loopback: Tr.tr("The virtual camera is missing: install v4l2loopback-dkms and restart."),
                 usb: Tr.tr("Connect the phone by USB and allow USB debugging on it."),
                 cancelled: "",
-                other: Tr.tr("The other device could not take it.")
+                other: Tr.tr("The other device could not take it."),
+                taken: Tr.tr("Another program takes the files that come by Bluetooth."),
+                receive: Tr.tr("Files by Bluetooth cannot be taken now. Switch it off and on again.")
             })[word] ?? word;
     }
 
@@ -103,7 +108,7 @@ Scope {
         root.files = [];
         root.text = "";
         root.add(files ?? []);
-        root.jobs = root.jobs.filter(j => j.state === "moving" || j.state === "waiting");
+        root.jobs = root.jobs.filter(root.isOpen);
         root.open("send");
     }
 
@@ -166,7 +171,7 @@ Scope {
             return d.asks ? Tr.tr("Wants to connect. Key: %1").arg(d.key) : d.waits ? Tr.tr("Accept it on the device. Key: %1").arg(d.key) : Tr.tr("Not connected yet");
         if (!d.here)
             return Tr.tr("Not in this network now");
-        return [d.battery ? (d.battery.charging ? Tr.tr("%1 % · charging") : Tr.tr("%1 %")).arg(d.battery.level) : "", d.signal?.type ?? "", d.notes.length > 0 ? Tr.tr("%1 notifications").arg(d.notes.length) : ""].filter(Boolean).join(" · ") || Tr.tr("Connected");
+        return [d.battery ? (d.battery.charging ? Tr.tr("%1 % · charging") : Tr.tr("%1 %")).arg(d.battery.level) : "", d.signal?.type ?? "", d.notes.length > 0 ? Tr.trN("%n notification", "%n notifications", d.notes.length) : ""].filter(Boolean).join(" · ") || Tr.tr("Connected");
     }
 
     function iconOf(type: string): string {
@@ -213,8 +218,18 @@ Scope {
         root.ask(["pair", id]);
     }
 
+    readonly property int readingTime: 500
+    // { id: { key, since } } of those that want to connect
+    property var asking: ({})
+
+    onDevicesChanged: root.asking = root.devices.filter(d => d.asks).reduce((all, d) => Object.assign(all, { [d.id]: root.asking[d.id]?.key === d.key ? root.asking[d.id] : { key: d.key, since: Date.now() } }), {})
+
     function answerPair(id: string, yes: bool): void {
-        root.ask([yes ? "accept" : "refuse", id]);
+        const shown = root.asking[id];
+        if (!yes)
+            root.ask(["refuse", id]);
+        else if (shown && Date.now() - shown.since >= root.readingTime)
+            root.ask(["accept", id, shown.key]);
     }
 
     function unpair(id: string): void {
@@ -303,8 +318,25 @@ Scope {
     property var jobs: []
     // { id, name, type, known, files, size, names, text } or null
     property var question: null
-    readonly property var bluetooth: root.window === "send" ? root.btDevices : []
     property var btDevices: []
+    // Everybody something can be sent to: [{ id, name, icon, sub, way: "phone" | "near" | "bluetooth" }]
+    readonly property var targets: [
+        ...root.paired.filter(d => d.here && d.allowed.share).map(d => {
+            const icon = root.iconOf(d.type);
+            return { id: d.id, name: d.name, icon, sub: ({ smartphone: Tr.tr("Your phone"), tablet: Tr.tr("Your tablet"), tv: Tr.tr("Your TV") })[icon] ?? Tr.tr("Your computer"), way: "phone" };
+        }),
+        ...root.around.map(d => ({ id: d.id, name: d.name, icon: root.iconOf(d.type), sub: d.known ? Tr.tr("Known") : d.model, way: "near" })),
+        ...(root.window === "send" ? root.btDevices : []).map(d => ({ id: d.id, name: d.name, icon: "bluetooth", sub: Tr.tr("Bluetooth, slower"), way: "bluetooth" }))
+    ]
+
+    function sendTo(target: var): void {
+        if (target.way === "phone")
+            root.sendPhone(target);
+        else if (target.way === "bluetooth")
+            root.sendBluetooth(target);
+        else
+            root.send(target.id);
+    }
 
     function setVisible(to: string): void {
         root.error = "";
@@ -318,7 +350,7 @@ Scope {
         }
     }
 
-    // Name and folder count from a new start of the server
+    // The name counts from a new start of the server
     function setName(name: string): void {
         root.save({ name: name.trim() });
         root.restart();
@@ -326,14 +358,9 @@ Scope {
             root.ask(["name", name.trim()]);
     }
 
-    function setFolder(path: string): void {
-        root.save({ folder: path });
-        root.restart();
-    }
-
     function restart(): void {
-        again.renew = server.running;
-        again.restart();
+        server.renew = server.running;
+        Qt.callLater(server.settle);
     }
 
     function forget(id: string): void {
@@ -369,6 +396,8 @@ Scope {
         if (id.startsWith("bt-")) {
             pusher.stop();
             root.put({ id, state: "error", word: "" });
+        } else if (id.startsWith("in-bt-")) {
+            receiver.tell({ do: "cancel", id: id });
         } else {
             server.tell({ do: "cancel", id: id });
         }
@@ -384,6 +413,14 @@ Scope {
     function put(job: var): void {
         const old = root.jobs.find(j => j.id === job.id);
         root.jobs = old ? root.jobs.map(j => j.id === job.id ? Object.assign({}, j, job) : j) : [job, ...root.jobs].slice(0, 20);
+    }
+
+    function isOpen(job: var): bool {
+        return job.state === "moving" || job.state === "waiting";
+    }
+
+    function lose(which: var): void {
+        root.jobs.filter(j => root.isOpen(j) && which(j)).forEach(j => root.put({ id: j.id, state: "error", word: root.explain("lost") }));
     }
 
     function questionText(q: var): string {
@@ -407,7 +444,10 @@ Scope {
             break;
         case "ask":
             root.question = said;
-            root.tellQuestion(said);
+            root.tellQuestion(said, 120000, said.known ? [] : [["known", Tr.tr("Accept and remember")]], what => {
+                if (root.question?.id === said.id)
+                    root.answer(what !== "no", what === "known");
+            });
             break;
         case "asked":
             if (root.question?.id === said.id)
@@ -429,15 +469,12 @@ Scope {
     }
 
     // The question, also when no window is open
-    function tellQuestion(q: var): void {
+    function tellQuestion(q: var, patience: int, more: var, pressed: var): void {
         notices.tell(root.questionTitle(q), root.questionText(q), "document-send", {
             about: q.id,
-            options: ["-u", "critical", "-t", "120000"],
-            buttons: [["yes", Tr.tr("Accept")], ...(q.known ? [] : [["known", Tr.tr("Accept and remember")]]), ["no", Tr.tr("Decline")]],
-            pressed: what => {
-                if (root.question?.id === q.id)
-                    root.answer(what !== "no", what === "known");
-            }
+            options: ["-u", "critical", "-t", String(patience)],
+            buttons: [["yes", Tr.tr("Accept")], ...more, ["no", Tr.tr("Decline")]],
+            pressed: pressed
         });
     }
 
@@ -472,44 +509,121 @@ Scope {
         onTriggered: root.allUntil = 0
     }
 
-    // The server of LocalSend: only while this computer is visible or somebody looks
-    Process {
-        id: server
+    component Told: Process {
+        id: told
 
-        readonly property bool wanted: root.loaded && (root.visible !== "nobody" || root.looking)
+        required property bool wanted
+        property bool idle: true
+        property bool renew: false
+        property bool stopping: false
 
-        function tell(wish: var): void {
-            if (server.running)
-                server.write(JSON.stringify(wish) + "\n");
+        signal heard(said: var)
+
+        function settle(): void {
+            if (told.wanted && !told.running) {
+                told.renew = false;
+                told.running = true;
+            } else if (told.running && (!told.wanted || told.renew) && told.idle) {
+                told.stopping = true;
+                told.running = false;
+            }
         }
 
-        onWantedChanged: again.restart()
+        function tell(wish: var): void {
+            if (told.running)
+                told.write(JSON.stringify(wish) + "\n");
+        }
+
+        onWantedChanged: Qt.callLater(told.settle)
+        onIdleChanged: Qt.callLater(told.settle)
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {
-                try {
-                    root.heard(JSON.parse(line));
-                } catch (e) {
-                    console.warn(`near: ${e}`);
-                }
+                const said = Json.read(line, null, "near");
+                if (said)
+                    told.heard(said);
             }
         }
+        onExited: { // qmllint disable signal-handler-parameters
+            if (told.stopping)
+                Qt.callLater(told.settle);
+            told.stopping = false;
+        }
+    }
+
+    // The server of LocalSend: only while this computer is visible or somebody looks
+    Told {
+        id: server
+
+        wanted: root.loaded && (root.visible !== "nobody" || root.looking)
+        idle: !root.jobs.some(root.isOpen)
+        command: ["python3", `${root.folder}/nearby.py`, "--visible", root.visible, "--name", root.name, "--folder", root.saveFolder, ...(root.looking ? ["--look"] : [])]
+        onHeard: said => root.heard(said)
         onExited: { // qmllint disable signal-handler-parameters
             root.around = [];
             notices.takeBack(root.question?.id ?? "");
             root.question = null;
-            for (const j of root.jobs)
-                if ((j.state === "moving" || j.state === "waiting") && !j.id.startsWith("bt-"))
-                    root.put({ id: j.id, state: "error", word: root.explain("lost") });
-            if (again.renew) {
-                again.renew = false;
-                again.restart();
-            }
+            root.lose(j => !/^(in-)?bt-/.test(j.id));
         }
     }
 
-    readonly property bool moving: root.jobs.some(j => j.state === "moving" || j.state === "waiting")
-    onMovingChanged: again.restart()
+    // ---- Files that come by Bluetooth ----
+
+    readonly property bool takesBluetooth: root.stored.takesBluetooth === true
+    readonly property string takesBluetoothText: receiver.problem !== "" ? receiver.problem : root.takesBluetooth && !root.bluetoothOn ? Tr.tr("Bluetooth is turned off") : Tr.tr("From paired phones and computers, also without a network. You are asked each time. iPhones cannot send this way")
+
+    function setTakesBluetooth(on: bool): void {
+        receiver.problem = "";
+        root.save({ takesBluetooth: on });
+    }
+
+    function heardBluetooth(said: var): void {
+        if (said.event === "error") {
+            receiver.problem = root.explain(said.word);
+        } else if (said.event !== "ask") {
+            root.heard(said);
+        } else if (SessionManager.locked) {
+            receiver.answer(said.id, "no");
+        } else {
+            receiver.asks = said.id;
+            root.tellQuestion(said, 50000, [["all", Tr.tr("Accept all that follow")]], what => receiver.answer(said.id, what));
+        }
+    }
+
+    Connections {
+        target: SessionManager
+
+        function onLockedChanged(): void {
+            if (SessionManager.locked)
+                receiver.answer(receiver.asks, "no");
+        }
+    }
+
+    Told {
+        id: receiver
+
+        readonly property bool allowed: root.loaded && !root.shut && root.bluetoothOn
+        property string problem: ""
+        property string asks: ""
+
+        function answer(id: string, what: string): void {
+            receiver.tell({ do: "answer", id: id, yes: what !== "no", all: what === "all" });
+        }
+
+        wanted: receiver.allowed && root.takesBluetooth
+        idle: !(receiver.allowed && (pusher.busy || root.jobs.some(j => j.id.startsWith("in-bt-") && j.state === "moving")))
+        command: ["python3", `${root.folder}/bluetooth.py`, root.saveFolder]
+        onHeard: said => root.heardBluetooth(said)
+        stderr: SplitParser {
+            onRead: line => console.warn(`near: ${line}`)
+        }
+        onStarted: receiver.problem = ""
+        onExited: { // qmllint disable signal-handler-parameters
+            notices.takeBack(receiver.asks);
+            root.lose(j => j.id.startsWith("in-bt-"));
+        }
+    }
+
     onVisibleChanged: server.tell({ do: "visible", to: root.visible })
     onLookingChanged: {
         server.tell({ do: "look", on: root.looking });
@@ -517,24 +631,6 @@ Scope {
             root.around = [];
         else
             helper.call(["bluetooth"], said => root.btDevices = said.devices ?? [], null);
-    }
-
-    // Starts and stops the server; a transfer on its way is not cut off by closing the window
-    Timer {
-        id: again
-
-        // It has a new name or folder; what is on its way ends first
-        property bool renew: false
-
-        interval: 50
-        onTriggered: {
-            if (server.wanted && !server.running) {
-                server.command = ["python3", `${root.folder}/nearby.py`, "--visible", root.visible, "--name", root.name, "--folder", root.saveFolder, ...(root.looking ? ["--look"] : [])];
-                server.running = true;
-            } else if (server.running && (!server.wanted || again.renew) && !root.moving) {
-                server.running = false;
-            }
-        }
     }
 
     Process {
@@ -545,16 +641,12 @@ Scope {
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {
-                try {
-                    const said = JSON.parse(line);
-                    if (said.came) {
-                        root.tellFiles(said.came);
-                        return;
-                    }
-                    root.phones = said;
-                } catch (e) {
-                    console.warn(`near: ${e}`);
+                const said = Json.read(line, root.phones, "near");
+                if (said.came) {
+                    root.tellFiles(said.came);
+                    return;
                 }
+                root.phones = said;
                 // It ran before Muda knew of it: the user already has it on
                 if (root.phones.running && root.stored.phone === undefined)
                     root.save({ phone: true });
@@ -612,11 +704,9 @@ Scope {
         target: "near"
 
         function send(files: string): void {
-            try {
-                root.openSend(JSON.parse(files.replace(/^files:/, "")));
-            } catch (e) {
-                console.warn(`near: ${e}`);
-            }
+            const list = Json.read(files.replace(/^files:/, ""), null, "near");
+            if (list)
+                root.openSend(list);
         }
 
         function phone(): void {

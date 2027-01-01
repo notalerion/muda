@@ -15,6 +15,8 @@ KitRow {
     property alias label: label.text
     property alias valueLabel: valueLabel.text
     property real value
+    property real to: 1
+    readonly property real mark: 1 / root.to
 
     signal moved(value: real)
 
@@ -72,9 +74,11 @@ KitRow {
                     implicitHeight: parent.implicitHeight
 
                     radius: Tokens.rounding.small
+                    to: root.to
+                    mark: root.mark
                     value: root.value
                     enabled: root.enabled
-                    onInteraction: v => root.moved(v)
+                    onInteraction: part => root.moved(part * root.to)
                 }
             }
         }

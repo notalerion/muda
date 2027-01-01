@@ -6,6 +6,7 @@ import Caelestia.Config
 import Caelestia.Models
 import Caelestia.Scheme
 import qs.components
+import qs.services
 
 StyledRect {
     id: root
@@ -14,6 +15,8 @@ StyledRect {
     required property Flickable container
     required property bool expanded
     property bool expandable: true
+    property bool locked: false
+    readonly property bool wordless: root.locked && root.notifs.some(n => NoticeSenders.ofNotice(n.id)?.lock === false)
     property int baseSurface: 0
     property int baseLayer: baseSurface
 
@@ -29,7 +32,14 @@ StyledRect {
 
     signal requestExpand(expand: bool)
     signal swiped(notif: NotifData)
-    signal linkActivated(notif: NotifData)
+    signal opened(notif: NotifData)
+
+    function press(): void {
+        if (single)
+            notifList.open(notifs[0]);
+        else if (!expanded)
+            requestExpand(true);
+    }
 
     function surface(offset: int, layer: int): color {
         return Colours.layer(surfaces[Math.min(baseSurface + offset, surfaces.length - 1)], baseLayer + layer);
@@ -61,11 +71,11 @@ StyledRect {
             Layout.alignment: Qt.AlignLeft | Qt.AlignTop
             Layout.topMargin: root.expanded && !root.single ? header.implicitHeight + Tokens.spacing.extraSmall + Tokens.padding.extraSmall : 0
             owner: root.expanded ? root.notifs[0] ?? root.group : root.group
-            image: root.expanded ? root.notifs[0]?.image ?? "" : root.group.image
+            image: root.wordless ? "" : root.expanded ? root.notifs[0]?.image ?? "" : root.group.image
             icon: root.expanded ? root.notifs[0]?.appIcon ?? "" : root.group.icon
             urgency: root.expanded ? root.notifs[0]?.urgency ?? NotifData.Normal : root.group.urgency
             lowFillColour: root.surface(2, 2)
-            summary: root.notifs[0]?.summary ?? ""
+            summary: root.wordless ? "" : root.notifs[0]?.summary ?? ""
             progress: (root.notifs[0]?.progress ?? -1) / 100
 
             Behavior on Layout.topMargin {
@@ -106,13 +116,14 @@ StyledRect {
                 headerHeight: header.implicitHeight
                 headerTitleWidth: header.titleWidth
                 expandable: root.expandable
+                locked: root.locked
                 container: root.container
                 itemColour: root.surface(1, 2)
                 avatarColour: root.surface(2, 2)
                 buttonColour: root.surface(2, 3)
                 onRequestExpand: expand => root.requestExpand(expand)
                 onSwiped: notif => root.swiped(notif)
-                onLinkActivated: notif => root.linkActivated(notif)
+                onOpened: notif => root.opened(notif)
             }
         }
     }

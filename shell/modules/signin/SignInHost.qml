@@ -7,8 +7,6 @@ import Caelestia.Scheme
 import qs.modules.nexus
 import qs.services
 
-// The windows of services/NetworkSignIn.qml. A style draws the inside with NetworkSignIn.qml beside its
-// settings pages; without one, or when that one is broken, it is ours.
 Scope {
     id: root
 
@@ -36,27 +34,16 @@ Scope {
             Loader {
                 id: content
 
-                property bool own: false
-
                 width: parent.width
                 focus: true
+                sourceComponent: SignInContent {}
 
-                function load(): void {
-                    if (SettingsKit.active && !content.own)
-                        content.setSource(`${SettingsKit.kitDir}/pages/NetworkSignIn.qml`, {
-                            kit: SettingsKit.kit,
-                            services: SettingsKit.services,
-                            sign: NetworkSignIn
-                        });
-                    else
-                        content.setSource("SignInContent.qml");
-                }
+                Connections {
+                    target: NetworkSignIn
 
-                Component.onCompleted: content.load()
-                onStatusChanged: {
-                    if (content.status === Loader.Error && !content.own) {
-                        content.own = true;
-                        Qt.callLater(content.load);
+                    function onOtherNetwork(): void {
+                        content.active = false;
+                        content.active = true;
                     }
                 }
             }

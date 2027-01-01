@@ -31,6 +31,12 @@ QtObject {
         Weather.reload();
     }
 
+    readonly property bool off: !Internet.weather
+
+    function show(): void {
+        Weather.show();
+    }
+
     readonly property string city: root.active ? Weather.city : ""
     readonly property string temp: root.active ? Weather.temp : ""
     readonly property string icon: root.active ? Weather.icon : ""

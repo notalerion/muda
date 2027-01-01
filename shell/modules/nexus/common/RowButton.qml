@@ -12,7 +12,9 @@ KitRow {
     property alias icon: iconLabel.text
     property alias text: words.text
     property alias subtext: words.subtext
+    property string picture // of an app; a style may show it
     property string trailingIcon
+    property bool plainEnd
     property alias disabled: stateLayer.disabled
 
     readonly property alias iconLabel: iconLabel

@@ -32,6 +32,7 @@ PageBase {
         ChoiceRow {
             visible: Boolean(root.hw?.fans.own)
             first: true
+            icon: "speed"
             label: Tr.tr("Fan mode")
             subtext: Tr.tr("Quieter and cooler, or faster and louder")
             choices: root.hw?.fanChoices ?? []
@@ -44,7 +45,7 @@ PageBase {
             icon: "mode_fan"
             text: Tr.tr("Fans and device support")
             subtext: root.hw?.knownText ?? ""
-            onClicked: root.nState.openSubPage(9)
+            onClicked: root.nState.openSubPage("hardware/MachinePage.qml")
         }
 
         NavRow {
@@ -52,7 +53,7 @@ PageBase {
             icon: "backlight_high"
             text: Tr.tr("Lights")
             subtext: (root.hw?.lights.length ?? 0) > 0 ? root.hw.lights.map(l => Tr.tr(l.name)).join(", ") : Tr.tr("No light was found that can be set")
-            onClicked: root.nState.openSubPage(10)
+            onClicked: root.nState.openSubPage("hardware/LightsPage.qml")
         }
 
         SectionHeader {
@@ -81,7 +82,7 @@ PageBase {
                 first: row.index === 0
                 icon: row.modelData.volume ? "folder" : "eject"
                 text: row.modelData.volume ? root.dev.title(row.modelData.volume, row.modelData.drive) : Tr.tr("Eject %1").arg(row.modelData.drive.name)
-                subtext: row.modelData.volume ? (row.modelData.volume.mount || SettingsKit.services.storage.size(row.modelData.volume.size)) : root.dev.ejecting === row.modelData.drive.id ? Tr.tr("Do not unplug it yet") : Tr.tr("Before you unplug it")
+                subtext: row.modelData.volume ? [root.dev.limitText({ volumes: [row.modelData.volume] }), row.modelData.volume.mount || SettingsKit.services.storage.size(row.modelData.volume.size)].filter(Boolean).join(" · ") : root.dev.ejecting === row.modelData.drive.id ? Tr.tr("Do not unplug it yet") : Tr.tr("Before you unplug it")
                 disabled: root.dev.ejecting !== ""
                 onClicked: row.modelData.volume ? root.dev.open(row.modelData.volume.device) : root.dev.eject(row.modelData.drive.id)
             }
@@ -89,6 +90,7 @@ PageBase {
 
         ChoiceRow {
             last: true
+            icon: "storage"
             label: Tr.tr("When a drive is plugged in")
             choices: [{ text: Tr.tr("Ask"), value: "ask" }, { text: Tr.tr("Open it"), value: "open" }, { text: Tr.tr("Do nothing"), value: "nothing" }]
             value: root.dev?.autoPlay ?? "ask"
@@ -104,14 +106,14 @@ PageBase {
             icon: "print"
             text: Tr.tr("Printers")
             subtext: Tr.tr("Add, queue, test page")
-            onClicked: root.nState.openSubPage(1)
+            onClicked: root.nState.openSubPage("hardware/PrintersPage.qml")
         }
 
         NavRow {
             icon: "mouse"
             text: Tr.tr("Mouse, touchpad, keyboard and pen")
             subtext: Tr.tr("Speed, scrolling, buttons, gestures")
-            onClicked: root.nState.openSubPage(2)
+            onClicked: root.nState.openSubPage("hardware/InputPage.qml")
         }
 
         NavRow {
@@ -119,28 +121,35 @@ PageBase {
             icon: "keyboard"
             text: Tr.tr("Special keys")
             subtext: Tr.tr("What each key does, new keys, layout of each keyboard")
-            onClicked: root.nState.openSubPage(8)
+            onClicked: root.nState.openSubPage("hardware/SpecialKeysPage.qml")
         }
 
         NavRow {
             icon: "memory"
             text: Tr.tr("Device list")
             subtext: Tr.tr("What this computer has, and the drivers")
-            onClicked: root.nState.openSubPage(3)
+            onClicked: root.nState.openSubPage("hardware/DeviceTreePage.qml")
         }
 
         NavRow {
             icon: "sports_esports"
             text: Tr.tr("Game controllers")
             subtext: Tr.tr("Battery, test of sticks, buttons and vibration")
-            onClicked: root.nState.openSubPage(5)
+            onClicked: root.nState.openSubPage("hardware/ControllersPage.qml")
+        }
+
+        NavRow {
+            icon: "videocam"
+            text: Tr.tr("Camera")
+            subtext: Tr.tr("See yourself before a call")
+            onClicked: root.nState.openSubPage("hardware/CameraPage.qml")
         }
 
         NavRow {
             icon: "pie_chart"
             text: Tr.tr("Storage")
             subtext: Tr.tr("What takes the space, temporary files")
-            onClicked: root.nState.openSubPage(4)
+            onClicked: root.nState.openSubPage("hardware/StoragePage.qml")
         }
 
         NavRow {
@@ -148,7 +157,7 @@ PageBase {
             icon: "hard_drive"
             text: Tr.tr("Disks")
             subtext: Tr.tr("Volumes: open, close, name, at every start")
-            onClicked: root.nState.openSubPage(6)
+            onClicked: root.nState.openSubPage("hardware/DisksPage.qml")
         }
     }
 }

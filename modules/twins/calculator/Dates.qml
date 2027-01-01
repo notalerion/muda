@@ -14,7 +14,8 @@ FocusScope {
     property var to: new Date()
     readonly property var apart: Between.between(from, to)
     readonly property int days: apart.days
-    readonly property string parts: ["%1 years", "%1 months", "%1 weeks", "%1 days"].map((words, i) => apart.parts[i] ? root.ui.tr(words).arg(apart.parts[i]) : "").filter(words => words).join(", ")
+    readonly property string inDays: root.days === 1 ? root.ui.tr("1 day") : root.ui.tr("%1 days").arg(root.days)
+    readonly property string parts: [["1 year", "%1 years"], ["1 month", "%1 months"], ["1 week", "%1 weeks"], ["1 day", "%1 days"]].map(([one, many], i) => apart.parts[i] === 1 ? root.ui.tr(one) : apart.parts[i] ? root.ui.tr(many).arg(apart.parts[i]) : "").filter(words => words).join(", ")
 
     component DateField: Column {
         id: field
@@ -88,7 +89,7 @@ FocusScope {
                 ui: root.ui
                 size: 20
                 strong: true
-                text: root.days === 0 ? root.ui.tr("Same dates") : root.days < 7 ? root.ui.tr("%1 days").arg(root.days) : root.parts
+                text: root.days === 0 ? root.ui.tr("Same dates") : root.days < 7 ? root.inDays : root.parts
             }
 
             Words {
@@ -96,7 +97,7 @@ FocusScope {
                 ui: root.ui
                 size: 14
                 color: root.ui.dim
-                text: root.ui.tr("%1 days").arg(root.days)
+                text: root.inDays
             }
         }
     }

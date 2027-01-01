@@ -46,9 +46,6 @@ Singleton {
         return Icons.apps.icon(name);
     }
 
-    // Mouse, keyboard, copied text and files across computers
-    readonly property var desk: SharedDesk
-
     // Computer name
 
     property string renameError: ""
@@ -129,7 +126,6 @@ Singleton {
     // Notifications: how long one stays, in seconds; 0 is until it is closed
 
     readonly property int notificationTime: GlobalConfig.notifs.expire ? Math.round(GlobalConfig.notifs.defaultExpireTimeout / 1000) : 0
-    readonly property bool notificationsOverFullscreen: Number(GlobalConfig.notifs.fullscreen) === NotifsFullscreen.On
 
     function setNotificationTime(seconds: int): void {
         if (seconds > 0)
@@ -137,15 +133,10 @@ Singleton {
         GlobalConfig.notifs.expire = seconds > 0;
     }
 
-    function setNotificationsOverFullscreen(on: bool): void {
-        GlobalConfig.notifs.fullscreen = on ? NotifsFullscreen.On : NotifsFullscreen.Off;
-    }
-
     // Media, volume and brightness keys; parts from 0 to 1
 
     readonly property real volumeStep: GlobalConfig.services.audioIncrement
     readonly property real brightnessStep: GlobalConfig.services.brightnessIncrement
-    readonly property real maxVolume: GlobalConfig.services.maxVolume
     readonly property string player: GlobalConfig.services.defaultPlayer
     readonly property var players: Players.list.map(p => Players.getIdentity(p))
 
@@ -155,10 +146,6 @@ Singleton {
 
     function setBrightnessStep(value: real): void {
         GlobalConfig.services.brightnessIncrement = value;
-    }
-
-    function setMaxVolume(value: real): void {
-        GlobalConfig.services.maxVolume = value;
     }
 
     function setPlayer(name: string): void {
@@ -239,9 +226,12 @@ Singleton {
     }
 
     function regionEntry(key: string): var {
+        if (key === "clockFormat") {
+            const clock = SettingsKit.services?.clock;
+            return { icon: "schedule", title: Tr.tr("Clock format"), sub: clock?.formsText ?? "", value: clock?.form, choices: clock?.forms ?? [] };
+        }
         const degrees = [[Tr.tr("Auto"), TemperatureUnit.Auto], ["°C", TemperatureUnit.Celsius], ["°F", TemperatureUnit.Fahrenheit], ["K", TemperatureUnit.Kelvin]];
         const [icon, title, sub, list] = ({
-                clockFormat: ["schedule", Tr.tr("Clock format"), Tr.tr("How times are shown"), [[Tr.tr("Auto"), ClockFormat.Auto], [Tr.tr("12-hour"), ClockFormat.TwelveHour], [Tr.tr("24-hour"), ClockFormat.TwentyFourHour]]],
                 weatherUnits: ["globe", Tr.tr("Temperature"), Tr.tr("Units for weather temperatures"), degrees],
                 sensorUnits: ["memory", Tr.tr("System temperatures"), Tr.tr("Units for CPU and GPU temperatures"), degrees],
                 dataUnits: ["storage", Tr.tr("Data sizes"), Tr.tr("Units for data sizes and network speeds"), [[Tr.tr("Binary (KiB, MiB)"), DataUnit.Binary], [Tr.tr("Decimal (KB, MB)"), DataUnit.Decimal]]]
@@ -258,8 +248,11 @@ Singleton {
         };
     }
 
-    function setRegion(key: string, value: int): void {
-        GlobalConfig.services[key] = value;
+    function setRegion(key: string, value: var): void {
+        if (key === "clockFormat")
+            SettingsKit.services.clock.setForm(value);
+        else
+            GlobalConfig.services[key] = value;
     }
 
     // Screens
@@ -312,7 +305,7 @@ Singleton {
                     name: service?.identity(e.id).name || e.name,
                     comment: e.comment || e.genericName,
                     picture: service?.iconFor(e.id) ?? Icons.appPicture(e.id),
-                    command: [...e.command],
+                    command: Cards.withoutRun(e.command),
                     categories: [...e.categories],
                     pinned: Strings.testRegexList(GlobalConfig.launcher.favouriteApps, e.id),
                     hidden: Strings.testRegexList(GlobalConfig.launcher.hiddenApps, e.id)
@@ -329,7 +322,12 @@ Singleton {
     readonly property bool appsBusy: appsHelper.busy
 
     function app(id: string): var {
-        return apps.find(a => a.id === id) ?? null;
+        return apps.find(a => a.id === id) ?? webMail(id);
+    }
+
+    function webMail(id: string): var {
+        const entry = id.startsWith("muda-mail-") ? DesktopEntries.byId(id) : null;
+        return entry ? { id: id, name: Tr.tr("%1 in the browser").arg(entry.name), comment: entry.comment, picture: Icons.appPicture("internet-mail"), command: [...entry.command], categories: [], pinned: false, hidden: true } : null;
     }
 
     function dayText(seconds: real, whole: bool): string {

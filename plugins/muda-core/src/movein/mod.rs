@@ -36,19 +36,18 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tree::Tree;
 
 const SILENT: u64 = 20_000;
 const TICK: Duration = Duration::from_millis(250);
 
+static BEGAN: LazyLock<Instant> = LazyLock::new(Instant::now);
 static READING_SINCE: AtomicU64 = AtomicU64::new(0);
 
 fn now() -> u64 {
-    let mut at: libc::timespec = unsafe { std::mem::zeroed() };
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut at) };
-    at.tv_sec as u64 * 1000 + at.tv_nsec as u64 / 1_000_000
+    BEGAN.elapsed().as_millis() as u64 + 1
 }
 
 pub fn pulse() {
@@ -96,7 +95,7 @@ fn refuse(why: &str, text: &str) {
 
 fn free(folder: &Path) -> u64 {
     let there = folder.ancestors().find(|p| p.is_dir()).unwrap_or(Path::new("/"));
-    util::disk(there).map_or(0, |disk| disk.f_bavail * disk.f_frsize)
+    rustix::fs::statvfs(there).map_or(0, |disk| disk.f_bavail * disk.f_frsize)
 }
 
 fn folder_here(index: usize) -> PathBuf {
@@ -192,28 +191,34 @@ fn known_network(net: &Value) -> bool {
     fits && from_base64(string(net, "ssid")).is_some_and(|ssid| (1..=32).contains(&ssid.len()))
 }
 
+fn output(program: &str, args: &[&str]) -> Option<String> {
+    util::run(Command::new(program).args(args), None, Duration::from_secs(60)).ok().map(|done| util::text(done.stdout))
+}
+
+fn flatpaks() -> Option<String> {
+    output("flatpak", &["list", "--app", "--columns=application"])
+}
+
 fn programs() -> Vec<Value> {
-    let lines = |program: &str, args: &[&str]| {
-        let done = util::run(Command::new(program).args(args), None, Duration::from_secs(60));
-        done.map(|d| util::text(d.stdout)).unwrap_or_default().lines().map(String::from).collect::<Vec<_>>()
-    };
-    let wanted = lines("pacman", &["-Qqe"]);
+    let wanted = output("pacman", &["-Qqe"]).unwrap_or_default();
+    let wanted: Vec<&str> = wanted.lines().collect();
     let shown: Vec<String> = util::sorted("/usr/share/applications").into_iter().map(|p| p.to_string_lossy().into_owned()).filter(|p| p.ends_with(".desktop")).collect();
     let args: Vec<&str> = std::iter::once("-Qqo").chain(shown.iter().map(String::as_str)).collect();
-    let mut with_window = lines("pacman", &args);
+    let with_window = output("pacman", &args).unwrap_or_default();
+    let mut with_window: Vec<&str> = with_window.lines().collect();
     with_window.sort();
     with_window.dedup();
     let system = with_window.into_iter().filter(|p| wanted.contains(p)).map(|p| json!({"source": "system", "id": p}));
-    let flatpak = lines("flatpak", &["list", "--app", "--columns=application"]).into_iter().filter(|l| l.contains('.')).map(|p| json!({"source": "flatpak", "id": p}));
+    let flatpak = flatpaks().unwrap_or_default();
+    let flatpak = flatpak.lines().filter(|l| l.contains('.')).map(|p| json!({"source": "flatpak", "id": p}));
     system.chain(flatpak).collect()
 }
 
 fn where_programs_are(list: &Value) -> Vec<Value> {
     let plain = |id: &str| (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"@._+-".contains(&b)) && !id.starts_with('-');
-    let names = |args: &[&str]| util::run(Command::new("pacman").args(args), None, Duration::from_secs(60)).map(|d| util::text(d.stdout)).unwrap_or_default();
-    let (here, offered) = (names(&["-Qq"]), names(&["-Slq"]));
+    let (here, offered) = (output("pacman", &["-Qq"]).unwrap_or_default(), output("pacman", &["-Slq"]).unwrap_or_default());
     let (here, offered): (Vec<&str>, Vec<&str>) = (here.lines().collect(), offered.lines().collect());
-    let flatpak = util::run(Command::new("flatpak").args(["list", "--app", "--columns=application"]), None, Duration::from_secs(60)).ok().map(|d| util::text(d.stdout));
+    let flatpak = flatpaks();
     let state = |source: &str, id: &str| match source {
         "system" if here.contains(&id) => "here",
         "system" if offered.contains(&id) => "store",

@@ -61,6 +61,14 @@
       "profileOverride": false
     },
     {
+      "key": "commandEnd",
+      "type": "bool",
+      "default": true,
+      "label": "Tell when a long command has ended",
+      "description": "After 30 seconds or more, when you are not looking at its window",
+      "profileOverride": false
+    },
+    {
       "key": "scrollbackLines",
       "type": "int",
       "default": 20000,

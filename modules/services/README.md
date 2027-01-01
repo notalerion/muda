@@ -10,6 +10,7 @@ Opened from the menu, "Open Services" in the task manager, and Settings (Service
 |`services.py`|Reads and acts: `systemctl`, `journalctl`, `ss`, `/sys/fs/cgroup`. Standard library only. Its head lists the commands|
 |`Services.qml`|Search, order, questions, log, words: shared by the styles, draws nothing|
 |`shell.qml`|The window (`kit/FaceWindow`); loads `<style>/Face.qml` with `model` (Services.qml) and `look` (`kit/Look`)|
+|`<style>/Deeds.qml`|The buttons of a service or a port (`default`, `nothing`)|
 |`<style>/{Skin,Notice,Note,Nobody,Fold}.qml`|Pieces of a style that the store uses too|
 |`default/`, `nothing/`, `windows/`|The faces|
 

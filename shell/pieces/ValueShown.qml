@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From: prototype/profiles/slots/osd, where windows and nothing had each their own
-// Volume, microphone or brightness just after a change, without a look: which one, on which screen, for how long. The bus can
+// Volume, microphone, brightness, Caps Lock, Num Lock or the touchpad just after a change, without a look: which one, on which screen, for how long. The bus can
 // hold it open: "osd" open stays, the event "osd.trigger" { kind } shows it once.
 import QtQuick
 import Quickshell
@@ -12,17 +12,29 @@ Scope {
     required property var bus
     required property string screenName
     property bool committed: false
-    property var kinds: ["volume", "mic", "brightness"]
+    property var kinds: ["volume", "mic", "brightness", "caps", "num", "touchpad"]
     property int time: 2000
     property int leaveTime: 0
 
     property string kind: "volume"
+    property bool lockOn: false
+    property string back: ""
+    readonly property bool isLock: ["caps", "num", "touchpad"].includes(root.kind)
+    readonly property string words: {
+        const tr = text => root.services.i18n?.tr(text) || text;
+        if (root.kind === "caps")
+            return root.lockOn ? tr("Caps Lock on") : tr("Caps Lock off");
+        if (root.kind === "touchpad")
+            return root.lockOn ? tr("Touchpad on") : tr("Touchpad off");
+        return root.kind !== "num" ? "" : root.lockOn ? tr("Num Lock on") : tr("Num Lock off");
+    }
     property bool shown: false
     property bool held: false
     property bool settled: false
     property real brightness: 1
     readonly property bool standing: root.committed && (root.shown || leaving.running)
     readonly property bool muted: Boolean(root.kind === "volume" ? root.services.audio?.muted : root.kind === "mic" && root.services.audio?.micMuted)
+    readonly property real loudest: root.kind === "brightness" ? 1 : root.services.audio?.loudest ?? 1
     readonly property real value: Math.max(0, Number((root.kind === "brightness" ? root.brightness : root.kind === "mic" ? root.services.audio?.micVolume : root.services.audio?.volume) ?? 0))
 
     function show(kind: string, hold: bool): void {
@@ -57,9 +69,13 @@ Scope {
         return screenName === "" || screenName === root.screenName;
     }
 
+    function hold(): void {
+        root.show(root.isLock ? "volume" : root.kind, true);
+    }
+
     function begin(): void {
         if (root.committed && root.bus.isOpen("osd", root.screenName))
-            root.show(root.kind, true);
+            root.hold();
     }
 
     Component.onCompleted: root.begin()
@@ -80,7 +96,7 @@ Scope {
     Timer {
         id: staying
 
-        interval: root.time
+        interval: root.kind === "touchpad" && root.back !== "" ? root.time * 2 : root.time
         onTriggered: root.leave()
     }
 
@@ -106,16 +122,37 @@ Scope {
         }
 
         function onMicMutedChanged(): void {
-            root.heard("mic");
+            if (!root.services.talkKey?.changesMute)
+                root.heard("mic");
         }
     }
 
     Connections {
         target: root.services.brightness ?? null
 
-        function onLevelChanged(screenName: string): void {
-            if (root.settled && root.isHere(screenName))
+        function onLevelChanged(screenName: string, byItself: bool, along: bool): void {
+            if (!byItself && !along && root.settled && root.isHere(screenName))
                 root.show("brightness", false);
+        }
+    }
+
+    Connections {
+        target: root.services.inputs ?? null
+
+        function onLockKey(key: string, on: bool): void {
+            if (root.held || root.services.inputs.fullScreens.includes(root.screenName))
+                return;
+            root.lockOn = on;
+            root.back = "";
+            root.heard(key);
+        }
+
+        function onTouchpadSaid(on: bool, back: string): void {
+            if (root.held)
+                return;
+            root.lockOn = on;
+            root.back = back;
+            root.heard("touchpad");
         }
     }
 
@@ -126,7 +163,7 @@ Scope {
             if (slot !== "osd" || !root.isHere(screenName))
                 return;
             if (isOpen)
-                root.show(root.kind, true);
+                root.hold();
             else
                 root.leave();
         }

@@ -14,7 +14,6 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     os::{fd::FromRawFd, unix::process::CommandExt},
-    path::Path,
     process::{ChildStdin, Command, Stdio},
     sync::{Condvar, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
@@ -44,6 +43,9 @@ pub struct Job {
     pub name: String,
     pub icon: String,
     pub verb: String,
+    /// The copy it is about: "flathub" or what pacman knows, and its name there.
+    pub source: &'static str,
+    pub copy: String,
     pub state: State,
     pub phase: String,
     pub progress: f64,
@@ -71,6 +73,17 @@ pub enum Work {
     RemoveFlat(String, bool, bool),
     UpdateFlat(String, bool),
     All,
+}
+
+impl Work {
+    fn copy(&self) -> (&'static str, &str) {
+        match self {
+            Work::System(id) | Work::RemoveSystem(id) => ("system", id),
+            Work::Aur(id, _) => ("aur", id),
+            Work::Flat(id) | Work::RemoveFlat(id, ..) | Work::UpdateFlat(id, _) => ("flathub", id),
+            Work::All => ("", ""),
+        }
+    }
 }
 
 /// How the work that runs now is stopped.
@@ -128,17 +141,31 @@ pub fn clear() {
 }
 
 pub fn add(e: Option<&Entry>, verb: &str, work: Work) -> Result<u64, Fault> {
+    let done = put(&mut queue(), e, verb, work);
+    MORE.notify_all();
+    done
+}
+
+/// All at once, so that the first does not start without the others: one password for them.
+pub fn add_all(verb: &str, all: Vec<(Entry, Work)>) -> Vec<u64> {
     let mut q = queue();
+    let done = all.into_iter().filter_map(|(e, work)| put(&mut q, Some(&e), verb, work).ok()).collect();
+    drop(q);
+    MORE.notify_all();
+    done
+}
+
+fn put(q: &mut Queue, e: Option<&Entry>, verb: &str, work: Work) -> Result<u64, Fault> {
     let key = e.map(|e| e.key.clone()).unwrap_or_default();
     if q.closing || q.jobs.iter().any(|j| j.key == key && j.state.is_open()) {
         return fault("busy", key);
     }
     q.last += 1;
-    let j = Job { job: q.last, key, name: e.map(|e| e.name.clone()).unwrap_or_default(), icon: e.map(|e| e.icon.clone()).unwrap_or_default(), verb: verb.into(), progress: -1.0, cancel: true, at: util::now(), work: Some(work), ..Job::default() };
+    let (source, copy) = work.copy();
+    let copy = copy.to_string();
+    let j = Job { job: q.last, key, name: e.map(|e| e.name.clone()).unwrap_or_default(), icon: e.map(|e| e.icon.clone()).unwrap_or_default(), verb: verb.into(), source, copy, progress: -1.0, cancel: true, at: util::now(), work: Some(work), ..Job::default() };
     q.jobs.push(j.clone());
     tell(&j);
-    drop(q);
-    MORE.notify_all();
     Ok(j.job)
 }
 
@@ -222,7 +249,7 @@ impl Hand {
 
     /// Never two at once: waits for another pacman before the password is asked.
     fn lock(&mut self) -> Result<(), Fault> {
-        while Path::new("/var/lib/pacman/db.lck").exists() {
+        while crate::local::pacman_works() {
             self.step("lock", 0, 0);
             std::thread::sleep(Duration::from_millis(400));
             if self.stopped() {
@@ -242,7 +269,7 @@ impl Hand {
         let (mut from, to) = unsafe { (fs::File::from_raw_fd(ours), fs::File::from_raw_fd(theirs)) };
         unsafe { libc::fcntl(ours, libc::F_SETFD, libc::FD_CLOEXEC) };
         let mut c = command("flatpak", args);
-        c.env("TERM", "xterm").process_group(0);
+        c.env("TERM", "xterm").env("LANGUAGE", util::language()).process_group(0);
         c.stdout(to.try_clone().map_err(|e| Fault { word: "other".into(), detail: e.to_string() })?).stderr(to);
         let mut child = self.start(&mut c)?;
         drop(c);
@@ -523,8 +550,7 @@ pub fn work() {
         let mut h = Hand { jobs, told: Instant::now(), phase: "-".into() };
         h.change(true, |_| {});
         let end = does(&mut h, &all);
-        // An update that failed can have brought new lists all the same
-        let changed = end.is_ok() || all[0] == Work::All;
+        let changed = end.is_ok() || all[0] == Work::All || world::is_old();
         if changed {
             // Before it is said to be done, so that the next question already gets the new answer
             world::again();

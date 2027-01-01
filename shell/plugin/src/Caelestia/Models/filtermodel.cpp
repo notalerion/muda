@@ -8,7 +8,6 @@ using Qt::StringLiterals::operator""_ba;
 
 FilterModel::FilterModel(QObject* parent)
     : QSortFilterProxyModel(parent)
-    , m_caseSensitivity(Qt::CaseInsensitive)
     , m_role(Qt::UserRole) {}
 
 QString FilterModel::filter() const {
@@ -37,21 +36,6 @@ void FilterModel::setPropertyName(const QString& propertyName) {
     beginFilterChange();
     m_propertyName = name;
     emit propertyNameChanged();
-    endFilterChange(Direction::Rows);
-}
-
-bool FilterModel::caseSensitive() const {
-    return m_caseSensitivity == Qt::CaseSensitive;
-}
-
-void FilterModel::setCaseSensitive(bool caseSensitive) {
-    const auto sensitivity = caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
-    if (m_caseSensitivity == sensitivity)
-        return;
-
-    beginFilterChange();
-    m_caseSensitivity = sensitivity;
-    emit caseSensitiveChanged();
     endFilterChange(Direction::Rows);
 }
 
@@ -86,7 +70,7 @@ bool FilterModel::filterAcceptsRow(int sourceRow, const QModelIndex& sourceParen
         value = object ? object->property(m_propertyName.constData()) : QVariant();
     }
 
-    return value.toString().contains(m_filter, m_caseSensitivity);
+    return value.toString().contains(m_filter, Qt::CaseInsensitive);
 }
 
 } // namespace caelestia::shell::models

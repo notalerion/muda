@@ -1,0 +1,79 @@
+#!/usr/bin/python3 -I
+"""tools/unused AREA...           names that an area gives (QML, JS, Lua, Python, C++) and that stand nowhere else in the tree
+tools/unused --twice AREA...   the same six lines and more in two places, one of them in the area, the longest first
+
+Places to look, not proofs: a name can be put together at run time, be called from outside (IPC, D-Bus, a slot) or be a promise (docs/SLOTS.md).
+From: what nine makers of simplifying tickets wrote for themselves on 1 January 2027."""
+import collections, re, subprocess, sys
+
+CODE = (".qml", ".js", ".mjs", ".lua", ".py", ".cpp", ".hpp", ".h", ".rs", ".sh")
+NOT_A_USE = ("docs/goals/", "docs/reviews/", "upstream/")
+RUN = 6
+GIVEN = {
+    (".qml", ".js", ".mjs"): r"^\s*(?:(?:readonly|required|default)\s+)*(?:property\s+(?:alias|[\w.<>]+)|function|signal|component)\s+(\w+)",
+    (".py",): r"^\s*(?:async\s+)?(?:def|class)\s+(\w+)|^([A-Z_]{3,})\s*=",
+    (".lua",): r"^\s*(?:local\s+)?function\s+(?:\w+[.:])*(\w+)|^local\s+(\w+)\s*=",
+    (".hpp", ".h"): r"Q_PROPERTY\([^)\n]*?\s\*?(\w+)\s+(?:READ|MEMBER)|^\s*(?:Q_INVOKABLE\s+)?[\w:<>,&* ]+[\s&*](\w+)\([^;{]*\)[^;{]*;",
+}
+
+
+def files():
+    for path in subprocess.run(["git", "ls-files", "-s"], capture_output=True, text=True, check=True).stdout.splitlines():
+        mode, name = path.split(" ", 1)[0], path.split("\t", 1)[1]
+        if mode.startswith("100") and not name.startswith(NOT_A_USE) and not name.endswith((".ts", ".svg", ".lock", ".png", ".webp")):
+            try:
+                yield name, open(name, encoding="utf-8").read()
+            except (OSError, UnicodeDecodeError):
+                pass
+
+
+def ways(name):
+    """how QML says it elsewhere: onName, nameChanged, onNameChanged"""
+    large = name[0].upper() + name[1:]
+    return name, f"on{large}", f"{name}Changed", f"on{large}Changed"
+
+
+def unused(text, mine):
+    words = collections.Counter(w for t in text.values() for w in re.findall(r"\w+", t))
+    for path in mine:
+        for kinds, rule in GIVEN.items():
+            if path.endswith(kinds):
+                for m in re.finditer(rule, text[path], re.M):
+                    name = next(filter(None, m.groups()))
+                    own = 2 if path.endswith((".hpp", ".h")) and words[name] == 2 and name in text.get(re.sub(r"\.h(pp)?$", ".cpp", path), "") else 1
+                    called = re.match(r"__|on[A-Z]|Q_|QML_", name) or "override" in m[0]  # by Qt, Python or the compiler
+                    if not called and sum(words[w] for w in ways(name)) <= own:
+                        yield f"{path}:{text[path].count(chr(10), 0, m.start(m.lastindex)) + 1}: {name}"
+
+
+def twice(text, mine):
+    lines = {p: [(n, s) for n, l in enumerate(t.split("\n"), 1) if len(s := l.strip()) > 3 and not s.startswith(("import ", "#include", "//", "#"))]
+             for p, t in text.items() if p.endswith(CODE)}
+    at = collections.defaultdict(list)
+    for p, all_ in lines.items():
+        for i in range(len(all_) - RUN + 1):
+            at[hash(tuple(s for _, s in all_[i:i + RUN]))].append((p, i))
+    runs, seen = [], set()
+    for p in mine:
+        for i in range(len(lines.get(p, ())) - RUN + 1):
+            for q, j in at[hash(tuple(s for _, s in lines[p][i:i + RUN]))]:
+                if (q, j) == (p, i) or (p, i, q, j) in seen:
+                    continue
+                n = 0
+                while i + n < len(lines[p]) and j + n < len(lines[q]) and lines[p][i + n][1] == lines[q][j + n][1]:
+                    seen |= {(p, i + n, q, j + n), (q, j + n, p, i + n)}
+                    n += 1
+                runs.append((n, f"{p}:{lines[p][i][0]}", f"{q}:{lines[q][j][0]}"))
+    return [f"{n} lines: {a} and {b}" for n, a, b in sorted(runs, reverse=True)]
+
+
+def main():
+    areas = [a.rstrip("/") for a in sys.argv[1:] if a != "--twice"]
+    if not areas:
+        sys.exit(__doc__)
+    text = dict(files())
+    mine = [p for p in text if p.endswith(CODE) and any(p == a or p.startswith(a + "/") for a in areas)]
+    print(*(twice if "--twice" in sys.argv else unused)(text, mine), sep="\n")
+
+
+main()

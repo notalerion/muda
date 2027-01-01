@@ -6,6 +6,7 @@ import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import qs.pieces
 import qs.services
 
 Singleton {
@@ -19,6 +20,10 @@ Singleton {
     readonly property bool connecting: connectProc.running || root.asked === "connect"
     readonly property bool disconnecting: disconnectProc.running || root.asked === "disconnect"
     property int pingMs: -1
+    // It was connected, and nobody has switched it off or chosen another one since
+    property bool stood: false
+    property bool letGo: false
+    readonly property bool dropped: root.stood && !root.letGo && !["connected", "error"].includes(root.status.state)
 
     property bool statusAgain: false
     // The next one, by id, while the one before still goes down
@@ -39,6 +44,7 @@ Singleton {
                 accepts: iface => /^[A-Za-z0-9_=+.][A-Za-z0-9_=+.-]{0,14}$/.test(iface),
                 connectCmd: iface => ["pkexec", "wg-quick", "up", iface],
                 disconnectCmd: iface => ["pkexec", "wg-quick", "down", iface],
+                endsOnlyByHand: true,
                 // TRANSLATORS: %1 = a shell command, leave it untranslated
                 connectHint: error => root.hasAny(error, ["Unknown device type", "Protocol not supported"]) ? Tr.mark("WireGuard module not loaded. Run: %1", ["sudo modprobe wireguard"]) : ""
             },
@@ -86,7 +92,7 @@ Singleton {
             connectCmd: command("connectCmd", "up"),
             disconnectCmd: command("disconnectCmd", "down"),
             statusCmd: known.statusCmd ?? ["ip", "link", "show"],
-            parse: known.parse ?? (output => root.said(iface !== "" && output.includes(`${iface}:`) ? "connected" : "disconnected")),
+            parse: known.parse ?? (output => (iface !== "" && output.includes(`${iface}:`) ? root.said("connected") : root.gone(known.endsOnlyByHand ?? false))),
             service: known.service ?? "",
             connectHint: known.connectHint ?? (() => ""),
             registerCmd: known.registerCmd ?? null
@@ -97,6 +103,11 @@ Singleton {
 
     function said(state: string, reason = "", authUrl = ""): var {
         return { state, reason, authUrl };
+    }
+
+    // Not connected; byHand: its program says that somebody switched it off
+    function gone(byHand: bool): var {
+        return Object.assign(root.said("disconnected"), { byHand });
     }
 
     function hasAny(text: string, words: list<string>): bool {
@@ -163,6 +174,7 @@ Singleton {
     }
 
     function connect(): void {
+        root.stood = false;
         root.register();
         if (!root.active.accepted) {
             root.connectFailed(Tr.tr("The interface is a name of up to 15 letters and digits, not a path."));
@@ -177,6 +189,7 @@ Singleton {
     function disconnect(): void {
         if (root.active.accepted && root.connected && !root.connecting) {
             root.asked = "disconnect";
+            root.letGo = true;
             disconnectProc.exec(root.active.disconnectCmd);
         }
     }
@@ -193,6 +206,7 @@ Singleton {
     // A switch that was pressed stands on its new side, though nothing changed: the signal puts it back
     function failed(title: string, reason: string): void {
         root.asked = "";
+        root.letGo = false;
         root.pendingSwitchProvider = "";
         root.connectedChanged();
         root.toast(title, reason, "vpn_key_alert", Toast.Warning);
@@ -221,10 +235,8 @@ Singleton {
     }
 
     function parseTailscale(output: string): var {
-        let data;
-        try {
-            data = JSON.parse(output);
-        } catch (e) {
+        const data = Json.read(output, null);
+        if (!data) {
             const broken = root.hasAny(output, ["error", "Error", "failed"]) && !root.hasAny(output, ["Logged out", "Stopped", "not running"]);
             return root.said("disconnected", broken ? Tr.mark("Tailscale may not be running") : "");
         }
@@ -238,18 +250,19 @@ Singleton {
         case "NeedsMachineAuth":
             return root.said("needs-auth", Tr.mark("Machine authorisation required"), data.AuthURL);
         }
-        return root.said("disconnected");
+        return root.gone(data.BackendState === "Stopped");
     }
 
     function parseNetBird(output: string): var {
-        let data;
-        try {
-            data = JSON.parse(output);
-        } catch (e) {
+        if (output.trim() === "")
+            return root.said("disconnected");
+        const data = Json.read(output, null);
+        if (!data)
             return root.said("error", Tr.mark("Failed to parse status"));
-        }
         if (data.management?.connected && data.signal?.connected)
             return root.said("connected");
+        if (data.daemonStatus === "Idle")
+            return root.gone(true);
         const error = data.management?.error ?? "";
         return root.hasAny(error, ["auth", "login"]) ? root.said("needs-auth", Tr.mark("Authentication required")) : root.said("disconnected", error);
     }
@@ -258,6 +271,8 @@ Singleton {
     function parseWarp(output: string): var {
         if (root.hasAny(output, ["Registration Missing", "registration", "register", "Unable to connect"]))
             return root.said("needs-auth", Tr.mark("WARP registration required"));
+        if (output.includes("Manual Disconnection"))
+            return root.gone(true);
         const state = ["Disconnected", "Connecting", "Connected"].find(s => output.includes(s));
         return state ? root.said(state.toLowerCase()) : root.said("error", Tr.mark("Unknown WARP status"));
     }
@@ -271,12 +286,19 @@ Singleton {
 
     function updateStatus(next: var): void {
         const before = root.status;
+        const cameBack = root.dropped && next.state === "connected";
         if (next.state === "needs-auth" && !next.authUrl)
             next.authUrl = before.authUrl;
+        if (next.state === "connected") {
+            root.stood = true;
+            root.letGo = root.letGo && before.state === "connected";
+        } else if (next.byHand || root.letGo) {
+            root.stood = false;
+        }
         if (["state", "reason", "authUrl"].some(k => next[k] !== before[k]))
             root.status = next;
         root.asked = "";
-        if (next.state !== before.state && (next.state !== "error" || before.state !== "disconnected"))
+        if (next.state !== before.state && (next.state !== "error" || before.state !== "disconnected") && !root.dropped && !cameBack)
             root.tell(next.state);
         if (root.autoConnectPending) {
             root.autoConnectPending = false;
@@ -320,6 +342,8 @@ Singleton {
     onProvidersChanged: root.ensureSelection()
 
     onSelectedProviderChanged: {
+        root.stood = false;
+        root.letGo = false;
         root.status = root.said("disconnected");
         root.asked = "";
         Qt.callLater(root.checkStatus);
@@ -422,6 +446,7 @@ Singleton {
             // Still connected: the other one is not to start at some later end
             if (code !== 0)
                 root.pendingSwitchProvider = "";
+            root.letGo = root.letGo && code === 0;
             Qt.callLater(root.checkStatus);
         }
         stderr: StdioCollector {
@@ -450,11 +475,18 @@ Singleton {
     }
 
     // warp-cli and tailscale come back before the tunnel stands, and tell nobody when it does
+    // Without a network they stay at it for hours
     Timer {
-        interval: 1000
+        property int looks: 0
+
+        interval: looks < 30 ? 1000 : 15000
         repeat: true
         running: root.status.state === "connecting"
-        onTriggered: root.checkStatus()
+        onRunningChanged: looks = 0
+        onTriggered: {
+            looks += 1;
+            root.checkStatus();
+        }
     }
 
     LoggingCategory {

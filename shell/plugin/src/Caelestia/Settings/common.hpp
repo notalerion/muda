@@ -58,8 +58,6 @@ public:
         InvalidValue,
     };
     Q_ENUM(Type)
-
-    Q_INVOKABLE static QString toString(caelestia::shell::settings::DiagnosticType::Type t);
 };
 
 enum class ExpectedType : quint8 {

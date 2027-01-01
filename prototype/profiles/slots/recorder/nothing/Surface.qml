@@ -38,6 +38,7 @@ ScreenPanel {
         committed: root.committed
         style: root.style
         fromTop: 48
+        frame: overlay.counts ? glyph.fg : glyph.danger
 
         content: RecorderPill {
             recording: overlay

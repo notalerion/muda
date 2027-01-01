@@ -31,6 +31,7 @@ Scope {
     property string error: ""
     // Only between reveal() and hide()
     property string password: ""
+    property int asked: 0
 
     function setOn(on: bool): void {
         if (root.busy || !root.available)
@@ -72,7 +73,7 @@ Scope {
             return;
         root.error = "";
         root.busy = true;
-        root.password = "";
+        root.hide();
         const wasOn = root.on;
         const go = secret => root.write(name.trim(), secret, ok => ok && wasOn ? root.start() : root.busy = false);
         if (pw === "" && !root.profile)
@@ -98,14 +99,19 @@ Scope {
     }
 
     function reveal(): void {
+        root.asked += 1;
+        const turn = root.asked;
         if (root.profile)
             Nmcli.executeCommand(["-s", "-g", "802-11-wireless-security.psk", "connection", "show", root.profile.uuid], r => {
+                if (turn !== root.asked)
+                    return;
                 // It comes with \ before : and \
                 root.password = r.success ? r.output.replace(/\n$/, "").replace(/\\([:\\])/g, "$1") : "";
             }, "");
     }
 
     function hide(): void {
+        root.asked += 1;
         root.password = "";
     }
 

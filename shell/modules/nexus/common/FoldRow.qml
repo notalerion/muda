@@ -14,6 +14,7 @@ ColumnLayout {
     id: root
 
     property string icon
+    property string picture // of an app; a style may show it
     property string text
     property string subtext
     property string value
@@ -24,6 +25,7 @@ ColumnLayout {
     property string trailingIcon: root.open ? "expand_less" : "expand_more"
     property bool first: (root.parent as GroupRows)?.firstRow === root
     property bool last: (root.parent as GroupRows)?.lastRow === root
+    readonly property bool inset: Boolean((root.parent as GroupRows)?.joined)
     default property Component body
 
     readonly property bool useKit: kitLoader.used
@@ -33,7 +35,7 @@ ColumnLayout {
 
     z: contents.z
     Layout.fillWidth: true
-    spacing: Tokens.spacing.extraSmall / 2
+    spacing: root.inset ? 0 : Tokens.spacing.extraSmall / 2
 
     Item {
         Layout.fillWidth: true
@@ -54,9 +56,11 @@ ColumnLayout {
             active: !root.useKit
 
             sourceComponent: RowButton {
+                inset: root.inset
                 first: root.first
                 last: root.last && !root.open && root.openActions.length === 0
                 icon: root.icon
+                picture: root.picture
                 text: root.text
                 label.wrapMode: Text.WordWrap
                 subtext: [root.value, root.subtext].filter(Boolean).join("  ·  ")
@@ -87,6 +91,7 @@ ColumnLayout {
             required property var modelData
             required property int index
 
+            inset: root.inset
             last: root.last && index === root.openActions.length - 1
             icon: modelData.icon ?? ""
             text: modelData.text

@@ -53,35 +53,21 @@ WKeyPanel {
             font.weight: Looks.font.weight.strong
         }
 
-        WPanelIconButton {
+        WDismissButton {
             anchors.right: parent.right
             anchors.rightMargin: 12
             y: 16
-            implicitWidth: 32
-            implicitHeight: 32
-            iconName: "dismiss"
-            iconSize: 12
-            genuine: true
             onClicked: root.dismiss()
         }
 
-        WTextField {
+        WSearchField {
             id: search
 
             x: 24
             y: 60
             width: parent.width - 48
             focus: true
-            leftPadding: 34
             placeholderText: root.tr("Search shortcuts")
-
-            FluentIcon {
-                x: 10
-                anchors.verticalCenter: parent.verticalCenter
-                icon: "search"
-                implicitSize: 16
-                color: Looks.colors.subfg
-            }
         }
 
         WListView {
@@ -118,7 +104,7 @@ WKeyPanel {
                     elide: Text.ElideRight
                     text: row.modelData.text
                     color: row.modelData.more ? Looks.colors.subfg : Looks.colors.fg
-                    font.pixelSize: 14
+                    font.pixelSize: Looks.text(14)
                     font.weight: row.modelData.heading ? Looks.font.weight.strong : Looks.font.weight.regular
                 }
 

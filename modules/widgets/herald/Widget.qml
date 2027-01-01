@@ -77,7 +77,8 @@ Item {
         w: root.w
     }
 
-    ShaderEffect {
+    Drawing {
+        w: root.w
         property real drawing: boil.step
         property real awake: root.one ? 1 : 0
         property real reach: 148
@@ -88,13 +89,11 @@ Item {
         width: 300
         height: 330
         fragmentShader: Qt.resolvedUrl("../kit/shaders/alerion-ground.frag.qsb")
-        layer.enabled: visible && width > 0 && height > 0
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
-    ShaderEffect {
+    Drawing {
         id: mask
 
+        w: root.w
         property real awake: root.one ? 1 : 0
         property real drawing: boil.step
         property color signal: root.one?.tone ?? "#8a6bff"
@@ -103,9 +102,6 @@ Item {
         width: 300
         height: 330
         fragmentShader: Qt.resolvedUrl("shaders/alerion-herald.frag.qsb")
-        layer.enabled: visible
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
 
     Brushed {

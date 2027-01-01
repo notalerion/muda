@@ -11,11 +11,7 @@ local M = {}
 local cache = {}
 
 local function list_path()
-    if _G.MUDA_APP_ICONS then
-        return _G.MUDA_APP_ICONS
-    end
-    local dir = os.getenv("XDG_CACHE_HOME")
-    return (dir and dir ~= "" and dir or (os.getenv("HOME") or "") .. "/.cache") .. "/muda/app-icons.json"
+    return _G.MUDA_APP_ICONS or files.cache("muda/app-icons.json")
 end
 
 -- Value of a key in one of the flat tables. The file has about 1 MB, and this runs in the

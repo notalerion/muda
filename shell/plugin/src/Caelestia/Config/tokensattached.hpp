@@ -43,6 +43,9 @@ public:
 
     [[nodiscard]] Q_INVOKABLE static caelestia::shell::config::TokensRoot* forScreen(const QString& screen);
 
+    Q_INVOKABLE static void setTextScale(qreal scale);
+    Q_INVOKABLE static void setPace(qreal pace);
+
     static Tokens* qmlAttachedProperties(QObject* object);
 
     void classBegin() override;

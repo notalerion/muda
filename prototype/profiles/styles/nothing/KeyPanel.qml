@@ -55,10 +55,13 @@ PanelSurface {
         Rectangle {
             id: frame
 
-            x: stage.width * root.seen.x * (1 - scale) + (stage.width - width) / 2 * scale
-            scale: 1 / root.zoom
+            readonly property real grown: Math.max(1, Math.min(root.services?.access?.shellText ?? 1, (stage.width - 32) / Math.max(1, width), (stage.height - 96) / Math.max(1, height)))
+            readonly property real shrunk: 1 / root.zoom
+
+            x: stage.width * root.seen.x * (1 - shrunk) + (stage.width - width * grown) / 2 * shrunk
+            scale: grown * shrunk
             transformOrigin: Item.TopLeft
-            y: root.side === "top" ? (root.screen?.height ?? stage.height) * root.seen.y * (1 - scale) + 24 * scale : root.side === "bottom" ? stage.height - height - 48 : (stage.height - height) / 2
+            y: root.side === "top" ? (root.screen?.height ?? stage.height) * root.seen.y * (1 - shrunk) + 24 * shrunk : root.side === "bottom" ? stage.height - height * grown - 48 : (stage.height - height * grown) / 2
             width: content.width
             height: content.height
             radius: root.tokens?.plain ? 25 : Math.min(44, height / 2)

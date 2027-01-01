@@ -4,6 +4,7 @@
   "mode": "dark",
   "tokens": {
     "holdWindows": false,
+    "startOverFullscreen": true,
     "lights": "accent",
     "taskbar": { "appsOn": "all" },
     "swipes": { "3up": "taskview", "3down": "desktop", "3side": "programs", "4side": "desktops", "4up": "taskview", "4down": "desktop" },
@@ -102,6 +103,9 @@
     "polkit": {
       "impl": "windows"
     },
+    "ask": {
+      "impl": "windows"
+    },
     "screenshot": {
       "impl": "windows"
     },
@@ -130,6 +134,12 @@
       "impl": "windows"
     },
     "project": {
+      "impl": "windows"
+    },
+    "cast": {
+      "impl": "windows"
+    },
+    "share": {
       "impl": "windows"
     },
     "magnifier": {

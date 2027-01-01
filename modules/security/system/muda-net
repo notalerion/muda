@@ -9,11 +9,16 @@ Without a question (see org.muda.net.policy):
   muda-net back                   the last change is undone, while it waits for "keep"
   muda-net run TUNNEL [--env K=V]... [--cwd DIR] -- CMD...   as the user who asks, inside the tunnel
   muda-net release TUNNEL         down, if nobody is in it
+  muda-net cast ADDRESS           a television may fetch the picture of this screen, for some minutes; else than at home exit 3
+  muda-net cast direct            the same over Wi-Fi Direct, where only the television is, until cast-close
+  muda-net cast-close
 With the administrator's password:
   muda-net apply < STATE
+  muda-net home UUIDS < STATE     apply, and the cables among these networks are home at the router of this moment
   muda-net import NAME < FILE     a WireGuard file
   muda-net remove NAME
   muda-net portal MINUTES CGROUP  sign-in page of a hotel: this one browser goes out directly
+  muda-net cast-anyway ADDRESS    a television in a network that is not home
 Only from the system itself, or on a text console with sudo:
   muda-net boot | network | portal-close | off
 
@@ -23,7 +28,6 @@ Exit codes: 1 error (words on stderr), 3 this would lower the protection, 4 the 
 
 import ctypes
 import fcntl
-import grp
 import ipaddress
 import json
 import os
@@ -43,9 +47,17 @@ os.umask(0o022)
 ETC, VAR, RUN = Path("/etc/muda"), Path("/var/lib/muda-net"), Path("/run/muda-net")
 STATE, TUNNELS = ETC / "net.json", ETC / "tunnels"
 BEFORE, PORTAL, STATUS, SEEN = VAR / "before.json", RUN / "portal.json", RUN / "status.json", RUN / "up"
+ROUTERS = VAR / "routers.json"  # { uuid of a cable: [hardware addresses of the routers where it is home] }
+CAST = RUN / "cast.json"
+HERE = RUN / "here.json"  # what the rules were made with, for the other parts too
 SELF = "/usr/local/lib/muda/muda-net"
 WAIT = 30  # seconds in which a change that can cut the network waits for "keep"
 MARK = 0x6D756461
+CABLE, WIFI = "802-3-ethernet", "802-11-wireless"
+OPEN = ("", "none", "owe")
+ROUTER_ANSWERS_WITHIN = 3
+CAST_PORTS = "{ 7236, 7237 }"  # Miracast, and Chromecast by modules/cast/patches
+CAST_CONNECTS_WITHIN, CAST_DIRECT_LASTS = 5 * 60, 12 * 3600
 WG, OUTER, GLOBAL = "tunnel", "muda-outer", "muda-vpn"
 NAME = re.compile(r"[a-z][a-z0-9-]{0,14}")
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -242,28 +254,76 @@ def nm_active():
     return [r for r in rows if len(r) == 3 and UUID.fullmatch(r[0]) and DEV.fullmatch(r[2])]
 
 
+def has_password(uuid):
+    """Anybody can make a Wi-Fi without one and give it the name of another"""
+    return run("nmcli", "-g", "802-11-wireless-security.key-mgmt", "connection", "show", uuid, check=False, wait=5) not in OPEN
+
+
+def knock(address, dev):
+    """One packet, so that the kernel asks for the hardware address. With our mark, or the kill switch stops it before"""
+    family, *_, target = socket.getaddrinfo(address, 9, type=socket.SOCK_DGRAM, flags=socket.AI_NUMERICHOST)[0]
+    if family == socket.AF_INET6:
+        target = (address, 9, 0, socket.if_nametoindex(dev))
+    with socket.socket(family, socket.SOCK_DGRAM) as line:
+        line.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, dev.encode())
+        line.setsockopt(socket.SOL_SOCKET, socket.SO_MARK, MARK)
+        line.sendto(b"", target)
+
+
+def router(dev):
+    """The hardware address of the way out of a device, "" without a way out, None when it does not answer"""
+    ways = [r for family in ("-4", "-6") for r in ask_json("ip", "-j", family, "route", "show", "default", "dev", dev) if r.get("gateway")]
+    if not ways:
+        return ""
+    address, end = ways[0]["gateway"], time.monotonic() + ROUTER_ANSWERS_WITHIN
+    while True:
+        for seen in ask_json("ip", "-j", "neigh", "show", "to", address, "dev", dev):
+            if seen.get("lladdr") and "FAILED" not in seen.get("state", []):
+                return seen["lladdr"].lower()
+        if time.monotonic() > end:
+            return None
+        try:
+            knock(address, dev)
+        except OSError:
+            pass
+        time.sleep(0.2)
+
+
+def marked():
+    try:
+        kept = json.loads(ROUTERS.read_text())
+        return kept if isinstance(kept, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def around(state):
-    """home: [(device, network or peer)], shared: devices whose network this computer makes itself (hotspot)."""
+    """home: [(device, network or peer)], shared: devices whose network this computer makes itself (hotspot),
+    here: ids of the active networks that are home, routers: { id of an active cable: its router }."""
     addresses = {}
     for link in ask_json("ip", "-j", "address", "show"):
         for a in link.get("addr_info", []):
             if a.get("scope") == "global":
                 addresses.setdefault(link["ifname"], []).append(ipaddress.ip_interface(f"{a['local']}/{a['prefixlen']}"))
     leads_out = {r.get("dev") for r in ask_json("ip", "-j", "route", "show", "default")}
-    home, shared = [], []
+    home, shared, here, routers, kept = [], [], [], {}, marked()
     for uuid, kind, dev in nm_active():
-        if kind not in ("802-3-ethernet", "802-11-wireless"):
+        if kind not in (CABLE, WIFI):
             continue
+        way = router(dev) if kind == CABLE else None
+        if way is not None:
+            routers[uuid] = way
         if run("nmcli", "-g", "ipv4.method", "connection", "show", uuid, check=False, wait=5) == "shared":
             shared.append(dev)
-        elif uuid in state["trusted"]:
+        elif uuid in state["trusted"] and (bool(way) and way in kept.get(uuid, []) if kind == CABLE else has_password(uuid)):
+            here.append(uuid)
             home += [(dev, str(a.network)) for a in addresses.get(dev, [])] + [(dev, "fe80::/10")]
         elif kind == "802-3-ethernet" and dev not in leads_out:
             # A cable straight to another computer: a private network for two, and no way out
             for a in addresses.get(dev, []):
                 if a.version == 4 and a.network.prefixlen in (30, 31) and a.is_private and not a.is_link_local:
                     home += [(dev, str(h)) for h in a.network if h != a.ip and (a.network.prefixlen == 31 or h not in (a.network[0], a.network[-1]))]
-    return {"home": home if state["home"] else [], "shared": shared}
+    return {"home": home if state["home"] else [], "shared": shared, "here": sorted(here), "routers": routers}
 
 
 def portal():
@@ -275,9 +335,27 @@ def portal():
         return {}
 
 
+def television():
+    """(who, dev) of the television that may come in now, ("direct", "p2p-*"), or None"""
+    try:
+        c = json.loads(CAST.read_text())
+        return (c["who"], c["dev"]) if c["until"] > time.time() else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def cast_rules(cast):
+    if not cast:
+        return []
+    who, dev = cast
+    if who == "direct":
+        return [f'iifname "{dev}" udp dport 67 accept', f'iifname "{dev}" tcp dport {CAST_PORTS} accept']
+    return [f'iifname "{dev}" ip saddr {who} tcp dport {CAST_PORTS} accept']
+
+
 # ---- The rules: one table, always written whole ----
 
-def table(state, net, hole):
+def table(state, net, hole, cast=None):
     """The nftables text of a state. Pure: the same input gives the same text."""
     head = "table inet muda\ndelete table inet muda\n"
     if not state["firewall"] and not state["killswitch"]:
@@ -303,6 +381,7 @@ def table(state, net, hole):
             "icmpv6 type mld-listener-query ip6 saddr fe80::/10 accept",
             "icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept",
             "ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept",
+            *cast_rules(cast),
         ]
         for dev, network in net["home"]:
             for proto in ("tcp", "udp"):
@@ -344,7 +423,9 @@ def table(state, net, hole):
 
 
 def load_table(state):
-    run("nft", "-f", "-", feed=table(state, around(state), portal()))
+    net = around(state)
+    run("nft", "-f", "-", feed=table(state, net, portal(), television()))
+    place(HERE, json.dumps({key: net[key] for key in ("here", "routers")}) + "\n")
 
 
 # ---- WireGuard files ----
@@ -793,6 +874,40 @@ def other_vpn():
 
 # ---- The one function ----
 
+def verb_cast(who, asked=False):
+    if who != "direct":
+        try:
+            who = str(ipaddress.IPv4Address(who))
+        except ValueError:
+            raise Refused("Not the address of a television")
+    state = load()
+    dev = "p2p-*" if who == "direct" else way_to(who)
+    if who != "direct" and not asked and not at_home(who, dev, around(state)["home"]):
+        raise Lowers("This network is not home")
+    seconds = CAST_DIRECT_LASTS if who == "direct" else CAST_CONNECTS_WITHIN
+    timer(seconds, "cast-close", "muda-net-cast")
+    write(CAST, json.dumps({"until": int(time.time()) + seconds, "who": who, "dev": dev}))
+    load_table(state)
+
+
+def way_to(address):
+    """The device of a neighbour; behind a router nobody is a television of this place"""
+    way = (ask_json("ip", "-j", "-4", "route", "get", address) or [{}])[0]
+    if way.get("gateway") or not DEV.fullmatch(way.get("dev", "")) or way["dev"] == "lo":
+        raise Refused("The television is not in this network")
+    return way["dev"]
+
+
+def at_home(address, dev, home):
+    return any(d == dev and ipaddress.ip_address(address) in ipaddress.ip_network(network) for d, network in home if ":" not in network)
+
+
+def verb_cast_close():
+    CAST.unlink(missing_ok=True)
+    run("systemctl", "stop", "muda-net-cast.timer", check=False)
+    load_table(load())
+
+
 def apply(new, old):
     """From old to new. The rules are first when new is stricter and last when it is not, so an error leaves the stricter ones."""
     if new["killswitch"] and not new["everything"] and not old["killswitch"] and not other_vpn():
@@ -901,6 +1016,13 @@ def provider(conf):
     return next((known[d] for d in dns if d in known), "")
 
 
+def decided():
+    try:
+        return json.loads(HERE.read_text())
+    except (OSError, ValueError):
+        return {"here": [], "routers": {}}
+
+
 def tell(error=""):
     """What everybody may read, without keys or addresses of servers."""
     state = load()
@@ -926,7 +1048,8 @@ def tell(error=""):
         "until": int(until.read_text()) if until.exists() and BEFORE.exists() else 0,
         "portal": portal().get("until", 0),
         "zone": (VAR / "timezone").read_text().strip() if (VAR / "timezone").exists() else "",
-        "services": list(DNS),
+        "services": list(DNS), "closes": True,
+        **decided(),
     }
     write(STATUS, json.dumps(said))
     return said
@@ -1037,6 +1160,46 @@ def verb_boot():
         timer(20, "back", "muda-net-back")
 
 
+def verb_home(names):
+    uuids, state, now = set(names.split(",")), read_state(), load()
+    if any(state[key] != now[key] for key in set(DEFAULT) - {"trusted", "tcp", "udp"}) or not set(state["trusted"]) - set(now["trusted"]) <= uuids:
+        raise Refused("Only the home networks and their ports are changed here")
+    active = {uuid: (kind, dev) for uuid, kind, dev in nm_active() if kind in (CABLE, WIFI)}
+    if not uuids <= set(active):
+        raise Refused("This network is not here any more")
+    if any(kind == WIFI and not has_password(uuid) for uuid, (kind, _) in active.items() if uuid in uuids):
+        raise Refused("A Wi-Fi without a password is never a home network")
+    kept = marked()
+    for uuid in sorted(uuids):
+        kind, dev = active[uuid]
+        if kind == CABLE:
+            way = router(dev)
+            if way is None:
+                raise Refused("The router of this network does not answer. Try again")
+            if not way:
+                raise Refused("This cable leads to no router, so your home cannot be recognised by it")
+            kept[uuid] = [*(w for w in kept.get(uuid, []) if w != way), way][-8:]
+    if state == now:
+        write(ROUTERS, json.dumps(kept) + "\n")
+        load_table(state)
+        return
+    change(state, False)
+    write(ROUTERS, json.dumps(kept) + "\n")
+    load_table(state)
+
+
+def forget_routers():
+    """A cable that is no home network any more is none anywhere"""
+    kept, trusted = marked(), load()["trusted"]
+    if set(kept) - set(trusted):
+        write(ROUTERS, json.dumps({uuid: ways for uuid, ways in kept.items() if uuid in trusted}) + "\n")
+
+
+def verb_tighten():
+    change(read_state(), True)
+    forget_routers()
+
+
 def verb_off():
     """The way out. Every step is tried, whatever happens to the others; the rules go first."""
     try:
@@ -1060,7 +1223,10 @@ def verb_off():
         lambda: run("nft", "-f", "-", feed="table inet muda\ndelete table inet muda\n"),
         lambda: write(STATE, json.dumps(DEFAULT, indent=1) + "\n"),
         settle,
+        lambda: ROUTERS.unlink(missing_ok=True),
+        lambda: HERE.unlink(missing_ok=True),
         lambda: PORTAL.unlink(missing_ok=True),
+        lambda: CAST.unlink(missing_ok=True),
         network,
         lambda: set_everything(""),
         lambda: set_dns(""),
@@ -1102,10 +1268,11 @@ def main(args):
     if verb == "run":
         return verb_run(rest)
     verbs = {
-        "status": (0, lambda: None), "keep": (0, settle), "back": (0, verb_back), "boot": (0, verb_boot), "off": (0, verb_off),
+        "status": (0, lambda: load_table(load())), "keep": (0, settle), "back": (0, verb_back), "boot": (0, verb_boot), "off": (0, verb_off),
         "network": (0, lambda: load_table(load())), "portal-close": (0, verb_portal_close),
-        "tighten": (0, lambda: change(read_state(), True)), "apply": (0, lambda: change(read_state(), False)),
+        "tighten": (0, verb_tighten), "apply": (0, lambda: change(read_state(), False)), "home": (1, verb_home),
         "import": (1, verb_import), "remove": (1, verb_remove), "release": (1, lambda n: release(named(n))), "portal": (2, verb_portal),
+        "cast": (1, verb_cast), "cast-anyway": (1, lambda who: verb_cast(who, asked=True)), "cast-close": (0, verb_cast_close),
     }
     if verb not in verbs or verbs[verb][0] != len(rest):
         raise Refused(__doc__.split("\n\n")[1])

@@ -42,11 +42,12 @@ Item {
         }
 
         SplitButton {
+            id: selector
+
             Layout.alignment: Qt.AlignHCenter
 
             type: SplitButton.Tonal
             disabled: !Players.list.length
-            active: menuItems.find(m => m.modelData === Players.active) ?? menuItems[0] ?? null
             menu.onItemSelected: item => Players.manualActive = (item as PlayerItem).modelData
 
             menuItems: playerList.instances
@@ -59,6 +60,12 @@ Item {
 
             stateLayer.disabled: true
             menuOnTop: true
+
+            Binding {
+                target: selector
+                property: "active"
+                value: selector.menuItems.find(m => m.modelData === Players.active) ?? selector.menuItems[0] ?? null
+            }
 
             Variants {
                 id: playerList

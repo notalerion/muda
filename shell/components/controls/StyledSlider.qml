@@ -7,6 +7,7 @@ import Caelestia.Components
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
+import qs.pieces
 
 Slider {
     id: root
@@ -18,6 +19,7 @@ Slider {
     property int radius: Tokens.rounding.medium
     property bool interactionOnMove: true
     property real handleHeight
+    property real mark: 1
     readonly property bool dragging: mouse.pressed
 
     property color fgColour: enabled ? Colours.palette.primary : Qt.alpha(Colours.palette.onSurface, 0.38)
@@ -35,6 +37,10 @@ Slider {
         return Math.round(p * steps) / steps;
     }
 
+    function reach(p: real): real {
+        return Loud.held(snapPos(CUtils.clamp(p, 0, 1)), mark);
+    }
+
     Component.onCompleted: filledWidth = Qt.binding(() => (width - handle.implicitWidth - handle.anchors.leftMargin * 2) * pos)
 
     implicitWidth: 200
@@ -42,7 +48,7 @@ Slider {
 
     // The value belongs to whoever listens to `interaction`
     function nudge(by: real): void {
-        const step = stepSize > 0 ? stepSize / (to - from) : 0.05;
+        const step = stepSize > 0 ? stepSize / (to - from) : 0.05 / (mark < 1 ? to - from : 1);
         root.interaction(snapPos(CUtils.clamp(root.visualPosition + by * step, 0, 1)));
     }
 
@@ -158,6 +164,18 @@ Slider {
             }
         }
 
+        StyledRect {
+            readonly property real trackLength: root.width - handle.implicitWidth - handle.anchors.leftMargin * 2
+
+            visible: root.mark < 1
+            x: trackLength * root.mark + handle.anchors.leftMargin + (handle.implicitWidth - implicitWidth) / 2
+            anchors.verticalCenter: parent.verticalCenter
+            implicitWidth: 4
+            implicitHeight: 4
+            radius: Tokens.rounding.full
+            color: root.mark <= root.pos ? root.bgColour : root.fgColour
+        }
+
         Component {
             id: lineComp
 
@@ -206,7 +224,7 @@ Slider {
 
         target: root
         property: "pos"
-        value: root.snapPos(CUtils.clamp(mouse.pressStartPos + mouse.dragMovement, 0, 1))
+        value: root.reach(mouse.pressStartPos + mouse.dragMovement)
         when: mouse.pressed
     }
 
@@ -236,7 +254,12 @@ Slider {
         }
         onReleased: e => {
             const clickPos = e.x / width;
-            const finalPos = mouse.dragMovement !== 0 ? posBinding.value : root.snapPos(CUtils.clamp(clickPos, 0, 1));
+            const onHandle = mouse.dragMovement === 0 && Math.abs(e.x - handle.x - handle.width / 2) < 8;
+            if (onHandle) {
+                widthBehavior.enabled = true;
+                return;
+            }
+            const finalPos = mouse.dragMovement !== 0 ? posBinding.value : root.reach(clickPos);
             root.interaction(finalPos);
             widthBehavior.enabled = true;
             dragMovement = 0;

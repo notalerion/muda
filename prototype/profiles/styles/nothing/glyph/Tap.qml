@@ -42,6 +42,6 @@ MouseArea {
         visible: root.ring && root.activeFocus
         radius: root.radius + 4
         color: "transparent"
-        border { width: 2; color: Theme.fg }
+        border { width: Theme.contrast ? 4 : 2; color: Theme.fg }
     }
 }

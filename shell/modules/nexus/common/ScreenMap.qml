@@ -15,11 +15,23 @@ ScreenPlaces {
     Layout.fillWidth: true
     Layout.preferredHeight: height
 
+    readonly property bool bare: !SettingsKit.active || Boolean(SettingsKit.kit.bareCards)
+
+    Rectangle {
+        anchors.fill: parent
+        z: -1
+        visible: !root.bare
+        radius: SettingsKit.numberValue("cardRadius", 4)
+        color: SettingsKit.colorValue("cardColor", "transparent")
+        border.width: SettingsKit.numberValue("cardBorderWidth", 1)
+        border.color: SettingsKit.colorValue("cardBorderColor", "transparent")
+    }
+
     tile: ScreenTile {
         id: tile
 
         places: root
-        radius: Tokens.rounding.medium
+        radius: root?.bare ? Tokens.rounding.medium : SettingsKit.numberValue("cardRadius", 4)
         color: tile.selected ? SettingsKit.colorValue("markColor", Colours.palette.primary) : SettingsKit.colorValue("inputBg", Colours.palette.surfaceContainerHigh)
         border.color: SettingsKit.colorValue("inputBorder", Colours.palette.outlineVariant)
 
@@ -38,7 +50,7 @@ ScreenPlaces {
             width: 6
             height: 6
             radius: 3
-            color: SettingsKit.colorValue("accent", tile.selected ? Colours.palette.onPrimary : Colours.palette.primary)
+            color: tile.selected && !SettingsKit.kit?.bareCards ? SettingsKit.colorValue("markInk", Colours.palette.onPrimary) : SettingsKit.colorValue("accent", Colours.palette.primary)
         }
     }
 }

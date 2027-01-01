@@ -9,6 +9,7 @@ use grep_searcher::{sinks::UTF8, BinaryDetection, Searcher, SearcherBuilder};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,6 +21,12 @@ const DOCUMENT_FILE: u64 = 50 << 20;
 const DOCUMENT_TEXT: u64 = 16 << 20;
 const PDF_MEMORY: u64 = 256 << 20;
 const PDF_SECONDS: u64 = 10;
+/// It sees the programs of the system and the one file it gets as its input: no folder of the user, no network
+const PDF_CAGE: &[&str] = &[
+    "--unshare-user", "--unshare-all", "--disable-userns", "--die-with-parent", "--new-session", "--clearenv",
+    "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
+    "--proc", "/proc", "--dev", "/dev", "--",
+];
 const READERS: usize = 3;
 const KEPT: usize = 64 << 20;
 
@@ -104,8 +111,10 @@ fn office(path: &str) -> Option<String> {
 }
 
 fn pdf(path: &str) -> Option<String> {
-    let mut command = Command::new("pdftotext");
-    command.args(["-q", "-enc", "UTF-8", "-l", "600", "--", path, "-"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let file = File::options().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok().filter(|f| f.metadata().is_ok_and(|m| m.is_file()))?;
+    let mut command = Command::new("bwrap");
+    command.args(PDF_CAGE).args(["/usr/bin/pdftotext", "-q", "-enc", "UTF-8", "-l", "600", "-", "-"]);
+    command.stdin(file).stdout(Stdio::piped()).stderr(Stdio::null());
     unsafe {
         command.pre_exec(|| {
             for (what, most) in [(libc::RLIMIT_AS, PDF_MEMORY), (libc::RLIMIT_CPU, PDF_SECONDS), (libc::RLIMIT_CORE, 0)] {

@@ -19,45 +19,16 @@ KeyPanel {
 
     slot: "project"
 
-    component Choice: Rectangle {
-        id: button
-
-        property string label: ""
-        property bool lit: false
-
-        signal pressed
-
-        width: Math.max(132, words.implicitWidth + 32)
-        height: 44
-        radius: 18
-        color: button.lit ? (root.tokens?.plain ? root.theme.accent : root.theme.fg) : area.containsMouse ? root.theme.s3 : root.theme.s2
-
-        KeyText {
-            id: words
-
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: button.height > 60 ? 16 : (button.height - height) / 2
-            tokens: root.tokens
-            text: button.label
-            color: button.lit ? root.theme.bg : root.theme.fg
-            px: 11
-        }
-
-        MouseArea {
-            id: area
-
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: button.pressed()
-        }
+    component Choice: KeyChoice {
+        tokens: root.tokens
+        theme: root.theme
     }
 
     card: Column {
         padding: 20
         spacing: 16
         focus: true
-        Keys.onPressed: event => event.accepted = root.displays.pressed(event)
+        Keys.onPressed: event => event.accepted = root.displays.pressed(event, root.screen.name)
 
         KeyText {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -71,7 +42,7 @@ KeyPanel {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: root.displays.trying
             tokens: root.tokens
-            text: root.tr("Back to before in %1 seconds").arg(root.displays.modeLeft)
+            text: (root.displays.modeLeft === 1 ? root.tr("Back to before in 1 second") : root.tr("Back to before in %1 seconds").arg(root.displays.modeLeft))
             color: root.theme.grey
             px: 11
         }
@@ -108,6 +79,14 @@ KeyPanel {
                     }
                 }
             }
+        }
+
+        Choice {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: !root.displays.trying && root.displays.elsewhere.offers(root.screen.name)
+            lit: root.displays.fetchLit
+            label: root.displays.elsewhere.fetched ? root.tr("Put them back") : root.tr("Bring all windows here")
+            onPressed: root.displays.fetch(root.screen.name)
         }
 
         Row {

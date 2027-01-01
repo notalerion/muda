@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From: upstream/glyph-rice/config/quickshell/glyph/prefs/Prefs.qml, component Act (GPL-3.0)
 import QtQuick
+import qs.pieces
 import ".."
 import "../.."
 
@@ -31,7 +32,7 @@ Rectangle {
         text: root.text
         color: root.filled ? (root.bad ? "#ffffff" : root.kit.ink) : root.strong
     }
-    Tap {
+    TapArea {
         id: area
 
         anchors.fill: parent

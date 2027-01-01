@@ -52,6 +52,7 @@ PageBase {
                     text: modelData.text
                     subtext: modelData.sub
                     trailingIcon: root.kind === modelData.value ? "check_circle" : ""
+                    plainEnd: true
                     onClicked: root.kind = modelData.value
                 }
             }
@@ -76,6 +77,7 @@ PageBase {
                     text: modelData.name
                     subtext: root.care.diskText(modelData)
                     trailingIcon: root.disk === modelData.uuid ? "check_circle" : ""
+                    plainEnd: true
                     onClicked: root.disk = modelData.uuid
                 }
             }

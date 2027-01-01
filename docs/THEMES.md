@@ -117,6 +117,10 @@ A colour is `"#rrggbb"`, or `[dark, light]`, or `[dark, light, source]`. The sou
 |`bad`, `good`|failed, in order|
 |`dotOff`|a dot that is not lit|
 
+A `base` of your own does not change the other grounds: `content`, `sheet`, `card`, `tile`, `control` and `menu` stay those of
+the theme you extend until you write them too. Without `sheet` the lists of Task Manager and Services stay grey or white,
+without `tile` the plate behind an icon in the Store.
+
 A drawing that needs a shade between two of these asks `modules/twins/kit/Look.qml`: `shade(role, dark, light)`, or
 `shades({ name: [role, dark, light] })` for many. In the shipped look of its face it is exactly the colour given; in a style
 with another `base`, `text` or that role it lies as far from the role towards the text as before. `underText(colour, ground)`
@@ -160,7 +164,7 @@ the same pages another face. Beside it:
 |-|-|
 |`WindowFrame.qml`, `NavPane.qml`, `nav/`|the window and its list of pages|
 |`PageBase.qml`, `ToggleRow.qml`, `SelectRow.qml`, `SliderRow.qml` ...|the rows every page is made of|
-|`pages/PageTable.qml`|which pages there are|
+|`pages/PageTable.qml`|a `StylePages` (`shell/pieces`): numbers, where a page hangs, the pages of its own; the rest comes from `PageRegistry.qml`|
 |`pages/*.qml`|the pages|
 
 Copy `styles/windows` or `styles/nothing` as above. A small kit from nothing, and what comes when there is none:

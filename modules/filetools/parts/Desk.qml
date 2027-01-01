@@ -12,6 +12,7 @@ Singleton {
     readonly property bool several: root.files.length > 1
     readonly property string first: root.nameOf(root.files[0] ?? "")
     property string error: ""
+    property bool handingOver: false
 
     function tr(text: string): string {
         return text;
@@ -34,8 +35,12 @@ Singleton {
 
     // Hands the work over and goes
     function work(verb: string, what: var): void {
+        if (root.handingOver)
+            return;
+        root.handingOver = true;
         root.error = "";
         root.hand(worker, verb, what, answer => {
+            root.handingOver = Boolean(answer.ok);
             if (answer.ok)
                 Qt.quit();
         });

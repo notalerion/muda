@@ -26,6 +26,7 @@ Item {
 
     readonly property alias shared: popoutState
     property alias currentName: popoutState.currentName
+    property alias trayItem: popoutState.trayItem
     property alias hasCurrent: popoutState.hasCurrent
     property real currentCenter
 
@@ -96,7 +97,7 @@ Item {
         value: root.typing && !root.isDetached ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
     }
 
-    Comp {
+    ShownLoader {
         id: content
 
         shouldBeActive: root.hasCurrent && !root.detachedMode
@@ -107,7 +108,7 @@ Item {
         }
     }
 
-    Comp {
+    ShownLoader {
         id: winfo
 
         shouldBeActive: root.detachedMode === "winfo"
@@ -119,7 +120,7 @@ Item {
         }
     }
 
-    Comp {
+    ShownLoader {
         id: nexus
 
         shouldBeActive: root.detachedMode === "any"
@@ -156,56 +157,5 @@ Item {
             duration: root.animLength
             easing: root.animCurve
         }
-    }
-
-    component Comp: Loader {
-        id: comp
-
-        property bool shouldBeActive
-
-        active: false
-        opacity: 0
-
-        // Makes the loader load on the same frame shouldBeActive becomes true, which ensures size is set
-        states: State {
-            name: "active"
-            when: comp.shouldBeActive
-
-            PropertyChanges {
-                comp.opacity: 1
-                comp.active: true
-            }
-        }
-
-        transitions: [
-            Transition {
-                from: ""
-                to: "active"
-
-                SequentialAnimation {
-                    PropertyAction {
-                        property: "active"
-                    }
-                    Anim {
-                        type: Anim.DefaultEffects
-                        property: "opacity"
-                    }
-                }
-            },
-            Transition {
-                from: "active"
-                to: ""
-
-                SequentialAnimation {
-                    Anim {
-                        type: Anim.DefaultEffects
-                        property: "opacity"
-                    }
-                    PropertyAction {
-                        property: "active"
-                    }
-                }
-            }
-        ]
     }
 }

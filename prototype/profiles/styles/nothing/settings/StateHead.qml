@@ -35,7 +35,7 @@ Column {
         textFormat: Text.PlainText
         color: root.kit.fg
         font.family: root.kit.fontFamily
-        font.pixelSize: 18
+        font.pixelSize: root.kit.text(18)
         font.weight: Font.Medium
         wrapMode: Text.Wrap
     }
@@ -47,7 +47,7 @@ Column {
         textFormat: Text.PlainText
         color: root.kit.subfg
         font.family: root.kit.monoFont
-        font.pixelSize: 12
+        font.pixelSize: root.kit.text(12)
         wrapMode: Text.Wrap
     }
 

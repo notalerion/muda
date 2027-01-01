@@ -17,12 +17,19 @@ PageBase {
     property string security: "wpa-psk"
     property bool busy: false
     property string problem: ""
-    readonly property bool secured: root.security !== ""
+    readonly property bool enterprise: root.security === "wpa-eap"
+    readonly property bool secured: root.security !== "" && !root.enterprise
     readonly property bool ready: !root.busy && called.text.trim() !== "" && (!root.secured || key.text.length >= 8)
 
     function send(): void {
         if (!root.ready)
             return;
+        if (root.enterprise) {
+            key.clear();
+            root.net.signInHidden(called.text.trim());
+            root.nState.closeSubPage();
+            return;
+        }
         const word = root.secured ? key.text : "";
         key.clear();
         root.problem = "";
@@ -63,7 +70,7 @@ PageBase {
             ChoiceRow {
                 menuOnTop: true
                 label: Tr.tr("Security")
-                choices: [{ text: "WPA2", value: "wpa-psk" }, { text: "WPA3", value: "sae" }, { text: Tr.trCtx("None (open)", "wifi security type"), value: "" }]
+                choices: [{ text: "WPA2", value: "wpa-psk" }, { text: "WPA3", value: "sae" }, { text: Tr.tr("Enterprise"), value: "wpa-eap" }, { text: Tr.trCtx("None (open)", "wifi security type"), value: "" }]
                 value: root.security
                 onPicked: value => root.security = value
             }

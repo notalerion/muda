@@ -152,44 +152,52 @@ void AnimDurations::bindTokens(AnimDurationTokens* tokens) {
     connectTokenSignals(tokens, this);
 }
 
+void AnimDurations::setPace(qreal pace) {
+    if (qFuzzyCompare(1 + m_pace, 1 + pace))
+        return;
+
+    m_pace = pace;
+    emit valuesChanged();
+}
+
 int AnimDurations::small() const {
-    return m_tokens ? static_cast<int>(m_tokens->small() * m_scale) : 0;
+    return m_tokens ? static_cast<int>(m_tokens->small() * m_scale * m_pace) : 0;
 }
 
 int AnimDurations::normal() const {
-    return m_tokens ? static_cast<int>(m_tokens->normal() * m_scale) : 0;
+    return m_tokens ? static_cast<int>(m_tokens->normal() * m_scale * m_pace) : 0;
 }
 
 int AnimDurations::large() const {
-    return m_tokens ? static_cast<int>(m_tokens->large() * m_scale) : 0;
+    return m_tokens ? static_cast<int>(m_tokens->large() * m_scale * m_pace) : 0;
 }
 
 int AnimDurations::extraLarge() const {
-    return m_tokens ? static_cast<int>(m_tokens->extraLarge() * m_scale) : 0;
+    return m_tokens ? static_cast<int>(m_tokens->extraLarge() * m_scale * m_pace) : 0;
 }
 
 int AnimDurations::expressiveFastSpatial() const {
-    return m_tokens ? static_cast<int>(m_tokens->expressiveFastSpatial() * m_scale) : 0;
+    return m_tokens ? static_cast<int>(m_tokens->expressiveFastSpatial() * m_scale * m_pace) : 0;
 }
 
 int AnimDurations::expressiveDefaultSpatial() const {
-    return m_tokens ? static_cast<int>(m_tokens->expressiveDefaultSpatial() * m_scale) : 0;
+    return m_tokens ? static_cast<int>(m_tokens->expressiveDefaultSpatial() * m_scale * m_pace) : 0;
 }
 
 int AnimDurations::expressiveSlowSpatial() const {
-    return m_tokens ? static_cast<int>(m_tokens->expressiveSlowSpatial() * m_scale) : 0;
+    return m_tokens ? static_cast<int>(m_tokens->expressiveSlowSpatial() * m_scale * m_pace) : 0;
 }
 
 int AnimDurations::expressiveFastEffects() const {
-    return m_tokens ? static_cast<int>(m_tokens->expressiveFastEffects() * m_scale) : 0;
+    return m_tokens ? static_cast<int>(m_tokens->expressiveFastEffects() * m_scale * m_pace) : 0;
 }
 
 int AnimDurations::expressiveDefaultEffects() const {
-    return m_tokens ? static_cast<int>(m_tokens->expressiveDefaultEffects() * m_scale) : 0;
+    return m_tokens ? static_cast<int>(m_tokens->expressiveDefaultEffects() * m_scale * m_pace) : 0;
 }
 
 int AnimDurations::expressiveSlowEffects() const {
-    return m_tokens ? static_cast<int>(m_tokens->expressiveSlowEffects() * m_scale) : 0;
+    return m_tokens ? static_cast<int>(m_tokens->expressiveSlowEffects() * m_scale * m_pace) : 0;
 }
 
 } // namespace caelestia::shell::config

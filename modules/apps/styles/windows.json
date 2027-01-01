@@ -167,6 +167,24 @@
       "desktopIds": ["muda-properties"],
       "wmClasses": ["muda-properties"]
     },
+    "photo-import": {
+      "name": "Bring photos over",
+      "icon": "camera-photo",
+      "desktopIds": ["muda-photos"],
+      "wmClasses": ["muda-photos"]
+    },
+    "file-tools": {
+      "name": "File tools",
+      "icon": "system-file-manager",
+      "desktopIds": [],
+      "wmClasses": ["muda-filetools"]
+    },
+    "format": {
+      "name": "Format",
+      "icon": "drive-removable-media",
+      "desktopIds": ["muda-format"],
+      "wmClasses": ["muda-format"]
+    },
     "shared-mouse": {
       "name": "",
       "icon": "input-mouse",
@@ -179,7 +197,7 @@
     "names": {
       "utilities-system-monitor": "task-manager.svg",
       "kdeconnect": "phone-link.svg",
-      "preferences-system-services": "preferences/32/yast-sysconfig.svg",
+      "preferences-system-services": "services.svg",
       "partitionmanager": "apps/scalable/drive-removable-media.svg",
       "system-software-install": "preferences/32/cs-software-properties.svg"
     }

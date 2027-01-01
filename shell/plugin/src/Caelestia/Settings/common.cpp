@@ -31,21 +31,6 @@ InternalRead::~InternalRead() {
     m_root->m_internalRead = m_previous;
 }
 
-QString DiagnosticType::toString(Type t) {
-    switch (t) {
-    case UnknownOption:
-        return u"UnknownOption"_s;
-    case GlobalOption:
-        return u"GlobalOption"_s;
-    case TypeMismatch:
-        return u"TypeMismatch"_s;
-    case InvalidValue:
-        return u"InvalidValue"_s;
-    }
-
-    Q_UNREACHABLE_RETURN(QString());
-}
-
 namespace {
 
 QString expectedStr(ExpectedType expected) {

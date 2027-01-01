@@ -169,10 +169,10 @@ PanelView {
                         }
                     }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.BackButton
-                        onClicked: root.popSubPage()
+                    WayBack {
+                        can: stackView.depth > 1
+                        form: stackView.currentItem
+                        onBack: root.popSubPage()
                     }
                 }
             }

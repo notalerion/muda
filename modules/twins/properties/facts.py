@@ -38,11 +38,7 @@ MANY = 200  # more files than this are counted, not listed one by one
 
 
 def _run(*argv: str, seconds: float = 4) -> str:
-    try:
-        return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              text=True, errors="replace", timeout=seconds, check=False).stdout
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    return tools.hooks.asked(argv, seconds)[1]
 
 
 def _user(uid: int) -> str:
@@ -161,10 +157,10 @@ def info(paths: list[str]) -> dict[str, Any]:
             "label": _run("lsblk", "-no", "LABEL", device).split("\n")[0].strip() if device.startswith("/dev/") else "",
         }
     elif item["ext"] == "desktop" and not item["link"] or item["link"].endswith(".desktop"):
-        entry = tools._inspect_desktop_shortcut(Path(os.path.realpath(path)))
-        if entry["valid"]:
-            item["app"] = {"name": entry["displayName"], "icon": entry["iconName"], "exec": entry["execLine"],
-                           "file": os.path.realpath(path)}
+        real = os.path.realpath(path)
+        with contextlib.suppress(OSError, ValueError), tools._open_shortcut(Path(real)) as file:
+            entry = tools._read_shortcut(file)
+            item["app"] = {"name": entry.name, "icon": entry.icon, "exec": entry.command, "file": real}
     elif item["kind"] == "file" and not item["link"]:
         ids = tools.app_choices(path)
         item["opens"] = ids["apps"][0] if ids["apps"] else None

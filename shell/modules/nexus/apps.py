@@ -3,7 +3,7 @@
 """What the settings pages about apps need beyond the .desktop entries, as JSON.
 
   apps.py info                 packages of the apps, and which app opens what
-  apps.py default APP TYPE...  APP opens these types from now on (through `gio mime`)
+  apps.py default APP TYPE...  APP opens these types from now on: only their lines in mimeapps.list change
   apps.py roles                only the jobs and who does them: quick
   apps.py role ROLE APP [CMD]  APP does this job (assets/programs.json): its types, name and icon.
                                CMD is what the shell started until now, kept for the way back
@@ -32,6 +32,8 @@ CONFIG = [Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config"),
 USER = Path(os.environ.get("MUDA_USER_DIR") or CONFIG[0] / "muda")
 CHOICE = hooks.Kept(USER / "modules/apps/choice.json")
 MIMEAPPS = CONFIG[0] / "mimeapps.list"
+ASKERS = {"muda-open-or-ask", "muda-open-link"}
+WEB = "x-scheme-handler/https"
 PARTS = ("Default Applications", "Added Associations")
 PACMAN = Path("/var/lib/pacman/local")
 APP = re.compile(r"[A-Za-z0-9_][A-Za-z0-9 _.+@-]*\Z")
@@ -107,7 +109,7 @@ def info(quick=False):
     files = entries()
     owned = {} if quick else packages([str(p) for paths in files.values() for p in paths])
     chosen, removed, added = handlers(files)
-    can, apps = {}, {}
+    can, offered, apps = {}, {}, {}
     for name, paths in files.items():
         path = paths[0]
         entry = sections(read(path)).get("Desktop Entry", {})
@@ -122,8 +124,10 @@ def info(quick=False):
             fact = {"kind": "flatpak" if flatpak else "own", "package": flatpak, "version": "", "size": 0, "date": date, "url": ""}
         apps[name] = {**fact, "file": str(path)}
         for kind in entry.get("MimeType", "").split(";"):
-            if kind and name not in removed.get(kind, []):
+            if kind and name not in ASKERS and name not in removed.get(kind, []):
                 can.setdefault(kind, []).append(name)
+        for kind in filter(None, entry.get("X-Muda-CanOpen", "").split(";")):
+            offered.setdefault(kind, []).append(name)
     for kind, names in added.items():
         can.setdefault(kind, []).extend(n for n in names if n not in can.get(kind, []))
     if quick:
@@ -135,12 +139,13 @@ def info(quick=False):
             if len(part) >= 3 and re.match(r"\*\.[\w+-]+\Z", part[2]) and part[2][1:] not in ends.setdefault(part[1], []):
                 ends[part[1]].append(part[2][1:])
     types = []
-    for kind in sorted(set(can) | set(chosen)):
+    for kind in sorted(set(can) | set(chosen) | set(offered)):
         link = kind.startswith("x-scheme-handler/")
         names = [kind.split("/", 1)[1].upper()] if link else ends.get(kind, [])
         if names and TYPE.match(kind):
             able = can.get(kind, [])
             now = chosen.get(kind) or (able[0] if able else "")
+            able = [*able, *(a for a in offered.get(kind, []) if a not in able)]
             types.append({"type": kind, "link": link, "ends": names, "app": now,
                           "apps": able if now in able or not now else [now, *able]})
     return {"apps": apps, "types": types, "roles": roles(files, can, chosen)}
@@ -168,19 +173,30 @@ def roles(files, can, chosen):
             if app not in able and fits and "true" not in (entry.get("NoDisplay", "").lower(), entry.get("Hidden", "").lower()):
                 able.append(app)
         mine = picked.get(role, {}).get("app", "")
-        now = next((chosen[k] for k in job["types"][:1] if k in chosen), "") or (mine if mine in files else "") or (able[0] if able else "")
+        a_link = job["types"][:1] and job["types"][0].startswith("x-scheme-handler/") and WEB not in job["types"]
+        by_itself = [app for app in able if "X-Muda-CanOpen" not in facts[app] and not (a_link and WEB in facts[app].get("MimeType", "").split(";"))]
+        now = next((chosen[k] for k in job["types"][:1] if k in chosen), "") or (mine if mine in files else "") or (by_itself[0] if by_itself else "")
         out[role] = {"app": now, "apps": able, "kind": job.get("kind", ""), "chosen": role in picked,
                      "before": picked.get(role, {}).get("command", []),
                      "get": [{"name": p["name"], "package": p["package"]} for p in job["programs"] if p["package"] and p["id"] not in files]}
     return out
 
 
-def mime_lines(kinds, new=None):
+def own_lines():
+    """Of the person's mimeapps.list, letter for letter. One that is there and cannot be read is an error, never an empty one"""
+    try:
+        text = MIMEAPPS.read_bytes().decode("utf-8", "surrogateescape")
+    except FileNotFoundError:
+        return []
+    return text.removesuffix("\n").split("\n") if text else []
+
+
+def mime_lines(kinds, new=None, parts=PARTS):
     """The user's own lines for these types as {part: {type: value}}; with `new` they are put in place, None takes one away"""
-    lines = read(MIMEAPPS).splitlines()
-    now, part = {p: {} for p in PARTS}, None
+    lines = own_lines()
+    now, part = {p: {} for p in parts}, None
     out = []
-    left = {p: dict((new or {}).get(p, {})) for p in PARTS}
+    left = {p: dict((new or {}).get(p, {})) for p in parts}
 
     def finish():
         # What the part did not have yet goes to its end, before the empty lines
@@ -205,7 +221,7 @@ def mime_lines(kinds, new=None):
                     continue
         out.append(line)
     finish()
-    for name in PARTS:
+    for name in parts:
         rest = {k: v for k, v in left.get(name, {}).items() if v is not None}
         if rest:
             out += [*([""] if out else []), f"[{name}]", *(f"{k}={v}" for k, v in rest.items())]
@@ -232,7 +248,8 @@ def set_role(role, app="", command="[]"):
         raise ValueError("not a command")
     old = picked.get(role)
     if app:
-        claimed = sections(read(files[app][0])).get("Desktop Entry", {}).get("MimeType", "").split(";")
+        entry = sections(read(files[app][0])).get("Desktop Entry", {})
+        claimed = f'{entry.get("MimeType", "")};{entry.get("X-Muda-CanOpen", "")}'.split(";")
         kinds = [k for k in job["types"] if k in claimed]
         before = dict(old["before"]) if old else {}
         had = mime_lines(kinds)
@@ -256,8 +273,20 @@ def set_role(role, app="", command="[]"):
 def set_default(app, kinds):
     if not APP.match(app) or app not in entries() or not kinds or not all(TYPE.match(k) for k in kinds):
         raise ValueError("not an app or a type")
-    for kind in kinds:
-        subprocess.run(["gio", "mime", kind, f"{app}.desktop"], check=True, stdout=subprocess.DEVNULL, timeout=10)
+    default, added = PARTS
+    removed = "Removed Associations"
+    parts = (*PARTS, removed)
+    had = mime_lines(kinds, parts=parts)
+
+    def others(part, kind):
+        return [a for a in had[part].get(kind, "").split(";") if a and a != f"{app}.desktop"]
+
+    def line(apps):
+        return "".join(f"{a};" for a in apps) or None
+
+    mime_lines(kinds, {default: {k: f"{app}.desktop" for k in kinds},
+                       added: {k: line([f"{app}.desktop", *others(added, k)]) for k in kinds},
+                       removed: {k: line(others(removed, k)) for k in kinds if k in had[removed]}}, parts)
 
 
 def modules_roots():

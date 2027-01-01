@@ -25,13 +25,13 @@
       "name": "Notes",
       "icon": "accessories-text-editor",
       "desktopIds": ["org.kde.kwrite", "org.kde.kate", "org.xfce.mousepad", "org.gnome.TextEditor"],
-      "wmClasses": ["kwrite", "org.kde.kwrite", "kate", "org.kde.kate", "mousepad", "org.gnome.TextEditor", "gnome-text-editor"]
+      "wmClasses": ["muda-notepad", "kwrite", "org.kde.kwrite", "kate", "org.kde.kate", "mousepad", "org.gnome.TextEditor", "gnome-text-editor"]
     },
     "calculator": {
       "name": "Calculator",
       "icon": "accessories-calculator",
       "desktopIds": ["org.kde.kcalc", "org.gnome.Calculator"],
-      "wmClasses": ["kcalc", "org.kde.kcalc", "org.gnome.Calculator"]
+      "wmClasses": ["muda-calculator", "kcalc", "org.kde.kcalc", "org.gnome.Calculator"]
     },
     "photos": {
       "name": "Gallery",
@@ -165,6 +165,24 @@
       "icon": "document-properties",
       "desktopIds": ["muda-properties"],
       "wmClasses": ["muda-properties"]
+    },
+    "photo-import": {
+      "name": "Bring photos over",
+      "icon": "camera-photo",
+      "desktopIds": ["muda-photos"],
+      "wmClasses": ["muda-photos"]
+    },
+    "file-tools": {
+      "name": "File tools",
+      "icon": "system-file-manager",
+      "desktopIds": [],
+      "wmClasses": ["muda-filetools"]
+    },
+    "format": {
+      "name": "Format",
+      "icon": "drive-removable-media",
+      "desktopIds": ["muda-format"],
+      "wmClasses": ["muda-format"]
     },
     "shared-mouse": {
       "name": "",

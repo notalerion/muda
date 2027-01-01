@@ -27,9 +27,9 @@ Item {
 
         anchors.fill: parent
         radius: Looks.radius.large
-        color: Looks.tinted(Looks.dark ? "#202020" : "#F0F0F0")
+        color: Looks.contrast ? Looks.colors.bg0Base : Looks.tinted(Looks.dark ? "#202020" : "#F0F0F0")
         border.width: 1
-        border.color: Looks.dark ? "#4A4A4A" : "#B8B8B8"
+        border.color: Looks.contrast ? Looks.colors.line : Looks.dark ? "#4A4A4A" : "#B8B8B8"
 
         MouseArea {
             anchors.fill: parent
@@ -42,7 +42,7 @@ Item {
             height: 30
             topLeftRadius: 7
             topRightRadius: 7
-            color: Looks.dark ? "#202020" : "#FFFFFF"
+            color: Looks.contrast ? Looks.colors.bg1Base : Looks.dark ? "#202020" : "#FFFFFF"
 
             Image {
                 x: 9
@@ -74,7 +74,7 @@ Item {
             y: 31
             width: parent.width - 2
             height: root.fieldHeight
-            color: Looks.dark ? "#2B2B2B" : "#FFFFFF"
+            color: Looks.contrast ? Looks.colors.bg1Base : Looks.dark ? "#2B2B2B" : "#FFFFFF"
         }
 
         Row {

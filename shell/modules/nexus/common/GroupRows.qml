@@ -7,6 +7,7 @@ import qs.modules.nexus
 Flow {
     id: root
 
+    property bool joined: false
     property var rows: []
     property Item firstRow: null
     property Item lastRow: null
@@ -17,5 +18,5 @@ Flow {
         root.firstRow = seen[0] ?? null;
         root.lastRow = seen[seen.length - 1] ?? null;
     }
-    spacing: SettingsKit.numberValue("rowSpacing", Tokens.spacing.extraSmall / 2)
+    spacing: root.joined ? 0 : SettingsKit.numberValue("rowSpacing", Tokens.spacing.extraSmall / 2)
 }

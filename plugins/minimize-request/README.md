@@ -29,18 +29,11 @@ make
 This produces `minimize-request.so` in this directory (ignored by git).
 `hypr/hyprland.lua` loads it on startup only if the `.so` exists.
 
-To reload in a running session after rebuilding:
-
-```sh
-make reload
-hyprctl plugin list
-```
-
 ## After upgrading Hyprland
 
 The shared library matches the exact Hyprland headers it was built against.
 After upgrading Hyprland, rebuild with:
 
 ```sh
-make clean && make
+make
 ```

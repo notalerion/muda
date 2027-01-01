@@ -46,7 +46,7 @@ void SparklineItem::drawLine(QPainter* painter, CircularBuffer* buffer, const QC
     }
 
     // Stroke the line
-    QPen pen(color, m_lineWidth);
+    QPen pen(color, 2);
     pen.setCapStyle(Qt::RoundCap);
     pen.setJoinStyle(Qt::RoundJoin);
     painter->setPen(pen);
@@ -197,18 +197,6 @@ void SparklineItem::setHistoryLength(int length) {
         return;
     m_historyLength = length;
     emit historyLengthChanged();
-    update();
-}
-
-qreal SparklineItem::lineWidth() const {
-    return m_lineWidth;
-}
-
-void SparklineItem::setLineWidth(qreal width) {
-    if (qFuzzyCompare(m_lineWidth, width))
-        return;
-    m_lineWidth = width;
-    emit lineWidthChanged();
     update();
 }
 

@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import qs.pieces
 import qs.services
 import qs.utils
 import Quickshell.Hyprland
@@ -139,10 +140,6 @@ Scope {
         root.ask(["reset", board, code]);
     }
 
-    function resetAll(board: string): void {
-        root.ask(["reset", board]);
-    }
-
     function add(board: string, code: string, name: string): void {
         root.ask(["add", board, code, name]);
     }
@@ -273,14 +270,12 @@ Scope {
         root.silent = false;
         root.learning = what;
         root.hypr("learn(true)");
-        patience.restart();
     }
 
     function stop(): void {
         if (root.learning !== "")
             root.hypr("learn(false)");
         root.learning = "";
-        patience.stop();
     }
 
     function forget(): void {
@@ -327,16 +322,6 @@ Scope {
     }
 
     Timer {
-        id: patience
-
-        interval: 9500
-        onTriggered: {
-            root.stop();
-            root.silent = true;
-        }
-    }
-
-    Timer {
         id: naming
 
         property string code: ""
@@ -362,12 +347,11 @@ Scope {
         path: `${root.folder}/actions.json`
         printErrors: false
         onLoaded: {
-            try {
-                root.actions = JSON.parse(text()).actions.map(a => ({ id: a.id, name: Tr.tr(a.name), group: Tr.tr(a.group) }));
-                root.refresh();
-            } catch (e) {
-                console.warn(`Special keys: ${e}`);
-            }
+            const said = Json.read(text(), null, "Special keys");
+            if (!said)
+                return;
+            root.actions = said.actions.map(a => ({ id: a.id, name: Tr.tr(a.name), group: Tr.tr(a.group) }));
+            root.refresh();
         }
     }
 
@@ -380,7 +364,7 @@ Scope {
                 const name = String(event.data ?? "").split(",")[0];
                 if (root.available && !root.seen.includes(name)) {
                     root.seen = [...root.seen, name];
-                    plugged.restart();
+                    root.refresh();
                 }
             }
         }
@@ -389,7 +373,15 @@ Scope {
     Connections {
         target: Hypr
 
+        function onConfigReloaded(): void {
+            root.stop();
+        }
+
         function onTold(topic: string, text: string): void {
+            if (topic === "noKeyCame" && root.learning !== "") {
+                root.stop();
+                root.silent = true;
+            }
             if (topic !== "event" || !text.startsWith("keys."))
                 return;
             const word = text.slice(5);
@@ -400,16 +392,9 @@ Scope {
             else if (word === "airplane")
                 root.network?.setAirplane(!root.network.airplane);
             else if (word.startsWith("touchpad"))
-                root.inputs?.set("touchpad", word === "touchpad" ? !root.inputs.values.touchpad : word === "touchpadOn");
+                root.inputs?.touchpadKey(word.slice(8));
         }
     }
 
     property var seen: []
-
-    Timer {
-        id: plugged
-
-        interval: 800
-        onTriggered: root.refresh()
-    }
 }

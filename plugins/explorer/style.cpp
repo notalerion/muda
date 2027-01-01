@@ -2,8 +2,10 @@
 // From: plugins/explorer/explorer.cpp, its part of this subject
 #include "menu.hpp"
 #include "preview.hpp"
+#include "progress.hpp"
 #include "window.hpp"
 #include <KColorScheme>
+#include <KFilePlacesView>
 #include <KLocalizedString>
 #include <KXMLGUIFactory>
 
@@ -207,7 +209,10 @@ protected:
                     font.setPixelSize(look.menuFont);
                     menu->setFont(font);
                 }
-            if (o->inherits(dolphin::MainWindow)) layout(qobject_cast<KXmlGuiWindow *>(o));
+            if (o->inherits(dolphin::MainWindow)) {
+                Progress::begin();
+                layout(qobject_cast<KXmlGuiWindow *>(o));
+            }
             break;
         case QEvent::ShortcutOverride: // Dolphin has Space and Escape as shortcuts, which come before the key
             if (Preview *preview = Preview::ofFocusedFileView(o); preview && preview->claims(static_cast<QKeyEvent *>(e))) {
@@ -225,6 +230,8 @@ protected:
             usedKeys = false;
             break;
         case QEvent::Show:
+            if (auto *places = qobject_cast<KFilePlacesView *>(o))
+                connect(places, &KFilePlacesView::contextMenuAboutToShow, this, &Style::offerFormat, Qt::UniqueConnection);
             if (auto *dialog = qobject_cast<KPropertiesDialog *>(o)) ownProperties(dialog);
             else if (o->inherits(dolphin::MainWindow) && !o->findChild<Window *>(Qt::FindDirectChildrenOnly)) new Window(static_cast<QMainWindow *>(o));
             else if (o->inherits(dolphin::View) && !o->findChild<Preview *>(Qt::FindDirectChildrenOnly)) new Preview(static_cast<QWidget *>(o));
@@ -245,6 +252,11 @@ protected:
     }
 
 private:
+    void offerFormat(const QModelIndex &at, QMenu *menu)
+    {
+        if (const auto *view = qobject_cast<KFilePlacesView *>(sender())) addDeviceActions(menu, qobject_cast<KFilePlacesModel *>(view->model()), at);
+    }
+
     // Our toolbars in place of those the user made for their own Dolphin, whose file is neither used nor written
     static void layout(KXmlGuiWindow *window)
     {

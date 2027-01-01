@@ -131,12 +131,24 @@ Item {
             text: root.current?.about ?? ""
         }
 
+        Words {
+            id: note
+
+            y: about.y + about.height + 8
+            width: parent.width
+            visible: text !== ""
+            look: root.look
+            color: root.look?.bad ?? "white"
+            wrapMode: Text.Wrap
+            text: root.current?.note ?? ""
+        }
+
         Column {
             id: graphs
 
             readonly property int count: root.current?.graphs.length ?? 0
 
-            y: about.y + about.height + 12
+            y: (note.visible ? note.y + note.height : about.y + about.height) + 12
             width: parent.width
             height: parent.height - y - figures.height - 12
             spacing: 8

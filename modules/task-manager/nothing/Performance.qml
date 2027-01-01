@@ -106,12 +106,24 @@ Item {
             text: root.current?.kind === "net" ? root.current.big[2]?.[1] ?? "" : root.monitor?.percent(root.current?.value ?? 0) ?? ""
         }
 
+        Words {
+            id: note
+
+            y: large.y + large.height + 8
+            width: parent.width
+            visible: text !== ""
+            ui: root.ui
+            color: root.ui?.red ?? "white"
+            wrapMode: Text.Wrap
+            text: root.current?.note ?? ""
+        }
+
         Column {
             id: graphs
 
             readonly property int count: root.current?.graphs.length ?? 0
 
-            y: large.y + large.height + 14
+            y: note.visible ? note.y + note.height + 14 : large.y + large.height + 14
             width: parent.width
             height: parent.height - y - figures.height - 16
             spacing: 10

@@ -2,7 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Opens a tool for files: open TOOL FILES...         one of tools/
 #                         open now VERB FILES...     without a window, see filetools.py
+#                         open or-ask FILE          with the program that fits, or the question which one
+#                         open link-or-ask LINK     the same for a link
+#                         open web-mail ID LINK     a new message in the browser, shell/assets/webmail.json
+#                         open mail FILES...        a new letter with the files in it, in the mail program
 #                         open versions FILE         the page of `muda care`
+#                         open start FILE            a downloaded program: starts at once after an earlier yes, else asks
+#                         open kept|out ID           an entry of Start that programs.py made: the same, or takes it away
 set -euo pipefail
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 . "$here/../twins/kit/launch.sh"
@@ -10,6 +16,15 @@ tool=${1:?usage: open TOOL FILES...}
 shift
 case $tool in
     now) exec python3 -B "$here/filetools.py" now "$@" ;;
+    out) exec python3 -B "$here/programs.py" out "$1" ;;
+    kept) set -- "$(python3 -B "$here/programs.py" where "$1")" ;;&
+    start | kept)
+        ! python3 -B "$here/programs.py" started "$1" || exit 0
+        tool=program ;;
+    or-ask) exec python3 -B "$here/../../shell/profiles/services/desktop_files.py" open-or-ask "$1" ;;
+    link-or-ask) exec python3 -B "$here/../../shell/profiles/services/desktop_files.py" open-link-or-ask "$1" ;;
+    web-mail) exec python3 -B "$here/../../shell/profiles/services/desktop_files.py" web-mail "$1" "$2" ;;
+    mail) exec python3 -B "$here/../../shell/profiles/services/desktop_files.py" mail-now "$@" ;;
     versions) exec "$here/../../bin/muda" care versions "$1" ;;
 esac
 [[ $tool =~ ^[a-z]+$ && -f $here/tools/$tool.qml ]] || { echo "open: no tool $tool" >&2; exit 2; }

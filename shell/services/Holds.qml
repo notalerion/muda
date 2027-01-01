@@ -36,6 +36,11 @@ Singleton {
         return H.find(root.things[thing], who)?.set;
     }
 
+    // What the user has under all who hold it
+    function own(thing: string, now: var): var {
+        return H.followed(root.things[thing], now).was;
+    }
+
     function take(who: string, thing: string, now: var, set: var): void {
         kept.change({ [thing]: H.take(root.things[thing], who, now, set) });
     }

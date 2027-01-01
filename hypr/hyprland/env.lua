@@ -1,37 +1,19 @@
 local files = require("utils.files")
 local vars  = require("variables")
 
-local function pick_qt_platformtheme(exists_fn, plugin_dirs)
-    local exists = exists_fn or files.exists
-    local dirs = plugin_dirs
-    if not dirs then
-        dirs = {}
-        local extra = os.getenv("QT_PLUGIN_PATH")
-        if extra and extra ~= "" then
-            for d in extra:gmatch("[^:]+") do
-                dirs[#dirs + 1] = d .. "/platformthemes"
-            end
-        end
-        dirs[#dirs + 1] = "/usr/lib/qt6/plugins/platformthemes"
-        dirs[#dirs + 1] = "/usr/lib64/qt6/plugins/platformthemes"
-        dirs[#dirs + 1] = "/usr/lib/x86_64-linux-gnu/qt6/plugins/platformthemes"
-    end
+local QT_THEMES = {
+    { "qtengine", "libqtengine.so" }, { "qtengine", "qtengine.so" },
+    { "kde", "KDEPlasmaPlatformTheme6.so" }, { "kde", "KDEPlasmaPlatformTheme.so" },
+    { "qt6ct", "libqt6ct.so" },
+}
 
-    local candidates = {
-        { name = "qtengine", files = { "libqtengine.so", "qtengine.so" } },
-        { name = "kde",      files = { "KDEPlasmaPlatformTheme6.so", "KDEPlasmaPlatformTheme.so" } },
-        { name = "qt6ct",    files = { "libqt6ct.so" } },
-    }
-    for _, c in ipairs(candidates) do
-        for _, dir in ipairs(dirs) do
-            for _, fname in ipairs(c.files) do
-                if exists(dir .. "/" .. fname) then
-                    return c.name
-                end
-            end
+local function installed_qt_theme()
+    local dirs = (os.getenv("QT_PLUGIN_PATH") or "") .. ":/usr/lib/qt6/plugins:/usr/lib64/qt6/plugins:/usr/lib/x86_64-linux-gnu/qt6/plugins"
+    for _, theme in ipairs(QT_THEMES) do
+        for dir in dirs:gmatch("[^:]+") do
+            if files.exists(dir .. "/platformthemes/" .. theme[2]) then return theme[1] end
         end
     end
-    return nil
 end
 
 local function prepend_xdg_dir(prefix, current, default_rest)
@@ -47,21 +29,18 @@ end
 
 -- KDE programs read the list of applications ("Open with") from PREFIXapplications.menu, and only
 -- Plasma says which prefix. Without it the list is empty. nil when nothing has to be set
-local function pick_menu_prefix(exists_fn, config_dirs)
-    local exists = exists_fn or files.exists
-    local dirs = (config_dirs and config_dirs ~= "") and config_dirs or "/etc/xdg"
+local function installed_menu_prefix(config_dirs)
     for _, prefix in ipairs({ "", "plasma-", "arch-", "gnome-", "xfce-", "lxqt-", "mate-" }) do
-        for dir in dirs:gmatch("[^:]+") do
-            if exists(dir .. "/menus/" .. prefix .. "applications.menu") then
+        for dir in config_dirs:gmatch("[^:]+") do
+            if files.exists(dir .. "/menus/" .. prefix .. "applications.menu") then
                 return prefix ~= "" and prefix or nil
             end
         end
     end
-    return nil
 end
 
 -- Themes
-local qt_theme = pick_qt_platformtheme()
+local qt_theme = installed_qt_theme()
 if qt_theme then
     hl.env("QT_QPA_PLATFORMTHEME", qt_theme)
 end
@@ -71,24 +50,20 @@ hl.env("XCURSOR_THEME", vars.cursorTheme)
 hl.env("XCURSOR_SIZE", vars.cursorSize)
 
 -- App & theme overlay directories (modules/apps/apply.py)
-local data_home = os.getenv("XDG_DATA_HOME")
-if not data_home or data_home == "" then
-    local home = os.getenv("HOME") or ""
-    if home ~= "" then
-        data_home = home .. "/.local/share"
-    end
-end
-if data_home and data_home ~= "" then
-    local apps_current = data_home .. "/muda/apps/current"
+do
+    local apps_current = files.data("muda/apps/current")
     -- Before the system: the names of the style, then our own programs that every style has
-    local own = prepend_xdg_dir(data_home .. "/muda/current/modules/apps/own", os.getenv("XDG_DATA_DIRS"), "/usr/local/share:/usr/share")
-    local release = os.getenv("MUDA_RELEASE") or ""
-    if files.exists(release .. "/build/plugins/muda-file-portal") then
-        own = prepend_xdg_dir(release .. "/plugins/file-dialog/share", own)
+    local own = prepend_xdg_dir(files.data("muda/current/modules/apps/own"), os.getenv("XDG_DATA_DIRS"), "/usr/local/share:/usr/share")
+    if files.release and files.exists(files.release .. "/build/plugins/muda-file-portal") then
+        own = prepend_xdg_dir(files.release .. "/plugins/file-dialog/share", own)
     end
+    own = prepend_xdg_dir(files.data("muda/openers"), own)
     hl.env("XDG_DATA_DIRS", prepend_xdg_dir(apps_current, own, "/usr/local/share:/usr/share"))
-    local kde = prepend_xdg_dir(data_home .. "/muda/current/themes", os.getenv("XDG_CONFIG_DIRS"), "/etc/xdg")
-    hl.env("XDG_CONFIG_DIRS", prepend_xdg_dir(apps_current .. "/xdg-config", kde, "/etc/xdg"))
+    local kde = prepend_xdg_dir(files.data("muda/current/themes"), os.getenv("XDG_CONFIG_DIRS"), "/etc/xdg")
+    local spelling = prepend_xdg_dir(files.data("muda/spelling/config"), kde, "/etc/xdg")
+    hl.env("XDG_CONFIG_DIRS", prepend_xdg_dir(apps_current .. "/xdg-config", spelling, "/etc/xdg"))
+    -- https://github.com/mozilla-firefox/firefox/blob/main/extensions/spellcheck/hunspell/glue/mozHunspell.cpp, LibreOffice reads it too
+    hl.env("DICPATH", prepend_xdg_dir(files.data("hunspell"), os.getenv("DICPATH"), "/usr/share/hunspell"))
 end
 
 -- Toolkit backends
@@ -102,23 +77,16 @@ hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
 -- The login opened KWallet (pam_kwallet): programs keep their passwords there. Browsers choose where to look
 -- by the name of the desktop, and in the wrong place every site is signed out
 -- A login without a password (autologin) does not open it, yet the passwords are still there
-local function has_wallet()
-    local data = os.getenv("XDG_DATA_HOME")
-    data = data and data ~= "" and data or (os.getenv("HOME") or "") .. "/.local/share"
-    return files.exists(data .. "/kwalletd/kdewallet.kwl")
-end
-_G.MUDA_KWALLET = (os.getenv("PAM_KWALLET5_LOGIN") or "") ~= "" or has_wallet()
+_G.MUDA_KWALLET = (os.getenv("PAM_KWALLET5_LOGIN") or "") ~= "" or files.exists(files.data("kwalletd/kdewallet.kwl"))
 hl.env("XDG_CURRENT_DESKTOP", _G.MUDA_KWALLET and "Hyprland:KDE" or "Hyprland")
 if _G.MUDA_KWALLET then hl.env("KDE_SESSION_VERSION", "6") end
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
 
-local menu_prefix = os.getenv("XDG_MENU_PREFIX")
-if not menu_prefix or menu_prefix == "" then
-    menu_prefix = pick_menu_prefix(nil, os.getenv("XDG_CONFIG_DIRS"))
-    if menu_prefix then
-        hl.env("XDG_MENU_PREFIX", menu_prefix)
-    end
+if (os.getenv("XDG_MENU_PREFIX") or "") == "" then
+    local dirs = os.getenv("XDG_CONFIG_DIRS") or ""
+    local menu_prefix = installed_menu_prefix(dirs ~= "" and dirs or "/etc/xdg")
+    if menu_prefix then hl.env("XDG_MENU_PREFIX", menu_prefix) end
 end
 
 -- The one clipboard history (plugins/muda-core, clipboard): gone after logout, for the pickers too
@@ -129,9 +97,3 @@ end
 
 -- Others
 hl.env("_JAVA_AWT_WM_NONREPARENTING", "1")
-
-return {
-    pick_qt_platformtheme = pick_qt_platformtheme,
-    prepend_xdg_dir = prepend_xdg_dir,
-    pick_menu_prefix = pick_menu_prefix,
-}

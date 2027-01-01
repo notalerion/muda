@@ -19,6 +19,17 @@ QtObject {
     readonly property var awakeNow: !root.power.awake ? -1 : root.power.awakeByHand && !root.power.awakeUntil ? 0 : null
     readonly property string awakeEnd: root.power.awakeUntil > 0 ? Tr.tr("Until %1").arg(root.power.clock?.time(new Date(root.power.awakeUntil)) ?? "") : ""
     readonly property string awakeText: root.awakeEnd || Tr.tr("While %1 runs").arg(root.power.awakeProgram)
+    // Who keeps it awake now, in words from outside: show as plain text. act: what lets it sleep all the same, "" where nothing harmless does
+    readonly property var holders: root.power.awakeReasons.map(r => ({
+        text: r.kind === "user" ? Tr.tr("You, with Keep awake") : r.name || (r.kind === "window" ? Tr.tr("A window on this screen") : Tr.tr("Unknown app")),
+        sub: [
+            r.passed ? Tr.tr("May sleep all the same") : r.kind === "media" ? Tr.tr("Playing") : "",
+            r.detail,
+            r.since > 0 ? Tr.tr("Since %1").arg(root.sinceText(r.since)) : ""
+        ].filter(Boolean).join(" · "),
+        act: r.kind === "later" ? Tr.tr("Turn off") : r.player ? Tr.tr("Pause") : r.cookie === 0 ? "" : r.passed ? Tr.tr("Keep awake") : Tr.tr("Sleep all the same"),
+        run: () => r.kind === "later" ? root.power.later.cancel() : r.player ? r.player.pause() : root.power.passOver(r.cookie, !r.passed)
+    }))
     readonly property var floor: [10, 15, 20, 30, 50].map(n => ({ text: `${n}%`, value: n }))
     readonly property var programs: root.power.openPrograms.filter(n => !root.power.awakePrograms.includes(n)).map(n => ({ text: n, value: n }))
     readonly property var saver: [
@@ -56,6 +67,12 @@ QtObject {
 
     function actionText(action: string): string {
         return action === "sleep" ? Tr.tr("Sleep") : Tr.tr("Hibernate");
+    }
+
+    function sinceText(ms: real): string {
+        const then = new Date(ms);
+        const time = root.power.clock?.time(then) ?? "";
+        return then.toDateString() === new Date().toDateString() ? time : `${then.toLocaleDateString(Qt.locale(), Locale.ShortFormat)} ${time}`;
     }
 
     function addProgram(name: string): void {

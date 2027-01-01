@@ -108,7 +108,7 @@ Skin {
                     required property var modelData
 
                     ui: main
-                    enabled: modelData.can
+                    enabled: main.monitor.canService(modelData.verb)
                     text: modelData.word
                     onClicked: main.monitor.service(modelData.verb)
                 }

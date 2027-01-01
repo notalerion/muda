@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What several helpers need.
 
+use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use serde_json::{json, Value};
-use std::ffi::CString;
 use std::fmt::Display;
 use std::io::{self, Read, Write};
-use std::os::unix::ffi::OsStrExt;
+use std::mem::MaybeUninit;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output, Stdio};
@@ -55,11 +56,31 @@ pub fn replace(path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
     done
 }
 
-/// How full the disk of a folder is
-pub fn disk(folder: &Path) -> Option<libc::statvfs> {
-    let path = CString::new(folder.as_os_str().as_bytes()).ok()?;
-    let mut about: libc::statvfs = unsafe { std::mem::zeroed() };
-    (unsafe { libc::statvfs(path.as_ptr(), &mut about) } == 0).then_some(about)
+/// Hears from the kernel what happens to files. Without one, as when a user has too many, nothing is heard
+pub struct Notes(Option<OwnedFd>);
+
+impl Notes {
+    pub fn new() -> Self {
+        Self(inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).ok())
+    }
+
+    /// For poll: -1 is passed over there
+    pub fn fd(&self) -> i32 {
+        self.0.as_ref().map_or(-1, AsRawFd::as_raw_fd)
+    }
+
+    pub fn watch(&self, path: impl AsRef<Path>, what: WatchFlags) -> Option<i32> {
+        inotify::add_watch(self.0.as_ref()?, path.as_ref(), what).ok()
+    }
+
+    pub fn each(&self, mut hear: impl FnMut(i32, ReadFlags, &[u8])) {
+        let Some(notes) = &self.0 else { return };
+        let mut buffer = [MaybeUninit::uninit(); 4096];
+        let mut reader = inotify::Reader::new(notes, &mut buffer);
+        while let Ok(note) = reader.next() {
+            hear(note.wd(), note.events(), note.file_name().map_or(&[][..], |name| name.to_bytes()));
+        }
+    }
 }
 
 /// One line of JSON for who asked
@@ -76,6 +97,29 @@ pub fn read(path: impl AsRef<Path>) -> String {
 
 pub fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+}
+
+/// The path of a file:// address
+pub fn path_of(href: &str) -> Option<String> {
+    let rest = href.get(..7).filter(|s| s.eq_ignore_ascii_case("file://")).map(|_| &href[7..])?;
+    let rest = &rest[rest.find('/')?..]; // a host may stand before it
+    let bytes = rest.split(['?', '#']).next()?.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let code = (bytes[i] == b'%').then(|| bytes.get(i + 1..i + 3)).flatten();
+        match code.and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    Some(text(out))
 }
 
 pub fn sorted(folder: impl AsRef<Path>) -> Vec<PathBuf> {
@@ -103,14 +147,14 @@ pub fn run(command: &mut Command, input: Option<&[u8]>, limit: Duration) -> io::
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| named(e, command))?;
-    let pid = child.id() as i32;
+    let pid = rustix::process::Pid::from_child(&child);
     let (done, ended) = mpsc::channel::<()>();
     std::thread::scope(|scope| {
         // Nobody has waited for the child yet while this runs, so the number is still its own
         let guard = scope.spawn(move || {
             let late = ended.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout);
             if late {
-                unsafe { libc::kill(pid, libc::SIGKILL) };
+                let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
             }
             late
         });

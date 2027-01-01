@@ -91,8 +91,7 @@ QtObject {
         const keys = Object.assign({}, has("keys") ? offer.keys.free : {}, ...asked.filter(k => k.loses).map(k => ({ [k.loses]: "" })), ...asked.map(k => ({ [k.id]: k.key })));
         const ids = Object.keys(keys);
         if (ids.length > 0) {
-            const own = root.services.shortcuts.own;
-            record.before.keys = ids.map(id => ({ id, was: own[id] ?? id, now: keys[id] }));
+            record.before.keys = ids.map(id => ({ id, was: root.services.shortcuts.keyOf(id), now: keys[id] }));
             record.keys = ids.length;
             record.left.push(...offer.keys.left);
             ids.forEach(id => root.services.shortcuts.set(id, keys[id]));
@@ -121,7 +120,7 @@ QtObject {
             s.apps.setBarPins(s.apps.pinnedBar.filter(p => !before.pins.bar.includes(p)));
             GlobalConfig.launcher.favouriteApps = [...GlobalConfig.launcher.favouriteApps].filter(p => !before.pins.start.includes(p));
         }
-        (before.keys ?? []).filter(k => s.shortcuts.sort(s.shortcuts.own[k.id] ?? k.id) === s.shortcuts.sort(k.now)).forEach(k => s.shortcuts.set(k.id, k.was));
+        (before.keys ?? []).filter(k => s.shortcuts.sort(s.shortcuts.keyOf(k.id)) === s.shortcuts.sort(k.now)).forEach(k => s.shortcuts.set(k.id, k.was));
     }
 
     function named(names: var): string {

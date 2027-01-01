@@ -28,12 +28,12 @@ STATE/muda/diagnostics/2026-12-30.jsonl   one record in each line, `k` says what
 STATE/muda/feedback/ID.json    { format, id, state: kept or sent, made, sent, kind, body }; body is what is sent, word for word
 A new source of errors is one more function in SOURCES that gives such records.
 
-Never kept: window titles, names of files, networks and people, the arguments of programs. scrub() is the one place for that.
+Never kept: window titles, names of files, networks and people, the arguments of programs: scrub() takes them out of what a program wrote.
+What a person may hand on goes through hide() with private() once more.
 """
 
 import contextlib
 import datetime
-import fcntl
 import glob
 import hashlib
 import json
@@ -102,6 +102,12 @@ def folder(match):
     return f"{own[0] if own else '~/'}…{kind[0] if kind else ''}"
 
 
+def unnamed(text, names):
+    for name in names:
+        text = name.sub("…", text)
+    return text
+
+
 def hide(text, more=(), sentence=False):
     """Paths, addresses, serial numbers and names. sentence: written by a person, a path ends at the next space"""
     text = re.sub(rf"(?:file://)?{re.escape(RELEASES)}[^/\s]+/", "", text.replace("\\x2d", "-"))
@@ -116,9 +122,7 @@ def hide(text, more=(), sentence=False):
     text = re.sub(r"(?i)\b(b?ssid[=:] ?)(?![\"'\s])[^\n]+|(uuid[=:/] ?[\"']?)[\w-]+|\b(serial ?(?:number|no)?\W{1,3})(?=\w*\d)\w+", lambda m: f"{m[1] or m[2] or m[3]}…", text)
     text = re.sub(r"(?<![A-Za-z\d])(?:[0-9a-fA-F]{2}_){5}[0-9a-fA-F]{2}(?![A-Za-z\d])", "(address)", text)
     text = re.sub(r"(?:(?<![A-Za-z\d])|(?<=enx)|(?<=wlx))(?:(?i:(?:0x)?[0-9a-f]{12,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})|(?=[A-Z]*\d)(?=\d*[A-Z])[A-Z\d]{8,})(?![A-Za-z\d])", "…", text)
-    for name in (*NAMES, *more):
-        text = name.sub("…", text)
-    return text
+    return unnamed(text, (*NAMES, *more))
 
 
 def scrub(text):
@@ -132,6 +136,17 @@ def record(kind, when, what, where="", detail="", version="", count=1):
     same = re.sub(r"0x[0-9a-fA-F]+|\d+", "", what if kind == "qml" else f"{what} {' < '.join(detail.split(' < ')[:2])}")
     return {"k": kind, "id": hashlib.sha1(f"{kind} {where} {same}".encode()).hexdigest()[:10], "first": int(when), "last": int(when), "at": when, "n": count,
             "version": version or VERSION, "what": what, "where": where, "detail": detail}
+
+
+def merged(records):
+    """The same fault is one record with its count"""
+    found = {}
+    for new in records:
+        old = found.setdefault(new["id"], new)
+        if old is not new:
+            old["n"] += 1
+            old["last"], old["at"] = new["last"], new["at"]
+    return list(found.values())
 
 
 # --- What was going on ---
@@ -210,7 +225,7 @@ def shell_logs(state):
             data = file.read(CHUNK)
         end = data.rfind(b"\n") + 1
         seen[name] = max(at, size - CHUNK) + end
-        found, start = {}, None
+        found, start = [], None
         for line in re.sub(r"\x1b\[[\d;]*m", "", data[:end].decode(errors="replace")).splitlines():
             parts = LINE.match(line)
             if not parts:
@@ -222,14 +237,9 @@ def shell_logs(state):
                 out.append({"k": "start", "t": int(start), "version": version, "ready": round(moment(line[:23]) - start, 1)})
                 start = None
             got = shell_line(level, topic, text)
-            if not got or not got[0]:
-                continue
-            new = record("qml", moment(when), *got, version=version) | ({"topic": topic} if topic else {})
-            old = found.setdefault(new["id"], new)
-            if old is not new:
-                old["n"] += 1
-                old["last"], old["at"] = new["last"], new["at"]
-        out += found.values()
+            if got and got[0]:
+                found.append(record("qml", moment(when), *got, version=version) | ({"topic": topic} if topic else {}))
+        out += merged(found)
         if fresh and "/quickshell/caelestia/" in config[1]:
             state["started"] = True  # for modules()
     return out
@@ -304,16 +314,12 @@ def crashes(state):
 
 def gpu(state):
     words = r"ring \S+ timeout|gpu reset|gpu hang|gpu recovery|NVRM: Xid"
-    out = {}
+    out = []
     for entry in journal(state, "gpu", "-k", "--output-fields=MESSAGE", "-g", words):
         # An Xid goes on with the name of a program
         text = re.sub(r"\b[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.\d:? ?|, (?:pid|name|signaled|emitted)\b.*", "", str(entry.get("MESSAGE")))
-        new = record("gpu", entry["at"] / 1e6, re.sub(r"^(\w+) \1: ", "", scrub(text)))
-        old = out.setdefault(new["id"], new)
-        if old is not new:
-            old["n"] += 1
-            old["last"] = new["last"]
-    return list(out.values())
+        out.append(record("gpu", entry["at"] / 1e6, re.sub(r"^(\w+) \1: ", "", scrub(text))))
+    return merged(out)
 
 
 def safe_mode(state):
@@ -366,12 +372,12 @@ def programs(state):
 
 
 def slow(state):
-    """Slow for long: of what was opened and closed in the last half hour at least half, and SLOW_TIMES, had to wait for the shell.
+    """Slow for long: of what was opened, closed and cleared in the last half hour at least half, and SLOW_TIMES, had to wait for the shell.
     services/diagnostics.qml measures only then and writes `late` (ms) to that step of TRAIL. Once a day"""
     today, now = str(datetime.date.today()), time.time()
     if state.get("slow") == today:
         return []
-    steps = [s for s in load(TRAIL, []) if now - 1800 < s["t"] <= now and s["did"].startswith(("opened ", "closed "))]
+    steps = [s for s in load(TRAIL, []) if now - 1800 < s["t"] <= now and s["did"].startswith(("opened ", "closed ", "cleared "))]
     late = [s for s in steps if s.get("late")]
     if len(late) < SLOW_TIMES or len(late) * 2 < len(steps) or late[-1]["t"] - late[0]["t"] < 120:
         return []
@@ -460,16 +466,15 @@ def store(records):
 
 
 @contextlib.contextmanager
-def alone():
-    STORE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with open(STORE / ".lock", "w", encoding="ascii") as file:
-        fcntl.flock(file, fcntl.LOCK_EX)
+def alone(folder):
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with hooks.locked(folder / ".lock"):
         yield
 
 
 def collect(style=None, keep=True):
     """style: None takes no numbers. keep: False only moves on to now"""
-    with alone():
+    with alone(STORE):
         state = load(STORE / "state.json", {})
         records = []
         for source in SOURCES:
@@ -539,10 +544,8 @@ def buckets(samples, span, count):
 
 
 def documents():
-    text = read(Path(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") / "user-dirs.dirs")
-    found = re.search(r'^XDG_DOCUMENTS_DIR="(.+)"', text, re.M)
-    place = found[1].replace("$HOME", HOME) if found else HOME + "/Documents"
-    return Path(place if os.path.isdir(place) else HOME)
+    place = hooks.user_folder("DOCUMENTS", "Documents")
+    return place if place and place.is_dir() else Path(HOME)
 
 
 def title(e):
@@ -578,7 +581,7 @@ def last_error():
     near = [other for other in errors[1:] if abs(other["last"] - e["last"]) < 60][:5]
     if near:
         lines += ["", "Within the same minute", *(f"  {title(other)}{'  ' + other['where'] if other['where'] else ''}" for other in near)]
-    return "\n".join(lines)
+    return hide("\n".join(lines), private())
 
 
 def report():
@@ -592,15 +595,12 @@ def report():
         values = [f"{name} {mean(s[key]['mem'] for s in part if s[key])} MB {mean(s[key]['cpu'] for s in part if s[key])} %" for key, name in (("shell", "shell"), ("hyprland", "Hyprland")) if any(s[key] for s in part)]
         lines.append(f"  {day}  {', '.join(values)}")
     lines += [f"Start until ready, the last ten: {', '.join(str(s['ready']) + ' s' for s in starts[-10:]) or 'unknown'}", "", f"Errors of the last {DAYS} days, newest first", as_text(errors), ""]
-    base, number = documents() / f"muda-report-{datetime.date.today()}", 1
-    while True:
-        path = Path(f"{base}{f'-{number}' if number > 1 else ''}.txt")
-        try:
-            with open(path, "x", encoding="utf-8") as file:
-                file.write("\n".join(lines))
-            return str(path)
-        except FileExistsError:
-            number += 1
+
+    def write_new(path):
+        with open(path, "x", encoding="utf-8") as file:
+            file.write(hide("\n".join(lines), private()))
+
+    return str(hooks.first_free(documents() / f"muda-report-{datetime.date.today()}.txt", write_new))
 
 
 # --- What the user reports ---
@@ -639,9 +639,9 @@ def noted():
             "numbers": {k: samples[-1][k] for k in ("shell", "hyprland")} if samples and samples[-1]["t"] >= since else None}
 
 
-def private_write(path, text):
-    REPORTS.mkdir(parents=True, exist_ok=True, mode=0o700)
-    hooks.write(path, text, private=True)
+def private_write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    hooks.write(path, data, private=True)
 
 
 SPOKE = re.compile(r"(?i)error|fatal|abort|assert|signal|killed|terminated|invalid|fail|cannot|could not|not found")
@@ -872,7 +872,7 @@ def main(argv):
         CHOICES.write({**CHOICES.read(), "format": 1, "on": argv[1] == "on"})
         answer["on"] = argv[1] == "on"
     elif action == "clear":
-        with alone():
+        with alone(STORE):
             for path in days():
                 path.unlink()
     elif action == "report":

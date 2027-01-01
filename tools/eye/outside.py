@@ -25,7 +25,7 @@ WRAPPERS = {"env", "nohup", "setsid", "exec", "command", "builtin", "sudo", "nic
             "xargs", "until-ok", "flock", "time", "chrt", "taskset", "watch", "strace"}
 KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "time", "{", "}"}
 SETS = {"export", "local", "declare", "readonly", "typeset"}
-MACHINES = {"docker", "podman", "bwrap", "vm", "session", "try", "look", "quiet"}
+MACHINES = {"docker", "podman", "bwrap", "vm", "session", "quiet"}
 INSIDE = {"fresh", "serve"}
 INSTALLS = {"install", "update", "uninstall", "rollback", "rebuild", "session", "first-start", "finish", "login"}
 VALUED = {"-u", "-p", "-k", "-s", "-o", "-E", "-c", "-I", "-P", "-L", "--unit", "--setenv", "--property"}

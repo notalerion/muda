@@ -162,15 +162,8 @@ class Step(NamedTuple):
     folder_is_ours: bool
 
 
-def refuse_links(folder: Path, name: str) -> None:
-    for part in Path(name).parts:
-        folder = folder / part
-        if folder.is_symlink():
-            raise ValueError(f"{folder} is a symlink")
-
-
 def plan_file(kind: Any, folder: Path, name: str, entry: dict[str, Any] | None, target: Any) -> tuple[dict | None, dict | None, Step | None]:
-    refuse_links(folder, name)
+    hooks.refuse_links(folder, name)
     path = folder / name
     text = hooks.read(path) if path.is_file() else None
     records, wanted = kind.records(entry) if entry else {}, kind.wanted(target or {})
@@ -234,6 +227,15 @@ def load(path: Path, folder: Path) -> dict[str, Any]:
 def save(path: Path, backup: dict[str, Any]) -> None:
     """ASCII only: what was no UTF-8 in a file of the user stays the same byte"""
     hooks.write(path, json.dumps(backup, indent=2, sort_keys=True) + "\n")
+
+
+def before(folder: Path, state: Path, name: str, usual: dict[tuple[str, str], str]) -> list[str]:
+    """What the user has in an ini file under our values, else the usual one"""
+    entry, path = load(state / BACKUP, folder)["ini"].get(name), folder / name
+    records = Ini.records(entry) if entry else {}
+    now = Ini.now(hooks.read(path) if path.is_file() else None, usual)
+    theirs = {key: records[key]["old"] if key in records and value in records[key]["ours"] else value for key, value in now.items()}
+    return [theirs[key] if isinstance(theirs[key], str) and theirs[key] else fallback for key, fallback in usual.items()]
 
 
 def set_all(folder: Path, state: Path, files: dict[str, dict[str, Any]], settings: dict[str, str] | None, run: Runner = run) -> tuple[list[str], dict[str, str]]:

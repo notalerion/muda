@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // A colour inside an Expander: some to click and a field for any other. "" is the usual one, if allowed
 InnerRow {
@@ -35,7 +36,7 @@ InnerRow {
                 border.width: swatch.modelData === root.value.toLowerCase() ? 2 : 1
                 border.color: swatch.modelData === root.value.toLowerCase() ? root.page.kit.accent : root.page.kit.inputBorder
 
-                Tap {
+                TapArea {
                     anchors.fill: parent
                     onClicked: root.picked(swatch.modelData)
                 }

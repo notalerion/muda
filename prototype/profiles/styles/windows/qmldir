@@ -76,3 +76,7 @@ Move 1.0 Move.qml
 Fade 1.0 Fade.qml
 ColorFade 1.0 ColorFade.qml
 WindowCard 1.0 WindowCard.qml
+DeskSkin 1.0 DeskSkin.qml
+WSearchField 1.0 WSearchField.qml
+WDismissButton 1.0 WDismissButton.qml
+WScreensCard 1.0 WScreensCard.qml

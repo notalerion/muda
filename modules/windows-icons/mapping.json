@@ -19,18 +19,6 @@
       "hicolor"
     ]
   },
-  "sizes": [
-    16,
-    20,
-    24,
-    32,
-    40,
-    48,
-    64,
-    96,
-    128,
-    256
-  ],
   "fonts": [
     "Windows/Fonts/SegoeIcons.ttf"
   ],

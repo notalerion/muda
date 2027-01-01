@@ -2,7 +2,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import ".."
+import "../.." as Style
 
 // A card that opens to show the rows put in it
 Rectangle {
@@ -72,7 +74,7 @@ Rectangle {
             visible: text !== ""
             text: root.sub
             soft: true
-            font.pixelSize: 12
+            font.pixelSize: Style.Looks.text(12)
         }
     }
 
@@ -94,7 +96,7 @@ Rectangle {
         color: root.page.kit.subfg
     }
 
-    Tap {
+    TapArea {
         id: area
 
         width: parent.width

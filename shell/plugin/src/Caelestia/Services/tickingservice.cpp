@@ -137,8 +137,6 @@ void TickingService::applyInterval(int ms) {
         SharedTickHub::instance().unsubscribe(prev, this);
         SharedTickHub::instance().subscribe(m_interval, this);
     }
-
-    emit updateIntervalChanged();
 }
 
 } // namespace caelestia::shell::services

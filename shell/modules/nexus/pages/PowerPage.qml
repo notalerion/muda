@@ -15,6 +15,8 @@ PageBase {
     readonly property var power: SettingsKit.services?.power ?? null
     readonly property var words: root.power?.choices ?? null
     readonly property var charge: SettingsKit.services?.battery ?? null
+    readonly property var chargerSide: SettingsKit.services?.chargerSide ?? null
+    readonly property var use: SettingsKit.services?.batteryUse ?? null
     readonly property bool oneLine: SettingsKit.hasComponent("TimesRow")
     readonly property string batteryText: {
         const left = root.power?.secondsLeft ?? 0;
@@ -33,6 +35,7 @@ PageBase {
     Component.onCompleted: {
         Power.holdReasons(true);
         root.charge?.refresh();
+        root.use?.refresh();
     }
     Component.onDestruction: Power.holdReasons(false)
 
@@ -51,8 +54,66 @@ PageBase {
                 value: `${Power.percent}%  ·  ${root.batteryText}`
                 headline: `${Power.percent}%`
                 detail: root.batteryText
+                sign: root.power?.charging ? "battery-charge" : Power.percent >= 95 ? "battery-full" : `battery-${Math.floor(Power.percent / 10)}`
                 level: Power.percent / 100
                 bad: Power.percent <= 20
+            }
+
+            Repeater {
+                model: root.charge?.ages ?? []
+
+                InfoRow {
+                    required property var modelData
+
+                    label: modelData.title
+                    subtext: modelData.meaning
+                    value: modelData.cycles
+                }
+            }
+        }
+
+        Group {
+            visible: Boolean(root.use?.available)
+            title: Tr.tr("Battery usage")
+            icon: "battery"
+            about: Tr.tr("The charge of the last 24 hours and what used it")
+            open: true
+
+            GraphRow {
+                label: Tr.tr("Charge, last 24 hours")
+                source: root.use
+                which: 0
+            }
+
+            ChoiceRow {
+                label: Tr.tr("What used the battery")
+                choices: root.use?.spans ?? []
+                value: root.use?.span ?? null
+                onPicked: value => root.use.span = value
+            }
+
+            Repeater {
+                model: root.use?.programs ?? []
+
+                InfoRow {
+                    required property var modelData
+
+                    label: modelData.name
+                    value: modelData.text
+                    icon: modelData.sign
+                    picture: modelData.picture
+                }
+            }
+
+            NoteText {
+                text: root.use?.note ?? ""
+            }
+
+            ConfirmRow {
+                visible: root.use?.empty === false
+                action: Tr.tr("Clear battery usage")
+                question: Tr.tr("Press again to clear it")
+                onConfirmed: root.use.clear()
             }
         }
 
@@ -62,8 +123,9 @@ PageBase {
 
             ChoiceRow {
                 visible: Boolean(root.charge?.available)
+                icon: "battery"
                 label: Tr.tr("Charge limit")
-                subtext: Tr.tr("Lasts longer when it is not kept full")
+                subtext: root.charge?.once ? Tr.tr("Charging to 100% this time, then back to the limit") : root.charge?.resting ? Tr.tr("Plugged in, not charging: the limit is reached") : Tr.tr("Lasts longer when it is not kept full: 80% is balanced, 60% for one that is always plugged in")
                 fallbackText: `${root.charge?.limit ?? 100}%`
                 choices: (root.charge?.choices ?? []).map(n => ({ text: n === 100 ? Tr.tr("Off") : n === 0 ? Tr.tr("Limit chosen by the system") : `${n}%`, value: n }))
                 value: root.charge?.limit
@@ -72,6 +134,7 @@ PageBase {
 
             ToggleRow {
                 visible: Boolean(root.charge?.once) || Boolean(root.charge?.limited && root.charge?.pluggedIn)
+                icon.name: "battery"
                 text: Tr.tr("Charge to 100% once")
                 subtext: Tr.tr("Back to the limit when it is full or unplugged")
                 checked: Boolean(root.charge?.once)
@@ -88,6 +151,7 @@ PageBase {
             title: Tr.tr("Power mode")
 
             ChoiceRow {
+                icon: "speed"
                 label: Tr.tr("Mode")
                 subtext: Tr.tr("Less power or more speed")
                 choices: root.words?.modes ?? []
@@ -96,9 +160,80 @@ PageBase {
             }
         }
 
+        Repeater {
+            model: Power.hasBattery ? ["ac", "battery"] : ["ac"]
+
+            ColumnLayout {
+                id: source
+
+                required property string modelData
+                readonly property string where: !Power.hasBattery ? "" : source.modelData === "ac" ? Tr.tr("Plugged in") : Tr.tr("On battery")
+                readonly property var plan: Power.plans[source.modelData]
+
+                Layout.fillWidth: true
+                spacing: Tokens.spacing.extraSmall / 2
+
+                Group {
+                    title: [source.where, Tr.tr("When idle"), root.oneLine ? Tr.tr("Minutes") : ""].filter(Boolean).join(" · ")
+                    icon: "screen_sleep"
+                    about: Tr.tr("Choose what happens when your device is idle for a specified time")
+                    open: true
+
+                    TimesRow {
+                        visible: root.oneLine
+                        events: (root.words?.steps ?? []).map(s => ({ key: s.key, title: s.text, seconds: source.plan[s.key] }))
+                        onPicked: (key, seconds) => Power.setPlan(source.modelData, key, seconds)
+                    }
+
+                    Repeater {
+                        model: root.oneLine ? [] : root.words?.steps ?? []
+
+                        ChoiceRow {
+                            id: step
+
+                            required property var modelData
+
+                            label: step.modelData.text
+                            fallbackText: root.words.span(source.plan[step.modelData.key])
+                            choices: root.words.times
+                            value: source.plan[step.modelData.key]
+                            onPicked: value => Power.setPlan(source.modelData, step.modelData.key, value)
+                        }
+                    }
+                }
+
+                Group {
+                    title: [source.where, Power.hasLid ? Tr.tr("Buttons and lid") : Tr.tr("Buttons")].filter(Boolean).join(" · ")
+                    icon: "button_controls"
+                    about: Tr.tr("Choose what happens when you interact with your device's physical controls")
+
+                    Repeater {
+                        model: root.words?.buttons ?? []
+
+                        ChoiceRow {
+                            id: button
+
+                            required property var modelData
+
+                            menuOnTop: true
+                            label: button.modelData.text
+                            subtext: button.modelData.sub
+                            fallbackText: root.words.actionText(source.plan[button.modelData.key])
+                            choices: root.words.actions
+                            value: source.plan[button.modelData.key]
+                            onPicked: value => Power.setPlan(source.modelData, button.modelData.key, value)
+                        }
+                    }
+                }
+            }
+        }
+
         Group {
             visible: Power.hasBattery
             title: Tr.tr("Energy saver")
+            icon: "battery_saver"
+            about: Tr.tr("Reduce power consumption and increase battery life")
+            value: Saver.on ? Tr.tr("On") : Tr.tr("Off")
 
             ToggleRow {
                 text: Tr.tr("Energy saver")
@@ -117,8 +252,34 @@ PageBase {
         }
 
         Group {
+            visible: Boolean(root.chargerSide?.canRemember || root.chargerSide?.canSlow)
+            title: Tr.tr("Screen on battery")
+
+            ToggleRow {
+                visible: Boolean(root.chargerSide?.canRemember)
+                icon.name: "brightness"
+                text: Tr.tr("Remember the brightness for battery and charger")
+                subtext: root.chargerSide?.roomLeads ? Tr.tr("Now the light of the room sets the brightness") : Tr.tr("What you set on one side comes back there")
+                checked: Boolean(root.chargerSide?.remembers)
+                onToggled: root.chargerSide.setRemembers(checked)
+            }
+
+            ToggleRow {
+                visible: Boolean(root.chargerSide?.canSlow)
+                icon.name: "refresh_rate"
+                text: Tr.tr("Lower refresh rate on battery")
+                subtext: Tr.tr("Saves power, movement is less smooth")
+                checked: Boolean(root.chargerSide?.slower)
+                onToggled: root.chargerSide.setSlower(checked)
+            }
+        }
+
+        Group {
             visible: Power.hasBattery
             title: Tr.tr("Backup power")
+            icon: "battery"
+            about: Reserve.on ? Reserve.leftText : Tr.tr("When the battery shows 0%, a part kept back gives you time to save your work")
+            value: Reserve.enabled ? Tr.tr("On") : Tr.tr("Off")
 
             ToggleRow {
                 text: Tr.tr("Keep a part of the battery back")
@@ -137,6 +298,10 @@ PageBase {
 
         Group {
             title: Tr.tr("Keep awake")
+            icon: "coffee"
+            about: Tr.tr("Keep the screen on and the device awake for a while")
+            value: !Power.awake ? Tr.tr("Off") : root.words?.awakeEnd || Tr.tr("On")
+            open: Power.awakeReasons.length > 0
 
             ToggleRow {
                 text: Tr.tr("Keep awake")
@@ -147,6 +312,7 @@ PageBase {
 
             ChipRow {
                 label: Tr.tr("For how long")
+                fallbackText: root.words?.awakeText ?? ""
                 choices: AwakeText.times
                 value: !Power.byHand || Power.awakeUntil > 0 ? null : 0
                 onPicked: minutes => Power.keepAwake(minutes)
@@ -155,13 +321,18 @@ PageBase {
             TextFieldRow {
                 id: until
 
+                property string refused
+
+                validate: time => time === "" || time !== until.refused
+                errorText: Tr.tr("A time such as %1").arg(until.placeholderText)
                 smallField: true
                 label: Tr.tr("Until a time")
-                subtext: Tr.tr("Today or tomorrow, such as 18:30")
+                subtext: Tr.tr("Today or tomorrow, such as 18:30, then Enter")
                 placeholderText: "18:30"
                 maximumLength: 5
                 onAccepted: time => {
-                    if (Power.keepAwakeUntil(time))
+                    until.refused = Power.keepAwakeUntil(time) ? "" : time;
+                    if (until.refused === "")
                         until.clear();
                 }
             }
@@ -203,86 +374,69 @@ PageBase {
             ChipRow {
                 visible: choices.length > 0
                 label: Tr.tr("Add an open program")
+                fallbackText: Tr.tr("Choose")
                 choices: root.words?.programs ?? []
                 onPicked: name => root.words.addProgram(name)
             }
         }
 
         Group {
-            visible: Power.awakeReasons.length > 0
-            title: Tr.tr("Keeping this computer awake now")
+            visible: Later.offered
+            title: Tr.tr("Switch off later")
+            icon: "power"
+            about: Tr.tr("Shut down or sleep at a time, or when a film or a program ends")
+            value: Later.status
+            open: Later.on
 
-            Repeater {
-                model: Power.awakeReasons
+            ChipRow {
+                label: Tr.tr("What it does")
+                choices: Later.actions
+                value: Later.what
+                onPicked: what => Later.chooseWhat(what)
+            }
 
-                InfoRow {
-                    required property var modelData
+            ChipRow {
+                label: Later.on ? Later.status : Tr.tr("When")
+                subtext: Tr.tr("In the last minute any key stops it")
+                fallbackText: Later.status
+                choices: Later.choices()
+                value: Later.chosen
+                onPicked: when => Later.choose(when)
+            }
 
-                    label: modelData.kind === "user" ? Tr.tr("You, with Keep awake") : modelData.name || Tr.tr("Unknown app")
-                    subtext: modelData.detail
+            TextFieldRow {
+                id: laterAt
+
+                property string refused
+
+                validate: time => time === "" || time !== laterAt.refused
+                errorText: Tr.tr("A time such as %1").arg(laterAt.placeholderText)
+                smallField: true
+                label: Tr.tr("At a time")
+                subtext: Tr.tr("Today or tomorrow, such as 23:30, then Enter")
+                placeholderText: "23:30"
+                maximumLength: 5
+                onAccepted: time => {
+                    laterAt.refused = Later.chooseTime(time) ? "" : time;
+                    if (laterAt.refused === "")
+                        laterAt.clear();
                 }
             }
         }
 
-        Repeater {
-            model: Power.hasBattery ? ["ac", "battery"] : ["ac"]
+        Group {
+            visible: Power.awakeReasons.length > 0
+            title: Tr.tr("Kept awake by")
 
-            ColumnLayout {
-                id: source
+            Repeater {
+                model: root.words?.holders ?? []
 
-                required property string modelData
-                readonly property string where: !Power.hasBattery ? "" : source.modelData === "ac" ? Tr.tr("Plugged in") : Tr.tr("On battery")
-                readonly property var plan: Power.plans[source.modelData]
+                InfoRow {
+                    required property var modelData
 
-                Layout.fillWidth: true
-                spacing: Tokens.spacing.extraSmall / 2
-
-                Group {
-                    title: [source.where, Tr.tr("When idle"), root.oneLine ? Tr.tr("Minutes") : ""].filter(Boolean).join(" · ")
-
-                    TimesRow {
-                        visible: root.oneLine
-                        events: (root.words?.steps ?? []).map(s => ({ key: s.key, title: s.text, seconds: source.plan[s.key] }))
-                        onPicked: (key, seconds) => Power.setPlan(source.modelData, key, seconds)
-                    }
-
-                    Repeater {
-                        model: root.oneLine ? [] : root.words?.steps ?? []
-
-                        ChoiceRow {
-                            id: step
-
-                            required property var modelData
-
-                            label: step.modelData.text
-                            fallbackText: root.words.span(source.plan[step.modelData.key])
-                            choices: root.words.times
-                            value: source.plan[step.modelData.key]
-                            onPicked: value => Power.setPlan(source.modelData, step.modelData.key, value)
-                        }
-                    }
-                }
-
-                Group {
-                    title: [source.where, Power.hasLid ? Tr.tr("Buttons and lid") : Tr.tr("Buttons")].filter(Boolean).join(" · ")
-
-                    Repeater {
-                        model: root.words?.buttons ?? []
-
-                        ChoiceRow {
-                            id: button
-
-                            required property var modelData
-
-                            menuOnTop: true
-                            label: button.modelData.text
-                            subtext: button.modelData.sub
-                            fallbackText: root.words.actionText(source.plan[button.modelData.key])
-                            choices: root.words.actions
-                            value: source.plan[button.modelData.key]
-                            onPicked: value => Power.setPlan(source.modelData, button.modelData.key, value)
-                        }
-                    }
+                    label: modelData.text
+                    subtext: modelData.sub
+                    actions: modelData.act ? [{ text: modelData.act, run: modelData.run }] : []
                 }
             }
         }

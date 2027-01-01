@@ -35,7 +35,7 @@
 #   muda rebuild [whole]    build the current release again for the updated system; whole: take nothing over, compile all
 #   muda build-system DIR   build this tree for all users: DIR/releases/ID, DIR/current (os/iso/setup)
 #   muda renew --root COMMIT   the copy for root in /usr/lib/muda, from the published repository (muda-update)
-#   muda finish --root      what the installation could not do without internet (muda-finish.service)
+#   muda finish --root [anyway]   what the installation could not do without internet (muda-finish.service)
 #   muda twindesk build|remove   the program behind Settings > Shared desk (118 MB of downloads)
 set -euo pipefail
 
@@ -126,7 +126,7 @@ case $action in
     build-system) build_system "${1:?build-system needs a folder}" ;;
     renew) [[ ${1:-} == --root ]] || die "renew --root COMMIT; muda-update does it by itself"; renew "${2:-}" ;;
     root-copy) root_copy "${1:-$(followed)}" ;;
-    finish) [[ ${1:-} == --root ]] || die "finish --root; muda-finish.service does it by itself"; exec python3 -I "$tree/modules/updates/system/muda-finish" ;;
+    finish) [[ ${1:-} == --root ]] || die "finish --root; muda-finish.service does it by itself"; exec python3 -I "$tree/modules/updates/system/muda-finish" "${@:2}" ;;
     shell) shell "$@" ;;
     awake) awake "$@" ;;
     first-start) first_start ;;
@@ -137,6 +137,7 @@ case $action in
     security) exec python3 "$tree/modules/security/security.py" "$@" ;;
     near) near "$@" ;;
     phone) to_shell near phone ;;
+    program-left) to_shell programData left "${1:?flatpak or system}" "${2:?key}" "name:${3:-$2}" ;; # by the Store
     care) exec python3 -B "$tree/modules/care/care.py" "$@" ;;
     errors) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" errors "$@" ;;
     reports) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" inbox ;;

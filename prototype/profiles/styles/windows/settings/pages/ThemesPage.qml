@@ -2,6 +2,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
+import "../.." as Style
 
 Page {
     id: root
@@ -133,9 +135,9 @@ Page {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         text: root.titleOf(theme.modelData)
-                        font.pixelSize: 12
+                        font.pixelSize: Style.Looks.text(12)
                     }
-                    Tap {
+                    TapArea {
                         id: area
 
                         anchors.fill: parent

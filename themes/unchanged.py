@@ -27,6 +27,7 @@ CHOICE = [
     f"{CONFIG}/Kvantum", *(f"{root}/Kvantum" for root in SHARED),
     *(f"/usr/{lib}/{qt}/plugins/styles" for lib in ("lib", "lib64") for qt in ("qt6", "qt")),
 ]
+OVERRIDE = (os.environ.get("FLATPAK_USER_DIR") or DATA + "/flatpak") + "/overrides/global"
 FONTS = [f"{CACHE}/fontconfig", "/var/cache/fontconfig"]
 POINTER = ("cursor-theme", "cursor-size")
 
@@ -79,13 +80,15 @@ def now(wish):
     backup = load(MINE + "/theme-backup.json")
     resolved = load(MINE + "/theme-state.json").get("resolved") or {}
     sources = [resolved.get(key) for key in ("gtk_theme_dir", "kvantum_file", "kde_color_scheme_file")]
+    boxed = load(MINE + "/flatpak-look.json").get("themes") or {}
+    sources += [folder for source, *_ in boxed.values() for folder in (source, source + "/gtk-3.0", source + "/gtk-4.0")]
     written = [f"{CONFIG}/{name}" for bucket in ("ini", "json", "css") for name in backup.get(bucket) or {}]
     told = [
         wish, HERE,
         [names(path) for path in CHOICE],
-        [touched(path) for path in (*FONTS, *sorted(entry.path for folder in (HERE, HERE + "/profiles") for entry in os.scandir(folder) if entry.is_file()))],
+        [touched(path) for path in (*FONTS, "/usr/bin/flatpak", *sorted(entry.path for folder in (HERE, HERE + "/profiles") for entry in os.scandir(folder) if entry.is_file()))],
         [touched(path) for path in sources if path],
-        [content(path) for path in (*written, *(MINE + name for name in ("/theme-backup.json", "/theme-state.json", "/program-fonts.json")), STATE + "/caelestia/scheme.json")],
+        [content(path) for path in (*written, *(MINE + name for name in ("/theme-backup.json", "/theme-state.json", "/program-fonts.json", "/flatpak-look.json")), OVERRIDE, STATE + "/caelestia/scheme.json")],
         load(MINE + "/access.json").get("pointers"),
         settings(sorted({key.split(":")[0] for key in backup.get("gsettings") or {}})),
     ]

@@ -31,9 +31,36 @@ PageBase {
             bad: root.care?.level === "bad"
         }
 
+        LevelBar {
+            Layout.fillWidth: true
+            visible: Boolean(root.care?.running)
+            implicitHeight: 24
+            level: root.care?.progress.part ?? 0
+        }
+
         NoteText {
             bad: true
             text: root.care?.error ?? ""
+        }
+
+        Group {
+            visible: Boolean(root.care?.doubt.length)
+            first: true
+
+            RowButton {
+                icon: "check"
+                text: Tr.tr("It was me, go on")
+                subtext: Tr.tr("The files went away on purpose")
+                onClicked: root.care.wasMeAll()
+            }
+
+            RowButton {
+                icon: "search"
+                text: Tr.tr("Look again")
+                subtext: Tr.tr("Once the disk is connected")
+                disabled: Boolean(root.care?.running)
+                onClicked: root.care.start()
+            }
         }
 
         Group {
@@ -96,6 +123,7 @@ PageBase {
             title: Tr.tr("Plan")
 
             ToggleRow {
+                icon.name: "cloud_backup"
                 text: Tr.tr("Back up by itself")
                 subtext: Tr.tr("A missed time is made up for. On battery it waits")
                 checked: Boolean(root.care?.plan.on)
@@ -103,6 +131,7 @@ PageBase {
             }
 
             ChoiceRow {
+                icon: "schedule"
                 label: Tr.tr("How often")
                 choices: root.care?.times ?? []
                 value: root.care?.plan.every
@@ -110,6 +139,7 @@ PageBase {
             }
 
             ChoiceRow {
+                icon: "history"
                 label: Tr.tr("Keep copies for")
                 subtext: Tr.tr("The older, the fewer: each hour, each day, each month, each year")
                 choices: root.care?.keeps ?? []
@@ -123,6 +153,7 @@ PageBase {
             title: Tr.tr("What is copied")
 
             ToggleRow {
+                icon.name: "home"
                 text: Tr.tr("Everything in your home folder")
                 subtext: Tr.tr("With the settings of programs. Without the bin and temporary files")
                 checked: Boolean(root.care?.wholeHome)
@@ -135,6 +166,7 @@ PageBase {
                 ToggleRow {
                     required property var modelData
 
+                    icon.name: "folder"
                     text: modelData.title
                     subtext: modelData.title === modelData.path ? "" : modelData.path
                     checked: modelData.on
@@ -165,6 +197,7 @@ PageBase {
                 ToggleRow {
                     required property var modelData
 
+                    icon.name: "folder"
                     text: modelData.title
                     subtext: modelData.sub
                     checked: modelData.on

@@ -1,0 +1,341 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: gnome-initial-setup and KDE's plasma-setup bring their own desktop; account() in os/installer/muda-install works on a mounted disk
+"""The first account of a computer that was given away, made before anybody can sign in. Runs as root.
+
+  first-account answer   one connection of /run/muda-first-account.sock, which only the page may use: a line of JSON in
+                         { name, password, language, keyboard, zone, recovery }, a line out: { ok, error }; or
+                         { ask: "key" }, answered with { ok, recovery }: a new recovery key, "" when no disk is locked
+  first-account text     asks name and password on the console, when the page does not come
+  first-account end      takes the page and all that belongs to it away and lets the sign-in come
+
+/var/lib/muda/first-account.json is there until the account is whole: { groups, making, disk: the locked part, or "" }.
+Until then that disk opens with HANDOVER of give-away, which empties the computer before the page comes. While it is, the sign-in waits.
+`place` puts all of this into a system that does not run yet; start-over calls it.
+"""
+
+import fcntl
+import getpass
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+JOB, LOCK = Path("/var/lib/muda/first-account.json"), Path("/run/muda-first-account.lock")
+INSTALLED, UNITS = Path("usr/local/lib/muda/first-account"), Path("etc/systemd/system")
+VCONSOLE, AUTOLOGIN = Path("/etc/vconsole.conf"), Path("/etc/sddm.conf.d/zz-muda-autologin.conf")
+PAGE_USER, END = "muda-setup", "muda-first-account-end.service"
+STARTED = (("graphical.target", "muda-first-account.service"), ("multi-user.target", "muda-give-away.service"), ("multi-user.target", END))
+KEY_SIGNS = "cbdefghijklnrtuv"  # as in os/installer/muda-install: on the same keys of nearly all keyboards
+PEOPLE = range(1000, 60000)
+LONGEST = 16384
+NO_HOME = 12  # userdel(8): the home could not be removed, also when it was never made
+NO_SIGNS = r"[\x00-\x1f\x7f]"
+ENV = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
+
+
+sys.dont_write_bytecode = True
+_loader = importlib.machinery.SourceFileLoader("give_away", str(HERE / "give-away"))
+give_away = importlib.util.module_from_spec(importlib.util.spec_from_loader("give_away", _loader))
+_loader.exec_module(give_away)
+
+
+class Refused(Exception):
+    pass
+
+
+def run(*argv, send=None):
+    return subprocess.run([str(a) for a in argv], input=send, stdin=subprocess.DEVNULL if send is None else None, capture_output=True,
+                          text=True, errors="replace", env=ENV, check=False)
+
+
+def must(*argv, send=None, ok=(0,)):
+    done = run(*argv, send=send)
+    if done.returncode not in ok:
+        raise Refused(f"{argv[0]}: {(done.stderr or done.stdout).strip()[-300:] or done.returncode}")
+
+
+def write(path, text, mode):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(f".{path.name}.new")
+    new.unlink(missing_ok=True)
+    with open(new, "x", opener=lambda name, flags: os.open(name, flags, 0o600)) as f:
+        f.write(text)
+        os.fchmod(f.fileno(), mode)
+        f.flush()
+        os.fsync(f.fileno())
+    new.replace(path)
+
+
+# --- What was asked for ---
+
+def person(asked):
+    if not isinstance(asked, dict):
+        raise Refused("not an object")
+    name, password = asked.get("name"), asked.get("password")
+    if not isinstance(name, str) or not 0 < len(name.strip()) <= 200 or re.search(rf"[:,=]|{NO_SIGNS}", name):
+        raise Refused("the name is not possible")
+    if not isinstance(password, str) or not 0 < len(password) <= 500 or re.search(NO_SIGNS, password):
+        raise Refused("the password is not possible")
+    return name.strip(), password
+
+
+def place_of_person(asked):
+    """Language, keyboard and time; the console asks for none of them"""
+    language, keyboard, zone = (asked.get(key) for key in ("language", "keyboard", "zone"))
+    if language is not None and (not re.fullmatch(r"[a-z]{2,3}_[A-Z]{2}\.UTF-8", str(language)) or not Path("/usr/share/i18n/locales", language[:-6]).is_file()):
+        raise Refused("the language is not known")
+    if keyboard is not None and not re.fullmatch(r"[a-z]{2,8}(:[A-Za-z0-9_-]+)?", str(keyboard)):
+        raise Refused("the keyboard is not known")
+    if zone is not None and (not re.fullmatch(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*", str(zone)) or not Path("/usr/share/zoneinfo", zone).is_file()):
+        raise Refused("the time zone is not known")
+    return language, keyboard, zone
+
+
+def account_name(name, taken):
+    plain = re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", name.split()[0]).encode("ascii", "ignore").decode().lower())[:28]
+    base = plain if re.match("[a-z]", plain) else "user"
+    return next(n for n in (base, *(f"{base}{i}" for i in range(1, 1000))) if n not in taken)
+
+
+# --- The account ---
+
+def names_in(file):
+    return {cells[0]: cells for line in Path(file).read_text().splitlines() if len(cells := line.split(":")) > 2}
+
+
+def people():
+    return {name for name, cells in names_in("/etc/passwd").items() if cells[2].isdigit() and int(cells[2]) in PEOPLE}
+
+
+def save(job):
+    write(JOB, json.dumps(job), 0o600)
+    os.sync()
+
+
+def job_now():
+    try:
+        job = json.loads(JOB.read_text())
+    except ValueError:  # a damaged one must not keep everybody out for ever
+        job = {}
+    return job if isinstance(job, dict) else {}
+
+
+def settle_place(language, keyboard, zone):
+    if keyboard:  # the password was typed with it: without it nobody could sign in
+        layout, _, variant = keyboard.partition(":")
+        must("localectl", "--no-ask-password", "set-x11-keymap", layout, "", variant)
+    if zone:
+        run("timedatectl", "--no-ask-password", "set-timezone", zone)
+    if language:
+        known = Path("/etc/locale.gen").read_text()
+        if not re.search(rf"^{re.escape(language)} ", known, re.M):
+            write(Path("/etc/locale.gen"), f"{known.rstrip()}\n{language} UTF-8\n", 0o644)
+        if not run("locale-gen").returncode:
+            run("localectl", "--no-ask-password", "set-locale", f"LANG={language}")
+
+
+def answered(user, whole):
+    """What the first sign-in need not ask again. Written as the person, in their own home"""
+    file = Path("/home", user, ".local/state/muda/first-start.json")
+    try:
+        first = json.loads(file.read_text())
+    except (OSError, ValueError):
+        return
+    first["answered"] = sorted({*first.get("answered", []), "you", *(("keyboard", "language") if whole else ())})
+    run("runuser", "-u", user, "--", "tee", "--", file, send=json.dumps(first) + "\n")
+
+
+def handed_over(job):
+    """The locked disk that waits for a password. In a restore point one goes back to it has one already"""
+    if not job.get("disk"):
+        return ""
+    with give_away.top_of_disk():
+        return job["disk"] if give_away.marked(job.get("mark")) else ""
+
+
+def new_key():
+    return "-".join("".join(secrets.choice(KEY_SIGNS) for _ in range(8)) for _ in range(8))
+
+
+def recovery_key(asked):
+    key = asked.get("recovery") or ""
+    if key and not re.fullmatch(rf"(?:[{KEY_SIGNS}]{{8}}-){{7}}[{KEY_SIGNS}]{{8}}", str(key)):
+        raise Refused("the recovery key is not one of ours")
+    return key
+
+
+def lock_disk(disk, password, recovery):
+    """The password of the account opens the disk too, and the disk then signs in, as muda-install has it (one_password)"""
+    must("mkinitcpio", "-P")  # at the start it is typed with the keyboard that lies in the start files
+    new, old = password.encode(), give_away.HANDOVER
+    opens = next((word for word in (old, new) if give_away.slot_of(disk, word) is not None), None)
+    if opens is None:
+        raise Refused("the disk has the password that was typed here before the computer went off: type that one")
+    give_away.only_key(disk, opens)
+    for word in filter(None, (recovery.encode(), new if opens != new else None)):
+        if give_away.cryptsetup("luksAddKey", disk, key=opens, new=word).returncode or give_away.slot_of(disk, word) is None:
+            raise Refused("the disk took no new key")
+    if opens != new and give_away.cryptsetup("luksRemoveKey", disk, key=old).returncode:
+        raise Refused("the disk still opens with the password of the handover")
+
+
+def sign_in_by_disk(user):
+    if Path("/usr/share/wayland-sessions/hyprland.desktop").is_file():
+        write(AUTOLOGIN, f"# Written by muda-install: the disk has asked for the password already\n[Autologin]\nUser={user}\nSession=hyprland\n", 0o644)
+
+
+def make(asked):
+    """May be cut off anywhere and asked again: a half-made account is known by its name in the job and made anew"""
+    name, password = person(asked)
+    language, keyboard, zone = place_of_person(asked)
+    recovery = recovery_key(asked)
+    with open(LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not JOB.is_file():
+            raise Refused("there is an account already")
+        job = job_now()
+        if people() - {job.get("making")}:
+            raise Refused("somebody has an account here")
+        if job.get("making") in people():
+            must("userdel", "-r", "--", job["making"], ok=(0, NO_HOME))
+        settle_place(language, keyboard, zone)
+        groups = names_in("/etc/group")
+        homes = {entry.name for entry in Path("/home").iterdir()}
+        user = account_name(name, {*names_in("/etc/passwd"), *groups, *homes})
+        save({**job, "making": user})
+        shell = "/usr/bin/zsh" if Path("/usr/bin/zsh").exists() else "/bin/bash"
+        must("useradd", "-m", "-U", "-c", name, "-G", ",".join(sorted({"wheel", *job.get("groups", [])} & groups.keys())), "-s", shell, "--", user)
+        must("chpasswd", send=f"{user}:{password}\n")
+        answered(user, bool(language and keyboard))
+        if disk := handed_over(job):
+            lock_disk(disk, password, recovery)
+            sign_in_by_disk(user)
+        os.sync()
+        JOB.unlink()
+        os.sync()
+        with give_away.top_of_disk():
+            (give_away.TOP / give_away.MARK).unlink(missing_ok=True)
+
+
+# --- Asked by the page, or on the console ---
+
+def end_when_made():
+    if not JOB.exists():
+        run("systemctl", "start", "--no-block", END)
+
+
+def answer():
+    try:
+        asked = json.loads(sys.stdin.buffer.readline(LONGEST))
+        if asked == {"ask": "key"}:
+            said = {"ok": True, "recovery": new_key() if JOB.is_file() and handed_over(job_now()) else ""}
+        else:
+            make(asked)
+            said = {"ok": True}
+    except (Refused, OSError, ValueError) as problem:
+        print(f"first-account: {problem}", file=sys.stderr)
+        said = {"ok": False, "error": str(problem)}
+    try:
+        print(json.dumps(said), flush=True)
+    finally:  # the page may have died meanwhile
+        end_when_made()
+
+
+def keyboard_of_sign_in():
+    """The console gets the keyboard that the sign-in uses, else the password typed here could not be typed there"""
+    found = dict(re.findall(r'^(XKBLAYOUT|XKBVARIANT)="?([^"\n]*)"?$', VCONSOLE.read_text(), re.M))
+    keyboard = ":".join(filter(None, (found.get("XKBLAYOUT"), found.get("XKBVARIANT"))))
+    place_of_person({"keyboard": keyboard or None})
+    settle_place(None, keyboard, None)
+    return keyboard
+
+
+def text():
+    print("\nWelcome to Muda. Who is using this PC?\n")
+    try:
+        print(f"Keyboard: {keyboard_of_sign_in() or 'us'}\n")
+    except (Refused, OSError) as problem:
+        print(f"The keyboard of the sign-in is not known ({problem}): use only letters and digits in the password.\n")
+    while True:
+        name = input("Your name: ")
+        password = getpass.getpass("Password: ")
+        if password != getpass.getpass("Password again: "):
+            print("The two passwords are not the same.\n")
+            continue
+        try:
+            recovery = new_key() if handed_over(job_now()) else ""
+            if recovery:
+                input(f"\nYour recovery key. It opens the disk when you forget the password. Write it down, then press Enter:\n\n  {recovery}\n")
+            make({"name": name, "password": password, "recovery": recovery})
+        except (Refused, OSError, ValueError) as problem:
+            print(f"It did not work: {problem}\n")
+            continue
+        return end_when_made()
+
+
+# --- Into a system, and out of it ---
+
+def units(folder):
+    return [file.relative_to(folder) for file in sorted(folder.rglob("*")) if file.is_file()]
+
+
+def place(root, ui, groups, disk, mark):
+    """root: a system that does not run and has no people in it; ui: os/installer/ui; groups: those of its first account;
+    disk: the locked part it lies in, or ""; mark: as in give-away"""
+    there = root / INSTALLED
+    shutil.rmtree(there, ignore_errors=True)
+    shutil.copytree(HERE, there)
+    shutil.copytree(ui, there / "ui")
+    for path in (there, *there.rglob("*")):
+        os.chown(path, 0, 0)
+        path.chmod(0o755 if path.is_dir() or path in (there / "first-account", there / "give-away") else 0o644)
+    for unit in units(HERE / "units"):
+        write(root / UNITS / unit, (HERE / "units" / unit).read_text(), 0o644)
+    for target, unit in STARTED:
+        wants = root / UNITS / f"{target}.wants"
+        wants.mkdir(exist_ok=True)
+        if not os.path.lexists(wants / unit):
+            (wants / unit).symlink_to(f"/{UNITS}/{unit}")
+    must("systemd-sysusers", f"--root={root}", "-", send=f'u {PAGE_USER} - "Asks for the first account" /run/{PAGE_USER} /bin/bash\n')
+    write(root / JOB.relative_to("/"), json.dumps({"groups": sorted(groups), "disk": disk, "mark": mark}), 0o600)
+
+
+def end():
+    if JOB.exists():
+        raise Refused("there is no account yet")
+    run("systemctl", "stop", "muda-first-account.service", "muda-first-account-text.service", "muda-first-account.socket")
+    run("systemctl", "start", "--no-block", "display-manager.service", "muda-finish.service")
+    page = names_in("/etc/passwd").get(PAGE_USER)
+    if page:
+        run("systemctl", "stop", f"user@{page[2]}.service")
+        must("userdel", "--", PAGE_USER)
+    for target, unit in STARTED:
+        (Path("/") / UNITS / f"{target}.wants" / unit).unlink(missing_ok=True)
+    for unit in units(HERE / "units"):
+        (Path("/") / UNITS / unit).unlink(missing_ok=True)
+    run("systemctl", "daemon-reload")
+    if HERE == Path("/") / INSTALLED:
+        shutil.rmtree(HERE)
+    run("snapper", "--no-dbus", "-c", "root", "create", "-d", "As new")  # restore_point in os/installer/muda-install: from it one can start over again
+
+
+if __name__ == "__main__":
+    ways = {"answer": answer, "text": text, "end": end}
+    if len(sys.argv) != 2 or sys.argv[1] not in ways:
+        sys.exit(__doc__)
+    if os.geteuid():
+        sys.exit("first-account: needs the administrator")
+    os.umask(0o022)
+    try:
+        ways[sys.argv[1]]()
+    except (Refused, EOFError) as problem:
+        sys.exit(f"first-account: {problem}")

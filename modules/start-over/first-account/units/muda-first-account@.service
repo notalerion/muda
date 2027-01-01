@@ -1,0 +1,9 @@
+[Unit]
+Description=Makes the first account
+
+[Service]
+ExecStart=/usr/local/lib/muda/first-account/first-account answer
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=1800

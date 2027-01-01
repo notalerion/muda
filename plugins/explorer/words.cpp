@@ -42,6 +42,8 @@ static const QHash<QString, QStringList> &names()
         {"refresh", {"Refresh", "Atualizar", "Atualizar", "Actualizar"}},
         {"more", {"Show more options", "Mostrar mais opções", "Mostrar mais opções", "Mostrar más opciones"}},
         {"eject", {"Eject", "Ejetar", "Ejetar", "Expulsar"}},
+        {"format", {"Format…", "Formatar…", "Formatar…", "Formatear…"}},
+        {"photos", {"Bring the new photos over…", "Trazer as fotografias novas…", "Trazer as fotos novas…", "Traer las fotos nuevas…"}},
         {"search", {"Search %1", "Procurar em %1", "Pesquisar em %1", "Buscar en %1"}},
         {"newtab", {"Add new tab", "Adicionar novo separador", "Adicionar nova guia", "Agregar nueva pestaña"}},
     };

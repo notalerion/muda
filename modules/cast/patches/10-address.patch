@@ -1,0 +1,15 @@
+diff --git a/src/nd-manager.c b/src/nd-manager.c
+index 3af850c..429ee90 100644
+--- a/src/nd-manager.c
++++ b/src/nd-manager.c
+@@ -82,6 +82,10 @@ nd_manager_sink_to_variant (NdSink *sink, GVariantBuilder *sinks_builder)
+   g_variant_builder_add (sink_builder, "{sv}",
+                          "protocol", g_variant_new ("u", protocol));
+ 
++  g_autofree gchar *uri = nd_sink_to_uri (sink);
++  g_variant_builder_add (sink_builder, "{sv}",
++                         "uri", g_variant_new ("s", uri ? uri : ""));
++
+   value = g_variant_new ("a{sv}", sink_builder);
+ 
+   g_variant_builder_add_value (sinks_builder, value);

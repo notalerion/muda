@@ -3,7 +3,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import "parts" as Parts
 
 Fold {
@@ -103,27 +102,10 @@ Fold {
                 facts: root.model.facts(root.ident, ["address", "program", "pid", "service"])
             }
 
-            Flow {
+            Deeds {
                 width: parent.width
-                spacing: 8
-
-                Repeater {
-                    model: ScriptModel {
-                        values: root.model.buttons(root.ident)
-                    }
-
-                    Key {
-                        required property string modelData
-                        readonly property var deed: root.model.deed(root.ident, modelData)
-
-                        ui: root.ui
-                        enabled: !deed.off
-                        current: modelData === "web"
-                        text: ["log", "clear", "folder"].includes(modelData) ? deed.text : deed.says
-                        about: deed.says
-                        onClicked: deed.run()
-                    }
-                }
+                ui: root.ui
+                ident: root.ident
             }
         }
     }

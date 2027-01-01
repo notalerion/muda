@@ -1,105 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import qs.pieces
 import QtQuick.Layouts
 import "pages"
 
-Rectangle {
+FluentRow {
     id: root
 
-    property var control: null
-    property var kit: null
-    property var tokens: ({})
-    property bool drawCard: false
+    property real buttonsWidth: 0
+    readonly property string trailingKey: root.signOf(root.control?.trailingIcon || (root.control?.plainEnd ? "" : "chevron_right"))
 
-    readonly property color cardBg: root.kit.cardColor
-    readonly property color cardHover: root.kit.cardHover
-    readonly property color rowHover: root.kit.rowHover
-    readonly property color cardPressed: root.kit.cardPressed
-    readonly property color cardBorder: root.kit.cardBorderColor
-    readonly property color fgColor: root.kit.fg
-    readonly property color subfgColor: root.kit.subfg
-    readonly property string fontFamily: root.kit.fontFamily
-
-    readonly property bool isDisabled: Boolean(root.control?.disabled ?? false)
-    readonly property string titleText: String(root.control?.text ?? "")
-    readonly property string subText: String(root.control?.subtext ?? "")
-    readonly property string iconKey: {
-        const raw = String(root.control?.icon ?? "");
-        if (raw === "")
-            return "";
-        if (root.kit && typeof root.kit.icon === "function")
-            return String(root.kit.icon(raw));
-        return raw;
-    }
-    readonly property string trailingKey: {
-        const raw = String(root.control?.trailingIcon ?? "");
-        if (raw === "")
-            return "";
-        if (root.kit && typeof root.kit.icon === "function")
-            return String(root.kit.icon(raw));
-        return raw;
-    }
-
-    color: {
-        if (btnMouse.pressed && !root.isDisabled)
-            return root.cardPressed;
-        if (btnMouse.containsMouse && !root.isDisabled)
-            return root.drawCard ? root.cardHover : root.rowHover;
-        return root.drawCard ? root.cardBg : "transparent";
-    }
-    radius: root.kit.cardRadius
-    border.width: root.drawCard ? root.kit.cardBorderWidth : 0
-    border.color: root.drawCard ? root.cardBorder : "transparent"
-
-    implicitWidth: 360
-    implicitHeight: Math.max(68, contentRow.implicitHeight + 24)
-
-    RowLayout {
-        id: contentRow
-
-        anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
-        anchors.topMargin: 12
-        anchors.bottomMargin: 12
-        spacing: 20
-        opacity: root.isDisabled ? 0.45 : 1.0
-
-        SettingsIcon {
-            visible: root.iconKey !== ""
-            name: root.iconKey
-            size: 20
-            Layout.leftMargin: 2
-            color: root.fgColor
-            Layout.alignment: Qt.AlignVCenter
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-
-            Text {
-                Layout.fillWidth: true
-                text: root.titleText
-                textFormat: Text.PlainText
-                color: root.fgColor
-                font.family: root.fontFamily
-                font.pixelSize: 14
-                elide: Text.ElideRight
-            }
-
-            Text {
-                Layout.fillWidth: true
-                visible: root.subText !== ""
-                text: root.subText
-                textFormat: Text.PlainText
-                color: root.subfgColor
-                font.family: root.fontFamily
-                font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-        }
-
+    heading: String(root.control?.text ?? "")
+    off: Boolean(root.control?.disabled)
+    endMargin: root.buttonsWidth > 0 ? root.buttonsWidth + 32 : 16
+    hovered: btnMouse.containsMouse && !root.off
+    pressed: btnMouse.pressed && !root.off
+    place: [
         SettingsIcon {
             visible: root.trailingKey !== ""
             name: root.trailingKey
@@ -108,13 +24,13 @@ Rectangle {
             color: root.subfgColor
             Layout.alignment: Qt.AlignVCenter
         }
-    }
+    ]
 
-    Tap {
+    TapArea {
         id: btnMouse
 
         anchors.fill: parent
-        enabled: !root.isDisabled
+        enabled: !root.off
         onClicked: mouse => {
             if (root.control && typeof root.control.clicked === "function")
                 root.control.clicked(mouse);

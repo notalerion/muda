@@ -49,6 +49,7 @@ PageBase {
 
             ToggleRow {
                 visible: root.able
+                icon.name: "tune"
                 text: Tr.tr("Equaliser")
                 subtext: !root.on ? Tr.tr("Off: the sound is not touched") : root.lowered > 0 ? Tr.tr("Lowered by %1 dB so that nothing gets louder or distorts").arg(root.lowered) : Tr.tr("On")
                 checked: root.on
@@ -64,6 +65,7 @@ PageBase {
             }
 
             ConnectedRect {
+                useKitChrome: true
                 visible: root.able
                 width: parent?.width ?? 0
                 implicitHeight: 280
@@ -73,7 +75,7 @@ PageBase {
 
                     anchors.fill: parent
                     anchors.margins: Tokens.padding.large
-                    anchors.leftMargin: SettingsKit.active ? 0 : Tokens.padding.large
+                    anchors.leftMargin: SettingsKit.kit?.bareCards ? 0 : Tokens.padding.large
                     anchors.rightMargin: anchors.leftMargin
                     active: root.able
                     sourceComponent: root.eq?.graph ?? null
@@ -88,7 +90,7 @@ PageBase {
                         g.soft = Qt.binding(() => SettingsKit.colorValue("subfg", Colours.palette.outline));
                         g.grid = Qt.binding(() => SettingsKit.colorValue("mutedFg", Colours.palette.outlineVariant));
                         g.back = Qt.binding(() => SettingsKit.colorValue("bg", Colours.palette.surfaceContainer));
-                        g.font = Qt.binding(() => SettingsKit.active ? Qt.font({ family: SettingsKit.kit.monoFont, pixelSize: 11 }) : Tokens.font.label.small);
+                        g.font = Qt.binding(() => SettingsKit.active ? Qt.font({ family: SettingsKit.kit.monoFont ?? SettingsKit.kit.fontFamily, pixelSize: 11 }) : Tokens.font.label.small);
                     }
 
                     Connections {

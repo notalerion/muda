@@ -10,13 +10,16 @@ Popup {
 
     property var ui: null
     property var entries: []
-    readonly property bool marks: entries.some(e => e && (e.icon || e.checked !== undefined))
+    property var shown: []
+    readonly property bool marks: shown.some(e => e && (e.icon || e.checked !== undefined))
 
     function popup(px: real, py: real): void {
         x = Math.max(4, Math.min(px, parent.width - width - 4));
         y = Math.max(4, Math.min(py, parent.height - implicitHeight - 4));
         root.open();
     }
+
+    onAboutToShow: root.shown = root.entries
 
     width: 220
     padding: 3
@@ -37,7 +40,7 @@ Popup {
 
     contentItem: Column {
         Repeater {
-            model: root.visible ? root.entries : []
+            model: root.visible ? root.shown : []
 
             Item {
                 id: entry

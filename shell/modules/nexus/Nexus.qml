@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import Caelestia.Blobs
 import Caelestia.Config
 import Caelestia.Scheme
@@ -8,11 +9,13 @@ import qs.components
 import qs.components.controls
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.pieces
 
 Item {
     id: root
 
     property int initialPage: -1
+    property string initialInner: ""
 
     readonly property NexusState nState: NexusState {
         id: nState
@@ -23,7 +26,7 @@ Item {
     Component.onCompleted: {
         const raw = root.initialPage >= 0 ? root.initialPage : SettingsKit.homePage;
         if (raw >= 0)
-            nState.currentPageIdx = root.pageFor(raw);
+            nState.show(root.pageFor(raw), root.initialInner ? [root.initialInner] : []);
     }
 
     // The style may have a page of its own in its place
@@ -32,10 +35,12 @@ Item {
         return rep >= 0 ? rep : idx;
     }
 
-    function show(idx: int): void {
+    function show(idx: int, inner: string, program: DesktopEntry): void {
+        if (program)
+            nState.selectedApp = program;
         const page = root.pageFor(idx);
-        if (page !== nState.currentPageIdx || nState.subPageIdxStack.length > 0)
-            nState.go(page);
+        if (page !== nState.currentPageIdx || nState.subPageIdxStack.join() !== inner)
+            nState.go(page, inner || -1);
     }
 
     property color blobColour: Colours.tPalette.surfaceContainerLow
@@ -214,5 +219,11 @@ Item {
             : (defaultChromeLoader.item?.pagesSlot ?? root)
         anchors.fill: parent
         nState: root.nState
+    }
+
+    WayBack {
+        can: root.nState.canGoBack && !root.nState.openForm?.touched && !frameLoader.item?.searching
+        form: root.nState.openForm?.parent ?? null
+        onBack: root.nState.goBack()
     }
 }

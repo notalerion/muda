@@ -34,11 +34,9 @@ RowLayout {
             id: slider
 
             Layout.fillWidth: true
-            value: root.value
-            onMoved: {
-                root.changed(slider.value);
-                slider.value = Qt.binding(() => root.value);
-            }
+            to: Looks.services?.audio?.loudest ?? 1
+            level: root.value
+            onMoved: root.changed(slider.wanted)
         }
     }
 }

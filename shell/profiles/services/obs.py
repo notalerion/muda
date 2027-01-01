@@ -3,7 +3,8 @@
 # Talks to OBS through its own remote control (obs-websocket 5, part of OBS), on this computer only.
 #   obs.py                 stays; orders come in as JSON lines, the state goes out as JSON lines:
 #                          { "do": "record" | "stop" | "pause" | "stream" | "replay" | "save" | "camera" }
-#                          { "do": "scene" | "profile", "name": ... }   { "do": "setup", "folder": ... }
+#                          { "do": "scene", "name": ... }   { "do": "setup" }
+#                          each with "folder" and "usual": where our own profile saves, and where while that cannot be used
 #   obs.py theme FILE      { "name", "dark", "vars" } on stdin becomes the theme file FILE of OBS
 #   obs.py theme-use       chooses that theme; only while OBS is closed
 # The port and the password are the ones OBS made. They are read from its file for every connection
@@ -18,10 +19,12 @@ import select
 import shutil
 import socket
 import struct
-import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
 
 HOME = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obs-studio"
 OURS = "Muda"
@@ -149,28 +152,35 @@ class Obs:
         stream = self.ask("GetStreamStatus") or {}
         scenes = self.ask("GetSceneList") or {}
         profiles = self.ask("GetProfileList") or {}
-        replay = self.ask("GetReplayBufferStatus")
-        camera = self.ask("GetVirtualCamStatus")
+        replay = self.ask("GetReplayBufferStatus") or {}
+        camera = self.ask("GetVirtualCamStatus") or {}
         say(state="on", recording=bool(record.get("outputActive")), paused=bool(record.get("outputPaused")), recordMs=record.get("outputDuration", 0),
             streaming=bool(stream.get("outputActive")), streamMs=stream.get("outputDuration", 0),
-            replay=bool((replay or {}).get("outputActive")), canReplay=replay is not None,
-            camera=bool((camera or {}).get("outputActive")), canCamera=camera is not None,
+            replay=bool(replay.get("outputActive")),
+            camera=bool(camera.get("outputActive")),
             scene=scenes.get("currentProgramSceneName", ""), scenes=[s["sceneName"] for s in reversed(scenes.get("scenes", []))],
-            profile=profiles.get("currentProfileName", ""), profiles=profiles.get("profiles", []))
+            profiles=profiles.get("profiles", []))
 
     def order(self, order):
         what = order.get("do")
         simple = {"record": "StartRecord", "stop": "StopRecord", "pause": "ToggleRecordPause", "stream": "ToggleStream",
                   "replay": "ToggleReplayBuffer", "save": "SaveReplayBuffer", "camera": "ToggleVirtualCam"}
+        if what in ("record", "replay") and (self.ask("GetProfileList") or {}).get("currentProfileName") == OURS:
+            self.ask("SetProfileParameter", parameterCategory="AdvOut", parameterName="RecFilePath", parameterValue=self.place(order))
         if what in simple:
             if self.ask(simple[what]) is None:
                 say(failed=what)
         elif what == "scene":
             self.ask("SetCurrentProgramScene", sceneName=order["name"])
-        elif what == "profile":
-            self.use(order["name"])
         elif what == "setup":
-            say(setup=self.setup(order.get("folder", "")))
+            say(setup=self.setup(self.place(order)))
+
+    def place(self, order):
+        folder, usual = Path(order["folder"]), Path(order["usual"])
+        there = hooks.place(folder, usual, hooks.ROOM_FOR_VIDEO)
+        if there != folder:
+            say(instead=str(there))
+        return str(there)
 
     def use(self, name):
         # OBS refuses while it records; a scene collection of the same name belongs to it
@@ -195,9 +205,7 @@ class Obs:
                   ("AdvOut", "RecTracks", "7"), ("AdvOut", "Track2Name", "Computer"), ("AdvOut", "Track3Name", "Microphone"), ("AdvOut", "RecRB", "true"), ("AdvOut", "RecRBTime", "30")]
         if encoder:
             values.append(("AdvOut", "RecEncoder", encoder))
-        if folder:
-            Path(folder).mkdir(parents=True, exist_ok=True)
-            values.append(("AdvOut", "RecFilePath", folder))
+        values.append(("AdvOut", "RecFilePath", folder))
         # Taken over when the profile is loaded again, below. The size is that of the profile in use
         for key, names in (("baseWidth", ("BaseCX", "OutputCX")), ("baseHeight", ("BaseCY", "OutputCY"))):
             values += [("Video", name, str(video[key])) for name in names if key in video]
@@ -236,10 +244,7 @@ def best_encoder():
         except OSError:
             pass
     for node in sorted(Path("/dev/dri").glob("renderD*")):
-        try:
-            said = subprocess.run(["vainfo", "--display", "drm", "--device", str(node)], capture_output=True, text=True, timeout=5).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            break
+        said = hooks.asked(["vainfo", "--display", "drm", "--device", str(node)], 5)[1]
         if re.search(r"VAProfileH264\w+\s*:\s*VAEntrypointEncSlice", said):
             return "ffmpeg_vaapi_tex", {"rate_control": "CQP", "qp": 20, "vaapi_device": str(node)}
     return "", {}

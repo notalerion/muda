@@ -269,7 +269,7 @@ Item {
                 anchors.verticalCenterOffset: Math.round(fontInfo.pointSize * 0.1)
                 text: SysInfo.wm.split(":")[0]
                 color: Colours.palette.onSecondaryContainer
-                font: Tokens.font.body.builders.small.vaxis("slnt", -4).build()
+                font: Tokens.font.body.small
                 width: Math.min(implicitWidth, Tokens.sizes.dashboard.userWidth - wmContainer.x - Tokens.padding.medium * 2 - wmIcon.implicitWidth - wmLabel.spacing - Tokens.padding.extraLarge)
                 elide: Text.ElideRight
             }

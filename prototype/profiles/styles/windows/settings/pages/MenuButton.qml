@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import QtQuick.Controls as Controls
 import ".."
 
@@ -58,7 +59,7 @@ Rectangle {
         }
     }
 
-    Tap {
+    TapArea {
         id: area
 
         anchors.fill: parent
@@ -147,7 +148,7 @@ Rectangle {
                         opacity: choice.usable ? 1 : 0.36
                         text: choice.modelData.text
                     }
-                    Tap {
+                    TapArea {
                         id: over
 
                         listed: true

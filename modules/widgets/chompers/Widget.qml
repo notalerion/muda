@@ -51,7 +51,8 @@ Item {
         onTriggered: beat.step = (beat.step + 1) % 10
     }
 
-    ShaderEffect {
+    Drawing {
+        w: root.w
         property real boil: boil.step
         property real shelf: 144
         property real count: Math.max(1, root.shown.length)
@@ -66,9 +67,6 @@ Item {
         width: Math.max(340, Math.min(root.width, root.shown.length * root.wide + 90))
         height: root.height
         fragmentShader: Qt.resolvedUrl("../kit/shaders/paint-board.frag.qsb")
-        layer.enabled: visible && width > 0 && height > 0
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
 
     Row {
@@ -88,9 +86,10 @@ Item {
                 width: one.modelData ? root.wide : 300
                 height: 200
 
-                ShaderEffect {
+                Drawing {
                     id: bomb
 
+                    w: root.w
                     property real boil: one.waits && boil.moves ? beat.step % 5 : boil.step
                     property real jaw: one.state_ === "works" ? beat.step % 2 ? 0.14 : 0.8 : one.waits ? 0.55 : 0
                     property real lit: one.waits ? 1 : 0
@@ -106,9 +105,6 @@ Item {
                     x: (one.width - width) / 2
                     y: 160 - height
                     fragmentShader: Qt.resolvedUrl("shaders/paint-bomb.frag.qsb")
-                    layer.enabled: width > 0 && height > 0
-                    layer.smooth: true
-                    layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
                 }
 
                 Scrawl {

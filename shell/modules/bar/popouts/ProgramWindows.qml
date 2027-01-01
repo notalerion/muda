@@ -125,7 +125,7 @@ Column {
                     ScreencopyView {
                         id: picture
 
-                        captureSource: card.toplevel?.wayland ?? null
+                        captureSource: card.toplevel?.pictured !== false ? card.toplevel?.wayland ?? null : null
                         live: visible && Hypr.liveWindows
                         constraintSize: Qt.size(root.previewWidth, root.previewWidth * 0.7)
                     }

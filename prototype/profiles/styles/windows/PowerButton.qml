@@ -43,7 +43,7 @@ WSessionScreenTextButton {
         powerMenu.visible = !powerMenu.visible;
     }
 
-    readonly property var signs: ({ suspend: "sleep", hibernate: "hibernate", poweroff: "power", reboot: "arrow-counterclockwise" })
+    readonly property var signs: ({ suspend: "sleep", screenOff: "desktop", hibernate: "hibernate", poweroff: "power", reboot: "arrow-counterclockwise", rebootInto: "arrow-sync" })
 
     WMenu {
         id: powerMenu
@@ -62,7 +62,7 @@ WSessionScreenTextButton {
         }
 
         Instantiator {
-            model: root.services?.session?.offers(["suspend", "hibernate", "poweroff", "reboot"]) ?? []
+            model: root.services?.session?.offers(["suspend", "screenOff", "hibernate", "poweroff", "reboot"]) ?? []
             delegate: Action {
                 required property var modelData
 

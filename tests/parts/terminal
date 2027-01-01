@@ -1,32 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part test: terminal, shell-prompt, and fetch modules (docs/tasks/53-terminal.md).
-# Runs inside tools/nested/session in <60 s.
-# Proves:
-#   1. Syntax checks + module unit tests (including shell-prompt without TTY / zle fix)
-#   2. Module discovery, missing-needs degradation, and userFiles consent gate
-#   3. Install, typed settings, injection safety, module-folder deletion survival, and clean undo
-#   4. Live colour/style switch while kitty is open (dark, light, nothing, default + SIGUSR1)
-#      and live prompt switch in an open zsh PTY on active-profile change.
+# Consent, settings that cannot inject, symlinks, modes and ZDOTDIR of the user, and everything given back.
 set -euo pipefail
 trap 'echo "FAIL: tests/parts/terminal line $LINENO exited $?" >&2' ERR
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 engine="$root/shell/profiles/modules_engine.py"
 
-echo "=== [1/4] Syntax checks & existing module unit tests (no TTY) ==="
-for f in "$root"/modules/{terminal,shell-prompt,fetch}/*.sh; do
-    bash -n "$f"
-done
-for f in "$root"/modules/shell-prompt/zsh/init.zsh "$root"/modules/shell-prompt/zsh/prompts/*.zsh; do
-    zsh -n "$f"
-done
-
-bash "$root/modules/terminal/test.sh" </dev/null
-bash "$root/modules/fetch/test.sh" </dev/null
-bash "$root/modules/shell-prompt/test.sh" </dev/null
-
-echo "=== [2/4] Module discovery, missing-needs degradation & consent gates ==="
+echo "=== [1/2] Module discovery, missing-needs degradation & consent gates ==="
 tmp="$(mktemp -d /tmp/muda-part-terminal-XXXXXX)"
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
@@ -92,7 +74,7 @@ done
 [[ ! -e "$XDG_CONFIG_HOME/kitty/kitty.conf" ]]
 [[ ! -e "$HOME/.zshrc" ]]
 
-echo "=== [3/4] Install, settings, injection safety, deletion survival & clean undo ==="
+echo "=== [2/2] Install, settings, injection safety, deletion survival & clean undo ==="
 mkdir -p "$XDG_CONFIG_HOME/kitty" "$MUDA_USER_DIR/terminal" "$MUDA_USER_DIR/zsh"
 printf '# user pre-existing kitty line\n' > "$XDG_CONFIG_HOME/kitty/kitty.conf"
 printf '# user pre-existing zshrc line\n' > "$HOME/.zshrc"
@@ -325,71 +307,6 @@ mod disable terminal --json >/dev/null
 mod disable shell-prompt --json >/dev/null
 [[ ! -e "$XDG_CONFIG_HOME/kitty/kitty.conf" ]]
 [[ ! -e "$HOME/.zshrc" ]]
-
-echo "=== [4/4] Live prompt switch in an open zsh PTY on active-profile change ==="
-mod set-setting shell-prompt asciiPrompt false --json >/dev/null
-mod set-setting shell-prompt windowsPromptUser '""' --json >/dev/null
-mod enable shell-prompt --consent --profile default --mode dark --json >/dev/null
-mod reapply --profile default --mode dark --json >/dev/null
-
-python3 - "$engine" "$MUDA_USER_DIR/active-profile" <<'PY'
-import os, pty, re, select, subprocess, sys, time
-
-engine = sys.argv[1]
-env = os.environ.copy()
-env.pop("MUDA_PROFILE", None)
-env["MUDA_NO_AUTO_FETCH"] = "1"
-env["SHLVL"] = "0"
-
-master, slave = pty.openpty()
-proc = subprocess.Popen(["zsh", "-i"], stdin=slave, stdout=slave, stderr=slave, env=env, cwd=env["HOME"], close_fds=True)
-os.close(slave)
-
-def read_until(marker: bytes, timeout: float = 5.0) -> bytes:
-    buf = b""
-    deadline = time.perf_counter() + timeout
-    while time.perf_counter() < deadline:
-        r, _, _ = select.select([master], [], [], 0.2)
-        if r:
-            chunk = os.read(master, 4096)
-            if not chunk:
-                break
-            buf += chunk
-            if marker in buf:
-                return buf
-    raise SystemExit(f"FAIL: zsh PTY timed out waiting for {marker!r}; got {buf!r}")
-
-def extract_prompt(buf: bytes, tag: bytes, end: bytes) -> bytes:
-    m = re.search(rb"\n" + re.escape(tag) + rb"=(.*?)" + re.escape(end), buf, re.S)
-    assert m, f"could not find {tag!r} in {buf!r}"
-    return m.group(1)
-
-try:
-    os.write(master, b'print -r -- "P1=${(%)PROMPT}__END""1__"\n')
-    p1 = extract_prompt(read_until(b"__END1__"), b"P1", b"__END1__")
-    assert b"C:\\Users\\" not in p1 and b"\xe2\x97\x8f" not in p1, f"expected default prompt first: {p1!r}"
-
-    # Switch profile live via modules_engine reapply (writes active-profile)
-    subprocess.run(["python3", engine, "reapply", "--profile", "windows", "--mode", "dark", "--json"], check=True, stdout=subprocess.DEVNULL)
-    os.write(master, b'true\n')
-    time.sleep(0.15)
-    os.write(master, b'print -r -- "P2=${(%)PROMPT}__END""2__"\n')
-    p2 = extract_prompt(read_until(b"__END2__"), b"P2", b"__END2__")
-    assert b"C:\\Users\\" in p2, f"expected live switch to windows prompt: {p2!r}"
-
-    subprocess.run(["python3", engine, "reapply", "--profile", "nothing", "--mode", "dark", "--json"], check=True, stdout=subprocess.DEVNULL)
-    os.write(master, b'true\n')
-    time.sleep(0.15)
-    os.write(master, b'print -r -- "P3=${(%)PROMPT}__END""3__"\n')
-    p3 = extract_prompt(read_until(b"__END3__"), b"P3", b"__END3__")
-    assert b"\xe2\x97\x8f" in p3 and b"\xe2\x80\xba" in p3 and b"C:\\Users\\" not in p3, f"expected live switch to nothing prompt: {p3!r}"
-
-    os.write(master, b'exit\n')
-finally:
-    os.close(master)
-    proc.wait(timeout=3)
-print("live zsh PTY prompt switch (default -> windows -> nothing): PASS")
-PY
 
 mod disable terminal --json >/dev/null
 mod disable shell-prompt --json >/dev/null

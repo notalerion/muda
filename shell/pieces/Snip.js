@@ -39,6 +39,20 @@ function onDesktop(area, screen) {
     return rounded(Qt.rect(screen.x + area.x, screen.y + area.y, area.width, area.height));
 }
 
+function placeBeside(area, size, room, gap) {
+    const x = Math.max(gap, Math.min(area.x, room.width - size.width - gap));
+    const y = Math.max(gap, Math.min(area.y, room.height - size.height - gap));
+    const right = area.x + area.width + gap, left = area.x - size.width - gap;
+    const below = area.y + area.height + gap, above = area.y - size.height - gap;
+    if (right + size.width + gap <= room.width)
+        return Qt.point(right, y);
+    if (left >= gap)
+        return Qt.point(left, y);
+    if (below + size.height + gap <= room.height)
+        return Qt.point(x, below);
+    return above >= gap ? Qt.point(x, above) : null;
+}
+
 function windowsOn(wm, screen) {
     const desktop = wm.activeWorkspaceFor(screen.name);
     return wm.toplevels

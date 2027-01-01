@@ -35,6 +35,11 @@ impl Source {
             Source::Unknown => "",
         }
     }
+
+    /// The word for a copy that is here, never empty: with it the same copy is asked for again.
+    pub fn place(self) -> &'static str {
+        if self == Source::Unknown { Source::Other.word() } else { self.word() }
+    }
 }
 
 impl From<String> for Source {
@@ -53,7 +58,7 @@ impl Serialize for Source {
 #[derive(Default, Serialize)]
 pub struct Plan {
     adds: Vec<Value>,
-    removes: Vec<String>,
+    pub removes: Vec<String>,
     download: u64,
     size: i64,
     ask: bool,

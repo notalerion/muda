@@ -12,8 +12,11 @@ import qs.services
 FloatingWindow {
     id: win
 
-    function show(page: int): void {
-        nexus.show(page);
+    property string initialInner: ""
+    property DesktopEntry initialProgram: null
+
+    function show(page: int, inner: string, program: DesktopEntry): void {
+        nexus.show(page, inner, program);
     }
 
     Component.onCompleted: WindowFactory.opened(win)
@@ -55,8 +58,6 @@ FloatingWindow {
 
     minimumSize.width: Math.min(contentItem.Tokens.sizes.nexus.minWidth, 520, nexus.implicitWidth)
     minimumSize.height: Math.min(contentItem.Tokens.sizes.nexus.minHeight, nexus.implicitHeight)
-    maximumSize.width: screen ? Math.max(minimumSize.width, screen.width) : 0
-    maximumSize.height: screen ? Math.max(minimumSize.height, screen.height) : 0
 
     contentItem.Config.screen: screen.name
     contentItem.Tokens.screen: screen.name
@@ -73,8 +74,10 @@ FloatingWindow {
 
             anchors.fill: parent
             initialPage: win.initialPage
+            initialInner: win.initialInner
             nState.screen: win.screen
             nState.isWindow: true
+            nState.selectedApp: win.initialProgram
             onClose: win.destroy()
         }
     }

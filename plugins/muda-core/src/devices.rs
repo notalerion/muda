@@ -1,21 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Drives that can be taken out, and what this computer is made of.
 //!
-//!   muda-core devices drives         JSON: { ok, drives: [{ id, name, usb, volumes: [{ device, label, fs, size, mount, locked }] }] }
-//!   muda-core devices mount DEVICE   mounts a file system for the user: { ok, path }
+//!   muda-core devices drives         JSON: { ok, drives: [{ id, name, usb, nodes, plugged, volumes: [{ device, label, fs, size, mount, locked, readOnly }] }] },
+//!                                    nodes: its names in the log of the kernel; plugged: another number each time it is plugged in, or its card;
+//!                                    readOnly: "drive" when it takes no writing itself, "fault" when the kernel took the right away after one, else empty
+//!   muda-core devices mount DEVICE   mounts a file system for the user: { ok, path }; { ok: false, error, restart: true } when only the next start can read it
+//!   muda-core devices photos DEVICE  whether a camera's folder is on it: { ok, photos }. What is not open is opened for reading only, and closed again
 //!   muda-core devices unlock DEVICE  opens an encrypted drive, the password comes on stdin, and mounts it: { ok, path, wrong }
-//!   muda-core devices eject ID       unmounts all of a drive and switches it off: { ok, error, holders: [{ name, writes }] }
+//!   muda-core devices eject ID       unmounts all of a drive and switches it off: { ok, error, holders: [{ name, writes, pids }] }, pids: the program, then those that started it
+//!   muda-core devices free ID        answers { ok } once no program of this user has anything open on a drive; a line on stdin: look again, its end: stop
+//!   muda-core devices phones         JSON: { ok, phones: [{ id, name, kind, address, place }] }, place: its folder in /sys, kind: files, apple or camera
+//!   muda-core devices usb            JSON: { ok, devices: [{ id, name }] }: what is plugged in and can be taken out, without hubs and sticks for Wi-Fi or Bluetooth, id: vendor:product:serial
+//!   muda-core devices undriven PATH...  which of these USB devices (DEVPATH of udev) get their driver only after a restart: { ok, boot, names }
 //!   muda-core devices tree           JSON: { ok, computer, groups: [{ kind, devices: [{ name, driver, maker, place, bus }] }] }
 //!
 //! UDisks2 over D-Bus (busctl) and the udev database. It reads, mounts and unmounts; it never formats
 //! or writes to a drive. The permission question, if there is one, is polkit's.
 
-use crate::util;
+use crate::{bins, util, watch};
+use rustix::fs::inotify::WatchFlags;
+use rustix::process::{pidfd_open, Pid, PidfdFlags};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::CString;
 use std::fs;
 use std::io::Read;
-use std::path::Path;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
@@ -25,6 +36,7 @@ const ROOT: &str = "/org/freedesktop/UDisks2";
 pub const OURS: [&str; 2] = ["/run/media/", "/media/"];
 /// A slow stick writes for a long time what a copy left in memory
 const WRITING: u64 = 3600;
+const FILES_CLOSE_IN_A_ROW: Duration = Duration::from_secs(1);
 
 pub type Answer = Result<Value, String>;
 /// By path: the interfaces without their common beginning, and their properties
@@ -88,20 +100,34 @@ pub fn mounts(block: &Value) -> Vec<String> {
     block["Filesystem"]["MountPoints"].as_array().map(|all| all.iter().map(text).collect()).unwrap_or_default()
 }
 
+/// `ro` of a partition follows its disk, `ReadOnly` of UDisks2 does not: https://github.com/torvalds/linux/blob/v6.18/block/genhd.c, set_disk_ro_uevent
+fn takes_no_writing(block: &Value) -> bool {
+    let device = text(&block["Device"]);
+    util::read(Path::new("/sys/class/block").join(device.trim_start_matches("/dev/")).join("ro")).trim() == "1"
+}
+
+/// https://github.com/torvalds/linux/blob/v6.18/Documentation/ABI/stable/sysfs-block, diskseq
+fn plugged(nodes: &[String]) -> u64 {
+    nodes.iter().find_map(|node| util::read(Path::new("/sys/class/block").join(node).join("diskseq")).trim().parse().ok()).unwrap_or(0)
+}
+
 fn drives(every: &Objects) -> Vec<Value> {
     let mut out = Vec::new();
+    let faults = watch::forced_read_only(&bins::mounts());
     for (path, parts) in every {
         let drive = &parts["Drive"];
         let kind = drive["ConnectionBus"].as_str().unwrap_or("");
         if !drive.is_object() || !(yes(&drive["Removable"]) || matches!(kind, "usb" | "sdio")) {
             continue;
         }
-        let (mut volumes, mut system) = (Vec::new(), false);
+        let (mut volumes, mut system, mut nodes) = (Vec::new(), false, Vec::new());
+        let kernel_name = |block: &Value| text(&block["Device"]).trim_start_matches("/dev/").to_string();
         for (own, block) in every {
             let b = &block["Block"];
             if b["Drive"].as_str() != Some(path) {
                 continue;
             }
+            nodes.push(kernel_name(b));
             system |= yes(&b["HintSystem"]) || yes(&block["Swapspace"]["Active"]);
             if yes(&b["HintIgnore"]) {
                 continue;
@@ -110,6 +136,8 @@ fn drives(every: &Objects) -> Vec<Value> {
             // Opened: the file system is on another device
             let clear = if locked { every.values().find(|o| o["Block"]["CryptoBackingDevice"].as_str() == Some(own)) } else { None };
             locked &= clear.is_none();
+            nodes.extend(clear.map(|o| kernel_name(&o["Block"])));
+            let protected = takes_no_writing(b);
             let block = clear.unwrap_or(block);
             let b = &block["Block"];
             if block["Filesystem"].is_null() && !locked {
@@ -117,8 +145,18 @@ fn drives(every: &Objects) -> Vec<Value> {
             }
             let mounts = mounts(block);
             system |= mounts.iter().any(|m| !OURS.iter().any(|ours| m.starts_with(ours)));
+            let never_written = yes(&drive["Optical"]) || matches!(b["IdType"].as_str(), Some("iso9660" | "udf"));
+            let read_only = if never_written {
+                ""
+            } else if protected {
+                "drive"
+            } else if mounts.iter().any(|m| faults.values().any(|place| place == m)) {
+                "fault"
+            } else {
+                ""
+            };
             volumes.push(json!({"device": text(&b["PreferredDevice"]), "label": b["IdLabel"], "fs": b["IdType"], "size": b["Size"],
-                                "mount": mounts.first().map_or("", String::as_str), "locked": locked}));
+                                "mount": mounts.first().map_or("", String::as_str), "locked": locked, "readOnly": read_only}));
         }
         // An empty card reader is not a drive to take out. Nor is the disk this system runs from
         if volumes.is_empty() || system {
@@ -126,7 +164,8 @@ fn drives(every: &Objects) -> Vec<Value> {
         }
         let name = format!("{} {}", text(&drive["Vendor"]), text(&drive["Model"]));
         let name = words(&name);
-        out.push(json!({"id": path, "name": if name.is_empty() { "USB" } else { &name }, "usb": kind == "usb", "volumes": volumes}));
+        out.push(json!({"id": path, "name": if name.is_empty() { "USB" } else { &name }, "usb": kind == "usb",
+                        "plugged": plugged(&nodes), "nodes": nodes, "volumes": volumes}));
     }
     out
 }
@@ -162,27 +201,103 @@ fn unlock(device: &str, password: &[u8]) -> Answer {
     Err("There is no file system in it that can be opened".into())
 }
 
-/// The programs of this user with something open in a folder. Of others nothing can be seen
-fn holders(folder: &str) -> Vec<Value> {
-    let within = |at: &Path| at.starts_with(folder);
-    let link = |path: &Path| fs::read_link(path).is_ok_and(|to| within(&to));
+#[derive(PartialEq)]
+struct Holder {
+    name: String,
+    writes: bool,
+    files: BTreeSet<PathBuf>,
+}
+
+fn holders_of_this_user(folders: &[String]) -> BTreeMap<i32, Holder> {
+    let within = |at: &Path| folders.iter().any(|folder| at.starts_with(folder));
+    let link = |path: &Path| fs::read_link(path).ok().filter(|to| within(to));
     let writable = |info: &Path| {
         let flags = util::read(info).lines().find_map(|l| l.strip_prefix("flags:")).map(|f| u32::from_str_radix(f.trim(), 8).unwrap_or(0));
         flags.unwrap_or(0) & 3 != 0
     };
-    let mut found: BTreeMap<String, bool> = BTreeMap::new();
-    for process in util::sorted("/proc").into_iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().bytes().all(|b| b.is_ascii_digit()))) {
-        let open: Vec<_> = util::sorted(process.join("fd")).into_iter().filter(|fd| link(fd)).collect();
-        let writes = open.iter().any(|fd| fd.file_name().is_some_and(|n| writable(&process.join("fdinfo").join(n))));
+    let mut found = BTreeMap::new();
+    for process in util::sorted("/proc") {
+        let Some(pid) = process.file_name().and_then(|n| n.to_str()?.parse::<i32>().ok()) else { continue };
+        let open: Vec<_> = util::sorted(process.join("fd")).into_iter().filter_map(|fd| link(&fd).map(|to| (fd, to))).collect();
+        let writes = open.iter().any(|(fd, _)| fd.file_name().is_some_and(|n| writable(&process.join("fdinfo").join(n))));
         let mapped = || util::read(process.join("maps")).lines().any(|l| l.find('/').is_some_and(|at| within(Path::new(&l[at..]))));
-        if !open.is_empty() || link(&process.join("cwd")) || link(&process.join("root")) || mapped() {
-            *found.entry(util::read(process.join("comm")).trim().into()).or_default() |= writes;
+        if !open.is_empty() || link(&process.join("cwd")).is_some() || link(&process.join("root")).is_some() || mapped() {
+            let name = util::read(process.join("comm")).trim().into();
+            found.insert(pid, Holder { name, writes, files: open.into_iter().map(|(_, to)| to).collect() });
         }
     }
-    found.into_iter().map(|(name, writes)| json!({"name": name, "writes": writes})).collect()
+    found
 }
 
-fn mount(device: &str) -> Answer {
+fn parent(pid: &i32) -> Option<i32> {
+    let stat = util::read(format!("/proc/{pid}/stat"));
+    stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok().filter(|&p| p > 1)
+}
+
+fn told(found: &BTreeMap<i32, Holder>) -> Vec<Value> {
+    let line = |pid| std::iter::successors(Some(pid), parent).collect::<Vec<i32>>();
+    found.iter().map(|(&pid, h)| json!({"name": h.name, "writes": h.writes, "pids": line(pid)})).collect()
+}
+
+struct EndsAndCloses {
+    notes: util::Notes,
+    ends: Vec<OwnedFd>,
+}
+
+impl EndsAndCloses {
+    fn of(found: &BTreeMap<i32, Holder>) -> Result<Self, String> {
+        let notes = util::Notes::new();
+        if notes.fd() < 0 {
+            return Err("Too many programs listen to files already".into());
+        }
+        for file in found.values().flat_map(|h| &h.files) {
+            notes.watch(file, WatchFlags::CLOSE);
+        }
+        let end = |&pid: &i32| pidfd_open(Pid::from_raw(pid)?, PidfdFlags::empty()).ok();
+        Ok(Self { notes, ends: found.keys().filter_map(end).collect() })
+    }
+
+    fn wait_while_asked(&self) -> bool {
+        let mut fds: Vec<_> = [0, self.notes.fd()]
+            .into_iter()
+            .chain(self.ends.iter().map(|e| e.as_raw_fd()))
+            .map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 })
+            .collect();
+        unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
+        std::thread::sleep(FILES_CLOSE_IN_A_ROW);
+        self.notes.each(|_, _, _| {});
+        let mut said = [0u8; 4096];
+        fds[0].revents == 0 || unsafe { libc::read(0, said.as_mut_ptr().cast(), said.len()) } > 0
+    }
+}
+
+fn free(drive: &str) -> Answer {
+    let every = objects()?;
+    let folders: Vec<_> = every.values().filter(|parts| drive_of(&every, parts) == drive).flat_map(mounts).collect();
+    let mut found = holders_of_this_user(&folders);
+    let mut letting = EndsAndCloses::of(&found)?;
+    loop {
+        let now = holders_of_this_user(&folders);
+        if now.is_empty() {
+            return Ok(json!({"ok": true}));
+        }
+        if now != found {
+            letting = EndsAndCloses::of(&now)?;
+            found = now;
+            std::thread::sleep(FILES_CLOSE_IN_A_ROW);
+        } else if !letting.wait_while_asked() {
+            return Err("Nobody waits any more".into());
+        }
+    }
+}
+
+fn drive_of<'a>(every: &'a Objects, parts: &'a Value) -> &'a str {
+    let own = &parts["Block"];
+    let behind = own["CryptoBackingDevice"].as_str().and_then(|b| every.get(b)).map_or(own, |b| &b["Block"]);
+    behind["Drive"].as_str().unwrap_or("")
+}
+
+fn block_of(device: &str) -> Result<String, String> {
     let fits = |c: char| c.is_alphanumeric() || "_./+:-".contains(c);
     if !device.strip_prefix("/dev/").is_some_and(|rest| !rest.is_empty() && rest.chars().all(fits)) {
         return Err("Not a drive".into());
@@ -190,8 +305,31 @@ fn mount(device: &str) -> Answer {
     let real = fs::canonicalize(device).unwrap_or_else(|_| device.into());
     let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.into() } else { format!("_{:02x}", c as u32) }).collect();
-    let path = bus(&format!("{ROOT}/block_devices/{name}"), &format!("{U}.Filesystem"), "Mount", &["a{sv}", "0"])?;
-    Ok(json!({"ok": true, "path": path[0]}))
+    Ok(format!("{ROOT}/block_devices/{name}"))
+}
+
+fn mount(device: &str) -> Answer {
+    match bus(&block_of(device)?, &format!("{U}.Filesystem"), "Mount", &["a{sv}", "0"]) {
+        Ok(path) => Ok(json!({"ok": true, "path": path[0]})),
+        Err(error) if error.contains("unknown filesystem type") && running_modules_gone() => Ok(json!({"ok": false, "restart": true, "error": error})),
+        Err(error) => Err(error),
+    }
+}
+
+fn photos(device: &str) -> Answer {
+    let (block, files) = (block_of(device)?, format!("{U}.Filesystem"));
+    let has = |folder: &str| fs::symlink_metadata(Path::new(folder).join("DCIM")).is_ok_and(|m| m.is_dir());
+    let open = objects()?.get(&block).map(mounts).unwrap_or_default();
+    if let Some(folder) = open.first() {
+        return Ok(json!({"ok": true, "photos": has(folder)}));
+    }
+    let path = bus(&block, &files, "Mount", &["a{sv}", "1", "options", "s", "ro"])?;
+    let found = has(path[0].as_str().unwrap_or(""));
+    // `force` is a lazy unmount: https://storaged.org/doc/udisks2-api/latest/gdbus-org.freedesktop.UDisks2.Filesystem.html
+    if bus(&block, &files, "Unmount", &["a{sv}", "0"]).is_err() {
+        bus(&block, &files, "Unmount", &["a{sv}", "1", "force", "b", "true"])?;
+    }
+    Ok(json!({"ok": true, "photos": found}))
 }
 
 fn eject(drive: &str) -> Answer {
@@ -201,15 +339,10 @@ fn eject(drive: &str) -> Answer {
         return Err("This drive is not there any more".into());
     }
     let call = |path: &str, part: &str, method: &str| bus_for(WRITING, path, &format!("{U}.{part}"), method, &["a{sv}", "0"]);
-    for (path, parts) in every.iter().filter(|(_, parts)| parts["Block"].is_object()) {
-        let own = &parts["Block"];
-        let behind = own["CryptoBackingDevice"].as_str().and_then(|b| every.get(b)).map_or(own, |b| &b["Block"]);
-        if behind["Drive"] != drive {
-            continue;
-        }
+    for (path, parts) in every.iter().filter(|(_, parts)| drive_of(&every, parts) == drive) {
         for folder in mounts(parts) {
             if let Err(error) = call(path, "Filesystem", "Unmount") {
-                return Ok(json!({"ok": false, "error": error, "holders": holders(&folder)}));
+                return Ok(json!({"ok": false, "error": error, "holders": told(&holders_of_this_user(&[folder]))}));
             }
         }
     }
@@ -226,6 +359,121 @@ fn eject(drive: &str) -> Answer {
         call(drive, "Drive", "Eject")?;
     }
     Ok(json!({"ok": true}))
+}
+
+const ADB: &str = "ff42";
+
+type Properties<'a> = HashMap<&'a str, &'a str>;
+
+fn udev(only: &[&str]) -> Result<String, String> {
+    let done = util::run(Command::new("udevadm").args(["info", "--export-db"]).args(only), None, Duration::from_secs(30)).map_err(|e| e.to_string())?;
+    Ok(util::text(done.stdout))
+}
+
+fn properties(part: &str) -> Properties<'_> {
+    part.split('\n').filter_map(|line| line.strip_prefix("E: ")?.split_once('=')).collect()
+}
+
+fn gives_more_than_adb(interfaces: &str) -> bool {
+    interfaces.split(':').any(|i| i.starts_with("06") || (i.starts_with("ff") && !i.starts_with(ADB)))
+}
+
+fn phone_kind(d: &Properties, cameras: bool) -> Option<&'static str> {
+    let is = |key: &str| d.get(key) == Some(&"1");
+    if is("USBMUX_SUPPORTED") {
+        Some("apple")
+    } else if is("ID_MTP_DEVICE") && gives_more_than_adb(d.get("ID_USB_INTERFACES").unwrap_or(&"")) {
+        Some("files")
+    } else if is("ID_GPHOTO2") && cameras {
+        Some("camera")
+    } else {
+        None
+    }
+}
+
+fn phone(d: &Properties, cameras: bool) -> Option<Value> {
+    if d.get("DEVTYPE") != Some(&"usb_device") {
+        return None;
+    }
+    let kind = phone_kind(d, cameras)?;
+    let path = d.get("DEVPATH")?;
+    let address = match kind {
+        "apple" => "afc:/".into(),
+        "camera" => "camera:/".into(),
+        _ => format!("mtp:udi=/org/kde/solid/udev/sys{path}/"),
+    };
+    let name = words(&util::read(format!("/sys{path}/product")).replace('_', " "));
+    Some(json!({"id": d.get("ID_SERIAL_SHORT").unwrap_or(path), "name": name, "kind": kind, "address": address, "place": format!("/sys{path}")}))
+}
+
+fn phones() -> Answer {
+    let cameras = Path::new("/usr/lib/qt6/plugins/kf6/kio/kio_kamera.so").exists();
+    let every = udev(&["--subsystem-match=usb"])?;
+    let found: Vec<Value> = every.split("\n\n").filter_map(|part| phone(&properties(part), cameras)).collect();
+    Ok(json!({"ok": true, "phones": found}))
+}
+
+const USB_HUB: &str = "09";
+const USB_RADIO: &str = "e0";
+
+fn is_radio_stick(place: &Path) -> bool {
+    util::sorted(place).iter().any(|part| ["ieee80211", "bluetooth"].iter().any(|kind| part.join(kind).is_dir()))
+}
+
+fn usb_device(place: &Path) -> Option<Value> {
+    let says = |name: &str| util::read(place.join(name)).trim().to_owned();
+    let (vendor, product) = (says("idVendor"), says("idProduct"));
+    if vendor.is_empty() || says("removable") == "fixed" || [USB_HUB, USB_RADIO].contains(&says("bDeviceClass").as_str()) || is_radio_stick(place) {
+        return None;
+    }
+    let id = format!("{vendor}:{product}:{}", says("serial"));
+    Some(json!({"id": id, "name": usb_name(place)}))
+}
+
+fn usb_name(place: &Path) -> String {
+    let says = |name: &str| util::read(place.join(name)).trim().to_owned();
+    let name = [says("product"), says("manufacturer")].into_iter().find(|n| !n.is_empty());
+    words(&name.unwrap_or_else(|| format!("USB {}:{}", says("idVendor"), says("idProduct"))).replace('_', " "))
+}
+
+fn usb() -> Answer {
+    let places = fs::read_dir("/sys/bus/usb/devices").map_err(|e| e.to_string())?;
+    let mut found: Vec<Value> = places.flatten().filter_map(|entry| usb_device(&entry.path())).collect();
+    found.sort_by_key(|d| text(&d["name"]));
+    found.dedup_by(|a, b| a["id"] == b["id"]);
+    Ok(json!({"ok": true, "devices": found}))
+}
+
+const MODULES: &str = "/usr/lib/modules";
+
+fn running_modules_gone() -> bool {
+    let release = util::read("/proc/sys/kernel/osrelease");
+    let own = Path::new(MODULES).join(release.trim());
+    !release.trim().is_empty() && Path::new(MODULES).is_dir() && !own.join("kernel").exists() && !own.join("pkgbase").exists()
+}
+
+fn usb_patterns(aliases: &str) -> Vec<CString> {
+    let pattern = |line: &str| line.strip_prefix("alias ")?.split(' ').next().filter(|p| p.starts_with("usb:")).and_then(|p| CString::new(p).ok());
+    aliases.lines().filter_map(pattern).collect()
+}
+
+fn known_to_an_installed_kernel(alias: &str, patterns: &[CString]) -> bool {
+    let Ok(alias) = CString::new(alias) else { return false };
+    patterns.iter().any(|p| unsafe { libc::fnmatch(p.as_ptr(), alias.as_ptr(), 0) } == 0)
+}
+
+fn undriven(places: &[&str]) -> Answer {
+    if !running_modules_gone() {
+        return Ok(json!({"ok": true, "boot": "", "names": []}));
+    }
+    let patterns: Vec<CString> = util::sorted(MODULES).iter().flat_map(|kernel| usb_patterns(&util::read(kernel.join("modules.alias")))).collect();
+    let waits = |device: &Path| {
+        let parts = util::sorted(device).into_iter().filter(|part| part.join("bInterfaceNumber").exists() && !part.join("driver").exists());
+        parts.into_iter().any(|part| known_to_an_installed_kernel(util::read(part.join("modalias")).trim(), &patterns))
+    };
+    let devices = places.iter().filter(|place| place.starts_with("/devices/") && !place.contains("/../")).map(|place| PathBuf::from(format!("/sys{place}")));
+    let names: Vec<String> = devices.filter(|device| waits(device)).map(|device| usb_name(&device)).collect();
+    Ok(json!({"ok": true, "boot": util::read("/proc/sys/kernel/random/boot_id").trim(), "names": names}))
 }
 
 // ---- Device page ----
@@ -293,9 +541,8 @@ impl Groups {
 
 fn tree() -> Answer {
     let mut groups = Groups::default();
-    let done = util::run(Command::new("udevadm").args(["info", "--export-db"]), None, Duration::from_secs(30)).map_err(|e| e.to_string())?;
-    for part in util::text(done.stdout).split("\n\n") {
-        let d: HashMap<&str, &str> = part.split('\n').filter_map(|line| line.strip_prefix("E: ")?.split_once('=')).collect();
+    for part in udev(&[])?.split("\n\n") {
+        let d = properties(part);
         let of = |key: &str| d.get(key).copied().unwrap_or("");
         let first = |a: &str, b: &str| if of(a).is_empty() { of(b).to_string() } else { of(a).to_string() };
         let path = of("DEVPATH");
@@ -386,13 +633,18 @@ pub fn main(args: &[String]) -> ExitCode {
     let said = match args[..] {
         ["drives"] => objects().map(|every| json!({"ok": true, "drives": drives(&every)})),
         ["mount", device] => mount(device),
+        ["photos", device] => photos(device),
         ["unlock", device] => {
             let mut password = Vec::new();
             std::io::stdin().read_to_end(&mut password).map_err(|e| e.to_string()).and_then(|_| unlock(device, &password))
         }
         ["eject", drive] => eject(drive),
+        ["free", drive] => free(drive),
+        ["phones"] => phones(),
+        ["usb"] => usb(),
+        ["undriven", ref places @ ..] => undriven(places),
         ["tree"] => tree(),
-        _ => Err("usage: muda-core devices drives | mount DEVICE | unlock DEVICE | eject ID | tree".into()),
+        _ => Err("usage: muda-core devices drives | mount DEVICE | photos DEVICE | unlock DEVICE | eject ID | free ID | phones | usb | undriven PATH... | tree".into()),
     };
     util::answer(said);
     ExitCode::SUCCESS

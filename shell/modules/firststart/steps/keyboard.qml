@@ -39,7 +39,7 @@ Item {
                 onClicked: page.layouts.first(used.index)
 
                 LookButton {
-                    visible: page.layouts.list.length > 1
+                    visible: page.layouts.canRemove(used.index)
                     text: Tr.tr("Remove")
                     plain: true
                     onClicked: page.layouts.remove(used.index)
@@ -55,7 +55,7 @@ Item {
 
             width: parent.width
             enabled: !page.layouts.full
-            hint: enabled ? Tr.tr("Add another layout") : Tr.tr("Four is the most that can be used at the same time")
+            hint: enabled ? page.layouts.error || Tr.tr("Add another layout") : Tr.tr("Four is the most that can be used at the same time")
         }
     }
     LookList {

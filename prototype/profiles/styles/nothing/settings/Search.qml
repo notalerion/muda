@@ -13,7 +13,7 @@ Item {
     property var strings: ({})
     property var entries: []
 
-    readonly property var matches: root.visible ? Find.findBest(root.entries, input.text, e => [e.word, e.label], e => `${e.word} ${e.label} ${e.description ?? ""}`) : []
+    readonly property var matches: root.visible ? Find.findBest(root.entries, input.text, e => [e.word, e.label], e => `${e.word} ${e.label} ${e.description} ${e.words}`) : []
 
     signal picked(index: int)
     signal dismissed
@@ -204,7 +204,7 @@ Item {
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             font.family: root.kit.fontFamily
-                            font.pixelSize: 16
+                            font.pixelSize: root.kit.text(16)
                             color: root.kit.subfg
                         }
                     }

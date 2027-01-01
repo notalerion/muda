@@ -40,7 +40,11 @@ PasswordContent {
             readonly property int dialogWidth: Math.min(520, Math.max(280, scrim.width - 32))
             property real shakeOffset: 0
 
-            scale: contentRoot.shown ? 1 : 0.94
+            readonly property real grown: Math.max(1, Math.min(contentRoot.services?.access?.shellText ?? 1, (scrim.width - 16) / Math.max(1, width), (scrim.height - 16) / Math.max(1, height)))
+            readonly property real besideX: 8 + width * (grown - 1) / 2
+            readonly property real besideY: 8 + height * (grown - 1) / 2
+
+            scale: contentRoot.shown ? grown : 0.94 * grown
 
             Behavior on scale {
                 Slide {}
@@ -54,8 +58,8 @@ PasswordContent {
                 width: 1
                 color: contentRoot.hasError ? Theme.red : Theme.rim("panels")
             }
-            x: Math.max(8, Math.min(scrim.width - dialog.width - 8, Math.round((scrim.width - dialog.width) / 2 + dragHandler.persistentTranslation.x + dialog.shakeOffset)))
-            y: Math.max(8, Math.min(scrim.height - dialog.height - 8, Math.round((scrim.height - dialog.height) / 2 + dragHandler.persistentTranslation.y)))
+            x: Math.max(dialog.besideX, Math.min(scrim.width - dialog.width - dialog.besideX, Math.round((scrim.width - dialog.width) / 2 + dragHandler.persistentTranslation.x + dialog.shakeOffset)))
+            y: Math.max(dialog.besideY, Math.min(scrim.height - dialog.height - dialog.besideY, Math.round((scrim.height - dialog.height) / 2 + dragHandler.persistentTranslation.y)))
 
             DragHandler {
                 id: dragHandler
@@ -348,6 +352,19 @@ PasswordContent {
                                 cursorShape: Qt.PointingHandCursor
                             }
                         }
+                    }
+                }
+
+                Text {
+                    visible: text !== ""
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    text: contentRoot.keysNote
+                    color: contentRoot.theme.fg
+                    font {
+                        family: contentRoot.theme.fonts.mono
+                        pixelSize: 11
                     }
                 }
 

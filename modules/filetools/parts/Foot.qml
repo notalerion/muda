@@ -33,7 +33,7 @@ RowLayout {
     Push {
         visible: foot.go !== ""
         main: true
-        usable: foot.ready
+        usable: foot.ready && !Desk.handingOver
         text: foot.go
         onClicked: foot.done()
     }

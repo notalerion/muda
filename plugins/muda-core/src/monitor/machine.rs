@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Processor, memory, disks, network cards and graphics cards.
 
+use super::heat::{Heat, Held};
 use super::processes::{count, first_line, round};
 use crate::util::{read, sorted};
 use serde::Serialize;
@@ -15,7 +16,7 @@ pub fn cpus() -> usize {
     usize::try_from(unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) }).unwrap_or(1).max(1)
 }
 
-fn number(path: impl AsRef<Path>) -> i64 {
+pub fn number(path: impl AsRef<Path>) -> i64 {
     read(path).trim().parse().unwrap_or(0)
 }
 
@@ -30,7 +31,7 @@ pub fn speed() -> i64 {
 }
 
 /// Those in a folder that are `start` and a number
-fn numbered(folder: &str, start: &str) -> Vec<PathBuf> {
+pub fn numbered(folder: &str, start: &str) -> Vec<PathBuf> {
     let mut found = sorted(folder);
     found.retain(|p| name_of(p).strip_prefix(start).is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())));
     found
@@ -104,6 +105,7 @@ struct More {
     threads: i64,
     handles: i64,
     uptime: i64,
+    held: Option<Held>,
 }
 
 #[derive(Serialize)]
@@ -116,10 +118,28 @@ pub struct Now {
     disks: Vec<DiskNow>,
     nets: Vec<NetNow>,
     gpus: Vec<GpuNow>,
+    cards: Vec<Card>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Serialize)]
+struct Card {
+    slot: String,
+    name: String,
+}
+
+/// Address of the card behind /dev/nvidia0, 1 ...
+pub fn nvidia_slot(minor: u32) -> Option<String> {
+    let cards = sorted("/proc/driver/nvidia/gpus");
+    let card = cards.iter().find(|c| read(c.join("information")).lines().any(|l| l.strip_prefix("Device Minor:").is_some_and(|n| n.trim() == minor.to_string())))?;
+    Some(name_of(card))
+}
+
+fn asleep(device: &Path) -> bool {
+    read(device.join("power/runtime_status")).trim() == "suspended"
+}
+
 pub struct Machine {
+    heat: Heat,
     cpu_before: Vec<(u64, u64)>,
     total_before: Option<(u64, u64)>,
     io_before: HashMap<String, Vec<i64>>,
@@ -130,6 +150,7 @@ pub struct Machine {
     disks: Option<Vec<Disk>>,
     disk_names: Vec<String>,
     gpu_cards: Vec<PathBuf>,
+    cards: Vec<Card>,
 }
 
 /// Share of the time between two looks in which a processor worked
@@ -213,13 +234,9 @@ fn is_disk(path: &Path) -> bool {
 
 fn find_disks() -> Vec<Disk> {
     let mut mounted: HashMap<String, Vec<String>> = HashMap::new();
-    for line in read("/proc/self/mounts").lines() {
-        let mut parts = line.split_ascii_whitespace();
-        let (Some(device), Some(place)) = (parts.next(), parts.next()) else { continue };
-        if device.starts_with("/dev/") {
-            let real = Path::new(device).canonicalize().unwrap_or_else(|_| device.into());
-            mounted.entry(name_of(&real)).or_default().push(place.replace("\\040", " "));
-        }
+    for m in crate::bins::mounts().into_iter().filter(|m| m.source.starts_with("/dev/")) {
+        let real = Path::new(&m.source).canonicalize().unwrap_or_else(|_| m.source.into());
+        mounted.entry(name_of(&real)).or_default().push(m.place.to_string_lossy().into_owned());
     }
     let mut disks = vec![];
     for path in sorted("/sys/block").into_iter().filter(|p| is_disk(p)) {
@@ -249,16 +266,29 @@ fn find_disks() -> Vec<Disk> {
 impl Machine {
     pub fn new() -> Machine {
         let mut cards = numbered("/sys/class/drm", "card");
-        cards.retain(|c| !name_of(c).contains('-') && c.join("device/gpu_busy_percent").exists());
-        Machine {
+        cards.retain(|c| !name_of(c).contains('-') && read(c.join("device/class")).starts_with("0x03"));
+        let real: Vec<PathBuf> = cards.iter().filter_map(|c| c.join("device").canonicalize().ok()).collect();
+        cards.retain(|c| c.join("device/gpu_busy_percent").exists());
+        let mut machine = Machine {
             disk_names: sorted("/sys/block").iter().filter(|p| is_disk(p)).map(|p| name_of(p)).collect(),
             gpu_cards: cards.iter().map(|c| c.join("device")).collect(),
-            ..Machine::default()
-        }
+            heat: Heat::new(),
+            cpu_before: vec![],
+            total_before: None,
+            io_before: HashMap::new(),
+            net_before: HashMap::new(),
+            speeds: HashMap::new(),
+            names: HashMap::new(),
+            at: None,
+            disks: None,
+            cards: vec![],
+        };
+        machine.cards = real.iter().map(|c| Card { slot: name_of(c), name: machine.device_name(c) }).collect();
+        machine
     }
 
     pub fn has_gpu(&self) -> bool {
-        !self.gpu_cards.is_empty()
+        !self.gpu_cards.is_empty() || self.cards.len() > 1
     }
 
     pub fn facts(&self) -> Facts {
@@ -422,11 +452,12 @@ impl Machine {
         let cards = self.gpu_cards.clone();
         let look = |dev: PathBuf| {
             let file = |name: &str| number(dev.join(name));
-            let busy = file("gpu_busy_percent");
+            let sleeps = asleep(&dev);
+            let busy = if sleeps { 0 } else { file("gpu_busy_percent") };
             if !full {
                 return GpuNow::Total { busy };
             }
-            let heat = sorted(dev.join("hwmon")).into_iter().map(|h| h.join("temp1_input")).find(|h| h.exists());
+            let heat = if sleeps { vec![] } else { sorted(dev.join("hwmon")) }.into_iter().map(|h| h.join("temp1_input")).find(|h| h.exists());
             GpuNow::Full {
                 name: self.device_name(&dev),
                 busy,
@@ -443,6 +474,7 @@ impl Machine {
 
     /// Seconds since the last look
     fn step(&mut self) -> f64 {
+        self.heat.look();
         let now = Instant::now();
         self.at.replace(now).map_or(1.0, |at| (now - at).as_secs_f64().max(0.05))
     }
@@ -458,6 +490,7 @@ impl Machine {
             disks: self.disk(seconds, false),
             nets: self.network(seconds, false, ""),
             gpus: self.gpus(false),
+            cards: self.cards.clone(),
         }
     }
 
@@ -469,7 +502,7 @@ impl Machine {
         let seconds = self.step();
         let mut cores = self.cpu();
         let cpu = if cores.is_empty() { 0.0 } else { cores.remove(0) };
-        let mut more = More { cores, speed: speed(), processes: 0, threads: 0, handles: 0, uptime: 0 };
+        let mut more = More { cores, speed: speed(), processes: 0, threads: 0, handles: 0, uptime: 0, held: self.heat.held() };
         if device == "cpu" {
             let first = |path: &str, at: usize| first_line(path).split_ascii_whitespace().nth(at).unwrap_or("").to_owned();
             more.threads = first("/proc/loadavg", 3).split_once('/').and_then(|(_, n)| n.parse().ok()).unwrap_or(0);
@@ -485,6 +518,7 @@ impl Machine {
             disks: self.disk(seconds, true),
             nets: self.network(seconds, true, device),
             gpus: self.gpus(true),
+            cards: self.cards.clone(),
         }
     }
 }

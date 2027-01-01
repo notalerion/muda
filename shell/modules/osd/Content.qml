@@ -47,9 +47,9 @@ Item {
                 anchors.fill: parent
 
                 icon: Icons.getVolumeIcon(value, root.muted)
-                value: root.volume
-                to: GlobalConfig.services.maxVolume
-                onMoved: Audio.setVolume(value)
+                level: root.volume
+                to: Audio.loudest
+                onMoved: Audio.setVolume(wanted)
             }
         }
 
@@ -72,9 +72,9 @@ Item {
                     anchors.fill: parent
 
                     icon: Icons.getMicVolumeIcon(value, root.sourceMuted)
-                    value: root.sourceVolume
-                    to: GlobalConfig.services.maxVolume
-                    onMoved: Audio.setSourceVolume(value)
+                    level: root.sourceVolume
+                    to: Audio.loudest
+                    onMoved: Audio.setSourceVolume(wanted)
                 }
             }
         }
@@ -89,9 +89,9 @@ Item {
                     if (!monitor)
                         return;
                     if (event.angleDelta.y > 0)
-                        monitor.setBrightness(monitor.brightness + GlobalConfig.services.brightnessIncrement);
+                        monitor.step(GlobalConfig.services.brightnessIncrement);
                     else if (event.angleDelta.y < 0)
-                        monitor.setBrightness(monitor.brightness - GlobalConfig.services.brightnessIncrement);
+                        monitor.step(-GlobalConfig.services.brightnessIncrement);
                 }
 
                 implicitWidth: Tokens.sizes.osd.sliderWidth
@@ -101,8 +101,8 @@ Item {
                     anchors.fill: parent
 
                     icon: `brightness_${(Math.round(value * 6) + 1)}`
-                    value: root.brightness
-                    onMoved: root.monitor?.setBrightness(value)
+                    level: root.brightness
+                    onMoved: root.monitor?.setBrightness(wanted)
                 }
             }
         }

@@ -173,7 +173,7 @@ T.Popup {
                                 renderType: Text.NativeRendering
                                 color: "#FFFFFF"
                                 font.family: root.font.family
-                                font.pixelSize: 14
+                                font.pixelSize: root.font.pixelSize
                             }
                         }
                         MouseArea {

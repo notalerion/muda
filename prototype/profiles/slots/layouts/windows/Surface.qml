@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/windows"
 
 WKeyPanel {
@@ -19,21 +20,11 @@ WKeyPanel {
             root.board.load();
     }
 
-    Timer {
-        id: goAway
-
-        running: root.open && !root.hovered
+    GoesAway {
+        panel: root
+        hovered: root.hovered
+        sign: root.board.current
         interval: 1800
-        onTriggered: root.dismiss()
-    }
-
-    Connections {
-        target: root.board
-
-        function onCurrentChanged(): void {
-            if (root.open)
-                goAway.restart();
-        }
     }
 
     card: Rectangle {
@@ -104,7 +95,7 @@ WKeyPanel {
                             elide: Text.ElideRight
                             text: row.modelData.name
                             color: Looks.colors.subfg
-                            font.pixelSize: 12
+                            font.pixelSize: Looks.text(12)
                         }
                     }
 

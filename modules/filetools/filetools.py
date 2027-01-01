@@ -3,14 +3,15 @@
 """Tools of the right click menu: rename many, pictures, PDF, films and sound, archives, who uses a file.
 
     filetools.py VERB        reads one JSON object from stdin, answers with one line of JSON
-    filetools.py now VERB FILES...   the same without a window: unpack, turn-left, turn-right, pdf-smaller, mount
+    filetools.py now VERB FILES...   the same without a window: unpack, turn-left, turn-right, pdf-smaller, mount, background
 
-Verbs that answer: facts, preview, rename, undo, look, using, close. Verbs that work in the background, with one
+Verbs that answer: facts, preview, rename, undo, look, using, close, and program-VERB of programs.py. Verbs that work in the background, with one
 notification that shows how far it is: pictures, pdf, media, unpack, pack, one.
 The original files are never changed (except by rename, which can be undone) and nothing is ever overwritten.
 Passwords arrive on stdin and leave through a pipe; they are never on a command line, in a file or in a message.
 """
 import contextlib
+import filecmp
 import json
 import os
 import re
@@ -29,14 +30,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import hooks  # noqa: E402
+import programs  # noqa: E402
+from notice import Notice, notifications  # noqa: E402
+from programs import Wrong  # noqa: E402
 
 UNDO = hooks.state_dir() / "rename-undo.json"
 CORES = os.cpu_count() or 2
 PICTURES = ("jpg", "png", "webp", "avif", "heic")
-
-
-class Wrong(Exception):
-    """Something the user should read"""
+# https://doc.qt.io/qt-6/qimagereader.html#setAllocationLimit
+MOST_IN_MEMORY = 256 * 1024 * 1024
 
 
 # --- Files ---
@@ -78,59 +80,16 @@ def remade(file, name, make):
         return place(out, folder, name)
 
 
-# --- Notifications ---
-
-def notifications(method, *values):
-    return subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
-                           "--method", f"org.freedesktop.Notifications.{method}", *values], capture_output=True, text=True).stdout
-
-
-class Notice:
-    """One notification from the start to the end, with buttons"""
-
-    def __init__(self, title, icon):
-        self.title, self.icon, self.id, self.last = title, icon, 0, 0.0
-        self.monitor = None
-        self.quiet = False  # swiped away by the user: silent until the end
-        self.lock = threading.Lock()
-
-    def send(self, title, text, actions=(), timeout=0):
-        quote = lambda s: json.dumps(str(s), ensure_ascii=False)
-        safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        words = [w for a in actions for w in a]
-        said = notifications("Notify", quote("Files"), str(self.id), quote(self.icon), quote(title), quote(safe),
-                             "[" + ", ".join(map(quote, words)) + "]" if words else "@as []", "@a{sv} {}", str(timeout))
-        found = re.search(r"uint32 (\d+)", said)
-        if found:
-            self.id = int(found[1])
-
-    def listen(self, heard):
-        """heard(action) for the buttons of this notification; heard("") when it goes away"""
-        self.monitor = subprocess.Popen(["gdbus", "monitor", "--session", "--dest", "org.freedesktop.Notifications"], stdout=subprocess.PIPE, text=True)
-
-        def read():
-            for line in self.monitor.stdout:
-                found = re.search(r"\.(ActionInvoked|NotificationClosed) \(uint32 (\d+), (?:'([^']*)')?", line)
-                if found and int(found[2]) == self.id:
-                    self.quiet |= "uint32 2)" in line.rsplit(",", 1)[-1]  # reason 2: closed by the user
-                    heard(found[3] or "")
-        threading.Thread(target=read, daemon=True).start()
-
-    def progress(self, share, text=""):
-        with self.lock:
-            now = time.monotonic()
-            if self.quiet or now - self.last < 1:
-                return
-            self.last = now
-        part = f"{int(share * 100)} %" if share is not None else ""
-        self.send(self.title, " · ".join(p for p in (part, text) if p), [("stop", "Stop")])
+def in_english():
+    """problem() reads what a program says"""
+    return {**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""}
 
 
 class Job:
     """Work in the background: notification, Stop, and the end"""
 
     def __init__(self, title, icon):
-        self.notice = Notice(title, icon)
+        self.notice = Notice("Files", title, icon)
         self.running, self.stopped = set(), False
         self.made, self.problems = [], []
         self.lock = threading.RLock()
@@ -149,7 +108,7 @@ class Job:
         def cage():
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
             os.nice(5)
-        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=cwd, preexec_fn=cage)
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=cwd, preexec_fn=cage, env=in_english())
         with self.lock:
             self.running.add(process)
         if self.stopped:
@@ -248,7 +207,7 @@ def show(path):
 
 def background(ask, title, icon, done, work):
     """Answers at once; the work goes on without the window"""
-    say({"ok": True})
+    hooks.say({"ok": True})
     if os.fork():
         os._exit(0)
     os.setsid()
@@ -307,6 +266,15 @@ def new_name(name, folder, n, count, rule, when):
     return text.strip() + end
 
 
+def only_capitals(old, new):
+    """A stick (FAT, exFAT) finds the file itself under its name in other capitals; the list of the folder has only the real one"""
+    old, new = Path(old), Path(new)
+    try:
+        return os.path.samestat(old.lstat(), new.lstat()) and new.name not in os.listdir(new.parent)
+    except OSError:
+        return False
+
+
 def preview(ask):
     paths = [Path(p) for p in ask["files"]]
     rule = ask.get("rule", {})
@@ -330,7 +298,7 @@ def preview(ask):
         if not wrong and target in seen:
             wrong = "Two files would have this name"
             items[seen[target]]["problem"] = wrong
-        elif not wrong and to != path.name and target not in leaving and os.path.lexists(target):
+        elif not wrong and to != path.name and target not in leaving and os.path.lexists(target) and not only_capitals(path, target):
             wrong = "This name is taken"
         seen.setdefault(target, n)
         items.append({"from": str(path), "name": path.name, "to": to, "problem": wrong})
@@ -342,7 +310,7 @@ def carry_out(pairs):
     olds = {old for old, _ in pairs}
     steps = []
     for n, (old, new) in enumerate(pairs):
-        if new in olds:
+        if new in olds or only_capitals(old, new):
             between = str(Path(old).parent / f".muda-rename-{os.getpid()}-{n}")
             steps.append((old, between))
         else:
@@ -375,6 +343,11 @@ def remember(done):
     hooks.write_json(UNDO, {"version": 1, "done": done[-10:]})
 
 
+def which_file(path):
+    info = os.lstat(path)
+    return [info.st_dev, info.st_ino]
+
+
 def rename(ask):
     seen = preview(ask)
     if seen["problems"]:
@@ -382,17 +355,31 @@ def rename(ask):
     # Deep ones first: the folder above may get a new name too
     pairs = [(i["from"], str(Path(i["from"]).parent / i["to"])) for i in seen["items"] if i["to"] != i["name"]]
     pairs.sort(key=lambda p: -p[0].count("/"))
+    same = [which_file(old) for old, _ in pairs]
     carry_out(pairs)
-    remember([*renamed(), {"time": int(time.time()), "pairs": pairs}])
+    batch = str(time.time_ns())
+    remember([*renamed(), {"id": batch, "time": int(time.time()), "pairs": pairs, "same": same}])
     where = {old: new for old, new in pairs}
-    return {"ok": True, "count": len(pairs), "files": [where.get(f, f) for f in ask["files"]]}
+    return {"ok": True, "id": batch, "count": len(pairs), "files": [where.get(f, f) for f in ask["files"]]}
 
 
-def undo(_ask):
+def still_there(pairs, same):
+    for now, _ in pairs:
+        try:
+            if which_file(now) == same[now]:
+                continue
+        except OSError:
+            pass
+        raise Wrong(f"{Path(now).name} was changed or moved since. Nothing was renamed.")
+
+
+def undo(ask):
     done = renamed()
-    if not done:
+    last = next((batch for batch in done if ask.get("id") and batch.get("id") == ask["id"]), None)
+    if not last:
         raise Wrong("There is nothing to undo")
-    last = done.pop()
+    done.remove(last)
+    same = {new: which for (_, new), which in zip(last["pairs"], last["same"])}
     pairs = [(new, old) for old, new in reversed(last["pairs"])]
     levels = {}
     for pair in pairs:  # folders first, then what is in them
@@ -400,6 +387,7 @@ def undo(_ask):
     back = []
     try:
         for level in sorted(levels):
+            still_there(levels[level], same)
             carry_out(levels[level])
             back.append(levels[level])
     except Wrong:
@@ -407,10 +395,15 @@ def undo(_ask):
             carry_out([(old, new) for new, old in reversed(level)])
         raise
     remember(done)
-    return {"ok": True, "count": len(pairs), "files": [old for old, _ in last["pairs"]]}
+    where = {new: old for old, new in last["pairs"]}
+    return {"ok": True, "count": len(pairs), "files": [where.get(f, f) for f in ask["files"]]}
 
 
 # --- Pictures ---
+
+def sides(job, source):
+    return [int(re.findall(r"\d+", job.run(["vipsheader", "-f", field, str(source)]))[-1]) for field in ("width", "height")]
+
 
 def by_vips(job, source, out, o, share):
     kind, quality, turn, size = out.suffix[1:], o["quality"], o["turn"], o["size"]
@@ -420,8 +413,7 @@ def by_vips(job, source, out, o, share):
     target = f"{out}[{how}{',keep=icc' if o['clean'] else ''}]"
     side = size.get("side", 0)
     if "percent" in size:
-        sides = [int(re.findall(r"\d+", job.run(["vipsheader", "-f", field, str(source)]))[-1]) for field in ("width", "height")]
-        side = max(1, round(max(sides) * size["percent"] / 100))
+        side = max(1, round(max(sides(job, source)) * size["percent"] / 100))
     first = str(out.with_name("turned.v")) if turn else target
     job.run(["vips", "thumbnail", str(source), first, str(side), "--height", str(side), "--size", "down"] if side else ["vips", "autorot", str(source), first])
     share(0.6)
@@ -429,19 +421,11 @@ def by_vips(job, source, out, o, share):
         job.run(["vips", "rot", first, target, f"d{turn}"])
 
 
-def by_magick(job, source, out, o, _share):
-    size = o["size"]
-    resize = f"{size['side']}x{size['side']}>" if "side" in size else f"{size['percent']}%" if "percent" in size else ""
-    job.run(["magick", str(source), "-auto-orient", *(["-rotate", str(o["turn"])] if o["turn"] else []), *(["-resize", resize] if resize else []),
-             *(["-strip"] if o["clean"] else []), "-quality", str(o["quality"]), str(out)])
-
-
 def picture(job, file, share, o):
     kind = o["format"] or hooks.ending(file).lower().lstrip(".").replace("jpeg", "jpg").replace("heif", "heic")
-    by = by_vips if shutil.which("vips") else by_magick if shutil.which("magick") else None
-    if not by:
-        raise Wrong("libvips or ImageMagick is missing")
-    return remade(file, f"{Path(file).stem}.{kind if kind in PICTURES else 'png'}", lambda _bench, source, out: by(job, source, out, o, share))
+    if not shutil.which("vips"):
+        raise Wrong("libvips is missing")
+    return remade(file, f"{Path(file).stem}.{kind if kind in PICTURES else 'png'}", lambda _bench, source, out: by_vips(job, source, out, o, share))
 
 
 def pictures(job, ask):
@@ -449,6 +433,64 @@ def pictures(job, ask):
     os.environ["VIPS_CONCURRENCY"] = "1" if len(ask["files"]) > 1 else str(min(CORES, 8))
     # One for each core, but a big picture needs memory
     job.each(ask["files"], lambda f, share: picture(job, f, share, ask), min(CORES, 8))
+
+
+def shell(*words):
+    """An answer of the running desktop"""
+    try:
+        pid = (Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "muda-shell.up").read_text().strip()
+        done = subprocess.run(["qs", "ipc", "--pid", pid, "call", *words], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        raise Wrong("The desktop does not answer") from None
+    if done.returncode or not done.stdout.strip():
+        raise Wrong("The desktop does not answer")
+    return done.stdout.strip()
+
+
+def check_picture(job, file):
+    try:
+        width, height = sides(job, file)
+        deep = "USHORT" in job.run(["vipsheader", "-f", "format", str(file)])
+        fits = width * height * (8 if deep else 4) <= MOST_IN_MEMORY
+        if fits:
+            job.run(["vips", "thumbnail", str(file), str(file.with_name("small.png")), "64", "--fail-on", "error"])
+    except (Wrong, IndexError):
+        raise Wrong("This picture is damaged or cannot be read") from None
+    if not fits:
+        raise Wrong(f"{width} x {height} is too large for a background")
+
+
+def kept_picture(job, file, folder):
+    """A copy among the wallpapers: the original may be on a stick, or be deleted. The same picture is there only once"""
+    if file.resolve().is_relative_to(folder.resolve()):
+        with tempfile.TemporaryDirectory(prefix="muda-") as own:
+            link = Path(own) / f"in{file.suffix.lower()}"
+            link.symlink_to(file)
+            check_picture(job, link)
+        return file
+    end = hooks.ending(file.name).lower()
+    with Bench(folder) as bench:
+        out = bench.path / f"copy{end}"
+        shutil.copyfile(file, out)
+        check_picture(job, out)
+        name = file.name
+        if end in (".heic", ".heif", ".avif"):
+            source, out, name = out, bench.path / "out.jpg", f"{file.stem}.jpg"
+            by_vips(job, source, out, {"quality": 95, "turn": 0, "size": {}, "clean": False}, lambda _share: None)
+        there = folder / name
+        if there.is_file() and filecmp.cmp(out, there, shallow=False):
+            return there
+        return place(out, folder, name)
+
+
+def background_picture(job, ask):
+    """On every screen, as Windows does it; one for a single screen is chosen in Settings"""
+    folder = Path(shell("wallpaper", "folder"))
+    if not folder.is_dir():
+        raise Wrong(f"The folder of the wallpapers is not there: {folder}")
+    shell("wallpaper", "wearEverywhere", str(kept_picture(job, Path(ask["files"][0]), folder)))
+    job.notice.monitor.kill()
+    os._exit(0)
 
 
 # --- PDF ---
@@ -469,6 +511,9 @@ def pdf(job, ask):
         ranges = [r.replace(" ", "") for r in ask["ranges"].split(",") if r.strip()]
         if any(not re.fullmatch(r"\d+(-\d+)?", r) for r in ranges):
             raise Wrong("Pages are written like 1-3, 5, 8-10")
+        count = pages(file)["pages"]
+        if count and any(not 0 < int(n) <= count for r in ranges for n in r.split("-")):
+            raise Wrong(f"It has the pages 1 to {count}")
 
         def make(_bench, source, out):
             out.mkdir()
@@ -574,7 +619,7 @@ def contents(path, secret=""):
     with tempfile.TemporaryDirectory(prefix="muda-") as folder:
         link = Path(folder) / "archive"
         link.symlink_to(Path(path).absolute())
-        done = subprocess.run(seven("l", link, "-slt", "-sccUTF-8"), input=f"{secret}\n", capture_output=True, text=True, errors="replace", timeout=120)
+        done = subprocess.run(seven("l", link, "-slt", "-sccUTF-8"), input=f"{secret}\n", capture_output=True, encoding="utf-8", errors="replace", timeout=120, env=in_english())
     if done.returncode:
         raise Wrong(problem(done.stdout + done.stderr))
     out, locked = [], False
@@ -631,6 +676,7 @@ def tame(folder):
 
 
 def unpack_into(job, file, made, secret, share, only=None):
+    """Returns how many links were cut"""
     items, locked = contents(file, secret)
     if locked and not secret:
         raise Wrong("It has a password")
@@ -644,6 +690,7 @@ def unpack_into(job, file, made, secret, share, only=None):
         else:
             command = ["7z", "x", "-spd", "-bsp1", "-y", f"-o{made}", "--", str(link), *([only] if only else [])]
             job.run(command, secret=secret, lines=percent(share))
+    return tame(made)
 
 
 def unpack(job, ask):
@@ -656,8 +703,7 @@ def unpack(job, ask):
         with Bench(target) as bench:
             made = bench.path / secrets.token_hex(16)
             made.mkdir()
-            unpack_into(job, file, made, secret, share)
-            cut = tame(made)
+            cut = unpack_into(job, file, made, secret, share)
             inside = list(made.iterdir())
             if not inside:
                 raise Wrong("It is empty")
@@ -687,7 +733,6 @@ def one(job, ask):
     place_for_it.mkdir(mode=0o700, parents=True, exist_ok=True)
     with Bench(place_for_it) as bench:
         unpack_into(job, ask["files"][0], bench.path, secret, lambda _share: None, only=ask["item"])
-        tame(bench.path)
         path = bench.path / ask["item"]
         if not path.is_file():
             raise Wrong("It is not in the archive")
@@ -712,6 +757,8 @@ def pack(job, ask):
             job.run(["bsdtar", "-c", "--zstd", "--options", f"zstd:threads={CORES}", "-f", str(out), *places])
         else:
             command = ["7z", "a", f"-t{kind}", "-spd", "-bsp1", "-y", "-mx=5", "-mmt=on"]
+            if kind == "zip" and not re.fullmatch("[ -~]*", secret):
+                raise Wrong("A ZIP takes no ñ, ü or é in its password, 7z does")
             if secret:
                 command += ["-p", "-mem=AES256" if kind == "zip" else "-mhe=on"]
             job.run([*command, "--", str(out), *(str(f.absolute()) for f in files)], secret=secret,
@@ -811,20 +858,18 @@ def facts(ask):
         return {"ok": True, "items": list(pool.map(of, ask["files"][:30]))}
 
 
-ANSWERS = {"facts": facts, "preview": preview, "rename": rename, "undo": undo, "look": look, "using": using, "close": close}
+ANSWERS = {"facts": facts, "preview": preview, "rename": rename, "undo": undo, "look": look, "using": using, "close": close,
+           **{f"program-{verb}": answer for verb, answer in programs.ANSWERS.items()}}
 WORKS = {"pictures": ("Changing pictures", "image-x-generic", "Pictures are ready", pictures),
          "pdf": ("Working on PDF", "application-pdf", "PDF is ready", pdf),
          "media": ("Converting", "video-x-generic", "Ready", media),
          "unpack": ("Unpacking", "package-x-generic", "Unpacked", unpack),
          "pack": ("Packing", "package-x-generic", "Packed", pack),
+         "background": ("Setting the background", "preferences-desktop-wallpaper", "", background_picture),
          "mount": ("Opening the disc image", "media-optical", "The disc image is open", mount),
          "one": ("Opening", "package-x-generic", "", one)}
-NOW = {"unpack": ("unpack", {}), "mount": ("mount", {}), "turn-left": ("pictures", {"turn": 270, "quality": 92}), "turn-right": ("pictures", {"turn": 90, "quality": 92}),
+NOW = {"unpack": ("unpack", {}), "mount": ("mount", {}), "background": ("background", {}), "turn-left": ("pictures", {"turn": 270, "quality": 92}), "turn-right": ("pictures", {"turn": 90, "quality": 92}),
        "pdf-smaller": ("pdf", {"way": "smaller"})}
-
-
-def say(answer):
-    print(json.dumps(answer), flush=True)
 
 
 def main():
@@ -835,14 +880,15 @@ def main():
         verb, ask = sys.argv[1], json.loads(sys.stdin.readline())
     else:
         sys.exit(__doc__)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     try:
         if verb in WORKS:
             background(ask, *WORKS[verb])
-        say(ANSWERS[verb](ask))
+        hooks.say(ANSWERS[verb](ask))
     except Wrong as e:
-        say({"ok": False, "error": str(e)})
+        hooks.say({"ok": False, "error": str(e)})
     except (OSError, subprocess.TimeoutExpired) as e:
-        say({"ok": False, "error": getattr(e, "strerror", None) or "It took too long"})
+        hooks.say({"ok": False, "error": getattr(e, "strerror", None) or "It took too long"})
 
 
 if __name__ == "__main__":

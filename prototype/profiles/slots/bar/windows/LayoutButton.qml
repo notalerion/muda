@@ -18,8 +18,24 @@ BarButton {
     tip: `${root.board.active?.name ?? ""}\n\n${root.services.i18n.tr("To switch input methods, press Win + Space.")}`
 
     contentItem: Item {
-        implicitWidth: mark.implicitWidth
+        implicitWidth: widest.width
         implicitHeight: mark.implicitHeight
+
+        Column {
+            id: widest
+
+            opacity: 0
+
+            Repeater {
+                model: root.board.list
+
+                WText {
+                    required property var modelData
+
+                    text: modelData.mark
+                }
+            }
+        }
 
         WText {
             id: mark

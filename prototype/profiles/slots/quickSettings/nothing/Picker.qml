@@ -34,6 +34,7 @@ Rectangle {
                     busy: Boolean(n.connecting),
                     locked: Boolean(n.secured),
                     needsKey: Boolean(n.needsKey),
+                    refused: Boolean(n.refusedText),
                     strength: Math.max(0, Math.min(100, Math.round(Number(n.strength ?? 0))))
                 })).sort((a, b) => b.on - a.on || b.known - a.known || b.strength - a.strength).slice(0, 8);
     }
@@ -72,7 +73,12 @@ Rectangle {
         return /audio|head/.test(i) ? "\u{F02CB}" : /mouse/.test(i) ? "\u{F037D}" : /keyboard/.test(i) ? "\u{F030C}" : /phone/.test(i) ? "\u{F03F2}" : "\u{F00AF}";
     }
 
+    SecondPress {
+        id: again
+    }
+
     function tap(o: var): void {
+        again.sure = false;
         if (!root.isWifi) {
             root.bt.toggleDevice(o.id);
             return;
@@ -87,7 +93,10 @@ Rectangle {
     }
 
     function forget(o: var): void {
-        if (o.known)
+        if (!o.known)
+            return;
+        again.about = o.id;
+        if (again.press())
             root.isWifi ? root.net.forget(o.name) : root.bt.forget(o.id);
     }
 
@@ -105,12 +114,13 @@ Rectangle {
         if (root.kind !== "")
             root.shown = root.kind;
         root.ask = "";
+        again.sure = false;
         root.watch(root.kind);
         fl.contentY = 0;
     }
 
     onAskChanged: {
-        pw.clear();
+        Secret.wipe(pw);
         if (root.ask === "")
             root.done();
         else
@@ -190,6 +200,7 @@ Rectangle {
 
                     required property var modelData
                     readonly property var o: row.modelData
+                    readonly property bool sure: row.o.known && again.sure && again.about === row.o.id
 
                     width: list.width
                     height: 56
@@ -254,8 +265,9 @@ Rectangle {
                             width: parent.width
                             elide: Text.ElideRight
                             px: 10
-                            text: root.isWifi
-                                ? `${row.o.on ? (root.net.portal ? root.tr("sign in") : root.tr("connected")) : row.o.busy ? root.tr("connecting") : row.o.known ? root.tr("saved") : row.o.locked ? root.tr("secured") : root.tr("open")} · ${row.o.strength}%`
+                            color: row.sure ? Theme.red : Theme.grey
+                            text: row.sure ? root.tr("press again to forget") : root.isWifi
+                                ? `${row.o.on ? (root.net.portal ? root.tr("sign in") : root.net.online === false ? root.tr("no internet") : root.tr("connected")) : row.o.busy ? root.tr("connecting") : row.o.refused ? root.tr("new password") : row.o.known ? root.tr("saved") : row.o.locked ? root.tr("secured") : root.tr("open")} · ${row.o.strength}%`
                                 : (row.o.busy ? root.tr("connecting") : row.o.on ? root.tr("connected") : row.o.known ? root.tr("paired") : root.tr("pair")) + (row.o.battery >= 0 ? ` · ${row.o.battery}%` : "")
                         }
                     }
@@ -264,10 +276,10 @@ Rectangle {
                         id: gone
 
                         anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
-                        visible: row.o.known && (hov.containsMouse || goneTap.containsMouse || hov.activeFocus)
+                        visible: row.o.known && (hov.containsMouse || goneTap.containsMouse || hov.activeFocus || row.sure)
                         text: "\u{F01B4}"
                         font.pixelSize: 18
-                        color: goneTap.containsMouse ? Theme.fg : Theme.grey
+                        color: row.sure ? Theme.red : goneTap.containsMouse ? Theme.fg : Theme.grey
 
                         Tap {
                             id: goneTap
@@ -291,6 +303,9 @@ Rectangle {
                 TextInput {
                     id: pw
 
+                    Accessible.role: Accessible.EditableText
+                    Accessible.passwordEdit: true
+
                     anchors { left: parent.left; leftMargin: 22; right: go.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                     activeFocusOnTab: true
                     echoMode: TextInput.Password
@@ -312,13 +327,13 @@ Rectangle {
                 Rectangle {
                     id: go
 
-                    readonly property bool ready: pw.text.length >= 8
+                    readonly property bool ready: pw.text.length >= (root.net?.networks.find(n => n.ssid === root.ask)?.shortestKey ?? 8)
 
                     function send(): void {
                         if (!go.ready)
                             return;
                         const word = pw.text;
-                        pw.clear();
+                        Secret.wipe(pw);
                         root.net.connect(root.ask, word);
                     }
 
@@ -340,6 +355,14 @@ Rectangle {
                         onTapped: go.send()
                     }
                 }
+            }
+
+            Lb {
+                visible: root.ask !== "" && text !== ""
+                x: 22
+                width: list.width - 44
+                wrapMode: Text.Wrap
+                text: root.services.layouts?.passwordNote ?? ""
             }
 
             Column {
@@ -391,7 +414,7 @@ Rectangle {
                         }
                         onAccepted: {
                             root.bt.answerPairing(code.text);
-                            code.clear();
+                            Secret.wipe(code);
                         }
                     }
                 }
@@ -424,6 +447,12 @@ Rectangle {
                 color: Theme.light ? Theme.red : Qt.lighter(Theme.red, 1.5)
             }
 
+            Word {
+                visible: !root.isWifi && Boolean(root.bt.errorAgain)
+                text: root.tr("try again")
+                onTapped: root.bt.tryAgain()
+            }
+
             Lb {
                 visible: root.isWifi && text !== ""
                 x: 4
@@ -434,7 +463,7 @@ Rectangle {
             }
 
             Row {
-                visible: root.isWifi && root.ask === "" && (fix.visible || Boolean(root.net.portal))
+                visible: root.isWifi && root.ask === "" && (fix.visible || Boolean(root.net.canSignIn))
                 topPadding: 4
                 spacing: 8
 
@@ -447,7 +476,7 @@ Rectangle {
                 }
 
                 Word {
-                    visible: Boolean(root.net.portal)
+                    visible: Boolean(root.net.canSignIn)
                     text: root.tr("open sign-in page")
                     onTapped: root.net.openPortal()
                 }

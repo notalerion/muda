@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Alarms, timers and reminders of the calendar. The only part of the widgets that works with the board closed:
 // one timer to the next moment, at most a quarter of an hour, because the clock of a timer stands still while the PC sleeps.
+// From sleep the PC is woken by a timer of systemd (wake).
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.profiles.services
+import qs.services
 
 Scope {
     id: root
@@ -14,8 +16,70 @@ Scope {
     required property var engine
     readonly property var alarms: root.engine.data.alarms?.list ?? []
     readonly property var timers: root.engine.data.timer?.list ?? []
-    readonly property var events: root.engine.data.calendar?.events ?? []
+    readonly property var calendar: root.engine.services?.calendar ?? null
+    readonly property var coming: root.calendar?.coming ?? []
+    readonly property real renewAt: root.calendar?.renewAt ?? 0
+    property var events: []
     property real checked: Date.now()
+
+    readonly property int awakeBeforeRinging: 45000
+    property real wakeAt: 0
+    readonly property bool lidClosed: root.engine.services?.displays?.lidClosed ?? false
+    readonly property real wakeSecond: root.lidClosed ? 0 : Math.ceil(root.wakeAt / 1000)
+    property bool asked: false
+    property bool able: true
+    readonly property bool wakes: root.able && !root.lidClosed
+
+    property bool heard: true
+    property bool aloud: true
+    property bool volumeOwed: false
+    readonly property string outputs: root.volumeOwed ? `${root.engine.services?.audio?.sinks.map(d => d.id).join(" ")} ${Audio.volume} ${Audio.muted}` : ""
+
+    onOutputsChanged: {
+        if (root.volumeOwed)
+            root.giveBack();
+    }
+    Component.onCompleted: root.giveBack()
+
+    function giveBack(): void {
+        ringer.call(["back"], said => root.volumeOwed = said.owed ?? root.volumeOwed, null);
+    }
+
+    function askWhetherHeard(): void {
+        ringer.call(["can"], said => {
+            root.heard = said.heard ?? true;
+            root.aloud = said.aloud ?? true;
+        }, null);
+    }
+
+    HelperProcess {
+        id: ringer
+
+        script: "ring.py"
+        limit: 30
+    }
+
+    onWakeSecondChanged: root.setWake()
+
+    function setWake(): void {
+        root.asked = true;
+        waker.call([String(root.wakeSecond)], said => root.able = said.text.trim() === "yes");
+    }
+
+    function askOnce(): void {
+        if (!root.asked)
+            root.setWake();
+    }
+
+    HelperProcess {
+        id: waker
+
+        script: `${root.engine.folder}/engine/wake`
+        text: true
+        latest: true
+        repeats: true
+        limit: 10
+    }
 
     // The next time an alarm rings after `from`; 0 for never. Days: 0 is Sunday; none means once
     function next(alarm: var, from: real): real {
@@ -33,12 +97,10 @@ Scope {
         return 0;
     }
 
-    function startOf(event: var): real {
-        if (!event.time)
-            return 0;
-        const [y, mo, d] = event.date.split("-").map(Number);
-        const [h, m] = event.time.split(":").map(Number);
-        return new Date(y, mo - 1, d, h, m).getTime();
+    function sayWhen(event: var): string {
+        const start = new Date(event.start);
+        const day = start.toDateString() === new Date().toDateString() ? "" : root.engine.longDate(start);
+        return [day, event.time ? root.engine.services?.clock?.time(start) ?? event.time : ""].filter(Boolean).join(", ") || root.engine.tr("Today");
     }
 
     function saveAlarms(list: var): void {
@@ -65,25 +127,39 @@ Scope {
                 continue;
             if (!a.days?.length || a.snooze)
                 root.setAlarm(a.id, { on: Boolean(a.days?.length), snooze: 0 });
-            root.ring(a.label || root.engine.tr("Alarm"), root.engine.services?.clock?.time(new Date(at)) ?? "", late(at), () => root.setAlarm(a.id, { snooze: Date.now() + 540000 }));
+            root.ring(a.label || root.engine.tr("Alarm"), root.engine.services?.clock?.time(new Date(at)) ?? "", late(at), a.silent ? "" : "alarm", () => root.setAlarm(a.id, { snooze: Date.now() + 540000 }));
         }
         for (const t of root.timers) {
             if (!t.end || t.end > now)
                 continue;
             root.saveTimers(root.timers.map(o => o.id === t.id ? Object.assign({}, o, { end: 0, left: o.length }) : o));
-            root.ring(t.label || root.engine.tr("Timer"), root.engine.tr("Time is up"), late(t.end), null);
+            root.ring(t.label || root.engine.tr("Timer"), root.engine.tr("Time is up"), late(t.end), "timer", null);
         }
-        for (const e of root.events) {
-            const at = root.startOf(e);
-            if (at > since && at <= now)
-                notices.tell(e.title, e.time, "office-calendar", { app: root.engine.tr("Calendar") });
-        }
+        if (root.engine.loaded)
+            root.remind(since, now);
+        if (root.renewAt > 0 && now >= root.renewAt)
+            root.calendar.renew();
         root.plan();
+    }
+
+    function remind(since: real, now: real): void {
+        const store = root.engine.data.calendar ?? {};
+        const told = store.told ?? {};
+        const due = root.events.filter(e => e.at <= now && (e.at > since || e.over > now) && !(e.id in told));
+        if (due.length === 0)
+            return;
+        const kept = Object.keys(told).filter(id => told[id] > now).map(id => [id, told[id]]);
+        root.engine.save("calendar", Object.assign({}, store, { told: [...kept, ...due.map(e => [e.id, e.over])].reduce((all, [id, over]) => Object.assign(all, { [id]: over }), {}) }));
+        for (const e of due)
+            notices.tell(e.title, root.sayWhen(e), "office-calendar", { app: root.engine.tr("Calendar") });
     }
 
     function plan(): void {
         const now = Date.now();
-        const all = [...root.alarms.map(a => root.next(a, now)), ...root.timers.map(t => t.end || 0), ...root.events.map(root.startOf)].filter(t => t > now);
+        const ringing = [...root.alarms.map(a => root.next(a, now)), ...root.timers.map(t => t.end || 0)].filter(t => t > now);
+        const first = ringing.length > 0 ? Math.min(...ringing) : 0;
+        root.wakeAt = first - root.awakeBeforeRinging > now ? first - root.awakeBeforeRinging : first;
+        const all = [...ringing, root.wakeAt, ...root.events.map(e => e.at), root.renewAt].filter(t => t > now);
         wake.stop();
         if (all.length === 0)
             return;
@@ -93,7 +169,14 @@ Scope {
 
     onAlarmsChanged: Qt.callLater(root.plan)
     onTimersChanged: Qt.callLater(root.plan)
-    onEventsChanged: Qt.callLater(root.plan)
+    onRenewAtChanged: Qt.callLater(root.plan)
+    onComingChanged: {
+        if (root.engine.loaded)
+            root.look();
+        root.events = root.coming;
+        if (root.engine.loaded)
+            root.look();
+    }
 
     Timer {
         id: wake
@@ -101,16 +184,16 @@ Scope {
         onTriggered: root.look()
     }
 
-    function ring(title: string, text: string, quiet: bool, snooze: var): void {
-        const sounding = quiet ? null : bell.createObject(root);
+    function ring(title: string, text: string, late: bool, kind: string, snooze: var): void {
+        const sounding = late || kind === "" ? null : bell.createObject(root, { kind });
         notices.tell(title, text, `${root.engine.folder}/alarms/icon.svg`, {
-            options: ["-u", quiet ? "normal" : "critical"],
+            options: ["-u", late ? "normal" : "critical"],
             buttons: [...(snooze ? [["snooze", root.engine.tr("Snooze")]] : []), ["stop", root.engine.tr("Dismiss")]],
             pressed: key => {
                 if (key === "snooze")
                     snooze();
             },
-            over: () => sounding?.destroy()
+            over: () => sounding?.stop()
         });
     }
 
@@ -123,28 +206,24 @@ Scope {
     Component {
         id: bell
 
-        Scope {
+        Process {
             id: one
 
-            property int rounds: 0
+            required property string kind
 
-            Process {
-                id: sound
-
-                running: true
-                command: ["pw-play", "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"]
-                onExited: code => { // qmllint disable signal-handler-parameters
-                    one.rounds += 1;
-                    if (code === 0 && one.rounds < 30)
-                        again.start();
-                }
+            running: true
+            command: ["setpriv", "--pdeathsig", "TERM", "python3", Quickshell.shellPath("profiles/services/ring.py"), one.kind]
+            onRunningChanged: {
+                if (!running)
+                    root.giveBack();
             }
 
-            Timer {
-                id: again
-
-                interval: 700
-                onTriggered: sound.running = true
+            function stop(): void {
+                if (one.running)
+                    one.runningChanged.connect(() => one.destroy());
+                else
+                    one.destroy();
+                one.running = false;
             }
         }
     }

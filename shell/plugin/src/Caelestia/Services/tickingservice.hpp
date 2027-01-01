@@ -9,8 +9,6 @@ namespace caelestia::shell::services {
 class TickingService : public Service {
     Q_OBJECT
 
-    Q_PROPERTY(int updateInterval READ updateInterval NOTIFY updateIntervalChanged)
-
 public:
     explicit TickingService(QObject* parent = nullptr);
     explicit TickingService(int interval, QObject* parent = nullptr);
@@ -19,9 +17,6 @@ public:
 
     [[nodiscard]] int updateInterval() const;
     [[nodiscard]] bool isRunning() const { return m_running; }
-
-signals:
-    void updateIntervalChanged();
 
 protected:
     virtual void tick() = 0;

@@ -25,6 +25,7 @@ Item {
     readonly property var session: root.services.session
     readonly property bool busy: Boolean(root.session?.busy)
     readonly property string error: String(root.session?.error ?? "")
+    readonly property string keyWords: [root.session?.keyAsks ? root.tr("Touch your security key") : "", root.services.inputs?.laptopKeysWayBack ?? ""].filter(Boolean).join("\n")
     readonly property bool onMain: !root.screen || !root.services.displays?.main || root.services.displays.main === root.screen.name
 
     readonly property var locale: root.services.i18n?.locale ? Qt.locale(root.services.i18n.locale) : Qt.locale()

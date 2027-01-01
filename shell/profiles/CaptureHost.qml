@@ -12,8 +12,13 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
+import Caelestia.Services
+import qs.components
+import qs.components.annotation
+import qs.modules.look
 import qs.modules.overlays
 import qs.modules.recorder
+import qs.pieces
 import qs.services
 import qs.utils
 import "services"
@@ -33,7 +38,22 @@ Scope {
     readonly property var capture: root.services.capture
     property bool picking: false
 
+    function openPicker(): void {
+        if (root.hasPanel)
+            root.bus.open("screenshot", Hypr.focusedMonitor?.name ?? Screens.screens[0]?.name ?? "");
+        else
+            picture.open = true;
+    }
+
     function ask(mode: string, sound: bool): void {
+        if (mode === "long-done")
+            return root.capture.longPicture.finish();
+        if (mode === "long-drop")
+            return root.capture.longPicture.drop();
+        if (mode === "stop-waiting" || (root.capture.isWaiting && mode.endsWith("region"))) {
+            root.capture.endWait();
+            return;
+        }
         const screen = Screens.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Screens.screens[0];
         if (!screen || (mode !== "screen" && root.services.session.locked))
             return;
@@ -53,7 +73,7 @@ Scope {
             root.picking = true;
         } else if (root.hasPanel) {
             root.capture.startWithVideo = mode === "record-region";
-            root.bus.open("screenshot", screen.name);
+            root.bus.toggle("screenshot", screen.name);
         } else if (mode === "region") {
             picture.open = true;
         } else if (mode === "record-region") {
@@ -67,19 +87,85 @@ Scope {
         function onAsked(mode: string, sound: bool): void {
             root.ask(mode, sound);
         }
+        function onFrozen(): void {
+            root.openPicker();
+        }
+        function onDrawingAsked(file: string, screen: string): void {
+            if (screen !== "" && screen !== Hypr.focusedMonitor?.name)
+                Hypr.dispatch(`hl.dsp.focus({ monitor = ${Hypr.luaString(screen)} })`);
+            drawing.createObject(root, { file: file });
+        }
+        function onChooseMark(): void {
+            if (root.hasRecorder)
+                root.bus.open("recorder", Hypr.focusedMonitor?.name ?? "");
+            else if (!own.wanted)
+                own.toggle();
+        }
+    }
+
+    Component {
+        id: drawing
+
+        AnnotationWindow {
+            id: paper
+
+            look: Look.own ? caelestiaLook : styleLook
+            onSaved: path => root.capture.keepPicture(path, kept => {
+                if (!paper)
+                    return;
+                if (kept)
+                    paper.destroy();
+                else
+                    paper.busy = false;
+            })
+            onCopied: path => {
+                CUtils.deleteFile(Paths.address(path));
+                paper.destroy();
+            }
+            onFailed: root.capture.sayNotDrawn(Tr.tr("The picture could not be saved. Is the disk full?"))
+            onUnreadable: {
+                root.capture.sayNotDrawn(Tr.tr("The picture is not there any more"));
+                paper.destroy();
+            }
+            onCancelled: paper.destroy()
+            Component.onDestruction: Broom.sweep()
+        }
+    }
+
+    AnnotationLook {
+        id: caelestiaLook
+    }
+
+    AnnotationLook {
+        id: styleLook
+
+        soft: false
+        ground: Look.windowBg
+        bar: Look.bg
+        ink: Look.fg
+        quietInk: Look.subfg
+        plate: Look.cardHover
+        button: Look.quiet
+        buttonInk: Look.quietFg
+        strong: Look.button
+        strongInk: Look.buttonFg
+        buttonRadius: Look.buttonRadius
+        sheetRadius: Look.radius
+        words: Qt.font({ family: Look.smallFont, pixelSize: Look.text })
+        letters: Qt.font({ family: Look.font, pointSize: Tokens.font.body.medium.pointSize })
+        pen: Look.bad
+        behindLetters: Look.bg
+        pens: [Look.bad, Qt.color("#f5c518"), Qt.color("#2f7de1"), Qt.color("#ffffff"), Qt.color("#000000")]
+        grounds: [Look.bg, Look.fg, Qt.color("#f5c518"), Look.bad]
     }
 
     // Colours for a panel and for OBS: of the style, else of Caelestia
     readonly property var colours: {
-        const c = Colours.palette;
         const t = root.tokens;
-        const light = t ? root.services.profile.mode === "light" : Colours.mode === ColoursImpl.Light;
+        const light = (t ? root.services.profile : PlainLook.tokens).mode === "light";
         // The tokens of the windows style are its dark ones
         const own = t && !(light && Qt.color(t.bg).hslLightness < 0.5) ? t : null;
-        const base = own ?? (t ? { bg: "#f3f3f3", surface: "#fbfbfb", fg: "#1a1a1a", muted: "#5c5c5c", border: "#d9d9d9", accent: t.accent } : {
-            bg: String(c.surface), surface: String(c.surfaceContainer), raised: String(c.surfaceContainerHigh), fg: String(c.onSurface),
-            muted: String(c.onSurfaceVariant), accent: String(c.primary), border: String(c.surfaceContainerHighest)
-        });
+        const base = own ?? (t ? { bg: "#f3f3f3", surface: "#fbfbfb", fg: "#1a1a1a", muted: "#5c5c5c", border: "#d9d9d9", accent: t.accent } : PlainLook.tokens);
         return Object.assign({ raised: base.surface }, base, { mode: light ? "light" : "dark" });
     }
 
@@ -108,6 +194,13 @@ Scope {
 
     SlotBus {
         id: ownBus
+
+        onSlotOpenChanged: (slot, screenName, isOpen) => {
+            if (!isOpen) {
+                own.wanted = false;
+                own.screenName = "";
+            }
+        }
     }
 
     LazyLoader {
@@ -161,28 +254,6 @@ Scope {
     }
 
     Connections {
-        target: ownBus
-
-        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (!isOpen) {
-                own.wanted = false;
-                own.screenName = "";
-            }
-        }
-    }
-
-    Connections {
-        target: root.capture
-
-        function onChooseMark(): void {
-            if (root.hasRecorder)
-                root.bus.open("recorder", Hypr.focusedMonitor?.name ?? "");
-            else if (!own.wanted)
-                own.toggle();
-        }
-    }
-
-    Connections {
         target: Hypr
 
         function onTold(topic: string, text: string): void {
@@ -198,29 +269,98 @@ Scope {
 
         // Opened in another way, the panel starts with pictures
         function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (slot === "screenshot" && !isOpen)
-                root.capture.startWithVideo = false;
+            if (slot !== "screenshot" || isOpen)
+                return;
+            root.capture.startWithVideo = false;
+            root.capture.thaw();
+        }
+    }
+
+    function endPicture(): void {
+        root.capture.endWait();
+        root.capture.longPicture.finish();
+    }
+
+    Connections {
+        target: SessionManager
+
+        function onLockedChanged(): void {
+            if (!SessionManager.locked)
+                return;
+            root.picking = false;
+            picture.open = false;
+            root.endPicture();
+        }
+        function onAboutToSleep(): void {
+            root.endPicture();
         }
     }
 
     Connections {
-        target: root.services.session
+        target: Screens
 
-        function onLockedChanged(): void {
-            if (root.services.session.locked)
-                root.picking = false;
+        function onScreensChanged(): void {
+            root.endPicture();
+        }
+    }
+
+    CaptureCount {
+        screen: root.hasPanel ? null : Screens.screens.find(s => s.name === root.capture.waitScreen) ?? null
+        capture: root.capture
+        style: "default"
+
+        content: StyledRect {
+            implicitWidth: 56
+            implicitHeight: 56
+            radius: Tokens.rounding.full
+            color: Colours.palette.primaryContainer
+
+            StyledText {
+                anchors.centerIn: parent
+                text: String(root.capture.waiting)
+                color: Colours.palette.onPrimaryContainer
+                font: Tokens.font.body.large
+            }
         }
     }
 
     CaptureOverlay {
         id: picture
 
+        property var scrolled: null
+
         canReadText: root.capture.canReadText
+        secondsToWait: root.capture.secondsToWait
+        stills: root.capture.stills
+        onWaitAsked: seconds => root.capture.wait(seconds, Hypr.focusedMonitor?.name ?? "")
+        onChosen: (r, readText) => {
+            const stills = root.capture.takeStills();
+            if (readText)
+                root.capture.copyTextArea(r.x, r.y, r.width, r.height, stills);
+            else
+                root.capture.screenshotArea(r.x, r.y, r.width, r.height, false, null, stills);
+        }
+        onLongAsked: region => picture.scrolled = region
+        onGone: {
+            const region = picture.scrolled;
+            picture.scrolled = null;
+            root.capture.thaw();
+            if (region)
+                root.capture.longArea(region.x, region.y, region.width, region.height, false);
+        }
         onTextWanted: path => root.capture.copyTextOf(path)
-        onSaved: path => root.capture.keepPicture(path)
+        onSaved: path => root.capture.takePicture(path)
         onCopied: path => CUtils.deleteFile(Paths.address(path))
         onFailed: root.capture.sayNotTaken()
         onUnsupported: root.capture.sayNotTaken()
+    }
+
+    LongPictureCard {
+        longPicture: root.capture.longPicture
+    }
+
+    CodesCard {
+        codes: root.services.codes
     }
 
     RegionSelectOverlay {
@@ -229,14 +369,7 @@ Scope {
         property var chosen: null
 
         onSelected: region => area.chosen = region
-        onGone: unmapped.start()
-    }
-
-    Timer {
-        id: unmapped
-
-        interval: 50
-        onTriggered: {
+        onGone: {
             const region = area.chosen;
             area.chosen = null;
             if (region)

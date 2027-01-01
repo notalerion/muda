@@ -14,3 +14,7 @@ AppChooser 1.0 AppChooser.qml
 ShortcutDialog 1.0 ShortcutDialog.qml
 Shade 1.0 Shade.qml
 BusyLine 1.0 BusyLine.qml
+AskPart 1.0 AskPart.qml
+AllowQuestion 1.0 AllowQuestion.qml
+StoreOffers 1.0 StoreOffers.qml
+FontLook 1.0 FontLook.qml

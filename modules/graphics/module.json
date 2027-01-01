@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "graphics",
+  "description": "Which graphics card a program uses, on a computer with two",
+  "provides": "graphics",
+  "needs": ["python3"],
+  "settings": [],
+  "hooks": {}
+}

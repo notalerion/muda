@@ -60,6 +60,7 @@ LazyListView {
             }
 
             function closeAll(): void {
+                clearTimer.leaving = [...modelData.notifs];
                 clearTimer.start();
             }
 
@@ -86,6 +87,7 @@ LazyListView {
             onRequestExpand: expand => toggleExpand(expand)
             onSwiped: closeAll()
             onDismissed: closeAll()
+            onTapped: card.press()
 
             Anim {
                 id: slideOut
@@ -98,13 +100,18 @@ LazyListView {
             Timer {
                 id: clearTimer
 
+                property var leaving: []
+
                 interval: 15
                 repeat: true
                 triggeredOnStart: true
                 onTriggered: {
-                    const notifs = [...notif.modelData.notifs];
+                    const notifs = notif.modelData.notifs.filter(n => leaving.includes(n));
                     if (notifs.length === 0) {
+                        leaving = [];
                         stop();
+                        if (!notif.closed)
+                            notif.x = 0;
                         return;
                     }
 
@@ -122,7 +129,7 @@ LazyListView {
                 baseLayer: 1
                 onRequestExpand: expand => notif.toggleExpand(expand)
                 onSwiped: notif => notif.dismiss()
-                onLinkActivated: root.screenState.sidebar = false
+                onOpened: root.screenState.sidebar = false
             }
 
             Behavior on y {

@@ -12,6 +12,12 @@ Column {
     property bool shown
     signal typed(string text)
 
+    function clear(): void {
+        input.clear();
+        input.text = " ";
+        input.text = "";
+    }
+
     width: parent.width
     spacing: 7
 
@@ -43,6 +49,8 @@ Column {
         TextInput {
             id: input
 
+            Accessible.role: Accessible.EditableText
+
             anchors.fill: parent
             anchors.leftMargin: 14
             anchors.rightMargin: root.secret ? eye.width + 28 : 14
@@ -55,6 +63,15 @@ Column {
             selectByMouse: true
             activeFocusOnTab: true
             onTextEdited: root.typed(text)
+            onActiveFocusChanged: {
+                if (root.secret && input.activeFocus)
+                    T.capsAsked();
+            }
+            Keys.onReleased: event => {
+                if (root.secret && event.key === Qt.Key_CapsLock)
+                    T.capsAsked();
+                event.accepted = false;
+            }
         }
         Words {
             id: eye
@@ -73,5 +90,11 @@ Column {
                 onClicked: root.shown = !root.shown
             }
         }
+    }
+    Words {
+        width: parent.width
+        visible: root.secret && input.activeFocus && T.caps
+        text: T.tr("Caps Lock is on")
+        font.pixelSize: 13
     }
 }

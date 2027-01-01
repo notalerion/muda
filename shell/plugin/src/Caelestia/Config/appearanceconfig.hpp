@@ -237,6 +237,7 @@ class AnimDurations : public settings::ObjectNode {
 
 public:
     void bindTokens(AnimDurationTokens* tokens);
+    void setPace(qreal pace);
 
     [[nodiscard]] int small() const;
     [[nodiscard]] int normal() const;
@@ -254,6 +255,7 @@ signals:
 
 private:
     AnimDurationTokens* m_tokens = nullptr;
+    qreal m_pace = 1;
 };
 
 class AppearanceAnim : public settings::ObjectNode {

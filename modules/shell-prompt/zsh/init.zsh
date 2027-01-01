@@ -381,12 +381,16 @@ unset -f _muda_maybe_auto_fetch
 
 # A terminal nobody has typed a command in follows the style: another style, another picture. It is on a
 # list until its first command; modules/terminal/hook.py tells those on the list (SIGUSR1), no others.
-if [[ -n "${MUDA_FETCH_SHOWN:-}" && -o zle && -d "${XDG_RUNTIME_DIR:-}" ]] && (( SHLVL <= 1 && ! $+functions[TRAPUSR1] )); then
+if [[ -n "${MUDA_FETCH_SHOWN:-}" && -o zle && -d "${XDG_RUNTIME_DIR:-}" ]] && (( SHLVL <= 1 && ! $+functions[TRAPUSR1] && ! $+functions[TRAPWINCH] )); then
     typeset -g _MUDA_UNUSED="$XDG_RUNTIME_DIR/muda-unused-shells/$$"
     _muda_restyle() {
         local REPLY
         _muda_style_with "$_MUDA_ZSH_DIR/prompts" zsh
         [[ -e "$_MUDA_UNUSED" && "$REPLY" != "$_MUDA_LOADED_PROMPT" ]] || return 0
+        _MUDA_RESTYLED=$SECONDS
+        _muda_draw_anew
+    }
+    _muda_draw_anew() {
         # The window may change its size meanwhile, and zsh draws the prompt again: not one that is half taken down
         (( $+functions[_muda_prompt_leave] )) && _muda_prompt_leave
         PROMPT="" RPROMPT=""
@@ -396,10 +400,18 @@ if [[ -n "${MUDA_FETCH_SHOWN:-}" && -o zle && -d "${XDG_RUNTIME_DIR:-}" ]] && ((
         _muda_precmd
         zle reset-prompt
     }
+    _muda_fit_new_style() {
+        [[ -e "$_MUDA_UNUSED" ]] && (( SECONDS - _MUDA_RESTYLED <= 3 )) && _muda_draw_anew
+        return 0
+    }
+    typeset -gi _MUDA_RESTYLED=-9
     zle -N _muda_restyle
+    zle -N _muda_fit_new_style
     TRAPUSR1() { zle && zle _muda_restyle; return 0 }
+    TRAPWINCH() { zle && zle _muda_fit_new_style; return 0 }
     _muda_used() {
         rm -f -- "$_MUDA_UNUSED"
+        unset -f TRAPWINCH
         add-zsh-hook -d preexec _muda_used
         add-zsh-hook -d zshexit _muda_used
     }

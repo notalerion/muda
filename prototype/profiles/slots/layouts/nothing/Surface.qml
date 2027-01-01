@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/nothing"
 
 KeyPanel {
@@ -19,21 +20,11 @@ KeyPanel {
             root.board.load();
     }
 
-    Timer {
-        id: goAway
-
-        running: root.open && !root.hovered
+    GoesAway {
+        panel: root
+        hovered: root.hovered
+        sign: root.board.current
         interval: 1800
-        onTriggered: root.dismiss()
-    }
-
-    Connections {
-        target: root.board
-
-        function onCurrentChanged(): void {
-            if (root.open)
-                goAway.restart();
-        }
     }
 
     card: Row {
@@ -43,17 +34,21 @@ KeyPanel {
         Repeater {
             model: root.board.list
 
-            Rectangle {
+            KeyChoice {
                 id: choice
 
                 required property var modelData
                 required property int index
-                readonly property bool lit: root.board.current === choice.index
 
+                tokens: root.tokens
+                theme: root.theme
+                lit: root.board.current === choice.index
                 width: Math.max(108, name.implicitWidth + 28)
                 height: 68
-                radius: 18
-                color: choice.lit ? (root.tokens?.plain ? root.theme.accent : root.theme.fg) : area.containsMouse ? root.theme.s3 : root.theme.s2
+                onPressed: {
+                    root.board.use(choice.index);
+                    root.dismiss();
+                }
 
                 KeyText {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -73,17 +68,6 @@ KeyPanel {
                     text: choice.modelData.name
                     color: choice.lit ? root.theme.bg : root.theme.grey
                     px: 9
-                }
-
-                MouseArea {
-                    id: area
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: {
-                        root.board.use(choice.index);
-                        root.dismiss();
-                    }
                 }
             }
         }

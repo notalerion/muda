@@ -8,6 +8,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
+import qs.pieces
 import qs.utils
 
 LazyLoader {
@@ -26,10 +27,6 @@ LazyLoader {
 
     function open(): void {
         activeAsync = true;
-    }
-
-    function close(): void {
-        rejected();
     }
 
     onAccepted: activeAsync = false
@@ -85,7 +82,7 @@ LazyLoader {
         }
 
         onVisibleChanged: {
-            if (!visible)
+            if (!visible && loader.item === root)
                 dState.rejected();
         }
 
@@ -256,6 +253,11 @@ LazyLoader {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             dState: root.dState
+        }
+
+        WayBack {
+            can: root.dState.cwdStack.length > 0
+            onBack: root.dState.cdBack()
         }
 
         Behavior on color {

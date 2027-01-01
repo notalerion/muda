@@ -230,7 +230,7 @@ QRect AnnotationCanvas::effectPreviewRect() const {
     return QRectF(QPointF(device.topLeft()) / dpr, QSizeF(device.size()) / dpr).toAlignedRect();
 }
 
-QImage AnnotationCanvas::composite() const {
+QImage AnnotationCanvas::composite(const QRectF& part) const {
     if (!m_document || m_base.isNull())
         return {};
 
@@ -249,7 +249,8 @@ QImage AnnotationCanvas::composite() const {
 
     QPainter painter(&result);
     painter.drawImage(QPoint(), shapes);
-    return result;
+    painter.end();
+    return part.isEmpty() ? result : result.copy(part.toAlignedRect() & result.rect());
 }
 
 void AnnotationCanvas::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {

@@ -13,7 +13,10 @@ import qs.services
 Scope {
     id: root
 
-    Component.onCompleted: Power.takeOver()
+    Component.onCompleted: {
+        Power.takeOver();
+        root.wake();
+    }
 
     // Only while we run; without us logind acts on the buttons as before
     Binding {
@@ -38,11 +41,19 @@ Scope {
         onPressed: root.button("sleepButton")
     }
 
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "screenOff"
+        description: "Screen off, until a key or the pointer"
+        onPressed: Power.act("screenOff", true)
+    }
+
     function button(key: string): void {
         // The press that woke the machine must not send it back to sleep
         if (justWoke.running)
             return;
-        if (screensOff)
+        if (Power.dark)
             wake();
         else
             Power.act(Power.plan[key], true);
@@ -72,28 +83,46 @@ Scope {
 
     // Screens off by a button or the lid, until somebody is there again
 
-    property bool screensOff: false
-
     function wake(): void {
-        screensOff = false;
-        Power.screens(true);
+        Power.darken(false);
     }
 
     Connections {
         function onScreenOffAsked(): void {
-            root.screensOff = true;
-            Power.screens(false);
+            Power.darken(true);
+            wakeUnlessRested.restart();
         }
 
         target: Power
     }
 
+    Connections {
+        function onTold(topic: string, text: string): void {
+            if (topic === "event" && text === "screens.woken")
+                root.wake();
+        }
+
+        target: Hypr
+    }
+
     IdleMonitor {
-        enabled: root.screensOff
+        id: rested
+
+        enabled: Power.dark
         respectInhibitors: false
         timeout: 1
         onIsIdleChanged: {
-            if (!isIdle && root.screensOff)
+            if (!isIdle && Power.dark)
+                root.wake();
+        }
+    }
+
+    Timer {
+        id: wakeUnlessRested
+
+        interval: 2000
+        onTriggered: {
+            if (Power.dark && !rested.isIdle)
                 root.wake();
         }
     }
@@ -106,12 +135,13 @@ Scope {
     Binding {
         target: PowerManager
         property: "delaySleep"
-        value: root.lockFirst && !(root.sleeping && SessionManager.secure)
+        value: Recording.unfinished || (root.lockFirst && !(root.sleeping && SessionManager.secure))
     }
 
     Connections {
         function onAboutToSleep(): void {
             root.sleeping = true;
+            Recording.end();
             if (root.lockFirst)
                 SessionManager.lockRequested();
         }

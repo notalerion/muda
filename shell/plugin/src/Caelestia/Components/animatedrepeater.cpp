@@ -146,10 +146,6 @@ void AnimatedRepeater::setRemoveDuration(int duration) {
     emit removeDurationChanged();
 }
 
-QQuickItem* AnimatedRepeater::itemAt(int index) const {
-    return m_items.value(index);
-}
-
 // --- QQuickItem Overrides ---
 
 void AnimatedRepeater::componentComplete() {
@@ -298,11 +294,6 @@ void AnimatedRepeater::insertItems(int first, int last, bool adding) {
     updateIndices(last + 1);
     restack();
 
-    for (int i = first; i <= last; ++i) {
-        if (m_items[i])
-            emit itemAdded(i, m_items[i]);
-    }
-
     emit countChanged();
 }
 
@@ -314,7 +305,6 @@ void AnimatedRepeater::removeItems(int first, int last, bool animate) {
         if (!item)
             continue;
 
-        emit itemRemoved(i, item);
         m_pendingAdds.removeOne(item);
 
         if (animate && m_removeDuration > 0) {

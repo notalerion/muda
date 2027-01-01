@@ -47,14 +47,30 @@ ColumnLayout {
             id: brightnessSlider
 
             Layout.fillWidth: true
-            value: root.brightnessLevel
+            level: root.brightnessLevel
             scrollable: true
-            onMoved: root.services.brightness.setLevel(root.screenName, brightnessSlider.value)
+            onMoved: root.services.brightness.setLevel(root.screenName, brightnessSlider.wanted)
         }
 
         WPanelIconButton {
-            opacity: 0
-            enabled: false
+            id: together
+
+            readonly property bool there: Boolean(root.services?.brightness?.canTogether)
+
+            opacity: together.there ? 1 : 0
+            enabled: together.there
+            Accessible.ignored: !together.there
+            Accessible.name: Looks.tr("Change all screens together")
+            genuine: true
+            iconName: "project"
+            iconSize: 16
+            checked: Boolean(root.services?.brightness?.together)
+            onClicked: root.services.brightness.setTogether(!root.services.brightness.together)
+
+            WToolTip {
+                extraVisibleCondition: together.shouldShowTooltip
+                text: Looks.tr("Change all screens together")
+            }
         }
     }
 
@@ -73,9 +89,10 @@ ColumnLayout {
             id: volumeSlider
 
             Layout.fillWidth: true
-            value: Number(root.services?.audio?.volume ?? 0)
+            to: root.services?.audio?.loudest ?? 1
+            level: Number(root.services?.audio?.volume ?? 0)
             scrollable: true
-            onMoved: root.services.audio.setVolume(volumeSlider.value)
+            onMoved: root.services.audio.setVolume(volumeSlider.wanted)
         }
 
         WPanelIconButton {

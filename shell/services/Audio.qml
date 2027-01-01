@@ -11,17 +11,24 @@ import Caelestia.Services
 Singleton {
     id: root
 
-    property string previousSinkName: ""
-    property string previousSourceName: ""
+    property string previousSink: ""
+    property string previousSource: ""
+    // { name of the node: what it is called in Muda }, once that is known: soundNames.qml
+    property var names: ({})
 
     property list<PwNode> sinks: []
     property list<PwNode> sources: []
     property list<PwNode> streams: []
-    // The equaliser's own nodes, which are no device and no program: [{ name, id }]
+    // Nodes of our own filters, which are no device and no program: [{ name, id }]
     property var filters: []
+    // The outputs that play together with the default one: together.qml
+    property var alongside: []
 
     readonly property PwNode sink: Pipewire.defaultAudioSink
     readonly property PwNode source: Pipewire.defaultAudioSource
+
+    readonly property real loudest: Math.max(0.1, GlobalConfig.services.maxVolume)
+    property real ceiling: 1
 
     readonly property bool muted: !!sink?.audio?.muted
     readonly property real volume: sink?.audio?.volume ?? 0
@@ -36,12 +43,18 @@ Singleton {
         setStreamVolume(sink, newVolume);
     }
 
+    function stepVolume(amount: real): void {
+        setVolume(volume + amount);
+        for (const node of alongside)
+            setLevel(node, (node?.audio?.volume ?? 0) + amount);
+    }
+
     function incrementVolume(amount: real): void {
-        setVolume(volume + (amount || GlobalConfig.services.audioIncrement));
+        stepVolume(amount || GlobalConfig.services.audioIncrement);
     }
 
     function decrementVolume(amount: real): void {
-        setVolume(volume - (amount || GlobalConfig.services.audioIncrement));
+        stepVolume(-(amount || GlobalConfig.services.audioIncrement));
     }
 
     function setSourceVolume(newVolume: real): void {
@@ -72,8 +85,27 @@ Singleton {
     function setStreamVolume(stream: PwNode, newVolume: real): void {
         if (stream?.ready && stream?.audio) {
             stream.audio.muted = false;
-            stream.audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume));
+            setLevel(stream, newVolume);
         }
+    }
+
+    function setLevel(stream: PwNode, newVolume: real): void {
+        if (stream?.ready && stream?.audio)
+            stream.audio.volume = Math.max(0, Math.min(root.loudest, newVolume));
+    }
+
+    function lowerTo(end: real): void {
+        lowering.stop();
+        const loud = Math.max(0, ...levels().map(a => a.volume));
+        if (loud < end + 0.005)
+            return;
+        lowering.from = loud;
+        lowering.to = end;
+        lowering.start();
+    }
+
+    function levels(): var {
+        return [...sinks, ...sources, ...streams].filter(n => n?.ready && n.audio).map(n => n.audio);
     }
 
     function setStreamMuted(stream: PwNode, muted: bool): void {
@@ -91,7 +123,7 @@ Singleton {
 
     function getStreamIcon(stream: PwNode): string {
         const p = stream?.properties ?? {};
-        return p["application.icon-name"] || p["application.process.binary"] || p["application.name"] || stream?.name || "";
+        return p["application.icon-name"] || p["application.process.binary"] || p["application.name"] || (p["device.api"] === "bluez5" ? "phone" : stream?.name) || "";
     }
 
     function keep(name: string, found: var, same = (a, b) => a === b): void {
@@ -102,7 +134,7 @@ Singleton {
 
     function refreshNodes(): void {
         const nodes = [...Pipewire.nodes.values];
-        const isFilter = n => n.name.startsWith("muda-eq");
+        const isFilter = n => /^muda-(eq|clean|both)/.test(n.name);
         const others = nodes.filter(n => !isFilter(n));
 
         keep("sinks", others.filter(n => !n.isStream && n.isSink));
@@ -115,40 +147,49 @@ Singleton {
     }
 
     function deviceName(node: PwNode): string {
-        return node?.description || node?.name || Tr.trCtx("Unknown device", "unknown audio device");
+        return root.names[node?.name] || node?.description || node?.name || Tr.trCtx("Unknown device", "unknown audio device");
     }
 
-    onSinkChanged: {
-        if (!sink?.ready)
-            return;
-
-        const newSinkName = deviceName(sink);
-
-        if (previousSinkName && previousSinkName !== newSinkName && GlobalConfig.utilities.toasts.audioOutputChanged)
-            Toaster.toast(Tr.tr("Audio output changed"), Tr.tr("Now using: %1").arg(newSinkName), "volume_up");
-
-        previousSinkName = newSinkName;
+    onLoudestChanged: root.lowerTo(Math.max(1, root.loudest))
+    onCeilingChanged: {
+        for (const audio of root.levels().filter(a => a.volume > root.ceiling))
+            audio.volume = root.ceiling;
     }
 
-    onSourceChanged: {
-        if (!source?.ready)
+    NumberAnimation {
+        id: lowering
+
+        target: root
+        property: "ceiling"
+        duration: 600
+    }
+
+    function tellNewSink(): void {
+        if (!sink?.ready || !names[sink.name])
             return;
+        if (previousSink && previousSink !== sink.name && GlobalConfig.utilities.toasts.audioOutputChanged)
+            Toaster.toast(Tr.tr("Audio output changed"), Tr.tr("Now using: %1").arg(deviceName(sink)), "volume_up");
+        previousSink = sink.name;
+    }
 
-        const newSourceName = deviceName(source);
+    function tellNewSource(): void {
+        if (!source?.ready || !names[source.name])
+            return;
+        if (previousSource && previousSource !== source.name && GlobalConfig.utilities.toasts.audioInputChanged)
+            Toaster.toast(Tr.tr("Audio input changed"), Tr.tr("Now using: %1").arg(deviceName(source)), "mic");
+        previousSource = source.name;
+    }
 
-        if (previousSourceName && previousSourceName !== newSourceName && GlobalConfig.utilities.toasts.audioInputChanged)
-            Toaster.toast(Tr.tr("Audio input changed"), Tr.tr("Now using: %1").arg(newSourceName), "mic");
-
-        previousSourceName = newSourceName;
+    onSinkChanged: root.tellNewSink()
+    onSourceChanged: root.tellNewSource()
+    onNamesChanged: {
+        root.tellNewSink();
+        root.tellNewSource();
     }
 
     // Populate immediately: Pipewire.nodes may already be filled by the time this
     // lazily-loaded singleton is created, so onValuesChanged would never fire.
-    Component.onCompleted: {
-        refreshNodes();
-        previousSinkName = deviceName(sink);
-        previousSourceName = deviceName(source);
-    }
+    Component.onCompleted: refreshNodes()
 
     Connections {
         function onValuesChanged(): void {

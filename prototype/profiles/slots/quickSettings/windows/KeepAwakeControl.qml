@@ -10,6 +10,7 @@ ControlPage {
     id: root
 
     readonly property var power: root.services?.power ?? null
+    readonly property var later: root.power?.later ?? null
     readonly property bool awake: Boolean(root.power?.awake)
     readonly property real end: root.power?.awakeUntil ?? 0
     // The time that was chosen here; after that only its end is known
@@ -66,6 +67,44 @@ ControlPage {
             }
 
             SectionText {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                visible: Boolean(root.later?.offered || root.later?.on)
+                text: root.later?.on ? root.later.status : root.tr("Switch off later")
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                Repeater {
+                    model: root.later?.offered ? root.later.actions : []
+
+                    delegate: WChoiceButton {
+                        required property var modelData
+
+                        Layout.fillWidth: true
+                        text: modelData.text
+                        checked: modelData.value === root.later.what
+                        onClicked: root.later.chooseWhat(modelData.value)
+                    }
+                }
+            }
+
+            Repeater {
+                model: root.later?.offered ? root.later.choices() : []
+
+                delegate: WChoiceButton {
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    text: modelData.text
+                    checked: modelData.value === root.later.chosen
+                    onClicked: root.later.choose(modelData.value)
+                }
+            }
+
+            SectionText {
                 text: root.tr("While it is awake")
             }
 
@@ -107,7 +146,7 @@ ControlPage {
             Repeater {
                 id: reasons
 
-                model: (root.power?.awakeReasons ?? []).filter(r => r.kind !== "user")
+                model: (root.power?.awakeReasons ?? []).filter(r => r.kind !== "user" && !r.passed)
 
                 delegate: WText {
                     required property var modelData

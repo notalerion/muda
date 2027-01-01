@@ -51,6 +51,14 @@ Pile {
 
             required property var modelData
             readonly property var windows: sign.modelData.windows
+            readonly property bool starting: sign.modelData.starting
+            readonly property real far: root.options.howFar(sign.modelData)
+            readonly property int unread: root.options.unreadOf(sign.modelData)
+            readonly property bool muted: root.options.soundOf(sign.modelData) === "muted"
+            readonly property bool waits: root.options.waitsFor(sign.modelData)
+            property int lit: 0
+
+            objectName: `menu:program:${sign.modelData.key}`
 
             width: 26
             height: 26
@@ -63,6 +71,54 @@ Pile {
                 role: String(root.bar.services.apps.identity(sign.modelData.appId)?.role ?? "")
                 opacity: sign.modelData.minimized === sign.windows.length ? 0.4 : 1
             }
+            Loader {
+                anchors.centerIn: parent
+                active: sign.far >= 0
+                sourceComponent: Ring {
+                    width: 32
+                    height: 32
+                    n: 24
+                    dot: 2
+                    f: sign.far
+                    on: root.options.hasFailed(sign.modelData) ? root.bar.colours.danger : root.bar.colours.fg
+                    off: root.bar.colours.s3
+                }
+            }
+            Rectangle {
+                visible: sign.unread > 0
+                x: parent.width - 9
+                y: -5
+                width: Math.max(14, number.implicitWidth + 6)
+                height: 14
+                radius: 7
+                color: root.bar.colours.fg
+
+                Lb {
+                    id: number
+
+                    anchors.centerIn: parent
+                    px: 10
+                    font.letterSpacing: 0
+                    text: sign.unread > 99 ? "99+" : String(sign.unread)
+                    color: root.bar.colours.bg
+                }
+            }
+            Rectangle {
+                visible: sign.muted
+                x: parent.width - 9
+                y: parent.height - 10
+                width: 15
+                height: 15
+                radius: 7.5
+                color: root.bar.colours.bg
+
+                Icon {
+                    anchors.centerIn: parent
+                    text: "\u{F0581}"
+                    font.pixelSize: 12
+                    color: root.bar.colours.fg
+                }
+            }
             Grid {
                 x: root.vert ? -11 : (parent.width - width) / 2
                 y: root.vert ? (parent.height - height) / 2 : parent.height + 7
@@ -70,16 +126,29 @@ Pile {
                 spacing: 3
 
                 Repeater {
-                    model: Math.min(3, sign.windows.length)
+                    model: sign.starting ? 3 : Math.min(3, sign.windows.length)
 
-                    Rectangle { width: 4; height: 4; radius: 2; color: sign.modelData.active ? root.bar.colours.fg : root.bar.colours.mute }
+                    Rectangle {
+                        required property int index
+
+                        width: 4
+                        height: 4
+                        radius: 2
+                        color: sign.waits ? root.bar.colours.danger : (sign.starting ? index === sign.lit : sign.modelData.active) ? root.bar.colours.fg : root.bar.colours.mute
+                    }
                 }
+            }
+            Timer {
+                interval: 260
+                repeat: true
+                running: sign.starting && Theme.moving
+                onTriggered: sign.lit = (sign.lit + 1) % 3
             }
             HoverHandler {
                 margin: 6
                 cursorShape: Qt.PointingHandCursor
                 onHoveredChanged: {
-                    if (hovered) {
+                    if (hovered && sign.windows.length > 0) {
                         root.pointed = sign.modelData.key;
                         card.aim(sign, sign.modelData.key);
                     } else if (root.pointed === sign.modelData.key)

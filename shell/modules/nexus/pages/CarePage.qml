@@ -16,6 +16,7 @@ PageBase {
     readonly property var care: SettingsKit.services?.care ?? null
 
     readonly property real done: root.care?.progress.part ?? 0
+    readonly property bool headed: SettingsKit.hasComponent("LevelRow")
 
     title: Tr.tr("Care")
     Component.onCompleted: {
@@ -48,7 +49,7 @@ PageBase {
         LevelRow {
             readonly property int days: root.care?.days ?? -1
 
-            visible: SettingsKit.hasComponent("LevelRow")
+            visible: root.headed
             headline: root.care?.running ? `${Math.floor(root.done * 100)} %` : !root.care?.target ? Tr.tr("No backup") : days < 0 ? Tr.tr("Never") : days === 0 ? Tr.tr("Today") : days === 1 ? Tr.tr("1 day ago") : Tr.tr("%1 days ago").arg(days)
             detail: root.care?.sentence ?? ""
             bar: Boolean(root.care?.running)
@@ -57,14 +58,14 @@ PageBase {
         }
 
         Group {
-            first: true
+            first: !root.headed
             title: Tr.tr("Backup")
 
             NavRow {
                 icon: ({ good: "cloud_done", running: "sync", bad: "sync_problem" })[root.care?.level] ?? "backup"
                 iconLabel.color: root.care?.level === "good" ? Colours.palette.success : ["bad", "off"].includes(root.care?.level) ? Colours.palette.error : Colours.palette.onSurfaceVariant
                 text: Tr.tr("Backup")
-                subtext: root.care?.sentence ?? ""
+                subtext: root.headed ? "" : root.care?.sentence ?? ""
                 onClicked: root.nState.openSubPage("care/BackupPage.qml")
             }
 

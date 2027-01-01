@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 import Caelestia.Config
+import Caelestia.I18n
 
 // Starts the user's programs. They get the environment of the session, not ours.
 Singleton {
@@ -46,15 +47,24 @@ Singleton {
         blockLoading: true
     }
 
+    // A group of its own: it lives on when the shell ends, and does not count as its memory
+    function apart(command: var): var {
+        return [`${Quickshell.shellDir}/assets/run-app.sh`, ...command];
+    }
+
     function start(command: var, directory: var): void {
         const context = {
-            // A group of its own: it lives on when the shell ends, and does not count as its memory
-            command: [`${Quickshell.shellDir}/assets/run-app.sh`, ...command],
+            command: root.apart(command),
             environment: root.environment
         };
         if (directory)
             context.workingDirectory = String(directory);
         Quickshell.execDetached(context);
+    }
+
+    function inTerminal(command: var, directory: var): void {
+        const script = 'cd -- "$1" 2>/dev/null; closes=$2; shift 2; "$@"; printf "\\n%s " "$closes"; read -r _';
+        root.role("terminal", ["-e", "sh", "-c", script, "muda", String(directory || Quickshell.env("HOME")), Tr.tr("Enter closes this window."), ...command]);
     }
 
     // Whoever shows a sentence that names this command offers the button that does it

@@ -44,6 +44,7 @@ Item {
             y: 20
             width: parent.width - x
             opacity: line.muted ? 0.5 : 1
+            to: root.audio?.loudest ?? 1
             value: line.value
             onMoved: value => line.turned(value)
         }

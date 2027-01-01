@@ -11,7 +11,7 @@
     tools/eye/grow --fresh                      reload the shell before measuring
     tools/eye/grow --stop                       stop this agent's lab
 
-From: tools/smooth (Wayland and Hyprland sockets), tests/parts/budget (/proc smaps_rollup PSS).
+From: tests/parts/budget (/proc smaps_rollup PSS). New: its Wayland and Hyprland sockets, python has neither.
 """
 import argparse
 import collections
@@ -215,12 +215,6 @@ class Desktop:
             return []
 
 
-def available_gb():
-    with open("/proc/meminfo", encoding="ascii") as f:
-        m = re.search(r"MemAvailable:\s+(\d+)", f.read())
-    return int(m[1]) / (1024 * 1024) if m else 0.0
-
-
 def default_lab_name(tree):
     who = os.environ.get("HCOM_INSTANCE_NAME") or (os.path.basename(tree) if tree != MAIN else "main")
     clean = re.sub(r"[^A-Za-z0-9_-]", "-", who)
@@ -399,32 +393,6 @@ def switch_style(qs_pid, style):
     return wait_style(qs_pid, style)
 
 
-def run_styles_idle(args):
-    rest = args.rest
-    print(f"{'step':34} {'anon+swap':>11} {'anon MB':>10} {'swap MB':>10} {'hypr MB':>10}", flush=True)
-    print("-" * 79, flush=True)
-
-    def show(label, pid):
-        time.sleep(rest)
-        anon, swap = read_mem_kb(pid)
-        hypr = read_private_kb(pid_of("Hyprland"))
-        print(f"{label:34} {(anon + swap) / 1024:11.1f} {anon / 1024:10.1f} {swap / 1024:10.1f} {hypr / 1024:10.1f}", flush=True)
-
-    pid = fresh_shell_in(args.tree, "nothing")
-    show("(a) fresh nothing, idle", pid)
-
-    pid = fresh_shell_in(args.tree, "windows")
-    show("(b) fresh windows, idle", pid)
-
-    pid = fresh_shell_in(args.tree, "windows")
-    time.sleep(rest)
-    switch_style(pid, "nothing")
-    show("(c) fresh windows -> nothing", pid)
-
-    switch_style(pid, "windows")
-    show("(d) -> back to windows", pid)
-
-
 def read_js_heap_kb(pid):
     kb = 0
     inside = False
@@ -502,10 +470,6 @@ def close_leftovers(qs_pid, desktop, style, action, base_clients):
 
 
 def do_step(tree, qs_pid, desktop, way_box, style, action, index, base_clients):
-    if action == "style":
-        target = STYLES[index % len(STYLES)]
-        switch_style(qs_pid, target)
-        return
     if action == "settings":
         page = SETTINGS_PAGES[index % len(SETTINGS_PAGES)]
         desktop.event(f"muda-shell>>settings>>{page}")
@@ -688,6 +652,21 @@ def print_row(style, action, samples, slope, verdict, verbose=False, cleared=Non
         print(f"{'':8} {'  detail':14} qs={qs_s}MB hypr={hy_s}MB procs={pr_s} wal={wal_s}KB", flush=True)
 
 
+def in_lots(lots, rest, qs_pid, hypr_pid, step, settle):
+    samples, done = [measure(0, qs_pid, hypr_pid)], 0
+    for target in lots:
+        if samples[-1] is None:
+            samples.append(None)
+            continue
+        for index in range(done, target):
+            step(index)
+        done = target
+        settle()
+        time.sleep(rest)
+        samples.append(measure(target, qs_pid, hypr_pid))
+    return samples
+
+
 def run_inside(args):
     lots = [int(x) for x in args.lots.split(",") if x.strip()]
     if not lots or sorted(lots) != lots or lots[0] <= 0:
@@ -725,24 +704,17 @@ def run_inside(args):
             time.sleep(min(args.rest, 2.0))
             for action in chosen:
                 base_clients = len(desktop.clients())
-                samples = [measure(0, qs_pid, hypr_pid)]
-                done = 0
-                for target in lots:
-                    if samples[-1] is None:
-                        samples.append(None)
-                        continue
-                    for idx in range(done, target):
-                        do_step(args.tree, qs_pid, desktop, way_box, style, action, idx, base_clients)
-                    done = target
-                    close_leftovers(qs_pid, desktop, style, action, base_clients)
-                    time.sleep(args.rest)
-                    samples.append(measure(target, qs_pid, hypr_pid))
+                samples = in_lots(
+                    lots, args.rest, qs_pid, hypr_pid,
+                    lambda index: do_step(args.tree, qs_pid, desktop, way_box, style, action, index, base_clients),
+                    lambda: close_leftovers(qs_pid, desktop, style, action, base_clients),
+                )
                 cleared = None
                 if action == "notify" and samples[-1] is not None:
                     qs_call(qs_pid, "notifs", "clear")
                     if args.clear_rest > 0:
                         time.sleep(args.clear_rest)
-                        cleared = measure(done, qs_pid, hypr_pid)
+                        cleared = measure(lots[-1], qs_pid, hypr_pid)
                 slope, verdict = judge(samples, args.limit)
                 print_row(style, action, samples, slope, verdict, args.verbose, cleared)
                 if verdict.startswith("LEAK") or verdict == "CRASH":
@@ -755,19 +727,11 @@ def run_inside(args):
             if not args.style or len(styles) > 1 or wanted == {"style"}:
                 if not qs_pid:
                     qs_pid = fresh_shell_in(args.tree, styles[0])
-                base_clients = len(desktop.clients())
-                samples = [measure(0, qs_pid, hypr_pid)]
-                done = 0
-                for target in lots:
-                    if samples[-1] is None:
-                        samples.append(None)
-                        continue
-                    for idx in range(done, target):
-                        do_step(args.tree, qs_pid, desktop, way_box, "all", "style", idx, base_clients)
-                    done = target
-                    switch_style(qs_pid, styles[0])
-                    time.sleep(args.rest)
-                    samples.append(measure(target, qs_pid, hypr_pid))
+                samples = in_lots(
+                    lots, args.rest, qs_pid, hypr_pid,
+                    lambda index: switch_style(qs_pid, STYLES[index % len(STYLES)]),
+                    lambda: switch_style(qs_pid, styles[0]),
+                )
                 slope, verdict = judge(samples, args.limit)
                 print_row("all", "style", samples, slope, verdict, args.verbose)
                 if verdict.startswith("LEAK") or verdict == "CRASH":
@@ -785,38 +749,11 @@ def run_outside(args):
     lab_name = args.lab or default_lab_name(args.tree)
     if args.stop:
         sys.exit(subprocess.run([lab_bin, "stop", lab_name]).returncode)
-    opened = subprocess.run([lab_bin, "list"], capture_output=True, text=True).stdout.split()
-    if lab_name not in opened:
-        free = available_gb()
-        if free < 6.0:
-            sys.exit(f"grow: need at least 6 GB available memory to open lab {lab_name}, have {free:.1f} GB")
-        r = subprocess.run([
-            "systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0",
-            lab_bin, "start", lab_name, "--dots",
-        ])
-        if r.returncode:
-            sys.exit(r.returncode)
-    forwarded = [
-        lab_bin, "do", lab_name, "python3", f"{args.tree}/tools/eye/grow",
-        "--inside", "--tree", args.tree, "--lots", args.lots, "--rest", str(args.rest),
-        "--clear-rest", str(args.clear_rest), "--limit", str(args.limit),
-    ]
-    if args.style:
-        forwarded += ["--style", args.style]
-    if args.fresh:
-        forwarded.append("--fresh")
-    if args.check:
-        forwarded.append("--check")
-    if args.verbose:
-        forwarded.append("--verbose")
-    if args.release:
-        forwarded.append("--release")
-    if args.styles_idle:
-        forwarded.append("--styles-idle")
-    if args.after_panels:
-        forwarded.append("--after-panels")
-    forwarded += args.actions
-    sys.exit(subprocess.run(forwarded).returncode)
+    opened = subprocess.run([lab_bin, "start", lab_name, "--most", "2G", "--dots"])
+    if opened.returncode:
+        sys.exit(opened.returncode)
+    inside = [f"{args.tree}/tools/eye/grow", "--inside", "--tree", args.tree, *sys.argv[1:]]
+    sys.exit(subprocess.run([lab_bin, "do", lab_name, "python3", *inside]).returncode)
 
 
 def apply_release_defaults(args):
@@ -848,7 +785,6 @@ def main():
     parser.add_argument("--fresh", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--release", action="store_true")
-    parser.add_argument("--styles-idle", action="store_true")
     parser.add_argument("--after-panels", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--list", action="store_true")
@@ -871,12 +807,10 @@ def main():
         return
     if args.after_panels and args.style not in STYLES:
         parser.exit(2, f"grow: --after-panels needs --style, one of {', '.join(STYLES)}\n")
-    if args.release:
-        apply_release_defaults(args)
     if inside:
-        if args.styles_idle:
-            run_styles_idle(args)
-        elif args.after_panels:
+        if args.release:
+            apply_release_defaults(args)
+        if args.after_panels:
             run_after_panels(args)
         else:
             run_inside(args)

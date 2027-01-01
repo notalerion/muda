@@ -20,6 +20,8 @@ FocusScope {
     readonly property var capture: root.services.capture
     readonly property var system: root.services.system
     readonly property var audio: root.services.audio
+    readonly property var numbers: root.services.games.numbers
+    readonly property int fps: root.numbers.fps >= 0 ? root.numbers.fps : root.capture.fps
     readonly property var boxes: root.panel.boxesOpen
     readonly property int edge: 40
     readonly property int under: 96
@@ -50,19 +52,21 @@ FocusScope {
     Component.onCompleted: {
         root.system.setStatsActive(true);
         root.capture.setGpuActive(true);
+        root.numbers.watch(true);
         root.forceActiveFocus();
         arrive.start();
     }
     Component.onDestruction: {
         root.system.setStatsActive(false);
         root.capture.setGpuActive(false);
+        root.numbers.watch(false);
     }
     Keys.onEscapePressed: root.panel.close()
 
     RecorderChoices {
         id: switches
 
-        services: root.services
+        panel: root.panel
     }
 
     ParallelAnimation {
@@ -149,7 +153,7 @@ FocusScope {
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
                     text: root.services.clock.timeText
-                    font.pixelSize: 14
+                    font.pixelSize: Looks.text(14)
                 }
 
                 WToolbarSeparator {}
@@ -234,11 +238,11 @@ FocusScope {
                     Layout.fillWidth: true
                     text: mark.now?.name ?? ""
                     elide: Text.ElideRight
-                    font.pixelSize: 14
+                    font.pixelSize: Looks.text(14)
                 }
                 WText {
                     text: mark.now?.time ?? ""
-                    font.pixelSize: 14
+                    font.pixelSize: Looks.text(14)
                     color: Looks.colors.subfg
                 }
                 WBorderedButton {
@@ -289,6 +293,7 @@ FocusScope {
 
         VolumeLine {
             width: parent.width
+            visible: root.audio.sources.length > 0
             text: root.tr("Microphone")
             icon: root.audio.micMuted ? "mic-off" : "mic-on"
             value: root.audio.micVolume
@@ -343,25 +348,18 @@ FocusScope {
         }
         RowLayout {
             width: parent.width
+            visible: root.fps >= 0
 
             WText {
                 Layout.fillWidth: true
                 text: "FPS"
-                font.pixelSize: 14
+                font.pixelSize: Looks.text(14)
             }
-            // Counted by the recorder that keeps the last seconds; nothing else here knows it
             WText {
-                text: root.capture.fps >= 0 ? root.capture.fps : "--"
-                font.pixelSize: 14
+                text: root.fps
+                font.pixelSize: Looks.text(14)
                 font.weight: Font.DemiBold
             }
-        }
-        WText {
-            width: parent.width
-            visible: root.capture.fps < 0
-            wrapMode: Text.WordWrap
-            color: Looks.colors.subfg
-            text: root.tr("Counted while the last 30 seconds are kept")
         }
     }
 
@@ -444,7 +442,7 @@ FocusScope {
         signal clicked
 
         color: Looks.colors.link
-        font.pixelSize: 14
+        font.pixelSize: Looks.text(14)
         font.underline: linkArea.containsMouse
 
         MouseArea {
@@ -471,11 +469,11 @@ FocusScope {
             WText {
                 Layout.fillWidth: true
                 text: meter.text
-                font.pixelSize: 14
+                font.pixelSize: Looks.text(14)
             }
             WText {
                 text: `${Math.round(meter.part * 100)} %`
-                font.pixelSize: 14
+                font.pixelSize: Looks.text(14)
                 font.weight: Font.DemiBold
             }
         }

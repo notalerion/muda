@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import ".." as Style
 
 Item {
     id: root
@@ -24,9 +25,10 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 4
         text: root.headingText
+        textFormat: Text.PlainText
         color: root.sectionColor
         font.family: root.fontFamily
-        font.pixelSize: 14
+        font.pixelSize: Style.Looks.text(14)
         font.weight: Font.DemiBold
         elide: Text.ElideRight
     }

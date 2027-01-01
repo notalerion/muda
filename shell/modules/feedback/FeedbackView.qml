@@ -18,7 +18,9 @@ Item {
     property bool showing: false
     // What diagnostics.py wrote down for the choices of now; stale: they changed since
     property string shown: ""
-    property bool stale: true
+    property int choices: 0
+    property int written: -1
+    readonly property bool stale: root.written !== root.choices
     property string problem: ""
     property string keptId: ""
     property bool busy: false
@@ -27,7 +29,7 @@ Item {
     signal done
 
     function changed(): void {
-        root.stale = true;
+        root.choices += 1;
         root.problem = "";
         if (root.showing)
             again.restart();
@@ -38,14 +40,20 @@ Item {
             then?.();
             return;
         }
-        root.stale = false;
+        const turn = root.choices;
         root.diag.draft({ text: text.text, kind: root.kind, recent: root.recent, picture: root.picture !== "" }, said => {
             if (!said.ok) {
-                root.stale = true;
+                root.written = -1;
                 root.busy = false;
                 root.problem = Tr.tr("That did not work: %1").arg(said.error ?? "");
                 return;
             }
+            if (turn !== root.choices) {
+                if (then)
+                    root.fill(then);
+                return;
+            }
+            root.written = turn;
             root.shown = said.shown;
             then?.();
         });
@@ -60,7 +68,7 @@ Item {
         root.fill(() => root.diag.keep(said => {
                 root.busy = false;
                 if (!said.ok) {
-                    root.stale = true;
+                    root.written = -1;
                     root.problem = Tr.tr("That did not work: %1").arg(said.error ?? "");
                     return;
                 }
@@ -80,7 +88,10 @@ Item {
         id: again
 
         interval: 400
-        onTriggered: root.fill(null)
+        onTriggered: {
+            if (!root.busy)
+                root.fill(null);
+        }
     }
 
     // The window has to be gone from the screen first
@@ -101,6 +112,7 @@ Item {
         id: page
 
         visible: root.keptId === ""
+        enabled: !root.busy
         anchors {
             fill: parent
             margins: 28

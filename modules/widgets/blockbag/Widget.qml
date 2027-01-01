@@ -185,7 +185,7 @@ Item {
             y: 4
             w: root.w
             room: 150
-            text: (root.w.services.apps?.entries ?? []).find(a => a.id === root.pointed)?.name ?? root.pointed
+            text: root.w.services.apps?.identity(root.pointed).name ?? root.pointed
         }
     }
 }

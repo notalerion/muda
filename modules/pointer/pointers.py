@@ -320,10 +320,7 @@ def drawn(theme):
 
 def worn():
     """Theme and size as the programs are told"""
-    try:
-        told = subprocess.run(["gsettings", "list-recursively", "org.gnome.desktop.interface"], timeout=5, capture_output=True, text=True).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return []
+    told = hooks.asked(["gsettings", "list-recursively", "org.gnome.desktop.interface"], 5)[1]
     values = dict(line.split(" ", 2)[1:] for line in told.splitlines() if line.count(" ") > 1)
     return [values.get("cursor-theme"), values.get("cursor-size")]
 
@@ -345,10 +342,7 @@ def wear(style):
                     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme],
                     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)],
                     ["hyprctl", "eval", f'hl.env("XCURSOR_THEME", {json.dumps(theme)}) hl.env("XCURSOR_SIZE", "{size}")']):
-        try:
-            subprocess.run(command, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+        hooks.asked(command, 5)
 
 
 def everything(style):

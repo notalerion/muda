@@ -56,9 +56,8 @@ ColumnLayout {
                 popouts.hasCurrent = true;
             }
         } else if (id === "programs") {
-            const signs = (ch.item as Programs).layout;
-            const sign = signs.childAt(signs.width / 2, mapToItem(signs, 0, y).y);
-            if (sign?.program) {
+            const sign = programAt(ch, y);
+            if (sign?.program?.windows.length) {
                 popouts.currentName = `program-${sign.modelData}`;
                 popouts.currentCenter = Qt.binding(() => sign.mapToItem(root, 0, sign.implicitHeight / 2).y);
                 popouts.hasCurrent = true;
@@ -69,7 +68,8 @@ ColumnLayout {
                 const index = Math.floor(((y - top - tray.padding * 2 + tray.spacing) / tray.layout.implicitHeight) * tray.items.count);
                 const trayItem = tray.items.itemAt(index);
                 if (trayItem) {
-                    popouts.currentName = `traymenu${index}`;
+                    popouts.trayItem = (trayItem as TrayItem).modelData;
+                    popouts.currentName = "traymenu";
                     popouts.currentCenter = Qt.binding(() => trayItem.mapToItem(root, 0, trayItem.implicitHeight / 2).y);
                     popouts.hasCurrent = true;
                 } else {
@@ -113,9 +113,9 @@ ColumnLayout {
             // Brightness scroll on bottom half
             const monitor = Brightness.getMonitorForScreen(screen);
             if (angleDelta.y > 0)
-                monitor.setBrightness(monitor.brightness + GlobalConfig.services.brightnessIncrement);
+                monitor?.step(GlobalConfig.services.brightnessIncrement);
             else if (angleDelta.y < 0)
-                monitor.setBrightness(monitor.brightness - GlobalConfig.services.brightnessIncrement);
+                monitor?.step(-GlobalConfig.services.brightnessIncrement);
         }
     }
 
@@ -125,11 +125,18 @@ ColumnLayout {
         contextMenu.open(menuPart(y), y);
     }
 
+    function programAt(entry: EntryWrapper, y: real): var {
+        const signs = (entry.item as Programs).layout;
+        return signs.childAt(signs.width / 2, mapToItem(signs, 0, y).y);
+    }
+
     // What a right click at this height is on, for the menu
     function menuPart(y: real): string {
         const ch = childAt(width / 2, y) as EntryWrapper;
         if (ch?.entryId === "clock")
             return "clock";
+        if (ch?.entryId === "programs")
+            return `program:${programAt(ch, y)?.program?.key ?? ""}`;
         if (ch?.entryId !== "statusIcons")
             return "bar";
         const items = (ch.item as StatusIcons).items;

@@ -18,24 +18,53 @@ Scope {
     property bool detector: true
     property var found: []
     readonly property alias stored: kept.stored
+    readonly property alias numbers: numbers
     // Own additions: [{ id, title, cover, command, source: "own" }]
     readonly property var own: root.stored.own ?? []
     readonly property var list: [...root.own, ...root.found].filter(g => !(root.stored.hidden ?? []).includes(g.id)).sort((a, b) => (root.played[b.id] ?? 0) - (root.played[a.id] ?? 0) || a.title.localeCompare(b.title))
     readonly property var played: root.stored.played ?? {}
 
     // What happens while a game runs
-    readonly property var during: Object.assign({ quiet: true, fast: true, awake: true, effects: false }, root.stored.during)
+    readonly property var during: Object.assign({ quiet: true, fast: true, awake: true, effects: false, stillSuper: true, keepPointer: false }, root.stored.during)
 
     // Steam's own numbers, gamescope, Minecraft, Wine through Lutris, and what the game itself says
-    readonly property bool playing: Object.values(Hypr.windowFacts).some(f => {
-        const o = f.ipc;
-        const kind = String(o?.initialClass || o?.class || "");
-        return o?.contentType === "game" || /^(steam_app_\w+|gamescope.*|Minecraft.*)$/.test(kind) || (kind !== "" && root.found.some(g => g.class === kind));
-    })
+    readonly property bool playing: Object.values(Hypr.windowFacts).some(f => root.isGame(f.ipc))
+    readonly property var used: Hypr.windowFacts[Hypr.activeToplevel?.address ?? ""] ?? null
+    readonly property bool usedFills: root.fillsScreen(root.used)
+    readonly property bool superIsStill: root.during.stillSuper && root.usedFills && (RuntimeState.gameMode || root.isGame(root.used?.ipc))
+    readonly property string keepsPointer: root.during.keepPointer && Hypr.monitors.values.length > 1 && root.usedFills && root.isGame(root.used?.ipc) ? Hypr.windowAddress(Hypr.activeToplevel?.address) : ""
+    onKeepsPointerChanged: root.holdPointer()
+    Component.onCompleted: root.holdPointer()
+    property bool looked: false
     readonly property bool settled: kept.settled && Holds.settled
     onSettledChanged: {
         root.takeFromOlderMuda();
         steady.restart();
+    }
+
+    onUsedFillsChanged: {
+        if (!root.usedFills || root.looked || root.found.length > 0 || root.isGame(root.used?.ipc))
+            return;
+        root.looked = true;
+        root.refresh();
+    }
+
+    function holdPointer(): void {
+        Hypr.evaluate(`require("utils.windows").tag_only("muda-keeps-pointer", ${Hypr.luaString(root.keepsPointer)})`);
+    }
+
+    function isGame(o: var): bool {
+        const kind = String(o?.initialClass || o?.class || "");
+        return o?.contentType === "game" || /^(steam_app_\w+|gamescope.*|Minecraft.*)$/.test(kind) || (kind !== "" && root.found.some(g => g.class === kind));
+    }
+
+    // Many games are no full screen for Hyprland, only a window without a frame as large as the screen
+    function fillsScreen(facts: var): bool {
+        if (facts?.ipc?.fullscreen > 1)
+            return true;
+        const mon = Hypr.monitors.values.find(m => m.name === facts?.monitor);
+        const [w, h] = facts?.ipc?.size ?? [0, 0];
+        return Boolean(mon) && w * h >= 0.99 * mon.width * mon.height / (mon.scale * mon.scale);
     }
 
     function show(): void {
@@ -60,7 +89,8 @@ Scope {
 
     function play(game: var): void {
         root.save({ played: Object.assign({}, root.played, { [game.id]: Math.floor(Date.now() / 1000) }) });
-        AppRun.start(game.command, game.folder ?? "");
+        const command = game.source === "Menu" ? Cards.wrap(game.entry, game.command) : Cards.wrap(String(game.command[0] ?? "").split("/").pop(), game.command, "--game", numbers.on);
+        AppRun.start(numbers.on ? ["env", `MUDA_GAME=${game.id}`, ...command] : command, game.folder ?? "");
     }
 
     function add(title: string, program: string): void {
@@ -128,6 +158,12 @@ Scope {
         root.save({ before: undefined });
     }
 
+    GameNumbers {
+        id: numbers
+
+        games: root
+    }
+
     HelperProcess {
         id: finder
 
@@ -154,6 +190,8 @@ Scope {
         function onTold(topic: string, text: string): void {
             if (topic === "event" && text === "games.open")
                 root.show();
+            else if (topic === "event" && text === "games.numbers")
+                numbers.toggle();
         }
     }
 

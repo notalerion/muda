@@ -150,6 +150,61 @@ CAELESTIA_PALETTE_COLOURS(GETTER)
 
 #undef GETTER
 
+namespace {
+
+qreal brightness(const QColor& c) {
+    return 0.2126 * toLinear(static_cast<qreal>(c.redF())) + 0.7152 * toLinear(static_cast<qreal>(c.greenF())) +
+           0.0722 * toLinear(static_cast<qreal>(c.blueF()));
+}
+
+qreal contrastOf(const QColor& a, const QColor& b) {
+    const auto [low, high] = std::minmax({ brightness(a), brightness(b) });
+    return (high + 0.05) / (low + 0.05);
+}
+
+/// Lighter or darker only as far as it takes to read it on the ground
+QColor legible(const QColor& colour, const QColor& ground, bool light) {
+    const auto lch = Colours::toOklch(colour);
+    auto out = colour;
+    for (qreal l = static_cast<qreal>(lch.x()); contrastOf(out, ground) < 7 && l > 0 && l < 1;) {
+        l = std::clamp(l + (light ? -0.02 : 0.02), 0.0, 1.0);
+        const auto h = static_cast<qreal>(lch.z());
+        out = Colours::oklch(l, std::min(static_cast<qreal>(lch.y()), Colours::maxChroma(l, h)), h);
+    }
+    return out;
+}
+
+/// The steps of shell/services/HighContrast.qml
+void strengthen(lib::SchemeColours& c, bool light) {
+    const QColor ground(light ? "#ffffff" : "#000000");
+    const QColor text(light ? "#000000" : "#ffffff");
+    const QColor raised(light ? "#e6e6e6" : "#262626");
+    const QColor dim(light ? "#262626" : "#e6e6e6");
+    const QColor line("#767676");
+
+    c.background = c.surface = c.surfaceDim = c.surfaceContainerLowest = c.surfaceContainerLow = c.surfaceContainer =
+        ground;
+    c.surfaceBright = c.surfaceContainerHigh = c.surfaceContainerHighest = raised;
+    c.onBackground = c.onSurface = c.inverseSurface = text;
+    c.onSurfaceVariant = dim;
+    c.inverseOnSurface = ground;
+    c.outline = c.outlineVariant = line;
+
+#define STRONG_ROLE(role, Role)                                                                                        \
+    c.role = legible(QColor(c.role), ground, light);                                                                   \
+    c.on##Role = ground;                                                                                               \
+    c.role##Container = raised;                                                                                        \
+    c.on##Role##Container = text;
+    STRONG_ROLE(primary, Primary)
+    STRONG_ROLE(secondary, Secondary)
+    STRONG_ROLE(tertiary, Tertiary)
+    STRONG_ROLE(error, Error)
+    STRONG_ROLE(success, Success)
+#undef STRONG_ROLE
+}
+
+} // namespace
+
 Colours::Colours(QObject* parent)
     : QObject(parent)
     , m_palette(new ColourPalette(this))
@@ -185,6 +240,19 @@ void Colours::setGrey(bool grey) {
     m_grey = grey;
     emit greyChanged();
     syncPalette();
+}
+
+bool Colours::contrast() const {
+    return m_contrast;
+}
+
+void Colours::setContrast(bool contrast) {
+    if (m_contrast == contrast)
+        return;
+    m_contrast = contrast;
+    emit contrastChanged();
+    syncPalette();
+    emit layerNeedsUpdateChanged();
 }
 
 bool Colours::committed() const {
@@ -240,10 +308,6 @@ void Colours::setScheme(const QString& scheme, const QString& flavour, bool comm
     setState(scheme, flavour, m_state.mode, commit, k_noSmart);
 }
 
-void Colours::setFlavour(const QString& flavour, bool commit) {
-    setState(m_state.name, flavour, m_state.mode, commit, k_noSmart);
-}
-
 void Colours::setMode(Mode mode, bool commit) {
     setState(m_state.name, m_state.flavour, static_cast<lib::Mode>(mode), commit, k_noSmart);
 }
@@ -295,7 +359,7 @@ QColor Colours::_layer(const QColor& colour, int layer) const {
 QColor Colours::layer(const QColor& colour, int layer) const {
     const auto* transparency = config::ConfigSingleton::instance()->appearance()->transparency();
 
-    if (!transparency->enabled())
+    if (m_contrast || !transparency->enabled())
         return colour;
 
     if (layer == 0) {
@@ -453,6 +517,8 @@ void Colours::syncPalette() {
         CAELESTIA_PALETTE_COLOURS(GREY_COLOUR)
 #undef GREY_COLOUR
     }
+    if (m_contrast)
+        strengthen(colours, m_state.mode == lib::Mode::Light);
     m_palette->setColours(colours);
     syncTPalette();
 }

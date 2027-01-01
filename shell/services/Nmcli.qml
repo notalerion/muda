@@ -20,13 +20,17 @@ Singleton {
     // Off means a switch or key of the machine blocks Wi-Fi
     property bool wifiHardwareEnabled: true
 
-    // Every network card: interface name -> { type, state, stateText, connection, uuid, mac, metered, software, ap,
+    // Every network card: interface name -> { type, state, stateText, connection, uuid, iface (where its traffic is: a modem has another name there), mac, metered, software, ap,
     // cable, speed (Mbit/s), metric, ipAddress, subnet, prefix, gateway, dns, ipv6 }
     property var deviceInfo: ({})
     // The card that carries the traffic, or ""
     readonly property string activeInterface: carrier(deviceInfo)
     readonly property string activeConnection: deviceInfo[activeInterface]?.connection ?? ""
     readonly property bool isConnected: activeInterface !== ""
+    // The way out counts what it loads; modules/metered.py says the same to programs
+    readonly property bool metered: deviceInfo[activeInterface]?.metered ?? false
+    // An iPhone gives this address to itself, and no sign that NetworkManager knows: https://bbs.archlinux.org/viewtopic.php?id=257480
+    readonly property string iphone: "172.20.10.1"
     readonly property var wirelessDeviceDetails: Object.values(deviceInfo).find(d => d.type === "wifi" && d.state === 100 && d.connection !== hotspotName) ?? null
     readonly property bool wired: Object.values(deviceInfo).some(d => d.type === "ethernet" && !d.software && d.state === 100)
     property string ethernetDataUsage: ""
@@ -51,6 +55,16 @@ Singleton {
 
     // kind as in failureKind, "" when it worked
     signal joined(ssid: string, kind: string)
+    // A card, [path, state, state before, reason], or a connection, [path, state, reason], in the numbers of NetworkManager
+    signal moved(what: list<string>)
+
+    // Somebody looks at the list of Wi-Fi networks
+    property bool watched: false
+
+    onWatchedChanged: {
+        if (root.watched)
+            root.rescanWifi();
+    }
 
     // The values of one line of `nmcli -t`; a colon inside a value comes as "\\:"
     function terseFields(line: string): list<string> {
@@ -163,8 +177,10 @@ Singleton {
             stateText: state.replace(/^\d+\s*\((.*)\)$/, "$1"),
             connection: field("GENERAL.CONNECTION"),
             uuid: field("GENERAL.CON-UUID"),
+            iface: field("GENERAL.IP-IFACE"),
+            path: field("GENERAL.DBUS-PATH"),
             mac: field("GENERAL.HWADDR"),
-            metered: field("GENERAL.METERED").startsWith("yes"),
+            metered: field("GENERAL.METERED").startsWith("yes") || field("GENERAL.METERED") === "no (guessed)" && field("IP4.GATEWAY") === root.iphone,
             software: field("GENERAL.IS-SOFTWARE") === "yes",
             ap: field("WIFI-PROPERTIES.AP") === "yes",
             cable: field("WIRED-PROPERTIES.CARRIER") === "on",
@@ -257,7 +273,7 @@ Singleton {
     }
 
     function readProfiles(tries: int, done: var): void {
-        executeCommand(["-t", "-f", "UUID,TYPE,NAME,ACTIVE", "connection", "show"], result => {
+        executeCommand(["-t", "-f", "UUID,TYPE,NAME,ACTIVE,STATE,ACTIVE-PATH", "connection", "show"], result => {
             if (!result.success)
                 return done(false);
             const rows = result.output.trim().split("\n").filter(l => l.length > 0).map(terseFields);
@@ -266,7 +282,9 @@ Singleton {
                         uuid: r[0],
                         type: r[1],
                         name: r[2],
-                        active: r[3] === "yes"
+                        active: r[3] === "yes",
+                        stands: r[4] === "activated",
+                        path: r[5] ?? ""
                     }));
             if (uuids.length === 0) {
                 root.savedProfiles = [];
@@ -311,16 +329,20 @@ Singleton {
             const isKnown = p => p.ssid === ssid;
             const wasKnown = !whole || savedProfiles.some(isKnown);
             const since = Date.now() / 1000 - 1;
+            const end = (result, kind) => loadSavedConnections(() => {
+                const profile = savedProfiles.find(isKnown);
+                settleProfile(profile, result.success, wasKnown, kind);
+                if (root.joiningSsid === ssid)
+                    root.joiningSsid = "";
+                root.joined(ssid, kind);
+                callback?.(outcome(result, kind, profile?.uuid ?? ""));
+            });
+            const saved = savedProfiles.find(isKnown);
+            if (password && ["wpa-psk", "sae"].includes(saved?.security))
+                return NetworkSignIn.renew(saved.uuid, password, kind => end({ success: kind === "", error: kind, exitCode: kind === "" ? 0 : 1 }, kind));
             executeCommand([...(password ? ["--ask"] : []), "--wait", "45", "device", "wifi", "connect", ssid], result => {
                 const said = result.success ? "" : failureKind(`${result.error}\n${result.output}`);
-                const finish = kind => loadSavedConnections(() => {
-                    const profile = savedProfiles.find(isKnown);
-                    settleProfile(profile, result.success, wasKnown, kind);
-                    if (root.joiningSsid === ssid)
-                        root.joiningSsid = "";
-                    root.joined(ssid, kind);
-                    callback?.(outcome(result, kind, profile?.uuid ?? ""));
-                });
+                const finish = kind => end(result, kind);
                 const neverAsked = said === "password" && !password && !wasKnown;
                 if (!neverAsked && ["other", "timeout", "password", "range"].includes(said))
                     whyFailed(result, since, finish);
@@ -466,6 +488,12 @@ Singleton {
     }
 
     Reader {
+        id: listReader
+
+        read: done => root.getNetworks(done)
+    }
+
+    Reader {
         id: savedReader
 
         read: done => root.readProfiles(3, done)
@@ -475,11 +503,23 @@ Singleton {
         service: "org.freedesktop.NetworkManager"
         matches: ["org.freedesktop.NetworkManager DeviceAdded", "org.freedesktop.NetworkManager DeviceRemoved", "org.freedesktop.NetworkManager.Device StateChanged", "org.freedesktop.NetworkManager.Connection.Active StateChanged", "org.freedesktop.NetworkManager.VPN.Connection VpnStateChanged", "org.freedesktop.NetworkManager.Settings NewConnection", "org.freedesktop.NetworkManager.Settings ConnectionRemoved", "org.freedesktop.NetworkManager.Settings.Connection Updated", "org.freedesktop.DBus.Properties PropertiesChanged org.freedesktop.NetworkManager"]
         onReceived: (member, names) => {
+            if (member === "StateChanged")
+                root.moved(names);
             if (member === "PropertiesChanged" && !names.some(n => ["State", "Connectivity", "PrimaryConnection", "WirelessEnabled", "WirelessHardwareEnabled"].includes(n)))
                 return;
-            if (["NameOwnerChanged", "NewConnection", "ConnectionRemoved", "Updated"].includes(member) || (root.dialProfiles.length > 0 && member.endsWith("StateChanged")))
+            if (["NameOwnerChanged", "NewConnection", "ConnectionRemoved", "Updated"].includes(member) || ((root.dialProfiles.length > 0 || savedReader.busy) && member.endsWith("StateChanged")))
                 savedReader.ask();
             stateReader.ask();
+        }
+    }
+
+    BusWatch {
+        enabled: root.watched
+        service: "org.freedesktop.NetworkManager"
+        matches: ["AccessPointAdded", "AccessPointRemoved"].map(member => `org.freedesktop.NetworkManager.Device.Wireless ${member}`)
+        onReceived: member => {
+            if (member !== "NameOwnerChanged")
+                listReader.ask();
         }
     }
 

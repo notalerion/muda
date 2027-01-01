@@ -4,6 +4,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import ".." as Tasks
+import "../kit" as Kit
 
 Item {
     id: root
@@ -113,50 +115,29 @@ Item {
         }
     }
 
-    ListView {
+    Tasks.TaskList {
         id: list
+
+        monitor: root.monitor
 
         anchors.top: head.bottom
         anchors.bottom: parent.bottom
         width: parent.width
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        reuseItems: true
-        // Rows come and go at the end only and look up what they show. A list as model would build
-        // every row again each second, and a click between press and release would be lost.
-        model: ListModel {
-            readonly property int wanted: root.monitor?.rows.length ?? 0
-
-            function fit(): void {
-                while (count < wanted)
-                    append({ slot: 0 });
-                if (count > wanted)
-                    remove(wanted, count - wanted);
-            }
-
-            onWantedChanged: fit()
-            Component.onCompleted: fit()
-        }
-        ScrollBar.vertical: Bar {
+        ScrollBar.vertical: Kit.Bar {
             ui: root.ui
         }
 
-        delegate: Item {
+        delegate: Tasks.TaskRow {
             id: row
 
-            required property int index
-            readonly property var item: root.monitor?.rows[index] ?? ({ type: "head", key: "", label: "" })
-            readonly property bool title: item.type === "head"
-            readonly property bool numbers: item.type === "task" || item.type === "part"
-            readonly property bool current: !title && root.monitor.selected === item.key
-
+            ui: root.ui
             width: list.width
             height: title ? 40 : 28
 
             Rectangle {
                 anchors.fill: parent
                 visible: !row.title && (rowMouse.containsMouse || row.current)
-                color: row.current ? root.ui.shades.chosen : root.ui.hover
+                color: row.current ? root.ui.selection : root.ui.hover
             }
 
             Words {
@@ -169,7 +150,7 @@ Item {
             }
 
             Item {
-                visible: row.item.type === "task" && row.item.canOpen
+                visible: row.task && row.item.canOpen
                 x: 14
                 width: 20
                 height: parent.height
@@ -184,7 +165,7 @@ Item {
 
             Image {
                 visible: !row.title
-                x: row.item.type === "task" ? 36 : 56
+                x: row.task ? 36 : 56
                 anchors.verticalCenter: parent.verticalCenter
                 width: 16
                 height: 16
@@ -196,15 +177,15 @@ Item {
 
             Words {
                 visible: !row.title
-                x: row.item.type === "task" ? 58 : 78
+                x: row.task ? 58 : 78
                 width: root.nameWidth - x - 8
                 anchors.verticalCenter: parent.verticalCenter
                 ui: root.ui
-                text: row.item.type === "task" && row.item.count > 1 ? `${row.item.label} (${row.item.count})` : row.item.label
+                text: row.label
             }
 
             Words {
-                visible: row.item.type === "task" && root.statusWidth > 0
+                visible: row.task && root.statusWidth > 0
                 x: root.nameWidth + 7
                 anchors.verticalCenter: parent.verticalCenter
                 ui: root.ui
@@ -219,20 +200,17 @@ Item {
                 hoverEnabled: true
                 enabled: !row.title
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onPressed: {
-                    root.ui.takeKeys();
-                    root.monitor.selected = row.item.key;
-                }
+                onPressed: row.pick()
                 onClicked: event => {
                     if (event.button === Qt.RightButton) {
                         const at = rowMouse.mapToItem(root, event.x, event.y);
                         menu.popup(at.x, at.y);
-                    } else if (row.item.canOpen && event.x < 36)
-                        root.monitor.toggle(row.item.key);
+                    } else if (event.x < 36)
+                        row.toggle();
                 }
                 onDoubleClicked: event => {
-                    if (row.item.canOpen && event.x >= 36)
-                        root.monitor.toggle(row.item.key);
+                    if (event.x >= 36)
+                        row.toggle();
                 }
             }
 
@@ -303,7 +281,7 @@ Item {
         text: root.monitor?.tr("No running process matches your search.") ?? ""
     }
 
-    TaskMenu {
+    Kit.Menu {
         id: menu
 
         ui: root.ui
@@ -313,10 +291,10 @@ Item {
                 return [];
             const out = [];
             if (row.canOpen)
-                out.push([row.open ? root.monitor.tr("Collapse") : root.monitor.tr("Expand"), () => root.monitor.toggle(row.key)]);
-            out.push([root.monitor.tr("End task"), () => root.monitor.endSelected()]);
+                out.push({ text: row.open ? root.monitor.tr("Collapse") : root.monitor.tr("Expand"), act: () => root.monitor.toggle(row.key) });
+            out.push({ text: root.monitor.tr("End task"), act: () => root.monitor.end(row.key) });
             if (row.exe)
-                out.push(null, [root.monitor.tr("Open file location"), () => root.monitor.openLocation(row)]);
+                out.push(null, { text: root.monitor.tr("Open file location"), act: () => root.monitor.openLocation(row) });
             return out;
         }
     }

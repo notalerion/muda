@@ -34,9 +34,50 @@ function named(data, mark, key) {
     return next;
 }
 
+function titleOf(name) {
+    return name.replace(/-+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+}
+
+// Two devices of one name are NAME and NAME-1 in the order they came: getNameForNewDevice,
+// https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/managers/input/InputManager.cpp#L2180
+function miceOf(answer) {
+    const names = list => (list ?? []).map(d => d.name);
+    const all = [...names(answer.mice), ...names(answer.keyboards)];
+    const model = name => {
+        const first = name.replace(/-[12]$/, "");
+        return all.includes(first) ? first : name;
+    };
+    const mice = names(answer.mice).filter(n => !/touchpad|trackpad|virtual|consumer-control|system-control/i.test(n));
+    return [...new Set(mice.map(model))].map(name => ({ name, title: titleOf(name), names: [name, `${name}-1`, `${name}-2`] }));
+}
+
+// KEY of /proc/bus/input/devices is one number in words of 64 bits, the highest first:
+// input_seq_print_bitmap, https://github.com/torvalds/linux/blob/v6.18/drivers/input/input.c
+function holdButtonsOf(procText, names, chosen) {
+    const keysOf = block => {
+        const name = (/^N: Name="(.*)"$/m.exec(block)?.[1] ?? "").toLowerCase().replace(/[ ,]/g, "-");
+        const words = (/^B: KEY=(.+)$/m.exec(block)?.[1] ?? "").trim().split(" ");
+        return names.includes(name) ? parseInt((words[words.length - 5] ?? "0").slice(-6), 16) : 0;
+    };
+    const all = procText.split("\n\n").map(keysOf);
+    const isThere = button => all.some(keys => keys & (1 << (button - 256)));
+    return [274, 275, 276, 277, 278, 279].filter(button => button === 274 || button === chosen || isThere(button));
+}
+
+function splitMice(input) {
+    const all = Object.entries(input ?? {});
+    const isMouse = ([name, own]) => !/touchpad|trackpad/i.test(name) && (own.speed !== undefined || own.natural !== undefined);
+    const valuesOf = own => gather([["speed", own.speed], ["naturalScroll", own.natural]].filter(([, value]) => value !== undefined));
+    const others = own => gather(Object.entries(own).filter(([key]) => key !== "speed" && key !== "natural"));
+    return {
+        mice: gather(all.filter(isMouse).map(([name, own]) => [name, valuesOf(own)])),
+        rest: gather(all.map(each => isMouse(each) ? [each[0], others(each[1])] : each).filter(([, own]) => Object.keys(own).length > 0))
+    };
+}
+
 function devicesOf(answer) {
     const names = list => (list ?? []).map(d => d.name).filter(n => !NOT_A_DEVICE.test(n));
-    const entry = (name, kind) => ({ name, kind, title: name.replace(/-+/g, " ").replace(/\b\w/g, c => c.toUpperCase()) });
+    const entry = (name, kind) => ({ name, kind, title: titleOf(name) });
     const pointers = names(answer.mice);
     return [
         ...pointers.map(n => entry(n, /touchpad|trackpad/i.test(n) ? "touchpad" : "mouse")),

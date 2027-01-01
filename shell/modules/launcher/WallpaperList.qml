@@ -6,6 +6,7 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.pieces
 import qs.components.controls
+import qs.services
 import qs.modules.launcher.items
 import qs.modules.nexus
 
@@ -83,7 +84,7 @@ PathView {
     }
 
     // Short, so that a click right after the wheel meets a list at rest
-    highlightMoveDuration: 140 * Tokens.anim.durations.scale
+    highlightMoveDuration: 140 * Saver.motion
 
     implicitWidth: Math.min(numItems, count) * itemWidth
     pathItemCount: numItems

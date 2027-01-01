@@ -34,11 +34,6 @@ Rectangle {
     }
     Keys.onEscapePressed: root.panel.close()
 
-    function record(region: bool): void {
-        root.capture.recordSoon(region);
-        root.panel.close();
-    }
-
     function tr(text: string): string {
         return root.panel.tr(text);
     }
@@ -46,7 +41,7 @@ Rectangle {
     RecorderChoices {
         id: choices
 
-        services: root.services
+        panel: root.panel
     }
 
     MouseArea {
@@ -81,55 +76,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 8
 
-            Tile {
-                text: root.capture.recording ? root.tr("Stop") : root.tr("Screen")
-                enabled: root.capture.recorder !== ""
-                onClicked: {
-                    if (root.capture.recording)
-                        root.capture.stopRecording();
-                    else
-                        root.record(false);
-                }
+            Repeater {
+                model: ["screen", "area", "pause", "mic", "sound"]
 
-                Rectangle {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: 18
-                    width: 18
-                    height: 18
-                    radius: root.capture.recording ? 3 : 9
-                    color: root.theme.danger
-                }
-            }
-            Tile {
-                visible: !root.capture.recording && !root.capture.useObs
-                text: root.tr("Area")
-                enabled: root.capture.recorder !== ""
-                onClicked: root.record(true)
-                sign: "expand_content"
-            }
-            Tile {
-                visible: root.capture.recording && root.capture.canPause
-                text: root.capture.paused ? root.tr("Resume") : root.tr("Pause")
-                onClicked: root.capture.togglePause()
-
-                PauseMark {
-                    paused: root.capture.paused
-                    ink: root.theme.fg
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: 18
-                }
-            }
-            Tile {
-                text: root.tr("Microphone")
-                lit: root.capture.mic
-                onClicked: root.capture.set("mic", !root.capture.mic)
-                sign: root.capture.mic ? "mic" : "mic_off"
-            }
-            Tile {
-                text: root.tr("Sound")
-                lit: root.capture.sound
-                onClicked: root.capture.set("sound", !root.capture.sound)
-                sign: root.capture.sound ? "volume_up" : "volume_off"
+                Tile {}
             }
         }
 
@@ -208,11 +158,14 @@ Rectangle {
             text: root.tr("Save the last 30 seconds")
             onClicked: root.capture.saveReplay()
         }
-        Choice {
-            what: choices.all.countdown
-        }
-        Choice {
-            what: choices.all.hideNotifications
+        Repeater {
+            model: ["countdown", "hideNotifications"]
+
+            Choice {
+                required property string modelData
+
+                what: choices.all[modelData]
+            }
         }
 
         Rule {
@@ -277,30 +230,17 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 20
 
-            Word {
-                text: root.tr("Recordings")
-                onClicked: {
-                    root.panel.close();
-                    root.capture.openFolder();
+            Repeater {
+                model: ["folder", "obs", "profile", "theme"]
+
+                Word {
+                    required property string modelData
+                    readonly property var link: choices.links[modelData]
+
+                    visible: link.there
+                    text: link.text
+                    onClicked: link.press()
                 }
-            }
-            Word {
-                visible: root.capture.hasObs && !root.obs.connected
-                text: root.tr("Open OBS")
-                onClicked: {
-                    root.panel.close();
-                    root.obs.open();
-                }
-            }
-            Word {
-                visible: choices.lacksProfile
-                text: root.tr("Add a recording profile")
-                onClicked: root.obs.order("setup", "")
-            }
-            Word {
-                visible: root.capture.hasObs
-                text: choices.themeNote || root.tr("Style colors in OBS")
-                onClicked: root.obs.chooseTheme()
             }
         }
     }
@@ -314,30 +254,46 @@ Rectangle {
     component Tile: Rectangle {
         id: tile
 
-        property string text: ""
-        property string sign: ""
-        property bool lit: false
+        required property string modelData
+        readonly property var what: choices.keys[tile.modelData]
+        readonly property bool lit: tile.what.on && tile.modelData !== "screen"
 
-        signal clicked
-
+        visible: tile.what.there
+        enabled: tile.what.can
         Layout.fillWidth: true
         implicitHeight: 76
         radius: 20
         opacity: tile.enabled ? 1 : 0.4
         color: tile.lit ? root.theme.fg : tileArea.containsMouse ? root.theme.s3 : root.theme.s2
 
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 18
+            visible: tile.modelData === "screen"
+            width: 18
+            height: 18
+            radius: root.capture.recording ? 3 : 9
+            color: root.theme.danger
+        }
+        PauseMark {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 18
+            visible: tile.modelData === "pause"
+            paused: root.capture.paused
+            ink: root.theme.fg
+        }
         DotIcon {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 16
-            visible: tile.sign !== ""
-            name: tile.sign
+            visible: !["screen", "pause"].includes(tile.modelData)
+            name: !visible ? "" : tile.modelData === "area" ? "expand_content" : tile.what.icon
             size: 22
             color: tile.lit ? root.theme.ink : root.theme.fg
         }
         GlyphLabel {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 50
-            text: tile.text
+            text: tile.what.text
             px: 9
             color: tile.lit ? root.theme.ink : root.theme.grey
         }
@@ -346,7 +302,7 @@ Rectangle {
 
             anchors.fill: parent
             hoverEnabled: true
-            onClicked: tile.clicked()
+            onClicked: tile.what.press()
         }
     }
 

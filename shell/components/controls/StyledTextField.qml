@@ -9,13 +9,6 @@ import qs.components
 TextFieldBase {
     id: root
 
-    enum TextFieldType {
-        Outlined,
-        Filled
-    }
-
-    property int type: StyledTextField.Outlined
-
     property int smallFontSize: Tokens.font.label.small.pointSize
     readonly property real smallFontScale: smallFontSize / font.pointSize
 
@@ -24,26 +17,14 @@ TextFieldBase {
     property int radius: Tokens.rounding.small
     readonly property int clampedRadius: Math.min(horizontalPadding, Math.min(width, height) / 2, radius)
 
-    property string leadingIcon
-    property string trailingIcon
-    readonly property int leadingOffset: leadingIcon ? leadingIconLoader.width + leadingIconLoader.anchors.leftMargin : 0
-    readonly property int trailingOffset: trailingIcon ? trailingIconLoader.width + trailingIconLoader.anchors.rightMargin : 0
-
-    property string supportingText
-    property string errorText
     property bool isError
-    property bool emptyIsValid: true
     property var validate // Regex or function
-    readonly property bool valid: !validate || (!text && emptyIsValid) || (validate instanceof RegExp ? validate.test(text) : !!validate(text))
-    readonly property string effectiveSupportingText: isError && errorText ? errorText : supportingText
-    readonly property int supportingTextOffset: effectiveSupportingText ? supportingTextLoader.height + Tokens.spacing.extraSmall : 0
+    readonly property bool valid: !validate || !text || (validate instanceof RegExp ? validate.test(text) : !!validate(text))
 
-    readonly property int filledOffset: type === StyledTextField.Filled ? Tokens.spacing.small : 0
-
-    leftPadding: horizontalPadding + leadingOffset
-    rightPadding: horizontalPadding + trailingOffset
-    topPadding: verticalPadding + filledOffset
-    bottomPadding: verticalPadding + supportingTextOffset - filledOffset
+    leftPadding: horizontalPadding
+    rightPadding: horizontalPadding
+    topPadding: verticalPadding
+    bottomPadding: verticalPadding
 
     onPressed: {
         if (!stateLayer.disabled)
@@ -60,18 +41,14 @@ TextFieldBase {
 
     background: Loader {
         anchors.fill: parent
-        anchors.bottomMargin: root.supportingTextOffset
-
-        sourceComponent: root.type === StyledTextField.Filled ? filledComp : outlineComp
+        sourceComponent: outlineComp
 
         StateLayer {
             id: stateLayer
 
             tab: false // The field has the keyboard
 
-            topLeftRadius: root.clampedRadius
-            topRightRadius: root.clampedRadius
-            radius: root.type === StyledTextField.Outlined ? root.clampedRadius : 0
+            radius: root.clampedRadius
 
             cursorShape: Qt.IBeamCursor
             disabled: root.activeFocus
@@ -84,7 +61,6 @@ TextFieldBase {
         id: contentWrapper
 
         anchors.fill: parent
-        anchors.bottomMargin: root.supportingTextOffset
 
         StyledText {
             id: placeholder
@@ -103,35 +79,19 @@ TextFieldBase {
             text: root.placeholderText
             color: root.isError ? Colours.palette.error : (root.activeFocus ? Colours.palette.primary : root.text ? Colours.palette.onSurfaceVariant : root.placeholderTextColor)
 
-            states: [
-                State {
-                    name: "smallOutlined"
-                    when: root.type === StyledTextField.Outlined && (root.activeFocus || root.text)
+            states: State {
+                name: "small"
+                when: root.activeFocus || root.text
 
-                    PropertyChanges {
-                        placeholder.scale: root.smallFontScale
-                        placeholder.anchors.leftMargin: -(1 - root.smallFontScale) * placeholder.width / 2 + root.horizontalPadding + -root.Tokens.spacing.extraSmall
-                    }
-                    AnchorChanges {
-                        target: placeholder
-                        anchors.verticalCenter: contentWrapper.top
-                    }
-                },
-                State {
-                    name: "smallFilled"
-                    when: root.type === StyledTextField.Filled && (root.activeFocus || root.text)
-
-                    PropertyChanges {
-                        placeholder.scale: root.smallFontScale
-                        placeholder.anchors.leftMargin: -(1 - root.smallFontScale) * placeholder.width / 2 + root.horizontalPadding + root.leadingOffset
-                    }
-                    AnchorChanges {
-                        target: placeholder
-                        anchors.top: contentWrapper.top
-                        anchors.verticalCenter: undefined
-                    }
+                PropertyChanges {
+                    placeholder.scale: root.smallFontScale
+                    placeholder.anchors.leftMargin: -(1 - root.smallFontScale) * placeholder.width / 2 + root.horizontalPadding - root.Tokens.spacing.extraSmall
                 }
-            ]
+                AnchorChanges {
+                    target: placeholder
+                    anchors.verticalCenter: contentWrapper.top
+                }
+            }
 
             transitions: Transition {
                 Anim {
@@ -143,51 +103,6 @@ TextFieldBase {
                     easing: Tokens.anim.expressiveDefaultEffects
                 }
             }
-        }
-
-        Loader {
-            id: leadingIconLoader
-
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: Tokens.padding.medium
-            active: root.leadingIcon
-
-            sourceComponent: MaterialIcon {
-                text: root.leadingIcon
-                color: Colours.palette.onSurfaceVariant
-                fontStyle: Tokens.font.icon.builders.medium.scale(0.9).build()
-            }
-        }
-
-        Loader {
-            id: trailingIconLoader
-
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.rightMargin: Tokens.padding.medium
-            active: root.trailingIcon
-
-            sourceComponent: MaterialIcon {
-                text: root.trailingIcon
-                color: Colours.palette.onSurfaceVariant
-                fontStyle: Tokens.font.icon.builders.medium.scale(0.9).build()
-            }
-        }
-    }
-
-    Loader {
-        id: supportingTextLoader
-
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.leftMargin: root.horizontalPadding
-        active: root.effectiveSupportingText
-
-        sourceComponent: StyledText {
-            text: root.effectiveSupportingText
-            color: root.isError ? Colours.palette.error : Colours.palette.onSurfaceVariant
-            font: Tokens.font.label.small
         }
     }
 
@@ -273,28 +188,6 @@ TextFieldBase {
 
                 Behavior on strokeColor {
                     CAnim {}
-                }
-            }
-        }
-    }
-
-    Component {
-        id: filledComp
-
-        StyledRect {
-            topLeftRadius: root.clampedRadius
-            topRightRadius: root.clampedRadius
-            color: root.activeFocus ? Colours.tPalette.surfaceContainerHighest : Colours.tPalette.surfaceContainerHigh
-
-            StyledRect {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                implicitHeight: root.activeFocus ? 2 : 1
-                color: root.isError ? Colours.palette.error : (root.activeFocus ? Colours.palette.primary : Colours.palette.outline)
-
-                Behavior on implicitHeight {
-                    Anim {}
                 }
             }
         }

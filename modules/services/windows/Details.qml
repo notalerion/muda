@@ -340,7 +340,9 @@ Rectangle {
             }
 
             Repeater {
-                model: root.s?.ports ?? []
+                model: ScriptModel {
+                    values: root.s?.ports ?? []
+                }
 
                 CardButton {
                     id: door

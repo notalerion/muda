@@ -91,8 +91,7 @@ void LyricsNet::search(LyricsBackend source, const LyricsTrack& track, const Don
         get(source, address(u"https://lrclib.net/api/get"_s, items), [source, done](const QJsonDocument& doc, bool failed) {
             const QJsonObject song = doc.object();
             done({ LyricCandidate(source, idOf(song), song.value(u"trackName").toString(),
-                       song.value(u"artistName").toString(), song.value(u"albumName").toString(),
-                       song.value(u"duration").toDouble()),
+                       song.value(u"artistName").toString(), song.value(u"albumName").toString()),
                 song.value(u"syncedLyrics").toString(), failed });
         });
         return;
@@ -115,17 +114,17 @@ void LyricsNet::search(LyricsBackend source, const LyricsTrack& track, const Don
 }
 
 void LyricsNet::fetch(const LyricCandidate& song, const Done& done) {
-    if (!isId(song.id())) {
+    if (!isId(song.id)) {
         done({ song, {}, false });
         return;
     }
-    const bool lrclib = song.backend() == LyricsBackend::LRCLIB;
-    const QUrl url = lrclib ? QUrl(u"https://lrclib.net/api/get/"_s + song.id())
-                            : address(u"https://music.163.com/api/song/lyric"_s, { { u"id"_s, song.id() },
+    const bool lrclib = song.backend == LyricsBackend::LRCLIB;
+    const QUrl url = lrclib ? QUrl(u"https://lrclib.net/api/get/"_s + song.id)
+                            : address(u"https://music.163.com/api/song/lyric"_s, { { u"id"_s, song.id },
                                                                                      { u"lv"_s, u"1"_s },
                                                                                      { u"kv"_s, u"1"_s },
                                                                                      { u"tv"_s, u"-1"_s } });
-    get(song.backend(), url, [song, lrclib, done](const QJsonDocument& doc, bool failed) {
+    get(song.backend, url, [song, lrclib, done](const QJsonDocument& doc, bool failed) {
         const QJsonObject answer = doc.object();
         const QJsonValue text =
             lrclib ? answer.value(u"syncedLyrics") : answer.value(u"lrc").toObject().value(u"lyric");

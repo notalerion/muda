@@ -48,7 +48,6 @@ StyledRect {
     property real checkedRadius: Tokens.rounding.medium
     property real defaultRadius: Tokens.rounding.large
 
-    // For screen readers. Without words the name of the picture says what it does ("skip_next")
     property string description: root["text"] || String(root["icon"] ?? "").replace(/_/g, " ")
 
     signal clicked

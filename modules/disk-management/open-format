@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Opens the window that formats a stick or a card: open-format WHAT, a device, a folder it is open in, or its object in UDisks2
+set -euo pipefail
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+. "$here/../twins/kit/launch.sh"
+export MUDA_FORMAT=${1:?usage: open-format DEVICE|FOLDER}
+launch -p "$here/format.qml"

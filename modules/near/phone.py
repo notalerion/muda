@@ -5,7 +5,8 @@
   phone.py watch                     the state as one JSON line, again after every change; and what has arrived:
                                      { came: { name, files, path, folder } }
   phone.py start | stop
-  phone.py pair|accept|refuse|unpair|ring|clipboard ID
+  phone.py pair|refuse|unpair|ring|clipboard ID
+  phone.py accept ID KEY             only while it asks with this key
   phone.py share ID PATH|LINK...     phone.py text ID            (the text on stdin)
   phone.py reply ID NOTE             (the answer on stdin)       phone.py dismiss ID NOTE
   phone.py media ID play|next|previous
@@ -22,6 +23,7 @@
 An error is a word that the service translates: missing:PROGRAM, off, gone, or the text of the system.
 """
 
+import contextlib
 import functools
 import json
 import os
@@ -42,6 +44,7 @@ ALLOWED = {"battery": True, "connectivity_report": True, "notifications": True, 
            "presenter": False, "runcommand": False, "systemvolume": False, "lockdevice": False, "sms": False, "contacts": False,
            "findthisdevice": False, "pausemusic": False, "screensaver_inhibit": False, "virtualmonitor": False}
 APP = "https://kdeconnect.kde.org/download.html"
+ASKED_AGAIN = 10
 
 
 class Problem(Exception):
@@ -86,8 +89,15 @@ class Bus:
         except Problem:
             return {}
 
-    def running(self):
-        return self.call("/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", GLib.Variant("(s)", (NAME,)), "org.freedesktop.DBus")[0]
+    def running(self, name=NAME):
+        return self.call("/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", GLib.Variant("(s)", (name,)), "org.freedesktop.DBus")[0]
+
+    def await_name(self, name):
+        loop = GLib.MainLoop()
+        watch = Gio.bus_watch_name_on_connection(self.bus, name, Gio.BusNameWatcherFlags.NONE, lambda *_: loop.quit(), None)
+        GLib.timeout_add_seconds(5, loop.quit)
+        loop.run()
+        Gio.bus_unwatch_name(watch)
 
 
 def device_path(who, part=""):
@@ -205,31 +215,41 @@ def arrival(address):
         return ""
 
 
+def paired_ids(bus):
+    """None when nobody answers: a slow answer must not make every phone look new"""
+    try:
+        return set(bus.call(ROOT, DAEMON, "devices", GLib.Variant("(bb)", (False, True)))[0])
+    except Problem:
+        return None
+
+
 def careful(bus, who):
-    """A phone that was paired just now: what lets it act on this computer is off until the user wants it."""
+    """A phone that was paired just now: what lets it act on this computer is off until the user wants it. False when not all of it is off"""
+    done = True
     for plugin, on in ALLOWED.items():
         if not on:
             try:
                 bus.call(device_path(who), DEVICE, "setPluginEnabled", GLib.Variant("(sb)", (f"kdeconnect_{plugin}", False)))
             except Problem:
-                pass  # the others are switched off all the same
+                done = False  # the others are switched off all the same
+    return done
 
 
 def watch(bus):
-    last, waiting, paired = None, 0, None
+    last, waiting, paired, unsure = None, 0, None, 0
 
     def tell():
-        nonlocal last, waiting, paired
+        nonlocal last, waiting, paired, unsure
         waiting = 0
+        here = paired_ids(bus)
+        open_still = set()
+        if here is not None:
+            open_still = {who for who in here - (here if paired is None else paired) if not careful(bus, who)}
+            paired = here - open_still
         now = state(bus)
-        here = {d["id"] for d in now["devices"] if d["paired"]}
-        if now["running"]:
-            new = here - paired if paired is not None else set()
-            paired = here
-            for who in new:
-                careful(bus, who)
-            if new:
-                now = state(bus)
+        unsure = unsure + 1 if now["running"] and (here is None or open_still) else 0
+        if 0 < unsure <= ASKED_AGAIN and not waiting:
+            waiting = GLib.timeout_add_seconds(2, tell)
         if now != last:
             last = now
             say(**now)
@@ -274,11 +294,9 @@ def start(bus):
     if not bus.running():
         program = shutil.which("kdeconnectd") or "/usr/lib/kdeconnectd"
         subprocess.Popen([program], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        for _ in range(50):
-            time.sleep(0.1)
-            if bus.running():
-                return
-        raise Problem("off")
+        bus.await_name(NAME)
+        if not bus.running():
+            raise Problem("off")
 
 
 def files(bus, who):
@@ -302,7 +320,7 @@ def webcam():
     if not re.search(r"\tdevice$", listed, re.M):
         raise Problem("usb")
     say(ok=True, webcam=(cards[0] / "name").read_text().strip())
-    os.execvp("scrcpy", ["scrcpy", "--video-source=camera", "--camera-facing=back", "--no-audio", "--no-window", f"--v4l2-sink=/dev/{cards[0].name}"])
+    os.execvp("setpriv", ["setpriv", "--pdeathsig", "TERM", "scrcpy", "--video-source=camera", "--camera-facing=back", "--no-audio", "--no-window", f"--v4l2-sink=/dev/{cards[0].name}"])
 
 
 def qr():
@@ -315,10 +333,28 @@ def qr():
 # ---- Without a network: Bluetooth, by the obexd of BlueZ ----
 
 OPP = "00001105-0000-1000-8000-00805f9b34fb"
+OBEX = "org.bluez.obex"
+OBEXD = "/usr/lib/bluetooth/obexd"
+PUSH_ONLY = [OBEXD, "--nodetach", "--plugin=bluetooth,opp,filesystem"]
+
+
+@contextlib.contextmanager
+def obexd(bus):
+    """The one that runs, else one for this sending: that of the system would stay and offer OBEX FTP without a question."""
+    if bus.running(OBEX):
+        yield
+        return
+    child = subprocess.Popen(["setpriv", "--pdeathsig", "TERM", *PUSH_ONLY], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        bus.await_name(OBEX)
+        yield
+    finally:
+        child.terminate()
+        child.wait()
 
 
 def bluetooth():
-    if not os.path.exists("/usr/lib/bluetooth/obexd"):
+    if not os.path.exists(OBEXD):
         raise Problem("missing:bluez-obex")
     objects = Bus(Gio.BusType.SYSTEM).call("/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", name="org.bluez")[0]
     found = [o["org.bluez.Device1"] for o in objects.values() if "org.bluez.Device1" in o]
@@ -328,28 +364,28 @@ def bluetooth():
 def bluetooth_send(bus, who, paths):
     if not re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", who):
         raise Problem("gone")
-    name = "org.bluez.obex"
-    session = bus.call("/org/bluez/obex", f"{name}.Client1", "CreateSession", GLib.Variant("(sa{sv})", (who, {"Target": GLib.Variant("s", "opp")})), name, 40000, True)[0]
-    try:
-        for n, path in enumerate(paths):
-            size = max(1, os.path.getsize(path))
-            transfer = bus.call(session, f"{name}.ObjectPush1", "SendFile", GLib.Variant("(s)", (os.path.abspath(path),)), name, 40000)[0]
-            while True:
-                try:
-                    p = bus.call(transfer, PROPS, "GetAll", GLib.Variant("(s)", (f"{name}.Transfer1",)), name)[0]
-                except Problem:
-                    break  # obexd forgets a transfer that has ended
-                if p.get("Status") == "error":
-                    raise Problem("refused")
-                if p.get("Status") == "complete":
-                    break
-                say(ok=True, part=(n + p.get("Transferred", 0) / size) / len(paths))
-                time.sleep(0.5)  # obexd has no list of what is left; only while a file is on its way
-    finally:
+    with obexd(bus):
+        session = bus.call("/org/bluez/obex", f"{OBEX}.Client1", "CreateSession", GLib.Variant("(sa{sv})", (who, {"Target": GLib.Variant("s", "opp")})), OBEX, 40000)[0]
         try:
-            bus.call("/org/bluez/obex", f"{name}.Client1", "RemoveSession", GLib.Variant("(o)", (session,)), name)
-        except Problem:
-            pass
+            for n, path in enumerate(paths):
+                size = max(1, os.path.getsize(path))
+                transfer = bus.call(session, f"{OBEX}.ObjectPush1", "SendFile", GLib.Variant("(s)", (os.path.abspath(path),)), OBEX, 40000)[0]
+                while True:
+                    try:
+                        p = bus.call(transfer, PROPS, "GetAll", GLib.Variant("(s)", (f"{OBEX}.Transfer1",)), OBEX)[0]
+                    except Problem:
+                        break  # obexd forgets a transfer that has ended
+                    if p.get("Status") == "error":
+                        raise Problem("refused")
+                    if p.get("Status") == "complete":
+                        break
+                    say(ok=True, part=(n + p.get("Transferred", 0) / size) / len(paths))
+                    time.sleep(0.5)  # obexd has no list of what is left; only while a file is on its way
+        finally:
+            try:
+                bus.call("/org/bluez/obex", f"{OBEX}.Client1", "RemoveSession", GLib.Variant("(o)", (session,)), OBEX)
+            except Problem:
+                pass
 
 
 def do(verb, rest):
@@ -366,8 +402,13 @@ def do(verb, rest):
         bus.call(ROOT, DAEMON, "setAnnouncedName", one("s", rest[0][:32]))
     elif verb == "search":
         bus.call(ROOT, DAEMON, "forceOnNetworkChange")
-    elif verb in ("pair", "accept", "refuse", "unpair") and rest:
-        bus.call(device_path(rest[0]), DEVICE, {"pair": "requestPairing", "accept": "acceptPairing", "refuse": "cancelPairing", "unpair": "unpair"}[verb])
+    elif verb == "accept" and len(rest) == 2:
+        asks = bus.all(device_path(rest[0]), DEVICE)
+        if int(asks.get("pairState", 0)) != 2 or str(asks.get("verificationKey", "")) != rest[1]:
+            raise Problem("gone")
+        bus.call(device_path(rest[0]), DEVICE, "acceptPairing")
+    elif verb in ("pair", "refuse", "unpair") and rest:
+        bus.call(device_path(rest[0]), DEVICE, {"pair": "requestPairing", "refuse": "cancelPairing", "unpair": "unpair"}[verb])
     elif verb == "ring" and rest:
         bus.call(device_path(rest[0], "findmyphone"), f"{DEVICE}.findmyphone", "ring")
     elif verb == "clipboard" and rest:

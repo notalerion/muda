@@ -28,7 +28,7 @@
     { "name": "Fn+F6", "code": "XF86SelectiveScreenshot", "action": "screenshot.region", "place": "row" },
     { "name": "Fn+F7", "code": "XF86MonBrightnessDown", "action": "brightness.down", "place": "row" },
     { "name": "Fn+F8", "code": "XF86MonBrightnessUp", "action": "brightness.up", "place": "row" },
-    { "name": "Fn+F9", "code": "XF86Display", "action": "open.display", "place": "row" },
+    { "name": "Fn+F9", "code": "XF86Display", "action": "project", "place": "row" },
     { "name": "Fn+F10", "code": "XF86TouchpadToggle", "action": "touchpad.toggle", "place": "row" },
     { "name": "Fn+F11", "code": "XF86Sleep", "action": "sleep", "place": "row" },
     { "name": "Fn+F12", "code": "XF86RFKill", "action": "airplane", "place": "row", "by": "kernel" }

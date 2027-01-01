@@ -28,7 +28,6 @@ Scope {
         if (waiting)
             return;
         if (root.up && !root.leaving) {
-            last.restart();
             root.go();
             return;
         }
@@ -44,12 +43,9 @@ Scope {
         root.covered = 0;
         root.veil = 1;
         root.up = true;
-        patience.restart();
-        last.restart();
     }
 
     function go(): void {
-        patience.stop();
         const change = root.change;
         root.change = null;
         if (change)
@@ -67,37 +63,28 @@ Scope {
     }
 
     function drop(): void {
-        last.stop();
+        melt.stop();
         root.up = false;
         root.leaving = false;
     }
 
-    onIdleChanged: root.idle ? rest.restart() : rest.stop()
     onLockedChanged: {
         if (root.locked && root.change === null)
             root.drop();
     }
 
-    Timer {
-        id: patience
-
-        interval: 700
-        onTriggered: root.go()
-    }
-
     // Windows find their new places
     Timer {
-        id: rest
-
         interval: 350
+        running: root.idle
         onTriggered: root.leave()
     }
 
     Timer {
-        id: last
-
-        interval: 3000
-        onTriggered: root.leave()
+        interval: root.change === null ? 3000 : 700
+        running: root.change !== null || root.up && !root.leaving
+        repeat: true
+        onTriggered: root.change === null ? root.leave() : root.go()
     }
 
     NumberAnimation {

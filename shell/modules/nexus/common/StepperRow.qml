@@ -10,6 +10,7 @@ KitRow {
     id: root
 
     property alias label: words.text
+    property string icon // a style may show it
     property string subtext
     property real value
     property real from: 0

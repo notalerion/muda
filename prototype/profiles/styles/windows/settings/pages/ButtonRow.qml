@@ -14,7 +14,7 @@ LinkRow {
 
     arrow: false
     onOpened: {
-        if (root.ready)
+        if (root.button !== "" && root.ready)
             root.pressed();
     }
 

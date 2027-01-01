@@ -1,7 +1,7 @@
 # Keys
 From Microsoft's page "Keyboard shortcuts in Windows". Win is Super. **W** windows style, **N** nothing, **D** default (Caelestia).
 All of them with their present key: Win + Shift + / (panel; a click gives a key another place, `~/.local/state/muda/keys.json`).
-Where: `hypr/hyprland/windows_keys.lua` (`shared` for W and N), `keybinds.lua` + `variables.lua` (all), `tools/live/keys.lua` (a running foreign session).
+Where: `hypr/hyprland/windows_keys.lua` (`shared` for W and N), `keybinds.lua` + `variables.lua` (all).
 
 "yes": its action was run in the sandbox and did its work (called through the bind, the chord itself was not pressed).
 "not tried": it is there, nobody looked at it for this table.
@@ -22,7 +22,9 @@ Where: `hypr/hyprland/windows_keys.lua` (`shared` for W and N), `keybinds.lua` +
 |Win + H (dictation)|a speech service would be needed|–|left out; Win + H minimizes|
 |Win + I|Settings|W|not tried|
 |Win + K (cast)|no program for it|–|no|
-|Win + L|Lock|all|not tried; not in a foreign session|
+|Win + L|Lock|all|not tried|
+|no key until one is given in the panel|Screen off, everything runs on|all|not tried|
+|no key until one is given in the panel|All windows of the other screens here, and back within a minute|all|not tried|
 |Win + M, Win + Shift + M|All windows away, and back|W|yes|
 |Win + N|Notifications|all|not tried|
 |Win + O (lock rotation)||–|no|
@@ -33,6 +35,7 @@ Where: `hypr/hyprland/windows_keys.lua` (`shared` for W and N), `keybinds.lua` +
 |Win + T|Through the programs of the taskbar; arrows, Enter, Esc. N and D: terminal|W|yes|
 |Win + U|Accessibility settings|W|not tried|
 |Win + V|Clipboard history|all|not tried|
+|Win + Shift + V|Paste the newest copy as text|all|not tried|
 |Win + W|Widgets|W|not tried|
 |Win + X|Menu of the Start button|W|not tried|
 |Win + Z|Snap layouts|W|not tried|
@@ -49,7 +52,7 @@ Where: `hypr/hyprland/windows_keys.lua` (`shared` for W and N), `keybinds.lua` +
 |Win + Home|All but this window away, and back|W|yes|
 |Win + Pause|About|W|not tried|
 |Win + Ctrl + D, F4, left, right|New, close, change desktop|all|not tried|
-|Win + Ctrl + O|On-screen keyboard; needs wvkbd or squeekboard|W N|not tried; no such program here|
+|Win + Ctrl + O|On-screen keyboard; the first time it also switches it on (Settings > Accessibility)|W N|not tried|
 |Win + Ctrl + Enter (narrator)|a screen reader would be needed|–|no|
 |Win + Shift + S, Print|Screenshot|all|not tried|
 |Win + Shift + /|All shortcuts|all|yes|

@@ -8,12 +8,8 @@ import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-PanelView {
+ViewPanel {
     id: root
-
-    required property ShellScreen screen
-    required property var services
-    property bool open: false
 
     property string mode: "apps"
     property int sel: 0
@@ -24,7 +20,6 @@ PanelView {
     readonly property bool inCells: ["apps", "style", "tray"].includes(root.mode)
     readonly property bool appMenuOpen: root.menuOpen && Boolean(root.peek?.entries)
 
-    readonly property real t: way.progress
     readonly property var finder: root.services.search ?? null
     readonly property bool finds: Boolean(root.finder?.available)
     readonly property var modes: root.finds ? ["apps", "files", "style", "tray", "calc"] : ["apps", "style", "tray", "calc"]
@@ -40,15 +35,24 @@ PanelView {
         calc: root.tr("2 + 2, 20 usd to eur…")
     })
 
-    readonly property var apps: Array.from(root.services.apps?.entries ?? []).map(e => ({
-        id: e.id,
-        name: e.name || e.id,
-        lower: Find.plain(e.name || e.id),
-        picture: e.iconPath,
-        role: e.role,
-        uses: Number(e.frequency) || 0,
-        run: () => root.services.apps.launch(e.id)
-    })).sort((a, b) => a.name.localeCompare(b.name))
+    readonly property var apps: Array.from(root.services.apps?.entries ?? []).map(root.cellOf).sort((a, b) => a.name.localeCompare(b.name))
+
+    function cellOf(e: var): var {
+        return {
+            id: e.id,
+            name: e.name || e.id,
+            place: root.services.twice.wordOf(e.id),
+            lower: Find.plain(e.name || e.id),
+            picture: e.iconPath,
+            role: e.role,
+            uses: Number(e.frequency) || 0,
+            run: () => root.services.apps.launch(e.id)
+        };
+    }
+
+    function blockOfClosed(closed: var): var {
+        return { head: `${closed.name} · ${closed.comment}`, items: root.marking([root.cellOf(closed)], root.words) };
+    }
 
     readonly property var first: {
         const pins = Array.from(root.services.apps?.favourites ?? []);
@@ -126,6 +130,10 @@ PanelView {
                     run: () => root.services.session.openSettings(p.page)
                 }))
             };
+            const others = {
+                head: root.tr("power"),
+                items: root.services.session.findOtherSystems(root.query).map(o => ({ key: o.system, name: o.text, role: "restart", run: o.run }))
+            };
             const answer = root.finder?.answer ?? "";
             const sum = {
                 head: `↵ ${root.tr("copy")}${root.rates}`,
@@ -134,7 +142,8 @@ PanelView {
                     root.closeRequested();
                 } }]
             };
-            blocks = [sum, ...(Find.find(found, q, a => a.name).length > 0 ? [programs, pages] : [pages, programs]), { head: root.tr("files"), items: files }];
+            const closed = root.services.apps.closedFor(root.query.trim()).map(root.blockOfClosed);
+            blocks = [sum, ...(Find.find(found, q, a => a.name).length > 0 ? [programs, ...closed, others, pages] : [...closed, others, pages, programs]), { head: root.tr("files"), items: files }];
         } else if (root.mode === "apps") {
             blocks = [{ head: root.tr("recent"), items: root.first }, { head: root.tr("all apps"), items: root.apps, count: true, all: true }];
         }
@@ -184,10 +193,6 @@ PanelView {
         const a = root.letter(root.all[rowOf(list.contentY) * root.cols]);
         const b = root.letter(root.all[Math.min(root.all.length - 1, (rowOf(list.contentY + list.height - 1) + 1) * root.cols - 1)]);
         return a === b || !b ? a : `${a}–${b}`;
-    }
-
-    function tr(text: string): string {
-        return root.services.i18n?.tr(text) ?? text;
     }
 
     function letter(app: var): string {
@@ -322,7 +327,6 @@ PanelView {
         list.contentY = 0;
     }
 
-    motion: way
     firstFocus: search.input
     onOpening: root.start()
     onOpenChanged: root.menuOpen = false
@@ -343,12 +347,6 @@ PanelView {
     onFlatChanged: root.chooseAgain()
     onSelChanged: Qt.callLater(root.showChosen)
 
-    PanelMotion {
-        id: way
-
-        enterTime: Math.round(350 * Motion.factor)
-    }
-
     Timer {
         id: reckon
 
@@ -356,41 +354,23 @@ PanelView {
         onTriggered: root.finder?.reckon?.(root.mode === "calc" ? root.query : "")
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Theme.scrim
-        opacity: way.fade
-    }
-
-    FocusScope {
+    PanelStage {
         id: stage
 
-        readonly property real s: Math.max(1, Theme.scaleOf(root.screen))
         readonly property real edge: Math.min(140, stage.height * (stage.height < 800 ? 0.06 : 0.13))
 
+        view: root
         width: (root.screen?.width ?? parent.width) / stage.s
         height: (root.screen?.height ?? parent.height) / stage.s
-        scale: stage.s
-        transformOrigin: Item.TopLeft
-        focus: true
-        enabled: root.open
 
-        Rectangle {
+        Plate {
             id: panel
 
             x: (stage.width - width) / 2
             y: stage.edge + 24 * (1 - root.t)
             width: Math.min(860, stage.width - 32)
             height: Math.min(stage.height - 2 * stage.edge, 30 + 66 + 20 + 34 + (root.mode === "calc" ? 200 : root.mode === "files" ? 620 : Math.max(180, root.wholeRows(stage.height - 2 * stage.edge - 150))))
-            opacity: way.fade
-            radius: Theme.corner(44)
-            color: Theme.surf("panels")
-            border { width: 1; color: Theme.rim("panels") }
-
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.AllButtons
-            }
+            opacity: root.motion.fade
 
             SearchPill {
                 id: search
@@ -508,6 +488,8 @@ PanelView {
                         Lb {
                             id: title
 
+                            width: Math.min(implicitWidth, line.width - x)
+                            elide: Text.ElideRight
                             text: line.modelData.head ?? ""
                         }
                     }
@@ -584,6 +566,7 @@ PanelView {
         required property var modelData
         readonly property bool on: root.sel === cell.modelData.k
         readonly property var hl: cell.modelData.hl ?? []
+        readonly property bool isNew: Boolean(cell.modelData.id) && root.services.apps.isNew(cell.modelData.id)
 
         width: cell.modelData.sum ? list.width : list.width / root.cols
         height: 130
@@ -652,7 +635,18 @@ PanelView {
             }
         }
 
+        Rectangle {
+            visible: cell.isNew
+            anchors { right: disc.right; top: disc.top; margins: 8 }
+            width: 10
+            height: 10
+            radius: 5
+            color: Theme.accent
+        }
+
         Text {
+            id: label
+
             visible: !cell.modelData.sum
             anchors { horizontalCenter: parent.horizontalCenter; top: disc.bottom; topMargin: 10 }
             width: parent.width - 8
@@ -663,6 +657,14 @@ PanelView {
             text: cell.hl.length ? root.marked(cell.modelData.name, cell.hl) : cell.modelData.name
             font { family: Theme.ui; pixelSize: 14 }
             color: cell.on ? Theme.fg : Theme.grey
+        }
+
+        Text {
+            visible: text !== ""
+            anchors { horizontalCenter: parent.horizontalCenter; top: label.bottom }
+            text: [cell.isNew ? root.tr("New") : "", cell.modelData.place].filter(Boolean).join(" · ")
+            font { family: Theme.mono; pixelSize: 11 }
+            color: Theme.grey
         }
 
         MouseArea {

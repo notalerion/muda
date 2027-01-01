@@ -9,7 +9,7 @@ QtObject {
 
     required property var services
 
-    readonly property var signs: ({ open: "open", properties: "wrench", uninstall: "delete" })
+    readonly property var signs: ({ open: "open", strong: "flash-on", key: "keyboard", properties: "wrench", uninstall: "delete" })
     readonly property var everydayKinds: [
         ["web-browser", ["WebBrowser"]],
         ["files", ["FileManager"]],
@@ -25,6 +25,8 @@ QtObject {
     ]
 
     readonly property var allEntries: root.services.apps.entries.filter(e => !root.isSettingsPage(e)).map(e => ({ entry: e, key: e.name.toLowerCase() })).sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : a.entry.name.localeCompare(b.entry.name)).map(e => e.entry)
+
+    readonly property var newest: root.services.apps.newest.filter(e => !root.isSettingsPage(e)).slice(0, 6)
 
     readonly property var everydayEntries: {
         const byUse = root.allEntries.slice().sort((a, b) => b.frequency - a.frequency);

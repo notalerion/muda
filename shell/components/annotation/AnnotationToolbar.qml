@@ -5,7 +5,6 @@ import QtQuick.Layouts
 import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 
@@ -13,10 +12,14 @@ RowLayout {
     id: root
 
     required property Annotation annotation
+    property AnnotationLook look: AnnotationLook {}
+    property bool canCrop
+    property bool cropping
 
     signal saved
     signal copied
     signal cancelled
+    signal cropWanted(on: bool)
 
     spacing: Tokens.spacing.medium
 
@@ -29,14 +32,29 @@ RowLayout {
             ToolbarButton {
                 required property var modelData
 
+                look: root.look
                 isToggle: true
-                checked: root.annotation.document.tool === modelData.tool
+                checked: !root.cropping && root.annotation.document.tool === modelData.tool
                 icon: modelData.icon
                 hint: `${modelData.name} (${modelData.keys.split("").join(", ")})`
                 onClicked: {
                     root.annotation.document.tool = modelData.tool;
+                    root.cropWanted(false);
                     checkedChanged();
                 }
+            }
+        }
+
+        ToolbarButton {
+            visible: root.canCrop
+            look: root.look
+            isToggle: true
+            checked: root.cropping
+            icon: "crop"
+            hint: `${Tr.tr("Crop")} (K)`
+            onClicked: {
+                root.cropWanted(!root.cropping);
+                checkedChanged();
             }
         }
     }
@@ -47,6 +65,7 @@ RowLayout {
         spacing: Tokens.spacing.extraSmall
 
         ToolbarButton {
+            look: root.look
             disabled: !root.annotation.document.canUndo
             icon: "undo"
             hint: `${Tr.tr("Undo")} (Ctrl+Z)`
@@ -54,6 +73,7 @@ RowLayout {
         }
 
         ToolbarButton {
+            look: root.look
             disabled: !root.annotation.document.canRedo
             icon: "redo"
             hint: `${Tr.tr("Redo")} (Ctrl+Y, Ctrl+Shift+Z)`
@@ -67,23 +87,23 @@ RowLayout {
         spacing: Tokens.spacing.extraSmall
 
         ToolbarButton {
+            look: root.look
             icon: "close"
+            hint: `${Tr.tr("Close")} (Esc)`
             onClicked: root.cancelled()
         }
 
-        IconTextButton {
-            shapeMorph: true
-            isRound: true
-            horizontalPadding: Tokens.padding.largeIncreased
+        WordButton {
+            look: root.look
+            strong: root.look.soft
             icon: "content_copy"
             text: Tr.tr("Copy")
             onClicked: root.copied()
         }
 
-        IconTextButton {
-            shapeMorph: true
-            isRound: true
-            horizontalPadding: Tokens.padding.largeIncreased
+        WordButton {
+            look: root.look
+            strong: true
             icon: "check"
             text: Tr.tr("Save")
             onClicked: root.saved()
@@ -95,6 +115,6 @@ RowLayout {
         Layout.topMargin: Tokens.padding.small
         Layout.bottomMargin: Tokens.padding.small
         implicitWidth: 1
-        color: Qt.alpha(Colours.palette.onSecondaryContainer, 0.3)
+        color: Qt.alpha(root.look.ink, 0.3)
     }
 }

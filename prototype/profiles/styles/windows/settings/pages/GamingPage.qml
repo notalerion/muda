@@ -31,6 +31,13 @@ Page {
     }
     LinkRow {
         page: root
+        icon: "camera"
+        title: root.tr("Captures")
+        sub: root.tr("Where screenshots and recordings are saved")
+        onOpened: root.go(1135, -1)
+    }
+    LinkRow {
+        page: root
         icon: "gaming"
         title: root.tr("Game controllers")
         sub: root.tr("Battery, test sticks and buttons")

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The hook of this module (docs/MODULES.md): `apply.py apply|undo|check`, what is asked as JSON on stdin.
+`apply.py draw` is started by apply and outlives it: a hook has 10 s, the first set of icons takes longer.
 
 A style with recipes gets its themes in $XDG_DATA_HOME/muda/icons, links to them where programs look for icons, and
 `current` for the one in use. One without them wears those of the style it extends; without any the links go. Pictures of the user are only read.
@@ -40,7 +41,7 @@ def _put_links(icons: Path, style: str, shade: str) -> None:
     for theme in B.themes(style).values():
         link = where_programs_look / theme
         if link.is_symlink() or not link.exists():
-            hooks.link(os.path.relpath(icons / theme, where_programs_look), link)
+            hooks.link(str(icons / theme), link)
     hooks.link(B.themes(style)[shade], icons / "current")
 
 
@@ -48,47 +49,79 @@ def _stand(folder: Path, style: str) -> bool:
     return all((folder / theme / "index.theme").is_file() for theme in B.themes(style).values())
 
 
-def _make(icons: Path, choice: B.Choice, own: dict[str, Path]) -> str:
-    """The themes as they were chosen: those that are there, those of the release, or new ones"""
-    wanted = B.made_with(choice, own)
+def _made(icons: Path, choice: B.Choice, own: dict[str, Path]) -> bool:
     have = {"style": "nothing"} | (hooks.read_json(icons / B.MADE_WITH) or {})
-    if have == wanted and _stand(icons, choice.style):
-        return "reused"
+    return have == B.made_with(choice, own) and _stand(icons, choice.style)
+
+
+def _make(icons: Path, choice: B.Choice, own: dict[str, Path]) -> None:
+    """The themes as they were chosen: those of the release, or new ones"""
     (icons / B.MADE_WITH).unlink(missing_ok=True)
-    ready = choice == B.Choice(choice.style) and not own and _stand(READY_MADE, choice.style)
-    if ready:
+    if choice == B.Choice(choice.style) and not own and _stand(READY_MADE, choice.style):
         for theme in B.themes(choice.style).values():
             shutil.rmtree(icons / theme, ignore_errors=True)
             shutil.copytree(READY_MADE / theme, icons / theme, symlinks=True)
     else:
         B.build(icons, choice, own)
-    hooks.write_json(icons / B.MADE_WITH, wanted)
-    return "copied" if ready else "built"
+    hooks.write_json(icons / B.MADE_WITH, B.made_with(choice, own))
+
+
+def _wanted(asked: dict[str, Any]) -> tuple[B.Choice, dict[str, Path]] | None:
+    style = hooks.first_with(hooks.styles_of(asked), recipes.styles().__contains__)
+    return (B.Choice.of(style, hooks.settings_of(asked)), B.own_pictures(style, hooks.config_dir(asked))) if style else None
+
+
+def _last_asked(asked: dict[str, Any]) -> Path:
+    return lock(asked).with_name("asked.json")
+
+
+def _in_background(script: str, *words: str, asked: dict[str, Any] | None = None) -> None:
+    process = subprocess.Popen(
+        [sys.executable, script, *words], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+    )
+    process.stdin.write(json.dumps(asked or {}).encode())
+    process.stdin.close()
 
 
 def _draw_installed_programs(again: bool) -> None:
     """Up to half a minute the first time, so nobody waits for it"""
-    command = [sys.executable, str(Path(B.__file__)), "sync-installed", "--only-if-active", *(["--again"] if again else [])]
-    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    _in_background(B.__file__, "sync-installed", "--only-if-active", *(["--again"] if again else []))
 
 
 def apply(asked: dict[str, Any]) -> None:
-    icons, settings = B.icons_folder(), hooks.settings_of(asked)
-    style = hooks.first_with(hooks.styles_of(asked), recipes.styles().__contains__)
+    icons, wanted = B.icons_folder(), _wanted(asked)
     with hooks.locked(lock(asked)):
-        if not style:
+        hooks.write_json(_last_asked(asked), asked)
+        if not wanted:
             _take_links(icons)
             print(json.dumps({"active": False}))
             return
+        style, made = wanted[0].style, _made(icons, *wanted)
         shade = "light" if asked.get("mode") == "light" else "dark"
-        the_old_ones_until_the_new_ones_stand = (icons / B.themes(style)[shade] / "index.theme").is_file()
-        if the_old_ones_until_the_new_ones_stand:
-            _put_links(icons, style, shade)
-        how = _make(icons, B.Choice.of(style, settings), B.own_pictures(style, hooks.config_dir(asked)))
+        if not _stand(icons, style):
+            B.lay_out(icons, style)
         _put_links(icons, style, shade)
-    if settings.get("autoConvert", True):
-        _draw_installed_programs(again=how != "reused")
-    print(json.dumps({"active": True, "theme": B.themes(style)[shade], "themes": how}))
+    if not made:
+        _in_background(__file__, "draw", asked=asked)
+    elif hooks.settings_of(asked).get("autoConvert", True):
+        _draw_installed_programs(again=False)
+    print(json.dumps({"active": True, "theme": B.themes(style)[shade], "themes": "reused" if made else "being drawn"}))
+
+
+def draw(started_by: dict[str, Any]) -> None:
+    """What was asked last, not what this one was started for: the style may have changed twice meanwhile"""
+    os.nice(10)
+    with hooks.locked(lock(started_by).with_name("drawing.lock")):
+        asked = hooks.read_json(_last_asked(started_by)) or {}
+        icons, wanted = B.icons_folder(), _wanted(asked)
+        if not wanted or _made(icons, *wanted):
+            return
+        _make(icons, *wanted)
+    if hooks.settings_of(asked).get("autoConvert", True):
+        _draw_installed_programs(again=True)
+    the_shell_looks_again_when_this_changes = hooks.state_dir(asked) / "theme-state.json"
+    if the_shell_looks_again_when_this_changes.exists():
+        os.utime(the_shell_looks_again_when_this_changes)
 
 
 def undo(asked: dict[str, Any]) -> None:
@@ -105,4 +138,4 @@ def check(asked: dict[str, Any]) -> None:
 
 
 if __name__ == "__main__":
-    hooks.run("icons", apply=apply, undo=undo, check=check)
+    hooks.run("icons", apply=apply, draw=draw, undo=undo, check=check)

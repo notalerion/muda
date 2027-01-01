@@ -44,6 +44,7 @@ Column {
         id: row
 
         width: root.width
+        list: root.ListView.view
 
         Connections {
             target: root
@@ -128,13 +129,7 @@ Column {
                     visible: row.expanded && ["confirm", "type", "enter"].includes(root.step)
                     font.pixelSize: Looks.font.pixelSize.large
                     wrapMode: Text.Wrap
-                    text: {
-                        if (root.step === "type")
-                            return root.tr("Type this code on the device, then press Enter there.");
-                        if (root.step === "enter")
-                            return root.tr("Enter the code that the device shows.");
-                        return root.pairing?.code ? root.tr("Does the device show the same code?") : root.tr("Allow this device to connect?");
-                    }
+                    text: root.bt?.pairingText ?? ""
                 }
 
                 WText {
@@ -153,6 +148,14 @@ Column {
                     Layout.fillWidth: true
                     visible: root.step === "enter"
                     maximumLength: 16
+                    onVisibleChanged: {
+                        if (visible)
+                            forceActiveFocus();
+                    }
+                    onActiveFocusChanged: {
+                        if (activeFocus)
+                            root.ListView.view.currentIndex = -1;
+                    }
                     onAccepted: yes.clicked()
                 }
 
@@ -187,7 +190,7 @@ Column {
                                 return root.tr("Yes");
                             if (root.step === "enter")
                                 return root.tr("OK");
-                            return root.isConnected ? root.tr("Disconnect") : root.isPaired ? root.tr("Connect") : root.tr("Pair");
+                            return root.isConnected ? root.tr("Disconnect") : root.error !== "" && root.bt.errorAgain ? root.tr("Try again") : root.isPaired ? root.tr("Connect") : root.tr("Pair");
                         }
                         onClicked: {
                             if (root.step === "confirm") {

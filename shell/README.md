@@ -818,7 +818,7 @@ For example, to automatically hide the bar on the monitor named `DP-1`:
         "clearThreshold": 0.3,
         "clearVelocity": 1000,
         "expandThreshold": 20,
-        "actionOnClick": false,
+        "actionOnClick": true,
         "groupPreviewNum": 3,
         "openExpanded": false
     },

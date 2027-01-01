@@ -7,6 +7,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Caelestia.I18n
+import qs.pieces
+import qs.services
 import qs.utils
 
 Scope {
@@ -15,13 +17,17 @@ Scope {
     // The network in use, "" without one: a new one can be a new place
     property string place: ""
 
-    // { zone, auto, canAuto, synced, last, server, canSync }; ok: false without systemd's time service
-    property var clock: ({ ok: true, zone: "", auto: false, canAuto: false, synced: false, last: 0, server: "", canSync: false })
+    // { zone, auto, canAuto, synced, last, server, canSync, localBoard, windows }; ok: false without systemd's time service
+    property var clock: ({ ok: true, zone: "", auto: false, canAuto: false, synced: false, last: 0, server: "", canSync: false, localBoard: false, windows: false })
     // [{ id, offset, text }], from west to east
     property var zones: []
     readonly property bool autoZone: kept.values.autoZone
     // Zones of the clocks the user added
     readonly property var clocks: kept.values.clocks
+    // What the user calls them: { zone: name }
+    readonly property var clockNames: kept.values.clockNames
+    // Minutes from UTC of those clocks, as of the last readOffsets()
+    property var offsets: ({})
     // { LANG, LC_TIME... } as set for the next sign-in
     property var locale: ({})
     property var installed: []
@@ -37,6 +43,18 @@ Scope {
     readonly property string chosenText: root.translated ? Tr.tr("The desktop changes at once, programs after signing in again") : Tr.tr("For programs, after signing in again. The desktop itself speaks English so far")
     readonly property string addedText: root.translated ? Tr.tr("It is set up for programs and becomes the language of the desktop") : Tr.tr("It is set up for programs. The desktop itself speaks English so far")
 
+    // Languages that words are looked up in: that of the system first, then those the user added. [{ id, state }], spelling.py
+    property var spelling: []
+    property var spellable: []
+    readonly property bool spellingBusy: speller.busy
+    readonly property string systemLanguage: root.bareId(root.locale.LANG || Quickshell.env("LANG") || "")
+    readonly property var spellingWanted: [...new Set([root.systemLanguage, ...kept.values.spelling])].filter(id => id !== "")
+    readonly property var spellingRows: root.spelling.map(l => ({ id: l.id, text: root.languageName(l.id), about: root.spellingState(l.state), own: l.id !== root.systemLanguage }))
+    readonly property string spellingText: root.spellingBusy ? Tr.tr("Fetching the dictionary...") : Tr.tr("Wrong words are underlined, in open programs after they start again. Each word list is fetched once from GitHub, from the collection of LibreOffice")
+    readonly property var moreSpelling: root.named(root.spellable.filter(id => !root.spellingWanted.includes(id)))
+
+    readonly property alias programWords: flatpakWords
+
     readonly property string formats: root.locale.LC_TIME || root.locale.LANG || "C"
     readonly property string country: root.locale.LC_ADDRESS || root.locale.LANG || "C"
 
@@ -48,7 +66,16 @@ Scope {
             })[error] ?? error;
     }
 
+    function readOffsets(): void {
+        if (root.clocks.length > 0)
+            places.call(["offsets", ...root.clocks], said => {
+                if (said.ok)
+                    root.offsets = said.offsets;
+            }, null);
+    }
+
     function load(): void {
+        root.readOffsets();
         helper.call(["status"], said => {
             root.clock = said.ok ? said : Object.assign({}, root.clock, { ok: false });
         }, null);
@@ -60,6 +87,7 @@ Scope {
     }
 
     function loadLanguages(): void {
+        flatpakWords.look();
         helper.call(["locale"], said => {
             if (!said.ok) {
                 root.error = root.explain(said.error);
@@ -72,12 +100,12 @@ Scope {
         }, null);
     }
 
-    function change(args: var, done: var): void {
+    function change(args: var, done: var, again = root.load): void {
         root.error = "";
         helper.call(args, said => {
             root.error = said.ok ? "" : root.explain(said.error);
             done?.(said.ok);
-            root.load();
+            again();
         }, null);
     }
 
@@ -93,10 +121,25 @@ Scope {
         return `UTC${minutes < 0 ? "-" : "+"}${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
     }
 
+    function offsetOf(zone: string): var {
+        return root.offsets[zone] ?? root.zones.find(z => z.id === zone)?.offset;
+    }
+
     // The clock on the wall in another zone
     function dateIn(zone: string, date: date): date {
-        const offset = root.zones.find(z => z.id === zone)?.offset ?? 0;
-        return new Date(date.getTime() + (offset + date.getTimezoneOffset()) * 60000);
+        const there = new Date(date.getTime() + (root.offsetOf(zone) ?? 0) * 60000);
+        return new Date(there.getUTCFullYear(), there.getUTCMonth(), there.getUTCDate(), there.getUTCHours(), there.getUTCMinutes(), there.getUTCSeconds());
+    }
+
+    function clockName(zone: string): string {
+        return root.clockNames[zone] || zone.split("/").pop().replace(/_/g, " ");
+    }
+
+    // "Tomorrow", "Yesterday", or nothing on the same day
+    function dayWord(there: date, here: date): string {
+        const day = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+        const ahead = day(there) - day(here);
+        return ahead > 0 ? Tr.tr("Tomorrow") : ahead < 0 ? Tr.tr("Yesterday") : "";
     }
 
     function setZone(zone: string): void {
@@ -109,6 +152,12 @@ Scope {
 
     function setAuto(on: bool): void {
         root.change(["auto", on ? "on" : "off"], null);
+    }
+
+    readonly property bool besideWindows: Boolean(root.clock.windows || root.clock.localBoard)
+
+    function setLocalBoard(on: bool): void {
+        root.change(["board", on ? "local" : "utc"], null);
     }
 
     function setTime(date: date): void {
@@ -128,23 +177,25 @@ Scope {
     function addClock(zone: string): void {
         if (!root.clocks.includes(zone))
             kept.change({ clocks: [...root.clocks, zone] });
+        root.readOffsets();
     }
 
     function removeClock(zone: string): void {
-        kept.change({ clocks: root.clocks.filter(c => c !== zone) });
+        kept.change({ clocks: root.clocks.filter(c => c !== zone), clockNames: Object.assign({}, root.clockNames, { [zone]: undefined }) });
+    }
+
+    // Empty: the city again
+    function nameClock(zone: string, name: string): void {
+        const wanted = name.trim();
+        if (root.clocks.includes(zone) && wanted !== (root.clockNames[zone] ?? ""))
+            kept.change({ clockNames: Object.assign({}, root.clockNames, { [zone]: wanted || undefined }) });
     }
 
     onPlaceChanged: {
-        if (root.autoZone && root.place !== "")
-            asking.restart();
-    }
-
-    // A network that just came up does not answer yet
-    Timer {
-        id: asking
-
-        interval: 5000
-        onTriggered: root.findZone()
+        if (root.autoZone && root.place !== "" && !Internet.quiet)
+            root.findZone();
+        if (root.place !== "" && root.spelling.some(l => l.state === "waiting"))
+            root.checkSpelling();
     }
 
     function findZone(): void {
@@ -152,10 +203,7 @@ Scope {
         request.onreadystatechange = () => {
             if (request.readyState !== XMLHttpRequest.DONE || !root.autoZone)
                 return;
-            let zone = "";
-            try {
-                zone = String(JSON.parse(request.responseText).timezone?.id ?? "");
-            } catch (e) {}
+            const zone = String(Json.read(request.responseText, {}).timezone?.id ?? "");
             if (!/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+$/.test(zone)) {
                 root.error = Tr.tr("The place could not be found.");
                 return;
@@ -220,9 +268,12 @@ Scope {
 
     // Programs and the desktop: the same language, else that of another country, else as the system says
     function speak(id: string): void {
+        const before = root.systemLanguage;
         root.setLanguage(id, ok => {
             if (!ok)
                 return;
+            root.addSpelling(before, id);
+            flatpakWords.follow();
             const ours = Tr.supportedLanguages;
             const bare = id.split(/[.@]/)[0];
             Tr.language = ours.find(l => l === bare) ?? ours.find(l => l.split("_")[0] === bare.split("_")[0]) ?? "";
@@ -230,13 +281,55 @@ Scope {
     }
 
     function setLocale(values: var, done: var): void {
-        root.error = "";
-        helper.call(["set-locale", ...Object.keys(values).map(k => `${k}=${values[k]}`)], said => {
-            root.error = said.ok ? "" : root.explain(said.error);
-            root.signInAgain = root.signInAgain || said.ok;
-            done?.(said.ok);
-            root.loadLanguages();
+        root.change(["set-locale", ...Object.keys(values).map(k => `${k}=${values[k]}`)], ok => {
+            root.signInAgain = root.signInAgain || ok;
+            done?.(ok);
+        }, root.loadLanguages);
+    }
+
+    // ---- Spelling ----
+
+    // "es_ES.UTF-8" is "es_ES"; "C" is no language
+    function bareId(id: string): string {
+        const bare = id.replace(/\.[^@]*/, "");
+        return /^[a-z]{2,3}_[A-Z]{2}(@[a-z]+)?$/.test(bare) ? bare : "";
+    }
+
+    function spellingState(state: string): string {
+        return ({
+                there: Tr.tr("Ready"),
+                waiting: Tr.tr("The dictionary comes with the next connection"),
+                none: Tr.tr("There is no free dictionary for this language")
+            })[state] ?? "";
+    }
+
+    onSpellingWantedChanged: Qt.callLater(root.checkSpelling)
+
+    property bool spellingPressed: false
+
+    function checkSpelling(): void {
+        if (!kept.settled || root.spellingWanted.length === 0)
+            return;
+        const verb = root.spellingPressed || Internet.may("words") ? "keep" : "look";
+        root.spellingPressed = false;
+        speller.call([verb, ...root.spellingWanted], said => {
+            if (!said.ok) {
+                root.error = said.error;
+                return;
+            }
+            root.spelling = said.languages;
+            root.spellable = said.can;
         }, null);
+    }
+
+    function addSpelling(...ids): void {
+        root.spellingPressed = true;
+        const bare = ids.map(root.bareId).filter(id => id !== "");
+        kept.change({ spelling: [...new Set([...kept.values.spelling, ...bare])] });
+    }
+
+    function removeSpelling(id: string): void {
+        kept.change({ spelling: kept.values.spelling.filter(l => l !== id) });
     }
 
     // What the words of programs follow; formats stay as they are
@@ -261,14 +354,33 @@ Scope {
         script: "timelang.py"
     }
 
+    HelperProcess {
+        id: places
+
+        script: "timelang.py"
+        latest: true
+    }
+
+    ProgramWords {
+        id: flatpakWords
+    }
+
+    HelperProcess {
+        id: speller
+
+        script: "spelling.py"
+        latest: true
+    }
+
     Kept {
         id: kept
 
         name: "time"
-        standards: ({ autoZone: false, clocks: [] })
+        standards: ({ autoZone: false, clocks: [], clockNames: {}, spelling: [] })
         onRead: {
-            if (root.autoZone && root.place !== "")
-                asking.restart();
+            if (root.autoZone && root.place !== "" && !Internet.quiet)
+                root.findZone();
+            Qt.callLater(root.checkSpelling);
         }
     }
 }

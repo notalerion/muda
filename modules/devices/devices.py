@@ -330,13 +330,6 @@ def save(path, data):
     hooks.write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
-def write_user(part, value):
-    """One part of the user's own device.json"""
-    path = user_device(create=True)
-    save(path, {**load(path), part: value})
-    return path
-
-
 @contextlib.contextmanager
 def alone():
     """One change at a time, also with two programs"""
@@ -476,8 +469,7 @@ def find_light(name):
     return light
 
 
-def set_light(name, look, keep_level=False):
-    light = find_light(name)
+def set_light(light, look, keep_level=False):
     on, percent = look.get("on", True) is not False, min(100, max(0, float(look.get("level", 100))))
     level = light["_level"]
     real = level and not level.get("scale")
@@ -953,10 +945,7 @@ def share(path):
              or re.search(r"(?i)\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b|/home/|[\w.]+@[\w-]+\.\w", line)]
     if lines:
         raise Failed("This looks personal; change it first: " + "; ".join(lines))
-    try:
-        folder = pathlib.Path(subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=5).stdout.strip() or "~").expanduser()
-    except (OSError, subprocess.TimeoutExpired):
-        folder = pathlib.Path.home()
+    folder = hooks.user_folder("DOWNLOAD", "Downloads") or pathlib.Path.home()
     folder.mkdir(parents=True, exist_ok=True)
     target, n = folder / f"muda-device-{data['id']}.json", 2
     while target.exists():
@@ -1044,7 +1033,8 @@ def main(args):
         else:
             with alone():
                 if command == "light":
-                    said = {"ok": True, "unsupported": set_light(rest[0], json.loads(rest[1]))}
+                    light = find_light(rest[0])
+                    said = {"ok": True, "was": light["now"], "unsupported": set_light(light, json.loads(rest[1]))}
                 elif command == "mode":
                     said = {"ok": True, "mode": set_mode(rest[0])}
                 elif command == "charge":

@@ -18,7 +18,7 @@ Item {
     readonly property string nextText: page.phase === "done" ? Tr.tr("Next") : page.phase === "taking" ? Tr.tr("Go on meanwhile") : Tr.tr("Not now")
 
     readonly property var rows: ({
-            choose: [...page.service.diskRows.map(d => Object.assign({ icon: "folder_copy", run: () => page.service.chooseDisk(d.disk) }, d)), { id: "folder", icon: "folder", title: Tr.tr("Choose a folder or a file"), sub: Tr.tr("With your things, or saved by Muda on another computer"), run: () => page.service.chooseFolder() }],
+            choose: [...page.service.diskRows.map(d => Object.assign({ icon: "folder_copy", run: () => page.service.chooseDisk(d.disk) }, d)), { id: "folder", icon: "folder", title: Tr.tr("Choose a folder or a file"), sub: Tr.tr("A file of Muda is made on the other computer, in Settings, Accounts"), run: () => page.service.chooseFolder() }],
             homes: page.service.personRows.map(h => Object.assign({ icon: "person", run: () => page.service.choosePerson(h.id) }, h)),
             list: page.service.kindRows.map(k => Object.assign({ box: true, run: () => page.service.mark(k.id, !k.marked) }, k, k.full ? { sub: k.full } : {})),
             done: page.service.lastRows.map(r => ({ id: r.id, title: r.title, sub: [r.sub, ...r.notes].join("\n"), told: true }))
@@ -28,9 +28,10 @@ Item {
         if (word.text === "")
             return;
         page.service.open(word.text);
-        word.text = "";
+        word.clear();
     }
 
+    onPhaseChanged: word.clear()
     Component.onCompleted: page.service.enter()
     Component.onDestruction: page.service.leave()
 

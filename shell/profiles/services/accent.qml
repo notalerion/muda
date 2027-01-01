@@ -75,7 +75,7 @@ QtObject {
     property var stored: ({})
 
     signal edited
-    // Shown at once, not written: a slider that is still being moved
+    // Shown at once, written when it rests: a slider that is still being moved
     signal previewed
 
     function pick(colour: string): void {
@@ -112,6 +112,16 @@ QtObject {
             [root.style]: Object.assign({}, root.entry, { tint: Math.round(amount), surfaces: true })
         });
         root.previewed();
+        atRest.restart();
+    }
+
+    onStyleChanged: atRest.stop()
+
+    readonly property Timer atRest: Timer {
+        id: atRest
+
+        interval: 500
+        onTriggered: root.change({})
     }
 
     function setTint(amount: real): void {

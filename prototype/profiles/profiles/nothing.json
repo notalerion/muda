@@ -118,6 +118,9 @@
     "polkit": {
       "impl": "nothing"
     },
+    "ask": {
+      "impl": "nothing"
+    },
     "clipboard": {
       "impl": "nothing"
     },
@@ -134,6 +137,12 @@
       "impl": "nothing"
     },
     "project": {
+      "impl": "nothing"
+    },
+    "cast": {
+      "impl": "nothing"
+    },
+    "share": {
       "impl": "nothing"
     },
     "magnifier": {

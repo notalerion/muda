@@ -5,6 +5,7 @@ import qs.modules.nexus
 InfoRow {
     property string headline
     property string detail
+    property string sign
     property real level: 0
     property bool bad: level > 0.9
     property bool bar: true

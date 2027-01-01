@@ -21,7 +21,7 @@ Rectangle {
     border.color: activeFocus ? ui.text : ui.cardStroke
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: card ? `${card.name}, ${card.summary}` : ""
+    Accessible.name: card ? `${card.name}, ${ui.model.summaryOf(app)}` : ""
     Accessible.onPressAction: use()
     Keys.onReturnPressed: use()
     Keys.onEnterPressed: use()
@@ -73,7 +73,7 @@ Rectangle {
         width: parent.width - x - 12
         ui: root.ui
         color: root.ui.dim
-        text: root.card?.summary ?? ""
+        text: root.ui.model.summaryOf(root.app)
     }
 
     Kit.Words {

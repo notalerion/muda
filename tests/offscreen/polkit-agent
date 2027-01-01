@@ -5,8 +5,10 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp"/{home,run,services}; chmod 700 "$tmp/run"
+mkdir -p "$tmp"/{home,run,services,utils}; chmod 700 "$tmp/run"
 cp "$root/shell/profiles/services/polkit.qml" "$tmp/services/PolkitService.qml"
+cp "$root/shell/utils/Companion.qml" "$tmp/utils/"
+cp "$root/shell/profiles/services/helper.qml" "$tmp/services/HelperProcess.qml"
 cp "$root/tests/offscreen/polkit-agent.d/shell.qml" "$tmp/"
 printf 'import QtQuick\nQtObject { property bool isRegistered: true; property bool isActive: false; property var flow: null }\n' >"$tmp/PolkitHost.qml"
 printf '#!/bin/sh\ntrap "sleep 0.4; echo end >>%s/agent; exit" TERM\necho start >>%s/agent\nwhile :; do sleep 0.05; done\n' "$tmp" "$tmp" >"$tmp/agent.sh"; chmod +x "$tmp/agent.sh"

@@ -8,6 +8,7 @@ import Caelestia.Multimedia
 import Caelestia.Scheme
 import Caelestia.State
 import qs.components
+import qs.modules.look
 import qs.services
 
 WlSessionLockSurface {
@@ -17,6 +18,7 @@ WlSessionLockSurface {
     required property Pam pam
 
     readonly property alias unlocking: unlockAnim.running
+    readonly property real keyboardHeight: ScreenKeys.heightOn(root.screen?.name ?? "")
 
     contentItem.Config.screen: screen.name
     contentItem.Tokens.screen: screen.name
@@ -168,8 +170,13 @@ WlSessionLockSurface {
         }
 
         Loader {
+            id: behind
+
+            property bool cameInTheDark: false
+
             anchors.fill: parent
-            sourceComponent: Config.lock.useWallpaper ? wallpaperBackground : screencopyBackground
+            sourceComponent: Config.lock.useWallpaper || behind.cameInTheDark ? wallpaperBackground : screencopyBackground
+            Component.onCompleted: behind.cameInTheDark = !Power.screensOn
         }
     }
 
@@ -202,6 +209,7 @@ WlSessionLockSurface {
         property real expandProgress: 0
 
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: -root.keyboardHeight / 2
         implicitWidth: size + (targetWidth - size) * expandProgress
         implicitHeight: size + (targetHeight - size) * expandProgress
 
@@ -245,5 +253,19 @@ WlSessionLockSurface {
             opacity: 0
             scale: 0
         }
+    }
+
+    Loader {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24 + root.keyboardHeight
+        active: Leaving.asksFirst
+        sourceComponent: LeaveCard {
+            takesKeys: false
+        }
+    }
+
+    FlashSheet {
+        anchors.fill: parent
     }
 }

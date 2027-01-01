@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Mail read in the browser: where each one writes a new message, %s is the whole mailto link. From: https://github.com/mozilla-firefox/firefox/blob/main/uriloader/exthandler/HandlerList.sys.mjs and https://github.com/ProtonMail/WebClients/blob/main/applications/mail/src/app/constants.ts",
+  "mails": [
+    { "id": "gmail", "name": "Gmail", "site": "mail.google.com", "address": "https://mail.google.com/mail/?extsrc=mailto&url=%s" },
+    { "id": "outlook", "name": "Outlook", "site": "outlook.live.com", "address": "https://outlook.live.com/default.aspx?rru=compose&to=%s" },
+    { "id": "proton", "name": "Proton Mail", "site": "mail.proton.me", "address": "https://mail.proton.me/inbox/#mailto=%s" }
+  ]
+}

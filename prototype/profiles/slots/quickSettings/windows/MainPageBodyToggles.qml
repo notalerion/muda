@@ -14,9 +14,8 @@ Item {
 
     required property var services
 
-    // The tiles of Windows that have something behind them here, in its order. Without: Live captions,
-    // Cast
-    readonly property var defaultToggles: ["network", "bluetooth", "airplane", "accessibility", "energySaver", "nightLight", "project", "hotspot", "near", "security"]
+    // The tiles of Windows that have something behind them here, in its order. Without: Live captions
+    readonly property var defaultToggles: ["network", "bluetooth", "airplane", "accessibility", "energySaver", "nightLight", "roomLight", "rotation", "cast", "project", "hotspot", "near", "security"]
     property var toggles: root.defaultToggles
     // As Windows does: no tile for what this computer does not have
     readonly property var shownToggles: root.toggles.filter(id => root.faces[id] && switches.all[id].there)
@@ -29,6 +28,10 @@ Item {
             accessibility: { name: root.tr("Accessibility"), icon: "accessibility", page: accessibilityPage },
             energySaver: { name: root.tr("Energy saver"), icon: "battery-saver" },
             nightLight: { name: root.tr("Night light"), icon: "weather-moon" },
+            roomLight: { name: root.tr("Auto brightness"), icon: "weather-sunny" },
+            rotation: { name: root.tr("Rotation lock"), icon: "orientation" },
+            touchScreen: { name: root.tr("Touch screen"), icon: "tap-single" },
+            cast: { name: root.tr("Cast"), icon: "cast" },
             project: { name: root.tr("Project"), icon: "project", page: projectPage },
             hotspot: { name: root.tr("Mobile hotspot"), icon: "hotspot", settings: "hotspot" },
             near: { name: root.until(root.tr("All until %1"), root.services?.near?.allUntil) || root.tr("Nearby sharing"), icon: "share" },

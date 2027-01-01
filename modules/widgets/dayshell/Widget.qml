@@ -86,7 +86,8 @@ Item {
         source: Qt.resolvedUrl("../kit/fonts/Marcellus-Regular.ttf")
     }
 
-    component Shell: ShaderEffect {
+    component Shell: Drawing {
+        w: root.w
         property string dayName: root.today
         readonly property var all: root.hours(dayName)
         property real now: 24
@@ -100,12 +101,10 @@ Item {
         width: 300
         height: 260
         fragmentShader: Qt.resolvedUrl("shaders/alerion-shell.frag.qsb")
-        layer.enabled: visible && width > 0 && height > 0
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
 
-    ShaderEffect {
+    Drawing {
+        w: root.w
         property real drawing: boil.step
         property real awake: root.past ? 0.25 : 1
         property real reach: 128
@@ -116,9 +115,6 @@ Item {
         width: 300
         height: 290
         fragmentShader: Qt.resolvedUrl("../kit/shaders/alerion-ground.frag.qsb")
-        layer.enabled: visible && width > 0 && height > 0
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
     Repeater {
         model: root.past ? [] : [[0, 56, 108], [6, 60, 204], [12, 150, 243], [18, 240, 204]]

@@ -15,26 +15,18 @@ Item {
         const of = i => root.time[i] === " " ? -1 : Number(root.time[i]);
         return Qt.vector4d(of(0), of(1), of(3), of(4));
     }
-    readonly property bool moves: root.w.live && Number(root.w.services.system?.motionScale ?? 1) > 0
-    property int boil: 0
+    readonly property bool moves: shiver.moves
 
     Now {
         id: now
 
         live: root.w.live
     }
-    Timer {
+    Boil {
         id: shiver
 
-        property int left: 0
-
-        running: root.moves
-        repeat: true
-        interval: shiver.left > 0 ? 130 : 9000
-        onTriggered: {
-            shiver.left = shiver.left > 0 ? shiver.left - 1 : 6;
-            root.boil = shiver.left % 3;
-        }
+        w: root.w
+        pause: 9000
     }
     FontLoader {
         id: letters
@@ -42,14 +34,15 @@ Item {
         source: Qt.resolvedUrl("../kit/fonts/SedgwickAveDisplay-Regular.ttf")
     }
 
-    ShaderEffect {
+    Drawing {
         id: wall
 
+        w: root.w
         property vector2d size: Qt.vector2d(root.width, root.height)
         property vector4d digits: root.digits
         property vector4d fresh: Qt.vector4d(0, 0, 0, 0)
         property real grow: 1 // painted in 11 drawings, each held
-        property real boil: root.boil
+        property real boil: shiver.step
         property color coat: "#130d1c"
         property color scribble: "#19b2ff"
         property color main_: "#ff2f92"
@@ -58,9 +51,6 @@ Item {
 
         anchors.fill: parent
         fragmentShader: Qt.resolvedUrl("../kit/shaders/paint-wall.frag.qsb")
-        layer.enabled: width > 0 && height > 0
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
         onDigitsChanged: {
             const a = wall.old, b = wall.digits;
             wall.old = b;
@@ -100,7 +90,7 @@ Item {
         layer.smooth: true
         layer.effect: ShaderEffect {
             property vector2d size: Qt.vector2d(hand.width, hand.height)
-            property real boil: root.boil
+            property real boil: shiver.step
 
             fragmentShader: Qt.resolvedUrl("../kit/shaders/paint-ink.frag.qsb")
         }

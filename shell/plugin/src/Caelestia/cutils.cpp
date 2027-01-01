@@ -2,16 +2,12 @@
 
 #include <cstdio>
 
-#include <qdir.h>
 #include <qfileinfo.h>
 #include <qloggingcategory.h>
 #include <qmetaobject.h>
 #include <qprocess.h>
 #include <qqmlengine.h>
-#include <qquickitemgrabresult.h>
-#include <qquickwindow.h>
 #include <qregularexpression.h>
-#include <qtconcurrentrun.h>
 #include <qtemporaryfile.h>
 #include <qtextcursor.h>
 #include <qtextdocument.h>
@@ -99,59 +95,6 @@ QString CUtils::elideMarkdown(const QString& markdown, const QFont& font, qreal 
     }
 
     return {};
-}
-
-void CUtils::saveItem(QQuickItem* target, const QUrl& path, const QJSValue& onSaved, const QJSValue& onFailed) {
-    this->saveItem(target, path, QRect(), onSaved, onFailed);
-}
-
-void CUtils::saveItem(
-    QQuickItem* target, const QUrl& path, const QRect& rect, const QJSValue& onSaved, const QJSValue& onFailed) {
-    if (!target) {
-        qCWarning(lcCUtils) << "saveItem: a target is required";
-        return;
-    }
-
-    if (!path.isLocalFile()) {
-        qCWarning(lcCUtils) << "saveItem:" << path << "is not a local file";
-        return;
-    }
-
-    if (!target->window()) {
-        qCWarning(lcCUtils) << "saveItem: unable to save target" << target << "without a window";
-        return;
-    }
-
-    auto scaledRect = rect;
-    const auto scale = target->window()->devicePixelRatio();
-    if (rect.isValid() && !qFuzzyCompare(scale + 1.0, 2.0)) {
-        scaledRect =
-            QRectF(rect.left() * scale, rect.top() * scale, rect.width() * scale, rect.height() * scale).toRect();
-    }
-
-    const auto grabResult = target->grabToImage();
-    if (!grabResult) {
-        qCWarning(lcCUtils) << "saveItem: failed to grab" << target;
-        return;
-    }
-
-    QObject::connect(
-        grabResult.data(), &QQuickItemGrabResult::ready, this,
-        [grabResult, scaledRect, path, onSaved, onFailed, this] {
-            QtConcurrent::run([image = grabResult->image(), scaledRect, file = path.toLocalFile()] {
-                const auto img = scaledRect.isValid() ? image.copy(scaledRect) : image;
-                const auto parent = QFileInfo(file).absolutePath();
-                return QDir().mkpath(parent) && img.save(file);
-            }).then(this, [path, onSaved, onFailed](bool ok) {
-                const auto* cb = ok ? &onSaved : &onFailed;
-                if (!ok)
-                    qCWarning(lcCUtils) << "saveItem: failed to save" << path;
-
-                if (cb->isCallable())
-                    cb->call({ path.toLocalFile() });
-            });
-        },
-        Qt::SingleShotConnection);
 }
 
 bool CUtils::copyFile(const QUrl& source, const QUrl& target, bool overwrite) {
@@ -244,73 +187,6 @@ QString CUtils::enumToString(QObject* target, const QString& property, const QVa
     }
 
     return QString::fromUtf8(key);
-}
-
-namespace {
-
-// DFS over the visual item tree (childItems), returning the first descendant matching the predicate. Unlike
-// QObject::findChild, this walks parentItem/childItems relationships so it traverses the QML visual hierarchy.
-template <typename Predicate> QQuickItem* findChildDfs(QQuickItem* root, Predicate&& match) {
-    const auto children = root->childItems();
-    for (QQuickItem* const child : children) {
-        if (match(child)) {
-            return child;
-        }
-        if (QQuickItem* const found = findChildDfs(child, match)) {
-            return found;
-        }
-    }
-    return nullptr;
-}
-
-// DFS over the visual item tree, appending every descendant matching the predicate to out.
-template <typename Predicate> void findChildrenDfs(QQuickItem* root, Predicate&& match, QList<QQuickItem*>& out) {
-    const auto children = root->childItems();
-    for (QQuickItem* const child : children) {
-        if (match(child)) {
-            out.append(child);
-        }
-        findChildrenDfs(child, match, out);
-    }
-}
-
-} // namespace
-
-QQuickItem* CUtils::findChild(QQuickItem* root, const QString& name) {
-    if (!root) {
-        return nullptr;
-    }
-
-    return findChildDfs(root, [&name](const QQuickItem* item) {
-        return item->objectName() == name;
-    });
-}
-
-QList<QQuickItem*> CUtils::findChildren(QQuickItem* root, const QString& name) {
-    QList<QQuickItem*> children;
-    if (root) {
-        findChildrenDfs(
-            root,
-            [&name](const QQuickItem* item) {
-                return item->objectName() == name;
-            },
-            children);
-    }
-    return children;
-}
-
-QList<QQuickItem*> CUtils::findChildrenMatching(QQuickItem* root, const QString& pattern) {
-    QList<QQuickItem*> children;
-    if (root) {
-        const QRegularExpression re(pattern);
-        findChildrenDfs(
-            root,
-            [&re](const QQuickItem* item) {
-                return re.match(item->objectName()).hasMatch();
-            },
-            children);
-    }
-    return children;
 }
 
 #ifndef CAELESTIA_VERSION

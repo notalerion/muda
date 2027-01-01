@@ -9,7 +9,7 @@ Rectangle {
     property real out
 
     color: "transparent"
-    border.width: 2
+    border.width: Colours.contrast ? 4 : 2
     border.color: Colours.palette.onSurface
     topLeftRadius: around.topLeftRadius + out
     topRightRadius: around.topRightRadius + out

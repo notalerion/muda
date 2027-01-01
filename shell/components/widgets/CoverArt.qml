@@ -15,7 +15,6 @@ Item {
 
     readonly property alias shape: shape
 
-    property bool hadPrevious
     property color fallbackColour: Colours.layer(Colours.palette.surfaceContainerHighest, 2)
 
     // Slight glow to separate from bg

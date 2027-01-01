@@ -8,7 +8,7 @@ assets into private freedesktop themes:
 - **Icons**: `icons/Muda-Windows-Private` and `icons/Muda-Windows-Private-dark`
   (inheriting free icon themes for any missing icon).
 - **Pointer theme**: `icons/Muda-Windows-Private/cursors/` and
-  `icons/Muda-Windows-Private-dark/cursors/` (pure-Python `.cur`/`.ani` -> Xcursor
+  `icons/Muda-Windows-Private-dark/cursors/` (`.cur`/`.ani` -> Xcursor
   conversion with standard X11/Wayland/CSS cursor aliases).
 - **System sounds**: `sounds/Muda-Windows-Private/stereo/*.wav` (freedesktop
   sound theme with `Inherits=freedesktop`).
@@ -23,7 +23,7 @@ images, cursors, or audio.
 
 ## Requirements
 
-- `python3` (standard library only; Pillow optional for rare compressed DIBs)
+- `python3` with Pillow
 - `7z` (only needed when importing from `.iso`, `.wim`, or `.esd` images)
 
 ## Usage

@@ -4,12 +4,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import qs.pieces
 import "../../../styles/windows"
 
 BodyRectangle {
     id: root
 
     required property var services
+    property bool live: true
     property bool collapsed: false
     property bool force2CharDayOfWeek: true
 
@@ -19,6 +21,7 @@ BodyRectangle {
     readonly property int decade: Math.floor(root.shownYear / 10) * 10
 
     function resetToToday(): void {
+        dayPage.rest();
         root.level = 0;
         calendarView.show(calendarView.present.year, calendarView.present.month);
         root.shownYear = calendarView.present.year;
@@ -60,10 +63,32 @@ BodyRectangle {
         }
     }
 
+    Planned {
+        id: planned
+
+        readonly property var aim: calendarView.aim
+
+        calendar: dayPage.calendar
+        from: Days.key(new Date(planned.aim.year, planned.aim.month - 1, 1, 12))
+        to: Days.key(new Date(planned.aim.year, planned.aim.month + 2, 0, 12))
+        live: root.live && !root.collapsed
+    }
+
+    DayPage {
+        id: dayPage
+
+        z: 1
+        anchors { fill: parent; margins: 14 }
+        services: root.services
+        live: root.live && !root.collapsed
+    }
+
     ColumnLayout {
         id: contentColumn
 
         width: root.width
+        opacity: dayPage.shown ? 0 : 1
+        enabled: !dayPage.shown
         spacing: 13
 
         CalendarHeader {
@@ -89,28 +114,30 @@ BodyRectangle {
                 Move {}
             }
 
-            DayOfWeekRow {
+            Row {
                 Layout.fillWidth: true
-                locale: root.locale
                 spacing: calendarView.buttonSpacing
-                implicitHeight: 30
 
-                delegate: Item {
-                    id: dayOfWeekItem
+                Repeater {
+                    model: 7
 
-                    required property var model
+                    Item {
+                        id: dayOfWeekItem
 
-                    implicitHeight: 30
-                    implicitWidth: calendarView.buttonSize
+                        required property int index
 
-                    WText {
-                        anchors.centerIn: parent
-                        text: {
-                            const raw = String(dayOfWeekItem.model.shortName ?? "");
-                            return root.force2CharDayOfWeek ? raw.substring(0, 2) : raw;
+                        height: 30
+                        width: calendarView.buttonSize
+
+                        WText {
+                            anchors.centerIn: parent
+                            text: {
+                                const raw = root.locale.standaloneDayName((calendarView.present.first + dayOfWeekItem.index) % 7, Locale.ShortFormat);
+                                return root.force2CharDayOfWeek ? raw.substring(0, 2) : raw;
+                            }
+                            color: Looks.colors.fg
+                            font.weight: Looks.font.weight.strong
                         }
-                        color: Looks.colors.fg
-                        font.weight: Looks.font.weight.strong
                     }
                 }
             }
@@ -124,6 +151,8 @@ BodyRectangle {
                 buttonSize: 44
                 buttonSpacing: (daysPage.width - 7 * buttonSize) / 6
                 buttonVerticalSpacing: 1
+                marked: planned.marked
+                onPicked: day => dayPage.show(day)
             }
         }
     }

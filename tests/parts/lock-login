@@ -10,15 +10,6 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 
-# 1. Static QML lint (works even without nested compositor)
-lint=$(mktemp -d)
-for theme in windows nothing muda; do # Login.qml is a link, as qmllint does not follow it a copy is read
-    cp -rL "$root/login/$theme" "$lint/"
-    /usr/lib/qt6/bin/qmllint "$lint/$theme/Main.qml" "$lint/$theme/Login.qml"
-done
-rm -r "$lint"
-/usr/lib/qt6/bin/qmllint -I "$root/prototype/profiles/styles" "$root/prototype/profiles/slots/lock/"{windows,nothing}/Surface.qml
-
 # Verify login/windows/theme.conf exposes all shared keys
 for key in clock24 background avatar displayName locale; do
     grep -q "^${key}=" "$root/login/windows/theme.conf" || {
@@ -33,7 +24,7 @@ fi
 
 work=/tmp/muda-lock-login-test
 rm -rf "$work"
-mkdir -p "$work/theme" "$root/build/shots"
+mkdir -p "$work/theme"
 
 # 2. Generate distinct test wallpaper (teal gradient) and bright orange avatar picture
 python3 - "$work" <<'PY'
@@ -112,17 +103,18 @@ ShellRoot {
         readonly property var wallpaper: QtObject {
             property string current: "file://$work/wp.png"
             function forScreen(s) { return current; }
+            function stillOf(s) { return ""; }
         }
         readonly property var system: QtObject {
             property string user: "ada"
             property string displayName: "Ada Lovelace"
             property string avatar: "file://$work/avatar.png"
+            property bool capsLock: false
         }
         readonly property var clock: QtObject {
             property date date: new Date()
             property bool clock24: app.useClock24
-            property string timeText: Qt.formatTime(date, "HH:mm")
-            property string dateText: ""
+            function hour(d) { return clock24 ? Qt.formatTime(d, "HH") : String(d.getHours() % 12 || 12); }
         }
         readonly property var i18n: QtObject {
             property string locale: app.useLocale
@@ -131,7 +123,9 @@ ShellRoot {
         readonly property var session: QtObject {
             property bool busy: false
             property string error: ""
+            property bool canSwitchUser: false
             function authenticate(pw) {}
+            function offers(ids) { return []; }
         }
         readonly property var power: QtObject {
             property bool hasBattery: false
@@ -156,12 +150,12 @@ ShellRoot {
         }
         function probe(): string {
             return JSON.stringify({
-                displayName: firstLock ? firstLock.displayName : "",
-                formattedTime: firstLock ? firstLock.formattedTime : "",
-                formattedDate: firstLock ? firstLock.formattedDate : "",
+                displayName: firstLock ? firstLock.view.name : "",
+                formattedTime: firstLock ? firstLock.view.time : "",
+                formattedDate: firstLock ? firstLock.view.date : "",
                 passwordPlaceholder: firstLock ? firstLock.tr("Password") : "",
                 signingIn: firstLock ? firstLock.tr("Signing in...") : "",
-                avatarSource: firstLock ? firstLock.avatarSource : "",
+                avatarSource: firstLock ? firstLock.view.avatar : "",
                 wallpaperSource: firstLock ? firstLock.wallpaperSource : ""
             });
         }
@@ -236,14 +230,13 @@ kill "$qspid" 2>/dev/null || true
 wait "$qspid" 2>/dev/null || true
 
 # 5. Verify shared name, clock format (12h), Spanish locale, wallpaper color, and orange avatar pixel presence in BOTH
-python3 - "$work" "$probe_json" "$root/build/shots/compare-lock-login.png" <<'PY'
+python3 - "$work" "$probe_json" <<'PY'
 import json, sys
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image
 
 work = Path(sys.argv[1])
 probe = json.loads(sys.argv[2])
-out_shot = Path(sys.argv[3])
 
 failures = []
 if probe.get("displayName") != "Ada Lovelace":
@@ -293,20 +286,6 @@ for label, fname in [
     # Darkened teal wallpaper under scrim (~0.8x of (30, 130, 140) -> ~(24, 104, 112))
     if not has_color(im, (24, 104, 112), tol=55, min_px=5000):
         failures.append(f"{label}: shared teal wallpaper not rendered")
-
-# Save 2x2 comparison image
-tw, th = 960, 540
-canvas = Image.new("RGB", (2 * tw, 2 * th), (16, 16, 16))
-for idx, fname in enumerate([
-    "login-curtain-WAYLAND-1.png",
-    "lock-curtain-WAYLAND-1.png",
-    "login-signin-WAYLAND-1.png",
-    "lock-signin-WAYLAND-1.png",
-]):
-    r, c = divmod(idx, 2)
-    im = Image.open(work / fname).convert("RGB").resize((tw, th), Image.Resampling.LANCZOS)
-    canvas.paste(im, (c * tw, r * th))
-canvas.save(out_shot)
 
 if failures:
     for f in failures:

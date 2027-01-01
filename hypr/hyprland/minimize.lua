@@ -197,7 +197,7 @@ local function restore(target)
             end
             windows.put(win, place_on(entry, screen_of(ws and ws.monitor or win.monitor or mon)))
         end
-        hl.dispatch(hl.dsp.focus({ window = win }))
+        windows.focus(win)
         fly("come", win, key)
     end)
     if away(win) then
@@ -286,7 +286,7 @@ local function show(target)
         return restore(win)
     end
     require("hyprland.floating").unpark(win)
-    hl.dispatch(hl.dsp.focus({ window = win }))
+    windows.focus(win)
     windows.lay(win, "top")
     return true
 end
@@ -295,7 +295,7 @@ end
 --- shell, which hears of a change later than the second of two quick presses
 local function press(target)
     local win, active = windows.find(target), hl.get_active_window()
-    if win and active and windows.key(active) == windows.key(win) and not (win.workspace and win.workspace.special) then
+    if win and active and windows.key(active) == windows.key(win) and not windows.is_special(win) then
         return minimize(win)
     end
     return show(win)
@@ -355,7 +355,5 @@ return {
     restore_last     = restore_last,
     show             = show,
     press            = press,
-    is_minimized     = function(target) return away(windows.find(target)) end,
     window_at_cursor = window_at_cursor,
-    get_state        = function() return state end,
 }

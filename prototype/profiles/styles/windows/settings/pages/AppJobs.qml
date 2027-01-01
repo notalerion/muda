@@ -8,6 +8,7 @@ QtObject {
     property var page: null
     readonly property var list: [
         { role: "web-browser", title: tr("Web browser") },
+        { role: "mail", title: tr("Email") },
         { role: "files", title: tr("File manager") },
         { role: "terminal", title: tr("Terminal") },
         { role: "music", title: tr("Music") },

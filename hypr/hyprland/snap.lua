@@ -6,6 +6,7 @@
 -- hyprtoggle (src/edge_action.cpp, MIT) for the edge between two screens, OmaFloat (profile/profile.lua, MIT)
 -- for the room of the title bar.
 
+local events   = require("utils.events")
 local files    = require("utils.files")
 local windows  = require("utils.windows")
 local minimize = require("hyprland.minimize")
@@ -44,8 +45,6 @@ function M.read_options()
 end
 
 -- ── Places ────────────────────────────────────────────────────
-
-M.monitor_rect = windows.screen
 
 local function title_bars()
     local bars = hl.plugin and hl.plugin.hyprbars
@@ -165,12 +164,6 @@ function M.unmaximize(win)
     end
 end
 
-local function maximize(win)
-    if windows.fullscreen(win) ~= windows.MAXIMIZED then
-        hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "set", window = win }))
-    end
-end
-
 local function forget_snapped(win, key)
     state.entries[key] = nil
     windows.tag(win, SNAPPED, false)
@@ -184,7 +177,7 @@ local function stand_in(win, zone, screen, area, restore, from_snapped)
     windows.ensure_floating(win)
     windows.bring_to(win, screen)
     if full then
-        maximize(win)
+        if windows.fullscreen(win) ~= windows.MAXIMIZED then windows.maximize(win) end
     else
         windows.put(win, target)
     end
@@ -228,7 +221,7 @@ function M.follow_room()
         local win = entry.mode == "snapped" and windows.find(key)
         local mon = win and win.monitor
         local in_place = mon and mon.name ~= "FALLBACK" and win.floating and windows.fullscreen(win) == 0
-            and not (win.workspace and win.workspace.special)
+            and not windows.is_special(win)
         local area = in_place and area_for(win, windows.screen(mon))
         if area and not windows.near(area, entry.area, 0) then
             entry.monitor = mon.name
@@ -280,15 +273,10 @@ end
 -- ── Snap Assist: the other windows for the free part ─────────
 
 local function last_used_first(desktop, without)
-    local out = {}
-    for _, win in ipairs(hl.get_windows()) do
-        if windows.key(win) ~= without and win.mapped ~= false and not win.hidden and not win.pinned
-            and win.workspace and win.workspace.id == desktop.id then
-            out[#out + 1] = win
-        end
-    end
-    table.sort(out, function(a, b) return a.focus_history_id < b.focus_history_id end)
-    return out
+    return windows.last_used_first(function(win)
+        return windows.key(win) ~= without and not win.hidden and not win.pinned
+            and win.workspace and win.workspace.id == desktop.id
+    end)
 end
 
 local function assist_for(win)
@@ -354,7 +342,7 @@ function M.pick(target)
     if not now or not win then
         return false
     end
-    hl.dispatch(hl.dsp.focus({ window = win }))
+    windows.focus(win)
     windows.lay(win, "top")
     return M.snap_by_user(now.zone, win, now.mon)
 end
@@ -448,9 +436,7 @@ local drag = new_drag({
     title_row            = function() return state.titlebar end,
 })
 
-M._on_drag_tick, M._on_button_release = drag.tick, drag.release
-
-function M._on_button_press(target)
+local function on_button_press(target)
     if not state.enabled then
         return
     end
@@ -472,15 +458,13 @@ local function bind_button()
         return
     end
     state.binds = true
-    hl.bind("mouse:272", function() M._on_button_press() end,
-        { non_consuming = true, transparent = true, ignore_mods = true, description = "muda snap: track left button press" })
-    hl.bind("mouse:272", function() M._on_button_release() end,
-        { non_consuming = true, transparent = true, ignore_mods = true, release = true, description = "muda snap: track left button release" })
+    events.overhear({ "mouse:272" }, function() on_button_press() end, "windows snap, button pressed")
+    events.overhear({ "mouse:272" }, drag.release, "windows snap, button let go", true)
 end
 
 local ON_TITLE_BAR = {
-    press   = function(win) M._on_button_press(win) end,
-    release = function() M._on_button_release() end,
+    press   = on_button_press,
+    release = drag.release,
     over    = over_maximize,
     left    = function() off_maximize("left") end,
     clear   = function() off_maximize("clear") end,
@@ -567,11 +551,7 @@ function M.disable()
     state.enabled = false
     drag.stop()
     listen_to_title_bars(false)
-    for _, win in ipairs(hl.get_windows()) do
-        if windows.has_tag(win, SNAPPED) then
-            windows.tag(win, SNAPPED, false)
-        end
-    end
+    windows.tag_only(SNAPPED, "")
     state.entries = {}
     for _, subscription in ipairs(state.subscriptions) do
         subscription:remove()

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Caelestia.Scheme
+import qs.pieces
 
 // A button for what cannot be undone: the first press asks, the second one does it
 RowButton {
@@ -10,7 +11,9 @@ RowButton {
 
     property string action
     property string question
-    property bool sure: false
+    // What the question is about: when it changes, the question is asked again
+    property alias about: again.about
+    property alias sure: again.sure
 
     signal confirmed
 
@@ -19,14 +22,11 @@ RowButton {
     iconLabel.color: Colours.palette.error
     label.color: root.sure ? Colours.palette.error : Colours.palette.onSurface
     onClicked: {
-        if (root.sure)
+        if (again.press())
             root.confirmed();
-        root.sure = !root.sure;
     }
 
-    readonly property Timer forget: Timer {
-        running: root.sure
-        interval: 6000
-        onTriggered: root.sure = false
+    SecondPress {
+        id: again
     }
 }

@@ -26,6 +26,11 @@ PageBase {
         again.clear();
     }
 
+    readonly property bool wallOn: root.installed && Boolean(root.security.system.firewall) && root.security.net.holds === true
+    readonly property string wallText: root.wallOn ? Tr.tr("Nothing gets in that was not asked for")
+        : !root.installed ? (root.security?.placed ? Tr.tr("Could not be read") : Tr.tr("That of Muda is not set up"))
+        : root.security.system.firewall ? (root.security.net.holds === false ? Tr.tr("The rules of the firewall are not loaded.") : Tr.tr("Could not be read")) : Tr.tr("That of Muda is off: it is the switch “Block what comes in”")
+
     title: Tr.tr("Security")
     Component.onCompleted: root.security?.refresh()
 
@@ -58,10 +63,18 @@ PageBase {
             }
 
             InfoRow {
+                visible: Boolean(root.security?.ready)
+                icon: "shield"
+                label: Tr.tr("Firewall")
+                subtext: root.wallText
+                value: root.wallOn ? Tr.tr("On") : ""
+            }
+
+            InfoRow {
                 visible: (root.security?.left ?? 0) > 0
                 icon: "help"
                 label: Tr.tr("Does the internet still work?")
-                subtext: Tr.tr("Without an answer the change is undone in %1 seconds.").arg(root.security?.left ?? 0)
+                subtext: Tr.trN("Without an answer the change is undone in %n second.", "Without an answer the change is undone in %n seconds.", root.security?.left ?? 0)
                 actions: [{ text: Tr.tr("Undo"), run: () => root.security.back() }, { text: Tr.tr("Keep"), run: () => root.security.keep() }]
             }
         }
@@ -79,6 +92,7 @@ PageBase {
                     text: modelData.title
                     subtext: modelData.sub
                     trailingIcon: modelData.name === root.security.mode ? "check_circle" : ""
+                    plainEnd: true
                     disabled: root.security.busy
                     onClicked: root.security.setMode(modelData.name)
                 }
@@ -114,15 +128,17 @@ PageBase {
             title: Tr.tr("This network")
 
             ToggleRow {
-                enabled: root.installed && root.security.state.network !== ""
+                enabled: root.installed && root.security.state.network !== "" && !root.security.state.open
+                icon.name: "home"
                 text: root.security?.state.network ? Tr.tr("%1 is a home network").arg(root.security.state.network) : Tr.tr("This is a home network")
-                subtext: root.security?.state.network ? Tr.tr("Your phone and your other computers may reach this one here") : Tr.tr("There is no network now")
+                subtext: root.security?.state.open ? root.security.explain("open") : root.security?.state.network ? Tr.tr("Your phone and your other computers may reach this one here") : Tr.tr("There is no network now")
                 checked: Boolean(root.security?.state.home)
                 onToggled: root.security.trust(checked)
             }
 
             ToggleRow {
                 enabled: root.installed
+                icon.name: "lock"
                 text: Tr.tr("Go to Private in other networks")
                 subtext: Tr.tr("By itself from Normal. Going back is up to you")
                 checked: Boolean(root.security?.state.auto)
@@ -132,9 +148,9 @@ PageBase {
             RowButton {
                 icon: "hotel"
                 text: Tr.tr("Sign-in page of a hotel")
-                subtext: Tr.tr("One throwaway browser goes out directly for 5 minutes, the rest stays closed")
+                subtext: root.security?.signInText ?? ""
                 disabled: !root.installed
-                onClicked: root.security.signIn(5)
+                onClicked: root.security.signIn()
             }
         }
 
@@ -158,6 +174,7 @@ PageBase {
             ChoiceRow {
                 enabled: root.installed
                 menuOnTop: true
+                icon: "globe"
                 label: Tr.tr("Encrypted names (DNS)")
                 subtext: Tr.tr("Hides from the network which sites you look up")
                 choices: root.security?.dnsChoices ?? []

@@ -271,6 +271,7 @@ ShellRoot {
         }
 
         name: tab ? `${tab.changed ? "*" : ""}${tab.name} - ${tr("Notepad")}` : tr("Notepad")
+        appId: "muda-notepad"
         iconName: "kate"
         zooms: false
         implicitWidth: 860
@@ -341,21 +342,19 @@ ShellRoot {
 
         // --- Tabs ---
         titleItems: [
-            Image {
+            ProgramPicture {
+                visible: window.titled
                 x: 14
                 anchors.verticalCenter: parent.verticalCenter
-                width: 16
-                height: 16
-                sourceSize: Qt.size(48, 48)
-                mipmap: true
-                source: Quickshell.iconPath(window.iconName, true)
+                source: window.picture
+                grey: window.look.dots
             },
             Row {
                 id: tabRow
 
-                readonly property real each: Math.min(240, (parent.width - 44 - 40) / Math.max(1, window.tabs.length))
+                readonly property real each: Math.min(240, (parent.width - x - 40) / Math.max(1, window.tabs.length))
 
-                x: 44
+                x: window.titled ? 44 : 12
                 y: 8
                 height: 32
 

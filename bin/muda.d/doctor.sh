@@ -21,11 +21,14 @@ doctor() {
 grim no screenshots
 wf-recorder no screen recording (gpu-screen-recorder does it too)
 tesseract no text from pictures
+zbarimg no QR codes from pictures
 wl-paste no clipboard history
 cliphist no clipboard history
-hyprsunset no night light
+wl-clip-persist what was copied is gone when its program closes
 notify-send no messages from scripts
 Xwayland no older (X11) programs, many games among them
+xrandr older (X11) games may open on the wrong one of several screens
+xrdb older (X11) programs are blurred on a scaled screen
 LIST
     # portal: what programs ask the desktop for
     while read -r name what; do
@@ -50,7 +53,7 @@ LIST
         [[ $(built_for "$release") == "$now" ]] || { echo "  STALE    built for another system; run 'muda rebuild'"; bad=1; }
         what=$(missing_libs "$release" | tr '\n' ' ')
         [[ ! $what ]] || { echo "  BROKEN   libraries gone: $what- run 'muda rebuild'"; bad=1; }
-        for name in minimize-request/minimize-request.so ../build/plugins/dynamic-cursors.so; do
+        for name in minimize-request/minimize-request.so screen-edges/screen-edges.so ../build/plugins/dynamic-cursors.so; do
             [[ -e $release/plugins/$name ]] || echo "  without plugin $(basename "$name" .so)"
         done
         echo "  kept: $(earlier | tr '\n' ' ')"

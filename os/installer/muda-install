@@ -83,7 +83,7 @@ STEPS = (
     ("copy", "Copying the system", 12, ("copy", "enter", "settings")),
     ("drivers", "Drivers and programs for this PC", 60, ("drivers",)),
     ("account", "Your account", 85, ("account",)),
-    ("start", "Start menu", 88, ("start", "hand_over", "restore_point", "settle", "firmware", "leave")),
+    ("start", "Start menu", 88, ("start", "board_clock", "hand_over", "restore_point", "settle", "firmware", "leave")),
 )
 ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
 
@@ -305,6 +305,11 @@ def answers(path):
         raise Refused(f"{path} does not answer") from None
 
 
+def starts_old_windows(disk):
+    """A Windows that starts the old way (BIOS): the active partition of an old table is NTFS. A disk with only files has none"""
+    return not disk["gpt"] and not disk["outside"] and any(p.get("active") and p["fs"] == "ntfs" for p in disk["partitions"])
+
+
 def read_disk(node):
     """One disk as "disks" tells it; its reason not to be used is only what can be seen without the others"""
     def busy(node):
@@ -331,7 +336,7 @@ def read_disk(node):
         if entry.get("start", -1) * sector != part["start"]:
             disk["odd"] = True
         seen = probe(part["path"]) if part["size"] > MIB else {}
-        part |= {"type": entry.get("type", "").upper(), "fs": seen.get("TYPE", ""), "label": seen.get("LABEL", "") or entry.get("name", ""), "uuid": seen.get("UUID", ""), "id": entry.get("uuid", "")}
+        part |= {"type": entry.get("type", "").upper(), "fs": seen.get("TYPE", ""), "label": seen.get("LABEL", "") or entry.get("name", ""), "uuid": seen.get("UUID", ""), "id": entry.get("uuid", ""), "active": entry.get("bootable", False)}
         part["part"] = {"id": part["id"], "start": part["start"], "size": part["size"]}
         part["what"] = kind(part)
         disk["_uuids"] |= {part["uuid"]} - {""}
@@ -1151,7 +1156,9 @@ class Install:
                    f'GRUB_DEFAULT=0\nGRUB_TIMEOUT=5\nGRUB_DISTRIBUTOR="Muda"\nGRUB_CMDLINE_LINUX="{self.args}"\nGRUB_CMDLINE_LINUX_DEFAULT="{"quiet splash" if splash else "quiet"}"\n'
                    'GRUB_PRELOAD_MODULES="part_gpt"\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_THEME="/boot/grub/themes/muda/theme.txt"\n')
         self.write("etc/default/muda-windows", "".join(f"{w['uuid']} {number(w)}".strip() + "\n" for w in windows))
-        if windows:  # it keeps the clock of the PC in local time; two ways would put it wrong at each change
+        old = job["oldWindows"] if "oldWindows" in job else any(starts_old_windows(d) for d in job["disks"] if d not in (job["system"], job["second"]))
+        self.beside_windows = bool(windows) or old
+        if self.beside_windows:  # it keeps the clock of the PC in local time; two ways would put it wrong at each change
             self.write("etc/adjtime", "0.0 0 0.0\n0\nLOCAL\n")
         shutil.copytree(OS / "grub/muda", boot / "grub/themes/muda", dirs_exist_ok=True)
         # The EFI partition: one new folder, nothing in it is replaced
@@ -1284,6 +1291,11 @@ class Install:
         if [d["path"] for d in fresh["disks"]] != [d["path"] for d in self.job["disks"]]:
             raise Refused("A disk was added or removed. Choose again")
         self.job = fresh
+
+    def board_clock(self):
+        """The USB never sets it (its etc/adjtime): beside Windows it stays as Windows left it, else it goes to world time"""
+        if not self.beside_windows and pathlib.Path("/run/systemd/timesync/synchronized").exists():
+            run("hwclock", "--systohc", "--utc", "--noadjfile", ok=range(256))
 
     def hand_over(self):
         """What the new system gets to know about its installation"""

@@ -11,6 +11,7 @@ ConnectedRect {
     id: root
 
     property string icon
+    property string picture // of a device; a style may show it
     property string label
     property bool active
 

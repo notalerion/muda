@@ -26,7 +26,7 @@ Flickable {
             visible: page.displays.asking
             width: parent.width
             title: Tr.tr("Can you read this?")
-            sub: Tr.tr("Back to before in %1 seconds").arg(page.displays.left)
+            sub: Tr.trN("Back to before in %n second", "Back to before in %n seconds", page.displays.left)
 
             LookButton {
                 primary: true

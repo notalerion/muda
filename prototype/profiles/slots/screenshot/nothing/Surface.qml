@@ -12,11 +12,14 @@ ScreenPanel {
 
     property string shot: ""
     property rect shotArea
-    property bool editing: false
 
     function drop(): void {
         root.shot = "";
-        root.editing = false;
+    }
+
+    function draw(file: string): void {
+        root.drop();
+        root.services.capture.markUp(file, root.screen.name);
     }
 
     function hold(on: bool): void {
@@ -53,8 +56,10 @@ ScreenPanel {
                 return;
             root.shot = "";
             root.shotArea = Qt.rect(area.x - root.screen.x, area.y - root.screen.y, area.width, area.height);
-            root.editing = edit;
-            root.shot = file;
+            if (edit)
+                root.draw(file);
+            else
+                root.shot = file;
         }
     }
 
@@ -78,12 +83,32 @@ ScreenPanel {
             services: root.services
             t: stage.shown
             onCancelled: root.close()
-            onFired: (seconds, action) => root.closeAndRun(seconds, action)
+            onFired: action => root.closeAndRun(0, action)
+        }
+    }
+
+    CaptureCount {
+        screen: root.committed ? root.screen : null
+        capture: root.services.capture
+        style: root.style
+
+        content: Rectangle {
+            implicitWidth: 72
+            implicitHeight: 72
+            radius: 36
+            color: Theme.bg
+            border { width: 1; color: Theme.s3 }
+
+            Num {
+                anchors.centerIn: parent
+                text: String(root.services.capture.waiting)
+                font.pixelSize: 40
+            }
         }
     }
 
     LazyLoader {
-        active: root.shot !== "" && !root.editing
+        active: root.shot !== ""
 
         component: Fired {
             screen: root.screen
@@ -91,21 +116,8 @@ ScreenPanel {
             shot: root.shot
             area: root.shotArea
             surfaceNamespace: root.surfaceNamespace
-            onEdit: root.editing = true
+            onEdit: root.draw(root.shot)
             onDone: root.shot = ""
-        }
-    }
-
-    LazyLoader {
-        active: root.shot !== "" && root.editing
-
-        component: Editor {
-            screen: root.screen
-            services: root.services
-            shot: root.shot
-            ratioWidth: root.shotArea.width
-            surfaceNamespace: root.surfaceNamespace
-            onDone: root.drop()
         }
     }
 }

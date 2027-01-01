@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "photos",
+  "description": "The new photos of a camera, a card or a phone, brought into Pictures",
+  "provides": "photos",
+  "needs": ["qs", "python3", "exiv2", "ffmpeg", "ffprobe", "bwrap"],
+  "settings": [],
+  "hooks": {}
+}

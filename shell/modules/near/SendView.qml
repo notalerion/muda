@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Caelestia.I18n
 import qs.modules.look
+import qs.pieces
 
 // What is sent at the top, the devices around in the middle, what is on its way below
 Item {
@@ -11,8 +12,7 @@ Item {
 
     required property var near
     readonly property bool full: root.near.files.length > 0 || root.near.text !== ""
-    readonly property var phones: root.near.paired.filter(d => d.here && d.allowed.share)
-    readonly property bool alone: root.near.around.length === 0 && root.phones.length === 0 && root.near.bluetooth.length === 0
+    readonly property bool alone: root.near.targets.length === 0
 
     function addText(): void {
         root.near.files = [];
@@ -232,41 +232,19 @@ Item {
             }
 
             Repeater {
-                model: root.phones
-
-                Device {
-                    required property var modelData
-
-                    name: modelData.name
-                    sub: ({ smartphone: Tr.tr("Your phone"), tablet: Tr.tr("Your tablet"), tv: Tr.tr("Your TV") })[icon] ?? Tr.tr("Your computer")
-                    icon: root.near.iconOf(modelData.type)
-                    enabled: root.near.files.length > 0
-                    onChosen: root.near.sendPhone(modelData)
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: root.near.targets
                 }
-            }
-            Repeater {
-                model: root.near.around
 
                 Device {
                     required property var modelData
 
                     name: modelData.name
-                    sub: modelData.known ? Tr.tr("Known") : modelData.model
-                    icon: root.near.iconOf(modelData.type)
-                    onChosen: root.near.send(modelData.id)
-                }
-            }
-            Repeater {
-                model: root.near.bluetooth
-
-                Device {
-                    required property var modelData
-
-                    name: modelData.name
-                    sub: Tr.tr("Bluetooth, slower")
-                    icon: "bluetooth"
-                    enabled: root.near.files.length > 0
-                    onChosen: root.near.sendBluetooth(modelData)
+                    sub: modelData.sub
+                    icon: modelData.icon
+                    enabled: modelData.way === "near" ? root.full : root.near.files.length > 0
+                    onChosen: root.near.sendTo(modelData)
                 }
             }
         }
@@ -282,7 +260,10 @@ Item {
         spacing: 8
 
         Repeater {
-            model: root.near.jobs.slice(0, 3)
+            model: KeyedRows {
+                objectProp: "id"
+                rows: root.near.jobs.slice(0, 3)
+            }
 
             Rectangle {
                 id: job

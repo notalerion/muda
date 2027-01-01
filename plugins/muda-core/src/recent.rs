@@ -15,29 +15,6 @@ use std::process::ExitCode;
 const APP: (&str, &str) = ("http://www.freedesktop.org/standards/desktop-bookmarks", "application");
 const MIME: (&str, &str) = ("http://www.freedesktop.org/standards/shared-mime-info", "mime-type");
 
-/// The path of a file:// address
-fn path_of(href: &str) -> Option<String> {
-    let rest = href.get(..7).filter(|s| s.eq_ignore_ascii_case("file://")).map(|_| &href[7..])?;
-    let rest = &rest[rest.find('/')?..]; // a host may stand before it
-    let bytes = rest.split(['?', '#']).next()?.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let code = (bytes[i] == b'%').then(|| bytes.get(i + 1..i + 3)).flatten();
-        match code.and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()) {
-            Some(byte) => {
-                out.push(byte);
-                i += 3;
-            }
-            None => {
-                out.push(bytes[i]);
-                i += 1;
-            }
-        }
-    }
-    Some(util::text(out))
-}
-
 /// 2026-01-31T12:00:00.123456Z, or with +01:00 at the end, in ms
 fn when(text: &str) -> Option<i64> {
     let part = |from: usize, to: usize| text.get(from..to)?.parse::<i64>().ok();
@@ -72,7 +49,7 @@ fn recent(count: usize) -> Vec<Value> {
     marks.sort_by(|a, b| b.0.cmp(&a.0));
     let mut out = vec![];
     for (time, mark) in marks {
-        let Some(path) = path_of(mark.attribute("href").unwrap_or("")) else { continue };
+        let Some(path) = util::path_of(mark.attribute("href").unwrap_or("")) else { continue };
         if path.starts_with("/tmp/") || path.contains("/.") || !Path::new(&path).is_file() {
             continue;
         }

@@ -182,7 +182,7 @@ return {
     -- Clipboard and emoji picker
     kbClipboard                = "SUPER + V",
     kbClipboardDel             = "SUPER + ALT + V",
-    kbClipboardPasteLatest     = "CTRL + SHIFT + ALT + V",
+    kbClipboardPasteLatest     = { "SUPER + SHIFT + V", "CTRL + SHIFT + ALT + V" },
     kbEmoji                    = "SUPER + Period",
 
     -- Keyboard layouts, magnifier and the list of all keys

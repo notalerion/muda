@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../.." as Style
 
 Rectangle {
     id: root
@@ -48,7 +49,7 @@ Rectangle {
         color: root.page.kit.fg
         selectionColor: root.page.kit.accent
         font.family: root.page.kit.fontFamily
-        font.pixelSize: 14
+        font.pixelSize: Style.Looks.text(14)
         onAccepted: root.accepted()
 
         HoverHandler {

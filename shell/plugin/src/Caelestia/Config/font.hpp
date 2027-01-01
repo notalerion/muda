@@ -1,5 +1,6 @@
 #pragma once
 
+#include <qlist.h>
 #include <qobject.h>
 #include <qqmlintegration.h>
 #include <qvariantmap.h>
@@ -134,8 +135,11 @@ class FontTokens : public QObject {
 
 public:
     explicit FontTokens(QObject* parent = nullptr);
+    ~FontTokens() override;
 
     void bindFont(AppearanceFont* font);
+
+    static void setTextScale(qreal scale);
 
     [[nodiscard]] FontStyle* headline() const;
     [[nodiscard]] FontStyle* title() const;
@@ -153,6 +157,9 @@ signals:
 private:
     void rebuildClock();
     void rebuildScale();
+
+    static inline qreal s_textScale = 1;
+    static inline QList<FontTokens*> s_all;
 
     AppearanceFont* m_font = nullptr;
     FontStyle* m_headline;

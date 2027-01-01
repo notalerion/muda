@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The shield, once a mode was chosen; beside it the camera, microphone or screen while a program uses it: a click cuts it off
+// The shield, once a mode was chosen; beside it the camera, microphone or screen while a program uses it: a click names the program
 import QtQuick
 import Caelestia.Config
 import Caelestia.Scheme
@@ -11,7 +11,9 @@ Column {
 
     required property color colour
     readonly property var security: SettingsKit.services?.security ?? null
-    readonly property var kinds: [...new Set((root.security?.recording ?? []).map(r => r.kind))]
+    readonly property string talking: SettingsKit.services?.talkKey?.sentence ?? ""
+    readonly property string unheard: SettingsKit.services?.silentMicrophone?.sentence ?? ""
+    readonly property var kinds: [...new Set([...(root.security?.recording ?? []).map(r => r.kind), ...(root.talking || root.unheard ? ["microphone"] : [])])]
 
     visible: root.kinds.length > 0 || (root.security?.level ?? "none") !== "none"
     spacing: Tokens.spacing.extraSmall
@@ -22,17 +24,20 @@ Column {
         MaterialIcon {
             fontStyle: Tokens.font.icon.medium
             required property string modelData
+            readonly property bool talks: modelData === "microphone" && root.talking !== ""
 
             anchors.horizontalCenter: parent.horizontalCenter
-            text: ({ camera: "videocam", microphone: "mic", screen: "screen_share" })[modelData] ?? "visibility"
-            color: Colours.palette.error
+            text: ({ camera: "videocam", microphone: talks ? "record_voice_over" : root.unheard ? "mic_off" : "mic", screen: "screen_share" })[modelData] ?? "visibility"
+            color: talks ? Colours.palette.primary : Colours.palette.error
             fill: 1
+            Accessible.role: Accessible.StaticText
+            Accessible.name: modelData === "microphone" ? root.talking || root.unheard : ""
 
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -4
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.security.cut(parent.modelData)
+                onClicked: SettingsKit.services.privacy.openAccess(parent.modelData)
             }
         }
     }

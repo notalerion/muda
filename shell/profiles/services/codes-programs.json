@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "kind": "muda-programs",
+  "programs": [
+    { "source": "system", "id": "zbar", "name": "ZBar" }
+  ]
+}

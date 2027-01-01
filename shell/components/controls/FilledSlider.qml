@@ -4,14 +4,20 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.components.effects
+import qs.pieces
 
 Slider {
     id: root
 
     required property string icon
+    property var level: undefined
+    readonly property real mark: 1 / root.to
+    readonly property real wanted: root.pressed ? Loud.held(root.value / root.to, root.mark) * root.to : root.value
+    readonly property real shownPosition: root.pressed ? 1 - Loud.held(1 - root.visualPosition, root.mark) : root.visualPosition
     property real oldValue
     property bool initialized
 
+    value: Number(root.level ?? 0)
     orientation: Qt.Vertical
 
     background: StyledRect {
@@ -28,6 +34,16 @@ Slider {
             color: Colours.palette.secondary
             radius: parent.radius
         }
+
+        StyledRect {
+            visible: root.mark < 1
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: (1 - root.mark) * (parent.height - root.width) + (root.width - height) / 2
+            implicitWidth: parent.width / 2
+            implicitHeight: 2
+            radius: Tokens.rounding.full
+            color: 1 - root.mark > root.shownPosition ? Colours.palette.onSecondary : Colours.palette.secondary
+        }
     }
 
     handle: Item {
@@ -35,7 +51,7 @@ Slider {
 
         property alias moving: icon.moving
 
-        y: root.visualPosition * (root.availableHeight - height)
+        y: root.shownPosition * (root.availableHeight - height)
         implicitWidth: root.width
         implicitHeight: root.width
 
@@ -69,7 +85,7 @@ Slider {
 
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: 1
-                text: moving ? Math.round(root.value * 100) : root.icon
+                text: moving ? Math.round(root.wanted * 100) : root.icon
                 color: Colours.palette.inverseOnSurface
                 font: moving ? Tokens.font.body.small : Tokens.font.icon.medium
 
@@ -96,7 +112,11 @@ Slider {
         }
     }
 
-    onPressedChanged: handle.moving = pressed
+    onPressedChanged: {
+        handle.moving = pressed;
+        if (!pressed && level !== undefined)
+            value = Qt.binding(() => Number(root.level));
+    }
 
     onValueChanged: {
         if (!initialized) {

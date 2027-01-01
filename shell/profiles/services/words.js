@@ -13,7 +13,7 @@ function letter(all, word) {
 }
 
 function plain(body) {
-    return body.replace(/<br\s*\/?>/gi, "\n").replace(/<\/?[a-zA-Z][^>]*>/g, "").replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, letter).trim();
+    return body.replace(/<br\s*\/?>/gi, "\n").replace(/<\/?[a-zA-Z][^<>]*>/g, "").replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, letter).trim();
 }
 
 function withoutSite(body, appName) {
@@ -30,4 +30,22 @@ function rich(body, appName) {
         .replace(/&lt;br\s*\/?&gt;/gi, "<br>")
         .replace(/&lt;a\s+href=(["'])((?:https?|mailto):[^"'\s]*)\1[^"']*?&gt;([\s\S]*?)&lt;\/a&gt;/gi, '<a href="$2">$3</a>')
         .replace(/\n/g, "<br>");
+}
+
+function firstLink(body) {
+    const marked = /<a\s+href=(["'])((?:https?|mailto):[^"'\s<>]+)\1/i.exec(body);
+    if (marked)
+        return plain(marked[2]);
+    const bare = /\bhttps?:\/\/[^\s<>"']+/i.exec(plain(body));
+    if (!bare)
+        return "";
+    const link = bare[0].replace(/[.,;:!?]+$/, "");
+    return link.includes("(") ? link : link.replace(/[)\]]+$/, "");
+}
+
+const saysCode = /(?:^|[^a-zà-ÿ])(?:[a-zà-ÿ]*codes?|c[oó]digos?|codice|otp|pin|2fa|tokens?|verif[a-zà-ÿ]*|password|passwort|kennwort|clave|contraseña|senha)(?![a-zà-ÿ])/i;
+const looksLikeCode = /(?:^|[^\w.,\/])(?:\d{3}[ -]\d{3}|(?=[A-Z-]*\d)[A-Z\d][A-Z\d-]{3,9})(?![\w:\/]|[.,]\d)/;
+
+function bringsCode(words) {
+    return saysCode.test(words) && looksLikeCode.test(words);
 }

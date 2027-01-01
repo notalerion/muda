@@ -131,7 +131,9 @@ Fold {
                 spacing: 8
 
                 Repeater {
-                    model: root.s?.ports ?? []
+                    model: ScriptModel {
+                        values: root.s?.ports ?? []
+                    }
 
                     Key {
                         required property string modelData
@@ -144,27 +146,10 @@ Fold {
                 }
             }
 
-            Flow {
+            Deeds {
                 width: parent.width
-                spacing: 8
-
-                Repeater {
-                    model: ScriptModel {
-                        values: root.model.buttons(root.ident)
-                    }
-
-                    Key {
-                        required property string modelData
-                        readonly property var deed: root.model.deed(root.ident, modelData)
-
-                        ui: root.ui
-                        enabled: !deed.off
-                        current: modelData === "start"
-                        text: ["log", "clear", "folder"].includes(modelData) ? deed.text : deed.says
-                        about: deed.says
-                        onClicked: deed.run()
-                    }
-                }
+                ui: root.ui
+                ident: root.ident
             }
         }
     }

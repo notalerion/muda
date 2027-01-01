@@ -49,7 +49,7 @@ Rectangle {
         id: body
 
         x: 18
-        width: parent.width - 36 - (tick.visible ? 40 : 0)
+        width: parent.width - 36 - (root.chosen || root.open ? 40 : 0)
         anchors.verticalCenter: parent.verticalCenter
         spacing: 4
 
@@ -81,8 +81,19 @@ Rectangle {
             }
         }
     }
+    Rectangle {
+        anchors.right: parent.right
+        anchors.rightMargin: 18
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.open && !root.chosen
+        width: 18
+        height: 18
+        radius: root.many ? 5 : 9
+        color: "transparent"
+        border.color: "#8f8f94"
+        border.width: 1.5
+    }
     Words {
-        id: tick
 
         anchors.right: parent.right
         anchors.rightMargin: 20

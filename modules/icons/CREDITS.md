@@ -40,6 +40,7 @@
 `modules/apps/styles/pictures/` holds pictures that lie over the free set of the style `windows`; `modules/apps/styles/windows.json`, "pictures", says for which names.
 - `task-manager.svg`: https://github.com/yeyushengfan258/Win11-icon-theme, commit `a5b460a407da143b32f19a503d7fcebb3edf2371`, `src/apps/scalable/utilities-system-monitor.svg`, `GPL-3.0`; its green made blue, its line white and wider.
 - `phone-link.svg`: https://github.com/microsoft/fluentui-system-icons (package `@fluentui/svg-icons` 1.1.348, `phone_laptop_32_color.svg`), Copyright Microsoft Corporation, `MIT`; not changed.
+- `services.svg`: `modules/services/windows/icons/service-large.svg`, the gear of our program Services, from https://github.com/microsoft/fluentui-system-icons (`settings_32_color.svg`), Copyright Microsoft Corporation, `MIT`; not changed.
 - The other names of that table show another picture of the same Win11 set.
 
 ## Modifications

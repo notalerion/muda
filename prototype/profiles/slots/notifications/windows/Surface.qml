@@ -13,10 +13,9 @@ WPanel {
 
     // Folded stays folded the next time, as in Windows
     property bool calendarCollapsed: false
-    readonly property var popups: root.services?.notifications?.popups ?? []
+    readonly property var popups: root.services?.notifications?.popupsOn(root.screenName) ?? []
     property bool popupsKept: false
     readonly property bool popupsVisible: root.committed && !root.open && root.popupsKept
-        && (root.services?.displays?.shows(root.screenName) ?? true)
 
     slot: "notifications"
     edges: ["top", "bottom", "right"]

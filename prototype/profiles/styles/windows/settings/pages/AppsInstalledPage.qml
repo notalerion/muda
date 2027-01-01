@@ -85,7 +85,7 @@ Page {
             page: root
             picture: row.modelData.picture
             title: row.modelData.name
-            sub: [row.fact?.version, row.fact?.date ? root.sys.dayText(row.fact.date, false) : ""].filter(Boolean).join("  |  ")
+            sub: [root.services?.twice.wordOf(row.modelData.id), row.fact?.version, row.fact?.date ? root.sys.dayText(row.fact.date, false) : ""].filter(Boolean).join("  |  ")
             value: Size.wordsOrNone(row.fact?.size ?? 0)
 
             MenuButton {

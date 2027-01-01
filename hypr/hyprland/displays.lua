@@ -6,13 +6,18 @@
 --
 -- Settings > Display writes STATE/caelestia/displays.json (shell/profiles/services/displays.qml,
 -- which has the same rule for the main screen). A screen nobody has set gets its resolution, rate
--- and scale here (set_up); the shell only asks what it is for and puts it beside the main one.
+-- and scale here (set_up); the shell asks what it is for, puts it beside the main one, and asks on it
+-- whether a faster rate offered here can be seen.
 
 local files = require("utils.files")
 local windows = require("utils.windows")
 local keys = require("utils.screens")
 local snap = require("hyprland.snap")
 local floating = require("hyprland.floating")
+local places = require("hyprland.program_places")
+local typing = require("hyprland.typing")
+local countdown = require("utils.countdown")
+local scaled_room = require("utils.scaled_room")
 
 local screens = windows.monitors
 
@@ -22,12 +27,9 @@ local closed = {}    -- class -> name of the screen its last window was closed o
 local active = false -- a window had the focus before the newest one opened
 
 local closed_path = files.lasting("window-screens.json")
+local rates_path  = files.lasting("screen-rates.json")
 local told -- the main screen at the last read
 local style_holds = true
-
-local function is_panel(name)
-    return name:match("^eDP") or name:match("^LVDS") or name:match("^DSI")
-end
 
 local function option(key)
     local options = type(kept.options) == "table" and kept.options or {}
@@ -66,7 +68,7 @@ function M.main()
     for _, each in ipairs(all) do
         local r     = windows.screen(each)
         local zero  = r and r.x == 0 and r.y == 0 and 1 or 0
-        local value = is_panel(each.name) and math.huge
+        local value = keys.is_panel(each.name) and math.huge
             or r and r.w >= r.h and each.width * each.height + zero
             or zero - 1
         if not best or value > score then best, score = each, value end
@@ -74,7 +76,7 @@ function M.main()
     return best
 end
 
--- XWayland tells games which screen is the first one. Asking starts it, so not with a single screen
+-- XWayland tells games which screen is the first one
 local function tell_x11()
     local mon = M.main()
     if mon and #screens() > 1 and mon.name:match("^[%w._-]+$") then
@@ -89,14 +91,45 @@ local function apply_hold()
     hl.config({ general = { snap = { enabled = on, monitor_gap = 32, window_gap = 0 } } })
 end
 
+local function apply_edges()
+    local plugin = hl.plugin and hl.plugin.screen_edges
+    if plugin then plugin.cross(option("crossEdges") and #screens() > 1) end
+end
+
 function M.hold_unless_chosen(on)
     style_holds = on
     apply_hold()
 end
 
+local DPI_OF_X11 = 96
+local XRDB = "/usr/bin/xrdb"
+local arrange_again
+local dpi_path = files.session("muda-x11-dpi")
+local told_dpi = tonumber(files.text(dpi_path) or "")
+local is_sharp = false
+
+-- X11 has one Xft.dpi for all screens, so the main one decides: https://wiki.hypr.land/configuring/extra/xwayland/
+local function draw_x11(mon)
+    local sharp = option("sharpX11") and mon.scale > 1 and files.exists(XRDB)
+    if sharp ~= is_sharp then
+        is_sharp = sharp
+        hl.config({ xwayland = { force_zero_scaling = sharp } })
+        arrange_again(mon)
+    end
+    local dpi = sharp and math.floor(DPI_OF_X11 * mon.scale + 0.5) or told_dpi and DPI_OF_X11
+    if dpi and dpi ~= told_dpi then
+        told_dpi = dpi
+        files.put(dpi_path, tostring(dpi))
+        hl.exec_cmd(string.format("printf 'Xft.dpi: %d\\n' | %s -nocpp -merge", dpi, XRDB))
+    end
+end
+
 local function tell_main()
     local mon = M.main()
-    if mon then hl.config({ cursor = { default_monitor = mon.name } }) end
+    if mon then
+        hl.config({ cursor = { default_monitor = mon.name } })
+        if mon.name ~= "FALLBACK" then draw_x11(mon) end
+    end
     tell_x11()
     return mon
 end
@@ -105,6 +138,7 @@ end
 function M.read()
     kept = files.read(files.state("caelestia/displays.json"))
     apply_hold()
+    apply_edges()
     local mon = tell_main()
     -- "Only the main screen changes" (desktops.lua) goes by it
     local name = mon and mon.name
@@ -115,17 +149,11 @@ function M.read()
     told = name
 end
 
-local function by_name(name)
-    for _, mon in ipairs(screens()) do
-        if mon.name == name then return mon end
-    end
-end
-
 local SHELL = "org.quickshell"
 
 local function plain(win)
     return win and win.class and win.class ~= "" and win.class:lower() ~= SHELL and win.monitor
-        and not win.pinned and not (win.workspace and win.workspace.special)
+        and not win.pinned and not windows.is_special(win)
 end
 
 local function sibling(win)
@@ -138,20 +166,18 @@ local function opened(win)
     local before = active
     active = true
     -- Dialogs and second windows stay where the program is
-    if plain(win) and #screens() > 1 and not sibling(win) then
+    if plain(win) and #screens() > 1 and not sibling(win) and not places.decides(win) then
         local want = option("remember") and closed[win.class:lower()]
-        local mon  = want and by_name(want) or not before and M.main() or nil
+        local mon  = want and windows.monitor(want) or not before and M.main() or nil
         if mon and mon.name ~= win.monitor.name then
-            hl.dispatch(hl.dsp.window.move({ window = win, monitor = mon.name, follow = true }))
+            hl.dispatch(hl.dsp.window.move({ window = win, monitor = mon.name, follow = not typing.waits(win) }))
         end
     end
     floating.place_new_window(win)
 end
 
-local writing
+local writing = countdown()
 local function write_closed()
-    if not writing then return end
-    writing = nil
     files.write(closed_path, { version = 1, screens = closed })
 end
 
@@ -161,7 +187,7 @@ local function closing(win)
     if closed[class] == win.monitor.name then return end
     closed[class] = win.monitor.name
     -- Not in the frame in which the window goes: the disk may let the compositor wait
-    writing = writing or hl.timer(write_closed, { timeout = 1000, type = "oneshot" })
+    writing.start_once(1000, write_closed)
 end
 
 -- ── No window between the screens ─────────────────────────────
@@ -169,7 +195,7 @@ end
 -- screen at all, so the centre of a floating window always lies on the screen of its desktop.
 -- While dragging, Hyprland itself gives the window to the desktop under it.
 
-local last = {} -- address -> screen at the last look
+local last = {} -- address -> { monitor, w, h, held } at the last look
 
 function M.stands(win, rect)
     local screen = windows.screen(win.monitor)
@@ -177,34 +203,58 @@ function M.stands(win, rect)
         or not style_holds and snap.may_stay(rect, snap.titlebar_inset_for(win), win.monitor)
 end
 
+local function keeps_its_size(win)
+    return snap.is_managed(win) or windows.has_tag(win, "game") or windows.has_tag(win, "xwl_popup")
+end
+
 local function fit(win)
     local mon = win.monitor
     if not win.floating or not mon or mon.name == "FALLBACK" or win.mapped == false or windows.fullscreen(win) ~= 0
-        or win.workspace and win.workspace.special then
+        or windows.is_special(win) then
         return
     end
     local bar   = snap.titlebar_inset_for(win)
     local rect  = windows.rect_of(win)
-    local moved = last[win.address] and last[win.address] ~= mon.name
-    last[win.address] = mon.name
+    local screen, area = windows.screen(mon), snap.usable_area(mon, 0, bar)
+    if not screen then return end
+    local before = last[win.address]
+    local moved  = before and before.monitor ~= mon.name
+    local now    = { monitor = mon.name, w = screen.w, h = screen.h }
+    last[win.address] = now
+    if before and not moved and not keeps_its_size(win) then
+        local place, held = scaled_room.place(rect, before, screen, area, floating.fit_single_screen, floating.grew_back)
+        now.held = held
+        if place then
+            if not windows.near(place, rect, 1) then
+                floating.put_in_room(win, rect, place, function(r)
+                    local latest = last[win.address]
+                    if latest and latest.held then latest.held.put = scaled_room.seen_from(r, screen.x, screen.y) end
+                end)
+            end
+            return
+        end
+    end
     if M.stands(win, rect) then
         if not moved then return end
         -- Dragged here: it stays under the hand
         local hand = hl.get_cursor_pos()
         if hand and windows.contains({ x = rect.x, y = rect.y - bar, w = rect.w, h = rect.h + bar }, hand.x, hand.y) then return end
     end
-    local to = floating.fit_single_screen(rect, snap.usable_area(mon, 0, bar))
-    if to and not windows.near(to, rect, 1) then windows.put(win, to) end
+    local to = floating.fit_single_screen(rect, area)
+    if to and not windows.near(to, rect, 1) then floating.put_in_room(win, rect, to) end
 end
 
-local net
+local owed_to_absent = {}
+local trial = countdown()
 
+--- A trial that nobody has answered goes back before the next one begins
 function M.trial(seconds, back)
-    if net then net:set_enabled(false) end
-    net = seconds and hl.timer(function()
-        net = nil
-        back()
-    end, { timeout = seconds * 1000, type = "oneshot" }) or nil
+    if seconds then
+        trial.now()
+        trial.start(seconds * 1000, back)
+    else
+        trial.stop()
+    end
 end
 
 function M.gather()
@@ -221,27 +271,146 @@ end
 
 -- Hyprland tells of a window that goes to another desktop before it has moved, and of nothing after:
 -- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/desktop/view/window/Window.cpp#L482
-local looking
+local looking = countdown()
 local function look()
-    if looking then return end
-    looking = hl.timer(function()
-        looking = nil
-        M.gather()
-    end, { timeout = 1, type = "oneshot" })
+    looking.start_once(1, M.gather)
 end
 
 -- New: highrr takes a small picture if it is faster, highres one the panel only shrinks, https://wiki.hypr.land/Configuring/Monitors/
-local outputs_of_user = {}
+local rules_of_user = {}
+local outputs_in_order = {}
+local fast_before_trials = {}
 
-local function set_by_user(mon)
-    for _, output in ipairs(outputs_of_user) do
-        local text = output:match("^desc:(.*)")
-        if output == "" or output == mon.name or text and mon.description:sub(1, #text) == text then return true end
+local function is_named(output, mon)
+    local text = output:match("^desc:(.*)")
+    return output == mon.name or text ~= nil and mon.description:sub(1, #text) == text
+end
+
+local function rules_for(mon)
+    local out = {}
+    for _, rule in ipairs(rules_of_user) do
+        local output = rule.output or ""
+        if output == "" or is_named(output, mon) then out[#out + 1] = rule end
     end
-    for key in pairs(type(kept.screens) == "table" and kept.screens or {}) do
-        local screen = keys.parts(key).screen
-        if screen == mon.name or screen == "desc:" .. mon.description then return true end
+    return out
+end
+
+local function is_screen(key, mon)
+    local screen = keys.parts(key).screen
+    return screen == mon.name or screen == "desc:" .. mon.description
+end
+
+local function kept_for(mon)
+    local open
+    for key, screen in pairs(type(kept.screens) == "table" and kept.screens or {}) do
+        if type(screen) == "table" and is_screen(key, mon) then
+            if not screen.open then return screen end
+            open = screen
+        end
     end
+    return open
+end
+
+local COLOUR_BY_HAND = { "bitdepth", "cm", "icc", "sdr_eotf", "sdrbrightness", "sdrsaturation", "supports_hdr", "supports_wide_color",
+    "sdr_min_luminance", "sdr_max_luminance", "min_luminance", "max_luminance", "max_avg_luminance" }
+
+local function by_hand(mon)
+    local vrr, colour = false, false
+    for _, own in ipairs(rules_for(mon)) do
+        vrr = vrr or own.vrr ~= nil
+        for _, name in ipairs(COLOUR_BY_HAND) do colour = colour or own[name] ~= nil end
+    end
+    return { vrr = vrr, colour = colour }
+end
+
+local given = {}
+
+-- Two screens of one model differ only in the sum of their EDID, which only the shell knows
+local function colour_kept(mon)
+    local last = given[mon.name]
+    if last and last.description == mon.description then return last.colour end
+    local found, count = nil, 0
+    for key, colour in pairs(type(kept.colour) == "table" and kept.colour or {}) do
+        if is_screen(key, mon) then
+            local connector = keys.parts(key).connector
+            if connector == mon.name then return colour end
+            if not connector then found, count = colour, count + 1 end
+        end
+    end
+    return count == 1 and found or nil
+end
+
+local function colour_fields(mon, chosen)
+    local fields, own = keys.colour(chosen or colour_kept(mon)), by_hand(mon)
+    if own.colour then fields = { vrr = fields.vrr } end
+    if own.vrr then fields.vrr = nil end
+    return fields
+end
+
+local with_profile = {}
+local vrr_waits = false
+
+local function rule_in_force(mon)
+    if with_profile[mon.name] ~= nil then return mon.name end
+    for i = #outputs_in_order, 1, -1 do
+        if is_named(outputs_in_order[i], mon) then return outputs_in_order[i] end
+    end
+end
+
+-- Hyprland places the screens of X11 anew only after a rule that differs, not after force_zero_scaling:
+-- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/config/shared/monitor/MonitorRuleManager.cpp#L178
+local nudge = 0
+function arrange_again(mon)
+    local output = rule_in_force(mon)
+    if not output or by_hand(mon).colour then return end
+    nudge = nudge % 2 + 1
+    hl.monitor({ output = output, min_luminance = keys.colour(colour_kept(mon)).min_luminance - 4 * nudge })
+end
+
+-- hl.monitor cannot take `icc` out of a rule, an empty one is an error: only a reload begins without it
+-- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/config/shared/monitor/Parser.cpp#L277
+local function give_rule(spec)
+    if with_profile[spec.output] and not spec.icc then
+        hl.exec_cmd("hyprctl reload")
+        return
+    end
+    with_profile[spec.output] = spec.icc ~= nil
+    vrr_waits = true
+    hl.monitor(spec)
+end
+
+-- Hyprland looks at vrr before it has taken the new rule on, and not after:
+-- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/config/supplementary/propRefresher/PropRefresher.cpp#L123
+local function wake_vrr()
+    if not vrr_waits then return end
+    vrr_waits = false
+    hl.config({ misc = { vrr = tonumber((hl.get_config("misc.vrr"))) or 0 } })
+end
+
+local function tell_by_hand(mon)
+    local own = by_hand(mon)
+    local usual = tonumber((hl.get_config("misc.vrr"))) or 0
+    hl.dispatch(hl.dsp.event(string.format("muda-by-hand>>%s>>%s>>%s>>%d", mon.name, own.vrr, own.colour, usual)))
+end
+
+local function was_fast_before(mon)
+    for _, key in ipairs(fast_before_trials) do
+        if is_screen(key, mon) then return true end
+    end
+    return false
+end
+
+local function read_fast_before_trials()
+    local saved = files.read(rates_path)
+    if type(saved.fast) == "table" then
+        fast_before_trials = saved.fast
+        return
+    end
+    local known = files.read(files.lasting("known.json")).screens
+    for key in pairs(type(known) == "table" and known or {}) do
+        fast_before_trials[#fast_before_trials + 1] = key
+    end
+    files.write(rates_path, { version = 1, fast = fast_before_trials })
 end
 
 local DPI_AT_100 = 112
@@ -257,41 +426,128 @@ function M.scale_for(width, height, mm)
     return best / 120
 end
 
-function M.best_mode(modes)
-    local best
+function M.usual_mode(modes)
     for _, mode in ipairs(modes) do
-        if mode.preferred then best = best or mode end
+        if mode.preferred then return mode end
     end
+end
+
+function M.best_mode(modes)
+    local best = M.usual_mode(modes)
     for _, mode in ipairs(best and modes or {}) do
         if mode.width == best.width and mode.height == best.height and mode.refresh_rate > best.refresh_rate then best = mode end
     end
     return best
 end
 
-local function set_up(mon)
-    local mode = M.best_mode(mon.available_modes)
-    if not mode or mon.name == "FALLBACK" or mon.is_mirror or set_by_user(mon) then return end
-    hl.monitor({
-        output   = mon.name,
-        mode     = string.format("%dx%d@%.3f", mode.width, mode.height, mode.refresh_rate),
-        position = "auto",
-        scale    = M.scale_for(mode.width, mode.height, mon.physical_width),
-    })
+local RATES_ALIKE_HZ = 1
+
+local OFFERS_A_FASTER_RATE = false
+
+local function mode_on_trial(mon)
+    if not OFFERS_A_FASTER_RATE then return end
+    local mode, usual = M.best_mode(mon.available_modes), M.usual_mode(mon.available_modes)
+    if not mode or mode.refresh_rate <= usual.refresh_rate + RATES_ALIKE_HZ then return end
+    if keys.is_panel(mon.name) or was_fast_before(mon) or #rules_for(mon) > 0 then return end
+    local screen = kept_for(mon)
+    if screen and not screen.open then return end
+    return mode
 end
 
-function M.set_up_all(outputs)
-    outputs_of_user = outputs
+local function offer(mon)
+    if mon.name == "FALLBACK" or mon.is_mirror then return end
+    tell_by_hand(mon)
+    local mode = mode_on_trial(mon)
+    if mode then hl.dispatch(hl.dsp.event(string.format("muda-rate>>%s>>%.3f", mon.name, mode.refresh_rate))) end
+end
+
+function M.offer_all()
+    for _, mon in ipairs(screens()) do offer(mon) end
+end
+
+local rule_made_for = {}
+
+local function follow_connector(mon)
+    local former = rule_made_for[mon.name]
+    if not former or is_screen(former, mon) then return end
+    rule_made_for[mon.name] = nil
+    local this = "desc:" .. mon.description
+    local rule = keys.kept_rules({ [this] = kept_for(mon) })[1]
+    if not rule then return end
+    rule.output, rule.screen = mon.name, this
+    M.set({ rule })
+end
+
+local function set_up(mon)
+    if mon.name == "FALLBACK" or mon.is_mirror or #rules_for(mon) > 0 or kept_for(mon) then return end
+    local mode = mode_on_trial(mon) and M.usual_mode(mon.available_modes) or M.best_mode(mon.available_modes)
+    if not mode then return end
+    rule_made_for[mon.name] = "desc:" .. mon.description
+    local spec    = colour_fields(mon)
+    spec.output   = mon.name
+    spec.mode     = string.format("%dx%d@%.3f", mode.width, mode.height, mode.refresh_rate)
+    spec.position = "auto"
+    spec.scale    = M.scale_for(mode.width, mode.height, mon.physical_width)
+    give_rule(spec)
+end
+
+function M.set_up_all(rules, outputs)
+    rules_of_user, outputs_in_order = rules, outputs
     for _, mon in ipairs(screens()) do set_up(mon) end
 end
 
+local PLACE = { output = true, mode = true, position = true, scale = true, transform = true, disabled = true, mirror = true }
+
+--- Rules as hl.monitor takes them. With `screen`, a key of displays.json: only while that screen hangs there.
+--- `colour`, as an entry of `colour` there, counts in place of the kept one.
+--- 10 bit, HDR and VRR from the user's own rules stay, also those for desc:... or for all screens
+function M.set(rules)
+    for _, rule in ipairs(rules) do
+        local mon = windows.monitor(rule.output)
+        if not rule.screen or mon and is_screen(rule.screen, mon) then
+            local screen = mon or { name = rule.output, description = "" }
+            if rule.colour and mon then given[mon.name] = { description = mon.description, colour = rule.colour } end
+            local spec = colour_fields(screen, rule.colour)
+            for _, own in ipairs(rules_for(screen)) do
+                for key, value in pairs(own) do
+                    if not PLACE[key] then spec[key] = value end
+                end
+            end
+            for key, value in pairs(rule) do spec[key] = value end
+            rule_made_for[rule.output] = rule.screen or rule_made_for[rule.output]
+            spec.screen, spec.colour = nil, nil
+            give_rule(spec)
+        end
+    end
+end
+
+function M.give_back(rules)
+    for _, rule in ipairs(rules) do
+        local mon = windows.monitor(rule.output)
+        owed_to_absent[rule.screen] = not (mon and is_screen(rule.screen, mon)) and rule or nil
+    end
+    M.set(rules)
+end
+
+local function pay_who_returns(mon)
+    for key, rule in pairs(owed_to_absent) do
+        if is_screen(key, mon) then
+            owed_to_absent[key] = nil
+            local spec = {}
+            for name, value in pairs(rule) do spec[name] = value end
+            spec.output = mon.name
+            return M.set({ spec })
+        end
+    end
+end
+
 -- Xwayland learns of a screen after Hyprland's event and tells nobody when it has: xrandr has to wait for it
-local pending
+local pending = countdown()
 local function changed()
-    if pending then pending:set_enabled(false) end
-    pending = hl.timer(function()
-        pending = nil
+    pending.start(600, function()
         tell_main()
-    end, { timeout = 600, type = "oneshot" })
+        apply_edges()
+    end)
 end
 
 function M.start()
@@ -299,18 +555,23 @@ function M.start()
     if saved.version == 1 and type(saved.screens) == "table" then closed = saved.screens end
     active = hl.get_active_window() ~= nil
     M.read()
+    read_fast_before_trials()
     hl.on("window.open", opened)
     hl.on("window.close", closing)
-    hl.on("config.unload", write_closed)
+    hl.on("config.unload", writing.now)
     hl.on("window.active", function(win) active = win ~= nil end)
     for _, event in ipairs({ "window.open", "window.active", "window.fullscreen", "window.move_to_workspace",
         "workspace.move_to_monitor", "monitor.focused", "layer.opened" }) do
         hl.on(event, look)
     end
     hl.on("monitor.added", set_up)
+    hl.on("monitor.added", follow_connector)
+    hl.on("monitor.added", pay_who_returns)
+    hl.on("monitor.added", offer)
     hl.on("monitor.added", changed)
     hl.on("monitor.removed", changed)
     hl.on("monitor.layout_changed", changed)
+    hl.on("monitor.layout_changed", wake_vrr)
     hl.on("monitor.layout_changed", function() hl.dispatch(hl.dsp.event("muda-screens")) end)
     look()
     hl.on("hyprland.start", function()

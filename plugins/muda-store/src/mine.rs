@@ -62,6 +62,14 @@ fn entry(cat: &Catalog, p: &Program) -> Option<Entry> {
     }
 }
 
+fn true_name(cat: &Catalog, p: &Program) -> String {
+    match entry(cat, p) {
+        Some(e) => e.name,
+        None if p.name == p.id || p.name.is_empty() => p.id.clone(),
+        None => format!("{} ({})", p.id, p.name),
+    }
+}
+
 /// What the user asked for, without what the system itself is made of.
 fn programs(cat: &Catalog, l: &Local) -> Vec<Program> {
     let one = |source: Source, id: &str, name: &str| Program { source, id: id.into(), name: name.into() };
@@ -117,21 +125,21 @@ pub fn import(cat: &Catalog, l: &Local, path: &str) -> Result<(Vec<Program>, Val
         Source::Other => true,
         Source::Unknown => false,
     };
-    let all: Vec<Program> = file.programs.into_iter().filter(good).take(5000).collect();
+    let all: Vec<Program> = file.programs.into_iter().filter(good).take(5000).map(|p| Program { name: true_name(cat, &p), ..p }).collect();
     let rows: Vec<Value> = all.iter().map(|p| p.row(cat, l)).collect();
     Ok((all, json!({"entries": rows})))
 }
 
 /// Those of the AUR are not among them: their files have to be read first, one by one.
 pub fn install(cat: &Catalog, l: &Local, all: &[Program], refs: &[String]) -> Value {
-    let (mut done, mut left) = (Vec::new(), Vec::new());
+    let (mut wanted, mut left) = (Vec::new(), Vec::new());
     for p in all.iter().filter(|p| refs.contains(&p.mark())) {
         if p.source == Source::Aur && !l.pkgs.contains_key(&p.id) {
             left.push(format!("aur:{}", p.id));
         }
         let Some(e) = entry(cat, p).filter(|e| l.of(e).is_none()) else { continue };
         let work = if p.source == Source::System { Work::System(p.id.clone()) } else { Work::Flat(p.id.clone()) };
-        done.extend(jobs::add(Some(&e), "install", work));
+        wanted.push((e, work));
     }
-    json!({"jobs": done, "left": left})
+    json!({"jobs": jobs::add_all("install", wanted), "left": left})
 }

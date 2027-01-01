@@ -16,4 +16,4 @@ stretch are off. The plugin is [hypr-dynamic-cursors](https://github.com/VirtCod
   times a second at rest instead of 2.9, the same as without the plugin (20 s, two runs each).
 
 After a Hyprland update the pointer simply no longer grows. Then take the new commit from the
-project's `hyprpm.toml`, set `for_hyprland` and `rev` in `build.sh`, and run both scripts.
+project's `hyprpm.toml`, set both in `build.sh`, and run both scripts.

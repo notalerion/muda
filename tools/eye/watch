@@ -10,7 +10,7 @@ the one who looks after them.
 What it has said is in build/eye/watch.log; the same thing is said again only after 20 minutes.
 From: build/claude-scratch/{flow4,waits,audit}.py (how waiting is counted), .agents-out/ask.py
 """
-import collections, difflib, glob, json, os, re, subprocess, sys, time
+import functools, collections, difflib, glob, json, os, re, subprocess, sys, time
 from datetime import datetime
 
 sys.dont_write_bytecode = True
@@ -25,6 +25,7 @@ KEEP = 25 * MIN  # how far back a conversation is read
 SHARED = {"docs/goals/version-2.md"}  # everybody adds a line there
 COMMON = SHARED | {"docs/goals/walk.md", "docs/goals/security.md", "docs/goals/191-elegant-ticket.md", "docs/goals/204-better-ticket.md",
                    "docs/goals/next.md", "docs/goals/queue.md", "docs/goals/pace.md"}  # more than one writes there, each its own lines
+MANY = 8
 FREE, BIG, MACHINE = 4, 3, 7  # GB: so much stays available; more for one process of ours is a fault; a virtual machine has 6
 CAP = f"{MAIN}/.agents-out/cap.log"  # what cap.py beside it has ended at 6 GB, often before a round here sees it
 
@@ -146,6 +147,7 @@ class Agent:
             return
         if self.over and any(str(b.get("text")).startswith("This session is being continued") for b in blocks):
             return  # a summary asks for nothing: who rested still rests
+        t = max(t, self.last)  # a summary has the time at which it was asked for, half an hour before the records around it
         if kind == "user" and (self.over or not self.woke):
             self.woke = t
         self.last, self.over = t, t if kind == "assistant" and e["message"].get("stop_reason") == "end_turn" else 0
@@ -182,6 +184,9 @@ def rules(a):
     return n, waits
 
 
+WOKEN = {"alter", "critic", "mem", "orq", "press", "pressfiles", "pressdesk", "secure", "think"}  # they rest by design: .agents-out/shift.py or their own hook brings them back
+
+
 def stuck(a, now):
     """what is wrong with one agent, the gravest first: (what it is about, words)"""
     quiet, done = now - a.last, [s for s in a.steps.values() if s.end and now - s.end < 15 * MIN]
@@ -195,7 +200,7 @@ def stuck(a, now):
             back = "; ".join(f"{c} ({(now - t) / MIN:.0f} min)" for t, c in a.back.values())
             asks = waits.lower().startswith("bigboss") and not re.search(r"\bafter\b", waits.lower())  # its question stands until bigboss answers; a parked ticket is no question
             nobody = waits.lower().startswith("nobody")  # then it has no reason to rest at all
-            if n and quiet > (5 if asks else 3 if nobody else 30 if waits or back else 4) * MIN:  # something wakes it, or it said for whom it waits
+            if n and quiet > (12 if a.name.split("-")[0] in WOKEN else 5 if asks else 3 if nobody else 30 if waits or back else 4) * MIN:  # something wakes it, or it said for whom it waits
                 yield f"rests {a.last}", f"rests {quiet / MIN:.0f} min, {n} rules open in {a.tickets[0]}, " + \
                     (f"waits: {waits}; " if waits else "") + f"in the background: {back or 'nothing'}"
             loops = [c for t, c in a.back.values() if now - t > 10 * MIN and re.search(r"\b(until|while)\b", c)]
@@ -219,7 +224,7 @@ def stuck(a, now):
     for s in done:
         if s.writes or s.commit:
             n.clear()
-        elif s.tool == "Bash":
+        elif s.tool == "Bash" and not s.later:  # in the background it waits for the next news
             n[short(s.text, 2000)] += 1
     for key, k in n.items():
         if k > 2:
@@ -243,6 +248,18 @@ def stuck(a, now):
             yield f"file {f}", f"{f} in {k} of the last 10 min, no commit ({w} times changed)"
 
 
+@functools.lru_cache(maxsize=1)
+def lists(_half_hour):
+    """files that MANY tickets of one day changed: a list to which each adds its own part, and git puts the parts together"""
+    log = subprocess.run(["git", "-C", MAIN, "log", "wave1", "--since=24 hours ago", "--format=%x00%s", "--name-only"], capture_output=True, text=True).stdout
+    tickets = collections.defaultdict(set)
+    for commit in log.split("\0")[1:]:
+        subject, *files = commit.split("\n")
+        for f in filter(None, files):
+            tickets[f].update(re.findall(r"\b\d{3}\b", "".join(re.findall(r"\(tickets? [^)]*\)", subject))))
+    return {f for f, t in tickets.items() if len(t) >= MANY}
+
+
 def pairs(agents, now):
     """two agents that write the same file in turn; once one after the other is only a relief"""
     by = collections.defaultdict(list)
@@ -253,7 +270,7 @@ def pairs(agents, now):
                     by[f].append((s.end, a.name))
     for f, times in by.items():
         who = [n for _, n in sorted(times)]
-        if sum(x != y for x, y in zip(who, who[1:])) > 1:
+        if sum(x != y for x, y in zip(who, who[1:])) > 1 and f not in lists(now // (30 * MIN)):
             yield " + ".join(sorted(set(who))), f"two {f}", f"write the same file in turn: {f}"
 
 

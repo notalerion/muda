@@ -8,28 +8,36 @@ StackView {
     id: root
 
     required property NexusState nState
-    property var pageUrls: []
-    default property list<Component> pages
+    property url firstPage
     readonly property int animMovement: Tokens.padding.extraExtraLarge * 2
 
-    function whole(page: var): Component {
-        const component = page instanceof Component ? page : Qt.createComponent(page);
+    function whole(page: url): Component {
+        const component = Qt.createComponent(page);
         if (component.status !== Component.Error)
             return component;
-        console.warn(logCat, component.errorString());
+        const cause = component.errorString().trim().split("\n").pop();
+        console.warn(logCat, cause);
         return failedPage;
     }
 
+    property bool opening: false
+    property bool closedItself: false
+
     function openSubPage(idx: var, immediate: bool): void {
-        const page = typeof idx === "string" ? Qt.resolvedUrl(`../pages/${idx}`) : idx < pageUrls.length ? pageUrls[idx] : pages[idx];
+        const page = idx === 0 ? root.firstPage : typeof idx === "string" ? Qt.resolvedUrl(`../pages/${idx}`) : "";
         if (page) {
             // The first one has nothing to go back to, also when it is a sub-page elsewhere
+            root.opening = true;
             push(root.whole(page), idx === 0 ? {
                 nState,
                 isSubPage: false
             } : {
                 nState
             }, immediate ? StackView.Immediate : StackView.PushTransition);
+            root.opening = false;
+            if (root.closedItself && root.depth > 1)
+                root.pop(StackView.Immediate);
+            root.closedItself = false;
         } else {
             console.warn(logCat, "Attempted to open invalid sub-page index", idx);
             nState.closeSubPage();
@@ -134,6 +142,11 @@ StackView {
         }
 
         function onSubPageClosed(): void {
+            if (root.opening) {
+                root.closedItself = true;
+                root.backs.pop();
+                return;
+            }
             if (root.depth < root.nState.subPageIdxStack.length) {
                 console.log(logCat, "Attempted to close page while depth < stack depth. Ignoring.");
                 return;

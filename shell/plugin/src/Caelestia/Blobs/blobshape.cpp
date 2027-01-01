@@ -1,7 +1,6 @@
 #include "blobshape.hpp"
 
 #include <qsggeometry.h>
-#include <qsgnode.h>
 
 #include <algorithm>
 #include <cmath>
@@ -153,11 +152,6 @@ bool BlobShape::isExcluded(const BlobShape* other) const {
     return false;
 }
 
-bool BlobShape::isCornerExcluded(const BlobShape* other) const {
-    Q_UNUSED(other);
-    return false;
-}
-
 void BlobShape::cornerRadii(float out[4]) const {
     const auto maxR = static_cast<float>(std::min(width(), height())) * 0.5f;
     const auto r = std::min(static_cast<float>(m_radius), maxR);
@@ -195,7 +189,7 @@ void BlobShape::updatePolish() {
     collectNearbyRects(pad, rectShapes);
     computeExcludeMasks(rectShapes);
     cacheInvertedRect(pad);
-    applyCornerFill(pad, rectShapes);
+    applyCornerFill(pad);
 }
 
 QRectF BlobShape::localPaddedRect(float pad) const {
@@ -368,20 +362,15 @@ void BlobShape::cacheInvertedRect(float pad) {
     m_cachedInvertedInner[3] = innerHH;
 }
 
-void BlobShape::accumulateNeighbourFill(qsizetype index, const QVector<BlobShape*>& rectShapes, const float cornerX[4],
-    const float cornerY[4], float smoothFactor, float factors[4]) const {
+void BlobShape::accumulateNeighbourFill(
+    qsizetype index, const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const {
     const auto rectCount = m_cachedRects.size();
     const quint32 excludeMask = m_cachedRects[index].excludeMask;
-    const BlobShape* si = rectShapes[index];
 
     for (qsizetype j = 0; j < rectCount; ++j) {
         if (j == index)
             continue;
         if (excludeMask & (1u << static_cast<quint32>(j)))
-            continue;
-
-        const BlobShape* sj = rectShapes[j];
-        if (si->isCornerExcluded(sj) || sj->isCornerExcluded(si))
             continue;
 
         // Square each corner only near rj's edge; keep full radius far outside AND
@@ -407,7 +396,7 @@ void BlobShape::accumulateInvertedFill(
     }
 }
 
-void BlobShape::applyCornerFill(float smoothFactor, const QVector<BlobShape*>& rectShapes) {
+void BlobShape::applyCornerFill(float smoothFactor) {
     // Pre-computes effective per-corner radii (moves O(N^2) work from GPU to CPU)
     constexpr float k_minR = 2.0f;
     const bool cornerFill = m_group->cornerFill();
@@ -420,7 +409,7 @@ void BlobShape::applyCornerFill(float smoothFactor, const QVector<BlobShape*>& r
 
         float factors[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         if (cornerFill) {
-            accumulateNeighbourFill(i, rectShapes, cornerX, cornerY, smoothFactor, factors);
+            accumulateNeighbourFill(i, cornerX, cornerY, smoothFactor, factors);
             if (m_cachedHasInverted)
                 accumulateInvertedFill(cornerX, cornerY, smoothFactor, factors);
         }
@@ -431,6 +420,28 @@ void BlobShape::applyCornerFill(float smoothFactor, const QVector<BlobShape*>& r
             ri.radius[k] = std::max(ri.radius[k] * factors[k], k_minR);
         }
     }
+}
+
+void BlobShape::updateMaterial(QSGGeometryNode* node) const {
+    auto* material = static_cast<BlobMaterial*>(node->material());
+    material->m_paddedX = m_cachedPaddedX;
+    material->m_paddedY = m_cachedPaddedY;
+    material->m_paddedW = m_cachedPaddedW;
+    material->m_paddedH = m_cachedPaddedH;
+    material->m_smoothFactor = static_cast<float>(m_group->smoothing());
+    material->m_myIndex = m_cachedMyIndex;
+    material->m_color = m_group->color();
+    material->m_hasInverted = m_cachedHasInverted ? 1 : 0;
+    material->m_invertedRadius = m_cachedInvertedRadius;
+    memcpy(material->m_invertedOuter, m_cachedInvertedOuter, sizeof(m_cachedInvertedOuter));
+    memcpy(material->m_invertedInner, m_cachedInvertedInner, sizeof(m_cachedInvertedInner));
+
+    const int count = static_cast<int>(m_cachedRects.size());
+    material->m_rectCount = count;
+    for (int i = 0; i < count; ++i)
+        material->m_rects[i] = m_cachedRects[i];
+
+    node->markDirty(QSGNode::DirtyMaterial);
 }
 
 QSGNode* BlobShape::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) {
@@ -472,26 +483,7 @@ QSGNode* BlobShape::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data)
 
     node->markDirty(QSGNode::DirtyGeometry);
 
-    // Update material
-    auto* material = static_cast<BlobMaterial*>(node->material());
-    material->m_paddedX = m_cachedPaddedX;
-    material->m_paddedY = m_cachedPaddedY;
-    material->m_paddedW = m_cachedPaddedW;
-    material->m_paddedH = m_cachedPaddedH;
-    material->m_smoothFactor = static_cast<float>(m_group->smoothing());
-    material->m_myIndex = m_cachedMyIndex;
-    material->m_color = m_group->color();
-    material->m_hasInverted = m_cachedHasInverted ? 1 : 0;
-    material->m_invertedRadius = m_cachedInvertedRadius;
-    memcpy(material->m_invertedOuter, m_cachedInvertedOuter, sizeof(m_cachedInvertedOuter));
-    memcpy(material->m_invertedInner, m_cachedInvertedInner, sizeof(m_cachedInvertedInner));
-
-    const int count = static_cast<int>(m_cachedRects.size());
-    material->m_rectCount = count;
-    for (int i = 0; i < count; ++i)
-        material->m_rects[i] = m_cachedRects[i];
-
-    node->markDirty(QSGNode::DirtyMaterial);
+    updateMaterial(node);
 
     return node;
 }

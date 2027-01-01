@@ -8,6 +8,7 @@ Tool {
 
     readonly property bool locks: kind.value !== "tar.zst"
     readonly property bool sure: key.text === "" || key.text === again.text
+    readonly property bool fits: kind.value !== "zip" || /^[ -~]*$/.test(key.text) // 7-Zip locks a ZIP with nothing else
 
     title: Desk.tr("Pack")
     size: Qt.size(600, 440)
@@ -45,6 +46,7 @@ Tool {
                 id: key
 
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
                 secret: true
                 hint: Desk.tr("Password")
             }
@@ -53,6 +55,7 @@ Tool {
                 id: again
 
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
                 enabled: key.text !== ""
                 secret: true
                 hint: Desk.tr("Once more")
@@ -65,9 +68,9 @@ Tool {
     }
 
     Foot {
-        note: !pack.sure && again.text !== "" ? Desk.tr("The passwords are not the same") : key.text !== "" && kind.value === "zip" ? Desk.tr("The names in a ZIP can still be seen") : ""
+        note: !pack.fits ? Desk.tr("A ZIP takes no ñ, ü or é in its password, 7z does") : !pack.sure && again.text !== "" ? Desk.tr("The passwords are not the same") : key.text !== "" && kind.value === "zip" ? Desk.tr("The names in a ZIP can still be seen") : ""
         go: Desk.tr("Pack")
-        ready: name.text.trim() !== "" && (!pack.locks || pack.sure)
+        ready: name.text.trim() !== "" && (!pack.locks || pack.sure && pack.fits)
         onDone: Desk.work("pack", { name: name.text.trim(), format: kind.value, password: pack.locks ? key.text : "" })
     }
 }

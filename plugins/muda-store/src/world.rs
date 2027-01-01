@@ -45,6 +45,14 @@ fn put(cat: Option<Catalog>, local: Option<Local>) {
 }
 
 static LOADING: Mutex<()> = Mutex::new(());
+/// One look at a time, so that an older one never ends last.
+static LOOKING: Mutex<()> = Mutex::new(());
+
+fn look() {
+    let _one = LOOKING.lock();
+    let (c, _) = both();
+    put(None, Some(Local::look(&c, false)));
+}
 
 /// Reads the lists in the background, first those that were kept. Only another language makes it read them again.
 pub fn start(asked: &str, own: &str) {
@@ -62,12 +70,10 @@ pub fn start(asked: &str, own: &str) {
         // What reading the lists took is given back
         unsafe { libc::malloc_trim(0) };
         // Which packages that no list has are of the AUR, and which were made here
-        let (c, l) = both();
-        if l.more.iter().any(|e| !e.aur.is_empty()) && crate::aur::names() {
-            put(None, Some(Local::look(&c, false)));
+        if both().1.more.iter().any(|e| !e.aur.is_empty()) && crate::aur::names() {
+            look();
             say(&json!({"event": "changed", "what": "library"}));
         }
-        drop((c, l));
         flathub();
     });
 }
@@ -106,8 +112,7 @@ fn load(lang: &str) {
         put(Some(kept), Some(l));
         say(&json!({"event": "changed", "what": "lists"}));
         if fresh.is_empty() {
-            let (c, _) = both();
-            put(None, Some(Local::look(&c, false)));
+            look();
             say(&json!({"event": "changed", "what": "library"}));
         }
     }
@@ -127,7 +132,36 @@ pub fn again() {
         drop(cat);
         return load(&lang);
     }
-    put(None, Some(Local::look(&cat, false)));
+    drop(cat);
+    look();
+}
+
+/// After a while in which others could change something. Says "changed" by itself, or nothing.
+pub fn check() {
+    if local::pacman_works() {
+        return look_when_pacman_ends();
+    }
+    if both().0.stamp != catalog::stamp() {
+        return again();
+    }
+    newest();
+}
+
+fn look_when_pacman_ends() {
+    static ONE: Mutex<()> = Mutex::new(());
+    std::thread::spawn(|| {
+        let Ok(one) = ONE.try_lock() else { return };
+        let ended = local::wait_for_pacman();
+        drop(one);
+        if ended {
+            check();
+        }
+    });
+}
+
+/// Whether somebody installed or removed something since the last look.
+pub fn is_old() -> bool {
+    both().1.stamp != local::stamp()
 }
 
 pub fn ready() -> bool {
@@ -145,13 +179,21 @@ pub fn both() -> (Arc<Catalog>, Arc<Local>) {
     }
 }
 
-/// The same, after a look whether somebody else installed something.
+/// The same, after a look whether somebody else installed something. If so the window hears it: its other lists are old too.
 pub fn newest() -> (Arc<Catalog>, Arc<Local>) {
-    let (c, l) = both();
-    if l.stamp == local::stamp() {
-        return (c, l);
+    if is_old() && local::pacman_works() {
+        look_when_pacman_ends();
+    } else if is_old() {
+        let one = LOOKING.lock();
+        let old = is_old();
+        if old {
+            put(None, Some(Local::look(&both().0, false)));
+        }
+        drop(one);
+        if old {
+            say(&json!({"event": "changed", "what": "library"}));
+        }
     }
-    put(None, Some(Local::look(&c, false)));
     both()
 }
 
@@ -192,8 +234,10 @@ pub fn entry(cat: &Catalog, l: &Local, key: &str) -> Option<Entry> {
         Catalog::bare(cat.package(name)?)
     } else if let Some(name) = key.strip_prefix("aur:") {
         info(name)?.entry()
+    } else if let Some(&i) = cat.by_id.get(&norm(key)) {
+        cat.entries[i].clone()
     } else {
-        cat.by_id.get(&norm(key)).map(|&i| cat.entries[i].clone())?
+        l.flats.contains_key(key).then(|| Catalog::unlisted(key))?
     };
     if e.aur.is_empty() {
         let also = lock().as_ref().unwrap().also.get(&e.key).cloned();

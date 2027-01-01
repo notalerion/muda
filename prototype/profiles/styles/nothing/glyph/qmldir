@@ -10,6 +10,7 @@ Icon 1.0 Icon.qml
 Lb 1.0 Lb.qml
 Lit 1.0 Lit.qml
 NoteCard 1.0 NoteCard.qml
+NoteChoices 1.0 NoteChoices.qml
 Notch 1.0 Notch.qml
 Num 1.0 Num.qml
 Orb 1.0 Orb.qml
@@ -21,9 +22,12 @@ SearchPill 1.0 SearchPill.qml
 Seg 1.0 Seg.qml
 Skin 1.0 Skin.qml
 Stage 1.0 Stage.qml
+StopAfter 1.0 StopAfter.qml
 Tag 1.0 Tag.qml
 Tap 1.0 Tap.qml
 Tone 1.0 Tone.qml
 Wall 1.0 Wall.qml
 KeyHints 1.0 KeyHints.qml
 Glide 1.0 Glide.qml
+Plate 1.0 Plate.qml
+RoundButton 1.0 RoundButton.qml

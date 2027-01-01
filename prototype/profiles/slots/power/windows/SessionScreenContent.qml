@@ -128,7 +128,7 @@ PowerContent {
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignLeft
             text: optBtn.labelText
-            font.pixelSize: 14
+            font.pixelSize: Looks.text(14)
             font.weight: Looks.font.weight.regular
             color: optBtn.down ? Looks.darkColors.fg1 : Looks.darkColors.fg
         }
@@ -170,7 +170,7 @@ PowerContent {
             text: cancelBtn.labelText
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            font.pixelSize: 14
+            font.pixelSize: Looks.text(14)
             font.weight: Looks.font.weight.regular
             color: Looks.darkColors.fg
         }

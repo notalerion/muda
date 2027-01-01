@@ -17,6 +17,7 @@ ColumnLayout {
 
     required property var props
     required property ScreenState screenState
+    required property string folder
 
     spacing: 0
 
@@ -61,8 +62,8 @@ ColumnLayout {
         id: list
 
         model: FileSystemModel {
-            path: LibConfig.recordingsDir
-            nameFilters: ["recording_*.mp4"]
+            path: root.folder
+            nameFilters: ["recording_*.mp4", "Screen Recording *.mp4"]
             sortReverse: true
         }
 
@@ -93,7 +94,7 @@ ColumnLayout {
                 Layout.rightMargin: Tokens.spacing.extraSmall
                 text: {
                     const time = recording.baseName;
-                    const matches = time.match(/^recording_(\d{4})(\d{2})(\d{2})_(\d{2})-(\d{2})-(\d{2})/);
+                    const matches = time.match(/^(?:recording_|Screen Recording )(\d{4})-?(\d{2})-?(\d{2})[_ ](\d{2})-?(\d{2})-?(\d{2})/);
                     if (!matches)
                         return time;
                     const [year, month, day, hour, minute, second] = matches.slice(1).map(Number);

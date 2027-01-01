@@ -19,7 +19,6 @@ Scope {
     readonly property bool locked: SessionManager.locked
     // The service that knows who records
     property var privacy: null
-    // (title, filters, done): a file dialog, if the shell has one
 
     // As security.py status says it; empty before the first answer
     property var state: ({})
@@ -28,6 +27,7 @@ Scope {
     property bool available: true
     // The system part, which the user installs once
     readonly property bool installed: Boolean(state.installed)
+    readonly property bool placed: Boolean(state.placed)
     readonly property bool outdated: Boolean(state.outdated)
     readonly property string mode: state.mode ?? ""
     readonly property var net: state.net ?? ({})
@@ -40,7 +40,7 @@ Scope {
     readonly property bool busy: helper.busy || setup.busy || secret.busy
     property string error: ""
     // Seconds in which the last change still waits for "keep"; 0 when it does not
-    property int left: 0
+    property alias left: seconds.left
     // What `check` found; null: not asked yet, empty: no answer
     property var found: null
     // [{ id, good, title, sub }]; good: true, false, or null for what is only to know or could not be read
@@ -79,12 +79,13 @@ Scope {
         if (root.system.everything)
             parts.push(Tr.tr("Everything goes through %1.").arg(root.system.everything));
         else if (inside.length > 0)
-            parts.push(Tr.tr("%1 apps go through a tunnel.").arg(inside.length));
+            parts.push(Tr.trN("%n app goes through a tunnel.", "%n apps go through a tunnel.", inside.length));
         return parts.join(" ");
     }
 
+    readonly property string modeNames: (state.modes ?? []).join(" ")
     // [{ name, title, sub, icon }] in the order of the file. icon: names of Material Symbols, which every style maps
-    readonly property var modes: (state.modes ?? []).map(m => Object.assign({ name: m, icon: "shield", title: m, sub: "" }, ({
+    readonly property var modes: root.modeNames.split(" ").filter(m => m).map(m => Object.assign({ name: m, icon: "shield", title: m, sub: "" }, ({
                 unprotected: { icon: "remove_moderator", title: Tr.tr("Unprotected"), sub: Tr.tr("Every app goes out directly. The settings of the computer stay as they are") },
                 normal: { icon: "shield", title: Tr.tr("Normal"), sub: Tr.tr("Nothing gets in from outside. Each app goes the way chosen for it") },
                 private: { icon: "vpn_lock", title: Tr.tr("Private"), sub: Tr.tr("Apps go through a tunnel, links open in the private browser") },
@@ -145,6 +146,8 @@ Scope {
             return Tr.tr("%1 is not installed.").arg(word.slice(8));
         if (word.startsWith("clean:"))
             return Tr.tr("These could not be cleaned: %1").arg(word.slice(6));
+        if (word.startsWith("plain:"))
+            return Tr.tr("These lie in the folder Vault without protection: %1. Take them out, open the vault, then put them back in.").arg(word.slice(6));
         return ({
                 setup: Tr.tr("Set up the system part first."),
                 cancelled: "",
@@ -154,6 +157,8 @@ Scope {
                 taken: Tr.tr("There is already one with this name."),
                 file: Tr.tr("The file could not be read."),
                 offline: Tr.tr("There is no network now."),
+                open: Tr.tr("A Wi-Fi without a password never counts as home: anybody can make one with the same name."),
+                nowhere: Tr.tr("This cable leads to no router, so your home cannot be recognised by it."),
                 moved: Tr.tr("The network has changed meanwhile. Look which one it is now, then choose again."),
                 online: Tr.tr("The network could not be switched off."),
                 slow: Tr.tr("A program gave no answer in time."),
@@ -184,7 +189,7 @@ Scope {
 
     // For a page or a panel that opens: also how the tunnels are at this moment
     function refresh(): void {
-        if (root.installed)
+        if (root.placed)
             helper.call(["refresh"], () => root.load(), null);
         else
             root.load();
@@ -211,8 +216,8 @@ Scope {
     }
 
     // asked: the networks the person saw when asked, never those that came meanwhile
-    function trust(on: bool, asked = root.state.asked ?? ""): void {
-        root.act(["trust", on ? "on" : "off", asked], null);
+    function trust(on: bool, asked = root.state.asked ?? "", then = null): void {
+        root.act(["trust", on ? "on" : "off", asked], then);
     }
 
     function keep(): void {
@@ -260,8 +265,10 @@ Scope {
         root.act(["close", id], null);
     }
 
-    function signIn(minutes: int): void {
-        Quickshell.execDetached(["python3", root.program, "portal", String(minutes)]);
+    readonly property string signInText: root.system.killswitch ? Tr.tr("One throwaway browser goes out directly for 5 minutes, the rest stays closed") : Tr.tr("One throwaway browser for 5 minutes. A VPN rests meanwhile, and all programs go out directly")
+
+    function signIn(): void {
+        NetworkSignIn.openPortal(true);
     }
 
     function check(): void {
@@ -282,9 +289,9 @@ Scope {
         FilePick.ask(Tr.tr("A file to copy without hidden data"), [], file => root.clean([String(file)]));
     }
 
-    // "camera", "microphone" or "screen": whoever uses it now loses it
-    function cut(kind: string): void {
-        root.act(["cut", kind], () => root.privacy?.look());
+    // "camera", "microphone" or "screen", and `program` of privacy.using: that one loses it now
+    function cut(kind: string, program: string): void {
+        root.act(["cut", kind, program], () => root.privacy?.look());
     }
 
     // Programs that record now: [{ kind, app }]
@@ -316,6 +323,8 @@ Scope {
             root.error = said.code === root.noCopy ? Tr.tr("The part for the administrator is not on this computer yet. Once, in a terminal: muda root-copy") : [0, 126, 127].includes(said.code) ? "" : said.error;
             written.reload();
             root.load();
+            if (said.code === 0 && verb === "install")
+                root.lookWhere();
         }, null);
     }
 
@@ -365,7 +374,7 @@ Scope {
 
     // Everybody has to see this one: without an answer the change goes away
     function askInternet(): void {
-        notices.tell(Tr.tr("Does the internet still work?"), Tr.tr("Without an answer the change is undone in %1 seconds.").arg(root.left), "security-high", {
+        notices.tell(Tr.tr("Does the internet still work?"), Tr.trN("Without an answer the change is undone in %n second.", "Without an answer the change is undone in %n seconds.", root.left), "security-high", {
             about: "internet",
             options: ["-u", "critical", "-t", String(root.left * 1000)],
             buttons: [["keep", Tr.tr("Keep")], ["back", Tr.tr("Undo")]],
@@ -386,15 +395,10 @@ Scope {
         app: Tr.tr("Security")
     }
 
-    Timer {
-        interval: 1000
-        repeat: true
-        running: root.left > 0
-        onTriggered: {
-            root.left -= 1;
-            if (root.left === 0)
-                later.restart();
-        }
+    Countdown {
+        id: seconds
+
+        onOver: later.restart()
     }
 
     Timer {
@@ -428,12 +432,18 @@ Scope {
         notices.takeBack("home");
         if (!root.installed || root.mode === "")
             return;
+        root.lookWhere();
+        root.load();
+    }
+
+    function lookWhere(): void {
         if (root.place !== "")
             helper.call(["network"], said => {
+                if (said.ok && said.lost)
+                    notices.tell(Tr.tr("%1 is no home network any more").arg(said.lost), root.explain("open"), "network-wireless", { about: "lost" });
                 if (said.ok && said.unknown)
                     root.askHome(said.name, said.asked);
             }, null);
-        root.load();
     }
 
     function askHome(name: string, asked: string): void {

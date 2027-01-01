@@ -19,6 +19,7 @@ Rectangle {
     property var pageContent: null
 
     readonly property alias contentHost: contentSlot
+    readonly property alias searching: search.visible
     readonly property bool deep: (root.nState?.subPageIdxStack?.length ?? 0) > 0
 
     signal closeRequested

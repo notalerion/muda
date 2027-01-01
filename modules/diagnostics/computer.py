@@ -106,21 +106,15 @@ def udev(device):
 def machine(_):
     dmi = facts.DMI
     told = [text for text in facts.maker().values() if text and not facts.NOT_FILLED_IN.search(text)]
-    yield line("Model", "fact", " / ".join(dict.fromkeys(plain_names(text) for text in told)) or "The maker did not write it down")
+    yield line("Model", "fact", " / ".join(dict.fromkeys(d.unnamed(text, d.NAMES) for text in told)) or "The maker did not write it down")
     yield line("Kind", "fact", "laptop or tablet" if portable() else "desktop")
     cpu = re.search(r"^model name\s*:\s*(.+)", d.read("/proc/cpuinfo"), re.M)
     yield line("Processor", "fact", f"{cpu[1] if cpu else os.uname().machine}, {several(os.cpu_count(), 'thread')}")
     total = re.search(r"MemTotal:\s*(\d+)", d.read("/proc/meminfo"))
     yield line("Memory", "fact", f"{int(total[1]) / 1048576:.1f} GB can be used" if total else "not told")
     yield line("System", "fact", f"Muda {d.VERSION}, Linux {os.uname().release}")
-    yield line("Firmware", "fact", f"{'UEFI' if (SYS / 'firmware/efi').exists() else 'BIOS (old way of starting)'}, version {plain_names(value(dmi / 'bios_version')) or 'not told'}, {value(dmi / 'bios_date') or 'no date'}")
+    yield line("Firmware", "fact", f"{'UEFI' if (SYS / 'firmware/efi').exists() else 'BIOS (old way of starting)'}, version {d.unnamed(value(dmi / 'bios_version'), d.NAMES) or 'not told'}, {value(dmi / 'bios_date') or 'no date'}")
     yield line("Secure Boot", "fact", secure_boot())
-
-
-def plain_names(text):
-    for name in d.NAMES:
-        text = name.sub("…", text)
-    return text
 
 
 def portable():
@@ -497,9 +491,7 @@ def spellings(names):
 def without_names(log, names, more):
     typed = spellings(names)
     for entry in log.splitlines():
-        for name in typed:
-            entry = name.sub("…", entry)
-        yield d.hide(DISK_ID.sub("…", entry), more)[:300]
+        yield d.hide(DISK_ID.sub("…", d.unnamed(entry, typed)), more)[:300]
 
 
 def newest(lines, room):

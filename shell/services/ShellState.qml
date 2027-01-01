@@ -2,7 +2,6 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Caelestia
 import qs.components
 import qs.services
 
@@ -34,10 +33,6 @@ Singleton {
         return ofScreen(components, screen);
     }
 
-    function componentsForActive(): Components {
-        return ofFocused(components);
-    }
-
     Variants {
         id: states
 
@@ -62,18 +57,6 @@ Singleton {
         property var interactionWrapper
         property var bar
         property var panels
-
-        function find(name: string, rootItem: Item): var {
-            return CUtils.findChild(rootItem ?? rootWindow?.contentItem, name);
-        }
-
-        function findAll(name: string, rootItem: Item): var {
-            return CUtils.findChildren(rootItem ?? rootWindow?.contentItem, name);
-        }
-
-        function findMatching(pattern: string, rootItem: Item): var {
-            return CUtils.findChildrenMatching(rootItem ?? rootWindow?.contentItem, pattern);
-        }
     }
 
     component ComponentRef: QtObject {

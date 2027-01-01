@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Caelestia.Config
 import qs.components
+import qs.modules.nexus
 import qs.services
 
 Item {
@@ -60,7 +61,8 @@ Item {
         }
 
         function onSourceMutedChanged(): void {
-            root.show();
+            if (!SettingsKit.services?.talkKey?.changesMute)
+                root.show();
             root.sourceMuted = Audio.sourceMuted;
         }
 
@@ -74,8 +76,13 @@ Item {
 
     Connections {
         function onBrightnessChanged(): void {
-            root.show();
+            if (!root.monitor.byItself && !root.monitor.along)
+                root.show();
             root.brightness = root.monitor?.brightness ?? 0;
+        }
+
+        function onStuck(): void {
+            root.show();
         }
 
         target: root.monitor

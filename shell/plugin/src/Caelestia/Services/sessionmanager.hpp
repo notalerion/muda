@@ -33,6 +33,8 @@ public:
     Q_INVOKABLE void hibernate(bool interactive = true);
     Q_INVOKABLE void poweroff();
     Q_INVOKABLE void reboot();
+    // Names of the other people with an open session; not the sign-in screen, services or one's own second session
+    Q_INVOKABLE [[nodiscard]] static QStringList othersSignedIn();
 
     Q_INVOKABLE bool exec(const QStringList& command);
 
@@ -40,8 +42,11 @@ signals:
     void lockedChanged();
     void secureChanged();
     void sleepRefused();
+    void endRefused();
     void aboutToSleep();
     void resumed();
+    // The clock was set or the time zone changed, not merely gone on
+    void clockChanged();
     void lockRequested();
     void unlockRequested();
 
@@ -53,9 +58,12 @@ private slots:
 private:
     [[nodiscard]] static std::optional<QDBusConnection> getSystemBus();
     [[nodiscard]] static bool queryHibernateAvailable();
-    void call(const QString& path, const QString& iface, const QString& method, const QVariantList& args = {});
+    void call(const QString& path, const QString& iface, const QString& method, const QVariantList& args = {},
+        int timeout = -1);
     void callManager(const QString& method, bool interactive = true);
+    void callEnd(const QString& method);
     void callSession(const QString& method);
+    void watchClock();
 
     bool m_locked = false;
     bool m_secure = false;

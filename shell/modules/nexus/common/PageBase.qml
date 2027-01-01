@@ -20,7 +20,9 @@ ColumnLayout {
     readonly property alias flickable: flickable
     readonly property alias useKitHeader: kitHeaderLoader.used
 
-    default property Item contentChild
+    default property list<QtObject> contentParts
+    readonly property var contentItems: root.contentParts.filter(part => part instanceof Item)
+    readonly property Item contentChild: root.contentItems[0] ?? null
 
     // What the keyboard is at comes into sight
     Window.onActiveFocusItemChanged: {
@@ -105,7 +107,7 @@ ColumnLayout {
         clip: root.useKitHeader
 
         contentHeight: root.contentChild?.implicitHeight ?? 0
-        contentItem.children: [root.contentChild]
+        contentItem.children: root.contentItems
 
         TapHandler {
             onTapped: flickable.focus = true

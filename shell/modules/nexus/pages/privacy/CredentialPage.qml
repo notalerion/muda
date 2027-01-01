@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Scheme
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -65,7 +66,34 @@ PageBase {
             InfoRow {
                 label: Tr.tr("Password")
                 subtext: root.readable ? Tr.tr("Hides after 15 seconds") : ""
-                value: root.readable ? root.privacy.shownText : "••••••••"
+                value: root.readable ? "" : "••••••••"
+            }
+
+            TextEdit {
+                id: secret
+
+                visible: root.readable
+                leftPadding: SettingsKit.numberValue("notePadding", Tokens.padding.largeIncreased)
+                rightPadding: leftPadding
+                topPadding: Tokens.padding.small
+                bottomPadding: Tokens.padding.medium
+                readOnly: true
+                selectByMouse: true
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.WrapAnywhere
+                text: root.readable ? root.privacy.shownText : ""
+                color: SettingsKit.colorValue("fg", Colours.palette.onSurface)
+                selectionColor: SettingsKit.colorValue("accent", Colours.palette.primary)
+                font.family: "monospace"
+                font.pixelSize: 14
+
+                RowPlace {
+                    row: secret
+                }
+
+                HoverHandler {
+                    cursorShape: Qt.IBeamCursor
+                }
             }
         }
 

@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import "kit"
 
 Scope {
@@ -22,7 +21,7 @@ Scope {
     readonly property var volumes: [].concat(...disks.map(d => d.parts.filter(p => !p.free)))
     readonly property var chosen: volumes.find(v => v.device === picked) ?? null
     readonly property string emptyText: !loaded ? tr("Reading the disks...")
-        : failed !== "" ? tr("The disks cannot be read. This needs the service UDisks2 (package udisks2).") + "\n" + failed
+        : failed !== "" ? tr("The disks cannot be read. This needs the service UDisks2 (package udisks2).")
         : disks.length ? "" : tr("No disks found")
 
     signal asked(question: var)
@@ -63,7 +62,10 @@ Scope {
         reader.call(["state"], said => {
             root.loaded = true;
             root.failed = said.ok ? "" : said.error;
-            root.disks = said.disks ?? [];
+            if (root.failed)
+                console.warn(`disks: ${root.failed}`);
+            if (JSON.stringify(said.disks ?? []) !== JSON.stringify(root.disks))
+                root.disks = said.disks ?? [];
             root.tools = said.tools ?? [];
         });
     }
@@ -74,7 +76,7 @@ Scope {
         worker.call(args, said => {
             if (!said.ok)
                 root.tell(root.title, said.error);
-            soon.restart();
+            root.read();
         });
     }
 
@@ -94,7 +96,7 @@ Scope {
             value: p.label,
             answers: [[root.tr("OK"), name => {
                 if (name !== p.label)
-                    root.run(["label", p.device, name]);
+                    root.run(["label", p.key, name]);
             }], [root.tr("Cancel"), null]]
         });
     }
@@ -116,12 +118,22 @@ Scope {
             [root.tr("Device"), d.device],
             [root.tr("Capacity"), root.size(d.size)],
             [root.tr("Partition style"), ({ gpt: "GPT", dos: "MBR" })[d.table] ?? root.tr("None")],
-            [root.tr("Connection"), d.bus.toUpperCase()]
+            [root.tr("Connection"), d.bus.toUpperCase()],
+            [root.tr("Format"), d.refused || root.tr("Possible")]
         ], "");
     }
 
     function openTool(): void {
         Quickshell.execDetached([root.tools[0]]);
+    }
+
+    function format(d: var): var {
+        return {
+            text: root.tr("Format..."),
+            key: !d?.refused ? "" : d.kind === "removable" ? root.tr("Not possible now") : root.tr("Built in"),
+            off: !d || d.refused !== "",
+            act: () => Quickshell.execDetached([Quickshell.shellPath("open-format"), d.id])
+        };
     }
 
     function later(text: string): var {
@@ -130,16 +142,16 @@ Scope {
 
     function entries(p: var): var {
         if (p.free)
-            return [root.later(root.tr("New Simple Volume..."))];
+            return [root.later(root.tr("New Simple Volume...")), root.format(root.disks.find(d => d.id === p.disk))];
         const mounted = p.mounts.length > 0;
         return [
             { text: root.tr("Open"), off: !mounted, act: () => Quickshell.execDetached([Quickshell.shellPath("../files/open"), p.mounts[0]]) },
-            mounted ? { text: root.tr("Unmount"), off: p.system, act: () => root.run(["unmount", p.device]) } : { text: root.tr("Mount"), off: !p.ends, act: () => root.run(["mount", p.device]) },
+            mounted ? { text: root.tr("Unmount"), off: p.system, act: () => root.run(["unmount", p.key]) } : { text: root.tr("Mount"), off: !p.ends, act: () => root.run(["mount", p.key]) },
             null,
             { text: root.tr("Change Name..."), off: !p.names, act: () => root.rename(p) },
-            { text: root.tr("Mount at start"), checked: p.start, off: p.start ? !p.startOurs : p.system || !p.ends, act: () => root.run(["start", p.device, p.start ? "no" : "yes"]) },
+            { text: root.tr("Mount at start"), checked: p.start, off: p.start ? !p.startOurs : p.system || !p.ends, act: () => root.run(["start", p.key, p.start ? "no" : "yes"]) },
             null,
-            root.later(root.tr("Format...")),
+            root.format(root.disks.find(d => d.id === p.disk)),
             root.later(root.tr("Extend Volume...")),
             root.later(root.tr("Shrink Volume...")),
             root.later(root.tr("Delete Volume...")),
@@ -162,22 +174,7 @@ Scope {
         script: Qt.resolvedUrl("disks.py")
     }
 
-    // Says something only when a disk changes
-    Process {
-        running: true
-        command: ["setpriv", "--pdeathsig", "TERM", "gdbus", "monitor", "--system", "--dest", "org.freedesktop.UDisks2"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (/InterfacesAdded|InterfacesRemoved|MountPoints|CleartextDevice|IdLabel|Configuration|is owned by/.test(line))
-                    soon.restart();
-            }
-        }
-    }
-
-    Timer {
-        id: soon
-
-        interval: 300
-        onTriggered: root.read()
+    DiskWatch {
+        onChanged: root.read()
     }
 }

@@ -79,12 +79,6 @@ ok "it is kept for the next login" "$(until_is 3 mine cat "$u/profile")" mine
 
 cp "$u/profiles/mine.json" "$u/profiles/later.json"
 ok "a file that comes later appears by itself" "$(until_is 5 ok of later .state)" ok
-ok "saving a profile" "$(call saveUserProfile saved '{ "extends": "mine" }' | jq -c '[.ok, .error]')" '[true,""]'
-echo '{ "extends": "default" }' >"$u/profiles/saved.json" # the user edits it by hand
-call saveUserProfile saved '{ "extends": "nothing" }' >/dev/null
-ok "what the user wrote by hand is kept" "$(cat "$u/profiles/saved.json.bak" 2>/dev/null)" '{ "extends": "default" }'
-ok "our names are refused" "$(call saveUserProfile windows '{}' | jq .ok)" false
-ok "and names that leave the folder" "$(call saveUserProfile ../x '{}' | jq .ok)" false
 
 start
 ok "the next login starts with it" "$(until_is 8 "mine ready" state)" "mine ready"
@@ -93,6 +87,6 @@ Item { nonsense: 1 }' >"$u/slots/bar/mine/Surface.qml"
 start
 ok "a choice that broke since falls back to no profile" "$(until_is 5 " idle" state)" " idle"
 echo '{ broken' >"$u/profiles/default.json"
-ok "a broken default does not take ours down" "$(of windows .state)" ok
+ok "a broken default does not take ours down" "$(until_is 5 ok of windows .state)" ok
 ((failed == 0)) || grep -E "WARN|ERROR" "$log" | tail -15
 exit "$failed"

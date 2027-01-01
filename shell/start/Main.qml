@@ -46,7 +46,7 @@ Scope {
     }
 
     FontLoader {
-        source: Quickshell.shellPath("assets/google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf")
+        source: Quickshell.shellPath("assets/google-sans-flex/GoogleSansFlex-VariableFont_ROND,opsz,wdth,wght.ttf")
     }
 
     Binding {

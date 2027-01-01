@@ -20,12 +20,12 @@ local json    = require("utils.json")
 local files   = require("utils.files")
 local windows = require("utils.windows")
 
-local usable, screens = windows.usable, windows.monitors
+local usable, screens, named = windows.usable, windows.monitors, windows.monitor
 
 local M     = {}
 local BLOCK = 10000
 local state = { top = 1, screens = {}, names = {}, shown = {}, homes = {}, closed = {}, originals = {},
-    owners = {}, sticky = {}, places = {} }
+    owners = {}, sticky = {}, places = {}, ahead = {} }
 local WAYS   = { separate = true, linked = true, shared = true, main = true }
 local way    = "separate"
 local linked = false -- way == "linked"
@@ -60,12 +60,6 @@ end
 local function here()
     local mon = hl.get_monitor_at_cursor()
     return usable(mon) and mon or hl.get_active_monitor()
-end
-
-local function named(name)
-    for _, mon in ipairs(screens()) do
-        if mon.name == name then return mon end
-    end
 end
 
 local function main_screen()
@@ -271,6 +265,40 @@ function M.reserve(mon, count)
     return ids
 end
 
+local function fits(list, id, n)
+    local at = 1
+    for _, other in ipairs(list) do
+        if other < id then at = at + 1 end
+    end
+    return at == n or at > #list
+end
+
+--- Number -> id, also of desktops that nobody has opened yet: those keep their id (program_places.lua)
+function M.ahead(mon, numbers)
+    if not state.screens[mon.name] then return {} end
+    table.sort(numbers)
+    local list, before = M.list(mon), state.ahead[mon.name] or {}
+    local ids, given, taken = {}, {}, {}
+    for _, n in ipairs(numbers) do
+        local id = before[tostring(n)]
+        if id and index_of(list, id) then
+            ids[n], given[tostring(n)], taken[id] = id, id, true
+        end
+    end
+    for _, n in ipairs(numbers) do
+        if not ids[n] and list[n] and not taken[list[n]] then
+            ids[n] = list[n]
+        elseif not ids[n] then
+            local id = before[tostring(n)]
+            if not (id and fits(list, id, n)) then id = linked and base_of(mon) + n or fresh_id(mon) end
+            ids[n], given[tostring(n)] = id, id
+        end
+    end
+    state.ahead[mon.name] = given
+    save()
+    return ids
+end
+
 -- ── What keys and the shell ask for. `name`: a screen, or the one with the pointer ──
 
 function M.focus(n, name)
@@ -353,11 +381,8 @@ end
 
 --- The screen after the one with the pointer
 local function next_screen(by)
-    local all, now = screens(), here()
-    table.sort(all, function(a, b) return a.x < b.x or a.x == b.x and a.y < b.y end)
-    for i, mon in ipairs(all) do
-        if now and mon.name == now.name then return all[(i - 1 + (by or 1)) % #all + 1] end
-    end
+    local now = here()
+    return now and windows.monitor_after(now.name, by or 1)
 end
 
 --- A whole desktop to another screen, by name or +1/-1; without id the one in use
@@ -391,7 +416,7 @@ function M.window_to_screen(address, name)
     local to  = type(name) == "string" and named(name) or next_screen(tonumber(name))
     if not win or not to or not active_id(to) or win.monitor and win.monitor.name == to.name then return end
     quietly(move_window, win, active_id(to), to)
-    hl.dispatch(hl.dsp.focus({ window = win }))
+    windows.focus(win)
 end
 
 --- Shown on all desktops of its screen: one window, or with `program` all of its program,
@@ -411,7 +436,7 @@ function M.pin(address, program)
     for _, each in ipairs(all) do
         -- Hyprland keeps only floating windows in sight
         if on and not each.floating then windows.float(each, true) end
-        hl.dispatch(hl.dsp.window.pin({ action = on and "on" or "off", window = each }))
+        windows.pin(each, on)
     end
     save()
 end
@@ -440,7 +465,6 @@ end
 
 local guests = require("hyprland.guests")({
     state       = state,
-    named       = named,
     owner       = owner,
     owner_name  = owner_name,
     windows_of  = windows_of,
@@ -590,7 +614,7 @@ hl.on("config.reloaded", function() M.start() end)
 hl.on("window.open", function(win)
     if win and state.sticky[win.class] and not win.pinned then
         if not win.floating then windows.float(win, true) end
-        hl.dispatch(hl.dsp.window.pin({ action = "on", window = win }))
+        windows.pin(win, true)
     end
 end)
 hl.on("workspace.active", function(ws)

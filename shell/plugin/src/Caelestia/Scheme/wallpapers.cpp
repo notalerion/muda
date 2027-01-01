@@ -524,10 +524,6 @@ QString Wallpapers::mediaOrientation(const QString& path) const {
     return orient;
 }
 
-QString Wallpapers::defaultWallpaper() {
-    return wallpaper::defaultWallpaper();
-}
-
 QString Wallpapers::categoryFor(const models::FileSystemEntry* entry) {
     if (!entry)
         return {};

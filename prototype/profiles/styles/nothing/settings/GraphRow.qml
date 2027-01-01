@@ -27,6 +27,8 @@ Item {
         id: dots
 
         readonly property var values: root.diag?.values ?? []
+        readonly property var bands: root.diag?.bands ?? []
+        readonly property color plugged: root.kit.mutedFg
         readonly property color lit: root.kit.trackFill
         readonly property color dark: root.kit.trackBg
 
@@ -34,6 +36,8 @@ Item {
         width: parent.width
         height: 60
         onValuesChanged: requestPaint()
+        onBandsChanged: requestPaint()
+        onPluggedChanged: requestPaint()
         onLitChanged: requestPaint()
         onDarkChanged: requestPaint()
         onPaint: {
@@ -43,8 +47,9 @@ Item {
             for (let c = 0; c < columns; c++) {
                 const value = dots.values[Math.floor(c * dots.values.length / columns)];
                 const high = value ? Math.max(1, Math.round(value[root.which] / top * rows)) : 0;
+                const middle = (c + 0.5) / columns, colour = dots.bands.some(b => b.from <= middle && middle < b.to) ? dots.plugged : dots.lit;
                 for (let r = 0; r < rows; r++) {
-                    ctx.fillStyle = String(r < high ? dots.lit : dots.dark);
+                    ctx.fillStyle = String(r < high ? colour : dots.dark);
                     ctx.beginPath();
                     ctx.arc(c * pitch + dot / 2, height - r * pitch - dot / 2, dot / 2, 0, 2 * Math.PI);
                     ctx.fill();

@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import qs.pieces as Pieces
 import "../../../styles/windows"
 import "../menu.js" as Menu
 
@@ -70,7 +71,7 @@ Item {
         const what = root.options.get("wheel");
         const wm = root.services.wm;
         if (what === "volume") {
-            root.services.audio.setVolume(root.services.audio.volume + (up ? 0.02 : -0.02));
+            root.services.audio.stepVolume(up ? 0.02 : -0.02);
         } else if (what === "desktops") {
             wm.stepDesktop(root.screenName, up ? -1 : 1, false);
         } else if (what === "windows") {
@@ -122,7 +123,7 @@ Item {
     readonly property bool showSearch: root.tokens?.showSearch !== false && root.options.get("search")
     readonly property bool showTaskView: root.tokens?.showTaskView !== false && root.options.get("taskView")
     // Win + T and Win + B: along the buttons with the arrows
-    readonly property bool byKeys: keyRow !== null
+    readonly property bool byKeys: Boolean(keyRow?.over)
     property var keyRow: null
 
     function takeKeys(row: var): void {
@@ -170,9 +171,9 @@ Item {
             root.keyRow.move(event.key === Qt.Key_Right ? 1 : -1);
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
             const row = root.keyRow;
-            const at = row.at;
+            const button = row.over;
             root.leaveKeys();
-            root.afterKeysLeft = () => row.press(at);
+            root.afterKeysLeft = () => row.press(button);
         }
     }
 
@@ -189,6 +190,12 @@ Item {
             else if (topic === "taskbar.tray")
                 root.takeKeys(tray.keys);
         }
+    }
+
+    Pieces.WatchSigns {
+        id: signs
+
+        services: root.services
     }
 
     readonly property bool busy: tasks.busy || root.byKeys || Boolean(OpenPopup.current)
@@ -237,7 +244,7 @@ Item {
         48,
         root.effectiveLeftAlign
             ? (root.width - rightRow.implicitWidth - root.staticAppsWidth - 20)
-            : (root.width - root.sideWidth * 2 - root.staticAppsWidth - 24)
+            : (root.width - (root.sideWidth + (root.mainBar ? watchers.implicitWidth : 0)) * 2 - root.staticAppsWidth - 24)
     )
 
     implicitHeight: Number(root.tokens?.thickness ?? 48)
@@ -359,18 +366,34 @@ Item {
             bar: root
         }
 
-        // While a program records the screen, ours or another: a click ends it
-        BarIconButton {
+        RowLayout {
+            id: watchers
+
             Layout.row: 0
             Layout.column: root.place("rightOrder", "tray") * 2 + 1
-            visible: root.mainBar && (root.services.capture?.marks ?? []).length > 0
-            iconName: "record-filled"
-            iconMonochrome: true
-            iconGenuine: true
-            iconColor: Looks.colors.danger
-            bar: root
-            tip: `${root.services.i18n.tr("Stop recording")}: ${root.services.capture?.marksText ?? ""}`
-            press: () => root.services.capture.stopMark()
+            Layout.fillHeight: true
+            visible: root.mainBar
+            spacing: 0
+
+            // While a program records the screen, ours or another: a click ends it
+            BarIconButton {
+                visible: (root.services.capture?.marks ?? []).length > 0
+                iconName: "record-filled"
+                iconMonochrome: true
+                iconGenuine: true
+                iconColor: Looks.colors.danger
+                bar: root
+                tip: `${root.services.i18n.tr("Stop recording")}: ${root.services.capture?.marksText ?? ""}`
+                press: () => root.services.capture.stopMark()
+            }
+
+            Repeater {
+                model: [...signs.uses, ...signs.keys]
+
+                SignButton {
+                    bar: root
+                }
+            }
         }
 
         ClipboardButton {
@@ -380,14 +403,12 @@ Item {
             bar: root
         }
 
-        AwakeButton {
-            visible: root.mainBar && Boolean(root.services.power?.awake)
-            bar: root
-        }
+        Repeater {
+            model: signs.goesOn
 
-        FocusButton {
-            visible: root.mainBar && Boolean(root.services.notifications.focusText)
-            bar: root
+            SignButton {
+                bar: root
+            }
         }
 
         LayoutButton {

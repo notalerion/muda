@@ -13,19 +13,51 @@ PageBase {
     id: root
 
     readonly property var known: SettingsKit.services?.known ?? null
+    readonly property var inputs: SettingsKit.services?.inputs ?? null
     readonly property var layouts: (SettingsKit.services?.layouts?.list ?? []).map(l => ({ text: l.name, value: l.layout }))
+    readonly property int displayPage: SettingsKit.pageIndex("display")
     property string opened
     property string naming
+    property var writing: null
 
     function turn(id: string): void {
+        if (root.naming !== "")
+            root.writing?.settle();
         root.naming = "";
         root.opened = root.opened === id ? "" : id;
     }
 
-    function rename(name: string, take: var): void {
+    function forget(run: var): void {
         root.naming = "";
-        if (name.trim() !== "")
-            take(name.trim());
+        run();
+    }
+
+    component NameRow: TextFieldRow {
+        id: row
+
+        required property string of
+
+        signal named(title: string)
+
+        function settle(): void {
+            const title = row.text.trim();
+            root.naming = "";
+            if (title !== "" && title !== row.value)
+                row.named(title);
+        }
+
+        visible: root.naming === row.of
+        label: Tr.tr("Name")
+        onVisibleChanged: {
+            if (!row.visible)
+                return;
+            row.write(row.value);
+            root.writing = row;
+        }
+        onEditingFinished: {
+            if (root.naming === row.of)
+                row.settle();
+        }
     }
 
     title: Tr.tr("Known screens and places")
@@ -45,10 +77,10 @@ PageBase {
 
         Group {
             first: true
-            title: Tr.tr("Places")
 
             InfoRow {
                 visible: !root.known?.place
+                icon: "home"
                 label: Tr.tr("This place is not known")
                 subtext: root.known?.canAddPlace ? Tr.tr("Known again by its displays, dock or network") : Tr.tr("Connect a display, a dock or a network to know a place again")
                 actions: root.known?.canAddPlace ? root.known.placeKinds.map(k => ({ text: k.text, run: () => root.known.addPlace(k.text, k.value) })) : []
@@ -77,6 +109,10 @@ PageBase {
                     Group {
                         first: true
 
+                        NoteText {
+                            text: place.here ? Tr.tr("As it is now; what you change here is kept for this place") : Tr.tr("Can be switched on while you are there")
+                        }
+
                         Repeater {
                             model: root.known.placeParts
 
@@ -94,18 +130,17 @@ PageBase {
                             }
                         }
 
-                        TextFieldRow {
-                            visible: root.naming === place.placeId
-                            label: Tr.tr("Name")
+                        NameRow {
+                            of: place.placeId
                             value: place.modelData.name
-                            onAccepted: name => root.rename(name, title => root.known.changePlace(place.placeId, { name: title }))
+                            onNamed: title => root.known.changePlace(place.placeId, { name: title })
                         }
 
                         InfoRow {
                             actions: [
                                 { text: Tr.tr("I am here now"), off: place.here, run: () => root.known.hereIs(place.placeId) },
                                 { text: Tr.tr("Rename"), run: () => root.naming = place.placeId },
-                                { text: Tr.tr("Forget"), run: () => root.known.forgetPlace(place.placeId) }
+                                { text: Tr.tr("Forget"), run: () => root.forget(() => root.known.forgetPlace(place.placeId)) }
                             ]
                         }
                     }
@@ -141,6 +176,7 @@ PageBase {
 
                         ChoiceRow {
                             visible: display.modelData.kind !== "panel"
+                            icon: "link"
                             label: Tr.tr("When it is connected")
                             fallbackText: Tr.tr("Ask me")
                             choices: root.known?.screenModes ?? []
@@ -148,17 +184,17 @@ PageBase {
                             onPicked: value => root.known.setMode(display.key, value)
                         }
 
-                        TextFieldRow {
-                            visible: root.naming === display.key
-                            label: Tr.tr("Name")
+                        NameRow {
+                            of: display.key
                             value: display.modelData.name
-                            onAccepted: name => root.rename(name, title => root.known.renameScreen(display.key, title))
+                            onNamed: title => root.known.renameScreen(display.key, title)
                         }
 
                         InfoRow {
                             actions: [
+                                ...(display.modelData.here && root.displayPage >= 0 ? [{ text: Tr.tr("Change"), run: () => root.nState.go(root.displayPage) }] : []),
                                 { text: Tr.tr("Rename"), run: () => root.naming = display.key },
-                                { text: Tr.tr("Forget"), run: () => root.known.forgetScreen(display.key) }
+                                { text: Tr.tr("Forget"), run: () => root.forget(() => root.known.forgetScreen(display.key)) }
                             ]
                         }
                     }
@@ -176,32 +212,60 @@ PageBase {
                     rows: root.known?.sounds ?? []
                 }
 
-                ToggleRow {
-                    required property var modelData
+                FoldRow {
+                    id: sound
 
-                    text: modelData.title
-                    subtext: [Tr.tr("Use when connected"), modelData.volume >= 0 ? Tr.tr("Volume %1%").arg(Math.round(modelData.volume * 100)) : ""].filter(Boolean).join("  ·  ")
-                    checked: modelData.use
-                    onToggled: root.known.setUse(modelData.id, checked)
+                    required property var modelData
+                    readonly property string soundId: sound.modelData.id
+
+                    icon: /head(set|phone)/i.test(sound.modelData.title) ? "headphones" : "volume_up"
+                    text: sound.modelData.title
+                    subtext: sound.modelData.volume >= 0 ? Tr.tr("Volume %1%").arg(Math.round(sound.modelData.volume * 100)) : ""
+                    value: sound.modelData.now ? Tr.tr("In use") : sound.modelData.here ? Tr.tr("Connected") : ""
+                    actions: [{ icon: "delete", text: Tr.tr("Forget"), run: () => root.known.forgetSound(sound.soundId) }]
+                    open: root.opened === sound.soundId
+                    onClicked: root.turn(sound.soundId)
+
+                    Group {
+                        first: true
+
+                        ToggleRow {
+                            icon.name: "check"
+                            text: Tr.tr("Use when connected")
+                            subtext: Tr.tr("Unplugged, the one before is used again")
+                            checked: sound.modelData.use
+                            onToggled: root.known.setUse(sound.soundId, checked)
+                        }
+                    }
                 }
             }
         }
 
         Group {
-            visible: (root.known?.devices.length ?? 0) > 0 || Boolean(root.known?.padOff)
-            title: Tr.tr("Mouse & keyboard")
+            visible: (root.known?.notMice.length ?? 0) > 0 || Boolean(root.known?.padOff)
+            title: Tr.tr("Touchpad & keyboard")
 
             ToggleRow {
                 visible: Boolean(root.known?.padOff) || Boolean(root.known?.devices.some(d => d.kind === "touchpad"))
+                icon.name: "touchpad"
                 text: Tr.tr("Turn the touchpad off while a mouse is connected")
                 checked: Boolean(root.known?.padOff)
                 onToggled: root.known.setPadOff(checked)
             }
 
+            ToggleRow {
+                visible: root.inputs?.laptopKeysThere ?? false
+                icon.name: "keyboard"
+                text: Tr.tr("Turn the laptop's keyboard off while another one is used")
+                subtext: root.inputs?.laptopKeysSays ?? ""
+                checked: root.inputs?.values.laptopKeysRest ?? false
+                onToggled: root.inputs.set("laptopKeysRest", checked)
+            }
+
             Repeater {
                 model: KeyedRows {
                     objectProp: "name"
-                    rows: root.known?.devices ?? []
+                    rows: root.known?.notMice ?? []
                 }
 
                 FoldRow {
@@ -232,6 +296,7 @@ PageBase {
 
                         ToggleRow {
                             visible: device.facts.pointer
+                            icon.name: "mouse"
                             text: Tr.tr("Natural scrolling")
                             checked: device.facts.natural
                             onToggled: root.known.setInput(device.name, { natural: checked })
@@ -239,6 +304,7 @@ PageBase {
 
                         ChoiceRow {
                             visible: !device.facts.pointer
+                            icon: "keyboard"
                             label: Tr.tr("Keyboard layout")
                             fallbackText: Tr.tr("Like all others")
                             choices: root.layouts
@@ -254,12 +320,17 @@ PageBase {
             title: Tr.tr("For another computer")
 
             InfoRow {
+                icon: "hard_drive"
                 label: Tr.tr("Save to a file")
                 subtext: root.known?.failed ? "" : root.known?.message || Tr.tr("Displays, places and devices, as a file in Documents")
                 actions: [
                     { text: Tr.tr("Without serials"), run: () => root.known.exportFile(true) },
                     { text: Tr.tr("Everything"), run: () => root.known.exportFile(false) }
                 ]
+            }
+
+            NoteText {
+                text: Tr.tr("Without serials the displays are still known again; sound and input devices stay out")
             }
 
             NoteText {
@@ -275,6 +346,7 @@ PageBase {
 
                     required property var modelData
 
+                    icon: "description"
                     label: file.modelData.name
                     subtext: file.modelData.path
                     actions: [{ text: Tr.tr("Add what is in it"), run: () => root.known.importFile(file.modelData.path) }]

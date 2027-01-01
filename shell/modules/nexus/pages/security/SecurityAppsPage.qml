@@ -56,6 +56,7 @@ PageBase {
 
                 ChoiceRow {
                     visible: app.modelData.kind !== "web"
+                    icon: "shield"
                     label: Tr.tr("In Normal")
                     choices: root.security.appChoices
                     value: app.modelData.tunnel || "-"
@@ -65,6 +66,7 @@ PageBase {
 
                 ToggleRow {
                     visible: app.modelData.isolated && app.modelData.kind === "chat"
+                    icon.name: "camera"
                     text: Tr.tr("May use the camera")
                     checked: app.modelData.camera
                     onToggled: root.security.setApp(app.modelData.id, "camera", checked)
@@ -111,6 +113,7 @@ PageBase {
             title: Tr.tr("For all")
 
             ToggleRow {
+                icon.name: "apps"
                 text: Tr.tr("Show them in the launcher")
                 subtext: Tr.tr("With “(Security)” after the name")
                 checked: Boolean(root.security?.state.menu)
@@ -118,6 +121,7 @@ PageBase {
             }
 
             ToggleRow {
+                icon.name: "globe"
                 text: Tr.tr("Links open in the browser of the app they come from")
                 subtext: Tr.tr("Becomes your default browser; the one of now comes back when you switch this off")
                 checked: Boolean(root.security?.state.links)
@@ -125,6 +129,7 @@ PageBase {
             }
 
             ToggleRow {
+                icon.name: "mail"
                 text: Tr.tr("Mail may go out directly in Unprotected")
                 subtext: Tr.tr("Your providers then see your own address")
                 checked: Boolean(root.security?.state.mailDirect)

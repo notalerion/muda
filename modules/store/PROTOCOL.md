@@ -29,7 +29,7 @@ What a program is doing now is not in the card: look for its `key` in the jobs.
 
 **job**, one thing that is done or waits:
 ```
-{"job": 3, "key": "org.mozilla.firefox", "name": "Firefox", "icon": "firefox", "verb": "install" | "remove" | "update" | "updateAll",
+{"job": 3, "key": "org.mozilla.firefox", "name": "Firefox", "icon": "firefox", "verb": "install" | "remove" | "update" | "updateAll", "source": "flathub", "copy": "org.mozilla.firefox",
  "state": "waiting" | "working" | "done" | "failed" | "cancelled",
  "phase": "password" | "lock" | "download" | "build" | "install" | "remove" | "finish" | "",
  "progress": 0.42, "done": 12000000, "total": 30000000, "cancel": true, "error": "", "text": "", "detail": "", "at": 1767100000}
@@ -46,16 +46,19 @@ What a program is doing now is not in the card: look for its `key` in the jobs.
 |`searchAur`|`text`|the same, from the AUR. **Sends the text to aur.archlinux.org**, so only when the user asks for it ("Look among programs made by other users")|
 |`app`|`key`|see below|
 |`picture`|`key`, `index`, `size` "small" or "large"|`path` of a picture in the cache; loaded once|
-|`plan`|`key`, `verb` "install" or "remove", `source` optional|what it would do, before it does it: see below|
+|`plan`|`key`, `verb` "install" or "remove", `source` optional; for "remove" also `entry`, an id of the menu, in place of `key`|what it would do, before it does it: see below|
 |`install`|`key`, `source` optional, `seen` for the AUR|`job`|
-|`remove`|`key`, `data` true also removes the program's own files (Flathub only)|`job`|
+|`remove`|`key`, `source` and `copy` (its name there) optional: which of several copies, that one or `gone`, `data` true also removes the program's own files (Flathub only), `running` true: also while it is open, else `error` "open"|`job`|
+|`close`|`key`, `source` and `copy` as for `remove`|asks each window of it to close, as the cross does, and waits for its end, two minutes at most: `running` as in `plan`. Ends nothing by force|
 |`update`|`key`, `seen` for the AUR|`job`; only for a program from Flathub or the AUR. Those of the system go together: `updateAll`|
 |`updateAll`||`job`: the whole system, through `modules/updates`|
 |`cancel`|`job`||
 |`clear`||forgets the jobs that ended|
 |`jobs`||`jobs`: [job], oldest first|
 |`library`||`apps`: [card and `version`, `newVersion`, `size`, `at`, `open`: true when it can be opened, `keep`: true when it cannot be removed], `updates`: number|
-|`open`|`key`|starts it|
+|`cards`|`keys`: [`key`]|`apps`: [card] as they are now, `gone`: [`key`] of what is nowhere any more, so not installed either|
+|`look`||looks whether somebody else installed, updated or removed something; says `changed` if so. Costs nothing when not: for each time the window comes to the front|
+|`open`|`key`, `source` optional|starts it|
 |`script`|`key`|for the AUR: see below|
 |`export`|`path`, `without`: [entry `ref`]|`count`; writes the list. A file that is there is not written over: `error` "exists", unless `replace` true|
 |`mine`||`entries`: what `export` would write|
@@ -66,17 +69,20 @@ What a program is doing now is not in the card: look for its `key` in the jobs.
 **app**: a card and
 ```
 "about": "long text", "developer": "", "licence": "MPL-2.0", "free": true, "homepage": "https://...", "version": "128.0", "newVersion": "", "released": 0,
-"download": 0, "size": 0, "categories": ["Internet"], "open": true, "keep": false,
+"download": 0, "size": 0, "categories": ["Internet"], "open": true, "entry": "firefox", "keep": false,
 "pictures": [{"index": 0, "width": 1600, "height": 900, "caption": ""}],
 "news": [{"version": "128.0", "at": 0, "text": ""}],
 "permissions": [{"icon": "folder" | "network" | "camera" | "sound" | "devices" | "screen" | "system" | "safe", "text": "Can read and change all your files", "level": "fine" | "note" | "care"}],
 "sources": [{"source": "system", "name": "The system", "id": "firefox", "version": "", "size": 0, "installed": true, "best": true, "verified": true, "unsafe": false}],
 "aur": null | {"votes": 0, "popularity": 0.0, "updated": 0, "submitted": 0, "maintainer": "", "orphan": false, "outdated": 0}
 ```
+`entry`: its id in the menu, "" when it is not here or here from two places.
 `permissions` is empty where nothing limits the program; `sandbox` false then says so. Texts of permissions are from the engine, for `tr()`.
 
 **plan**: `adds` [{`name`, `size`}], `removes` [`name`] (what goes with it, or is replaced), `download`, `size` (more on the disk, or less when negative), `ask` true when the
 window has to show it before going on (something is removed, or it comes from the AUR), `refuse` "" or a sentence why it cannot be done, `error` its word.
+For "remove" it takes `copy` too and says `card`, `source` and `copy` (the copy that goes: hand both to `remove`), `stays` [`source`] (copies from other places that stay) and `entries` [id in the menu] (what goes from there),
+`running` "window", "hidden" (it runs and shows none) or "".
 
 **script** (AUR, before `install`): `files` [{`name`, `text`, `diff`: what changed since the user last built it, or ""}], `first`: never built here, `notes` [sentence for `tr()`:
 what is unusual in it], `seen`: a word to hand to `install`, which refuses when the files are no longer these.
@@ -89,8 +95,16 @@ what is unusual in it], `seen`: a word to hand to `install`, which refuses when 
 Only what the user asked for, not what came along with it. No computer, no user, no path in it.
 
 ## Events
-`{"event": "job", "job": {job}}`: at most five a second for each. `{"event": "changed", "what": "library" | "lists"}`: ask again.
+`{"event": "job", "job": {job}}`: at most five a second for each. `{"event": "changed", "what": "library" | "lists"}`: ask again, with `cards` for every card that is kept.
 `{"event": "more", "key": "...", ...}`: fields of **app** that take a while (`download`, `size`, `permissions`, `sandbox`, `aur`), some seconds after the answer. Put them over those of the page.
+
+## One question without a window
+`muda-store opens TYPE LANG` (`application/epub+zip pt_PT`) says one line and ends: `{"ok": true, "type": TYPE, "apps": [card and "size"]}`, at most three that say in
+the lists that they open this kind of file, the best first. `size` is 0 where it is not known. It reads only the lists on this computer. Asked by `shell/profiles/services/offers.qml`.
+
+`muda-store twice LANG` says `{"ok": true, "programs": [{"key", "name", "copies": [{"source", "id", "entries": [id in the menu]}]}]}`: programs that are here from more than one
+place. Two are one program when the lists give them the same id, or the same name and the same web address; the name alone is not enough. It waits while pacman works and
+asks nobody outside. Asked by `shell/profiles/services/twice.qml`.
 
 ## Faults
 |`error`|`text`|
@@ -111,10 +125,12 @@ Only what the user asked for, not what came along with it. No computer, no user,
 |`protected`|The system or Muda needs it, so it stays.|
 |`needed`|Other programs need it, so it stays.|
 |`gone`|This program is no longer offered.|
+|`byhand`|It was put there by hand, so the store does not know its files.|
 |`missing`|A part that is needed for this is not installed.|
 |`rootcopy`|The part for the administrator is not on this computer yet. Once, in a terminal: muda root-copy|
 |`exists`|There already is a file with this name.|
 |`file`|This file cannot be read.|
+|`open`|It was opened in the meantime, so it was not removed. Close it, then try again.|
 |`busy`|This is already being done.|
 |`battery`|The battery is too low. Plug it in first.|
 |`news`|There is news to read first, in Settings, Updates.|

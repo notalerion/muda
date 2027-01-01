@@ -62,6 +62,9 @@ Login {
 
     Component.onCompleted: root.begin()
     onAccountChosen: view.forget()
+    onFieldNeeded: view.takeFocus()
+    boardAtTheTop: true
+    boardLook: ({ ground: greys.s2, key: greys.s3, ink: greys.fg, corner: 8 })
     onLoginRefused: view.forget()
 
     FontLoader {

@@ -5,6 +5,8 @@
 #include <qfile.h>
 #include <qregularexpression.h>
 
+#include <algorithm>
+
 #include "config/rootnodes.hpp"
 #include "config/serviceconfig.hpp"
 #include "sensorslib.hpp"
@@ -31,6 +33,16 @@ QStringList gpuBusyFiles() {
         }
     }
     return files;
+}
+
+// Asking a card that sleeps wakes it: https://docs.kernel.org/power/runtime_pm.html
+bool nvidiaSleeps() {
+    const QDir devices(u"/sys/bus/pci/drivers/nvidia"_s);
+    const QStringList cards = devices.entryList({ u"*:*:*.0"_s }, QDir::Dirs);
+    return !cards.isEmpty() && std::ranges::all_of(cards, [&devices](const QString& card) {
+        QFile state(devices.filePath(card + u"/power/runtime_status"_s));
+        return state.open(QIODevice::ReadOnly) && state.readAll().trimmed() == "suspended";
+    });
 }
 
 QString cleanName(QString s) {
@@ -391,6 +403,11 @@ void Gpu::ensureNvidiaStream() {
     const int intervalMs = std::max(500, updateInterval());
     if (m_nvidiaStream && m_nvidiaStream->state() != QProcess::NotRunning && m_nvidiaStreamInterval == intervalMs)
         return;
+
+    if (nvidiaSleeps()) {
+        resetUsage();
+        return;
+    }
 
     stopNvidiaStream();
     m_nvidiaStreamInterval = intervalMs;

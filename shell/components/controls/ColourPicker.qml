@@ -16,6 +16,10 @@ RowLayout {
 
     property color colour
     readonly property int maxRecents: 8
+    property color ink: Colours.palette.onSurface
+    property color quietInk: Colours.palette.onSurfaceVariant
+    property color plate: Colours.palette.surfaceContainerHigh
+    property color sheet: Colours.tPalette.surfaceContainer
 
     property vector3d lch
 
@@ -260,7 +264,7 @@ RowLayout {
             Layout.topMargin: Tokens.spacing.extraSmall
             Layout.bottomMargin: Tokens.spacing.extraSmall - parent.spacing
             text: Tr.tr("Recent")
-            color: Colours.palette.onSurfaceVariant
+            color: root.quietInk
             font: Tokens.font.label.large
         }
 
@@ -268,13 +272,13 @@ RowLayout {
             Layout.fillWidth: true
             implicitHeight: Tokens.padding.extraLargeIncreased + Tokens.padding.medium + Tokens.padding.medium * 2
 
-            color: Colours.tPalette.surfaceContainer
+            color: root.sheet
             radius: Tokens.rounding.extraLarge
 
             StyledText {
                 anchors.centerIn: parent
                 text: Tr.tr("No recent colours")
-                color: Colours.palette.onSurfaceVariant
+                color: root.quietInk
 
                 opacity: recentRepeater.count === 0 ? 1 : 0
 
@@ -389,7 +393,7 @@ RowLayout {
         Layout.fillWidth: true
         implicitWidth: rowLayout.implicitWidth + Tokens.padding.large + Tokens.padding.extraSmall
         implicitHeight: rowLayout.implicitHeight + Tokens.padding.extraSmall * 2
-        color: Colours.palette.surfaceContainerHigh
+        color: root.plate
         radius: Tokens.rounding.full
 
         RowLayout {
@@ -405,7 +409,7 @@ RowLayout {
             StyledText {
                 Layout.preferredWidth: root.valueLabelWidth
                 text: valueRow.label
-                color: Colours.palette.onSurfaceVariant
+                color: root.quietInk
                 font: root.valueLabelFont
             }
 
@@ -413,7 +417,7 @@ RowLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: valueMetrics.width
                 text: valueRow.value
-                color: Colours.palette.onSurface
+                color: root.ink
                 font: Tokens.font.mono.medium
             }
 

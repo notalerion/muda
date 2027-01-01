@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia
+import qs.pieces
 import qs.utils
 
 Scope {
@@ -248,12 +249,9 @@ Scope {
         onExited: root.busy = false // qmllint disable signal-handler-parameters
         stdout: SplitParser {
             onRead: line => {
-                let answer;
-                try {
-                    answer = JSON.parse(line);
-                } catch (e) {
+                const answer = Json.read(line, null, "search");
+                if (!answer)
                     return;
-                }
                 if (answer.id === root.nameId) {
                     root.names = answer.hits;
                     root.texts = [];
@@ -281,10 +279,7 @@ Scope {
         printErrors: false
         onFileChanged: reload()
         onLoaded: {
-            let state = {};
-            try {
-                state = JSON.parse(text());
-            } catch (e) {}
+            const state = Json.read(text(), {}, "modules.json");
             root.wanted = Boolean(state.enabled?.filetools);
             root.inside = state.settings?.filetools?.values?.search_inside ?? true;
         }

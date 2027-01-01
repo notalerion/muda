@@ -7,7 +7,6 @@ StyledRect {
     id: root
 
     required property var editor
-    property bool disableBlink
 
     readonly property list<real> animCurve: [0.2, 1, 0.21, 1, 1, 1] // Damped variant of fast spatial curve
     readonly property int animDuration: Tokens.anim.durations.expressiveFastEffects
@@ -24,8 +23,7 @@ StyledRect {
         function onCursorPositionChanged(): void {
             if (root.editor.activeFocus && root.editor.cursorVisible) {
                 root.opacity = 1;
-                root.disableBlink = true;
-                enableBlink.restart();
+                blink.restart();
             }
         }
 
@@ -33,17 +31,15 @@ StyledRect {
     }
 
     Timer {
-        id: enableBlink
+        id: blink
 
-        interval: 500
-        onTriggered: root.disableBlink = false
-    }
-
-    Timer {
-        running: root.editor.activeFocus && root.editor.cursorVisible && !root.disableBlink
+        running: root.editor.activeFocus && root.editor.cursorVisible
         repeat: true
-        triggeredOnStart: true
         interval: 500
+        onRunningChanged: {
+            if (blink.running)
+                root.opacity = 1;
+        }
         onTriggered: root.opacity = root.opacity === 1 ? 0 : 1
     }
 

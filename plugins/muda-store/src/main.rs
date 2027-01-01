@@ -6,12 +6,14 @@ mod catalog;
 mod jobs;
 mod local;
 mod mine;
+mod running;
 mod source;
 mod util;
 mod world;
 
 use catalog::{Catalog, Entry, card, categories};
 use jobs::Work;
+use running::What;
 use local::{Installed, Local, Remote};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -37,6 +39,7 @@ pub fn say(line: &Value) {
 struct Home {
     /// Short names, as people say them, where the lists have a long one.
     names: std::collections::HashMap<String, String>,
+    openers: Vec<String>,
     hero: Vec<Hero>,
     rows: Vec<Row>,
 }
@@ -56,6 +59,10 @@ struct Row {
 
 pub fn short_names() -> std::collections::HashMap<String, String> {
     chosen().names
+}
+
+pub fn openers() -> Vec<String> {
+    chosen().openers
 }
 
 fn chosen() -> Home {
@@ -128,7 +135,7 @@ fn library() -> Value {
     }
     let listed: std::collections::HashSet<&str> = cat.entries.iter().filter(|e| !e.flat.is_empty()).map(|e| e.flat.as_str()).collect();
     for id in l.flats.keys().filter(|id| !listed.contains(id.as_str())) {
-        all.push(Entry { key: id.clone(), name: id.rsplit('.').next().unwrap_or(id).into(), flat: id.clone(), icon: id.clone(), app: true, ..Entry::default() });
+        all.push(Catalog::unlisted(id));
     }
     all.extend(l.foreign.keys().filter_map(|k| world::entry(&cat, &l, k)));
     all.extend(l.more.iter().filter(|e| e.app).cloned());
@@ -155,20 +162,77 @@ fn target(cat: &Catalog, l: &Local, r: &Value) -> Result<(Entry, Source, String)
     if id.is_empty() { fault("gone", key) } else { Ok((e, source, id)) }
 }
 
-/// What is installed: the entry, where it came from, its name there, and the record.
-fn installed(cat: &Catalog, l: &Local, key: &str) -> Result<(Entry, Source, String, Installed), Fault> {
-    let found = world::entry(cat, l, key).and_then(|e| l.of(&e).map(|(source, name, one)| (e, source, name, one)));
+/// What is installed: the entry, where it came from, its name there, and the record. With `source` the copy from there:
+/// from Flathub, or the one that pacman knows; with `copy`, its name there, that one or none.
+fn installed(cat: &Catalog, l: &Local, r: &Value) -> Result<(Entry, Source, String, Installed), Fault> {
+    let key = r["key"].as_str().unwrap_or("");
+    let asked = r["source"].as_str().filter(|s| !s.is_empty()).map(|s| s == Source::Flathub.word());
+    let found = world::entry(cat, l, key).and_then(|e| {
+        let (source, name, one) = l.copy(&e, asked, r["copy"].as_str().unwrap_or(""))?;
+        Some((e, source, name, one))
+    });
     found.map_or_else(|| fault("gone", key), Ok)
+}
+
+/// Programs that are here from more than one place.
+fn twice(lang: &str) -> Value {
+    if local::pacman_works() {
+        local::wait_for_pacman();
+    }
+    let flats = local::flats();
+    if flats.is_empty() {
+        return json!([]);
+    }
+    let cat = Catalog::kept(lang).unwrap_or_else(|| Catalog::build(lang));
+    let l = Local::copied(&cat, flats);
+    let all = cat.entries.iter().map(|e| (e, l.copies(e))).filter(|(_, copies)| copies.len() > 1);
+    all.map(|(e, copies)| {
+        let shown: Vec<_> = copies.iter().map(|(source, id, one)| local::shown(*source, id, one)).collect();
+        // Of a package with several programs only those that the other place has too
+        let both = |at: usize, name: &str| shown[at].len() == 1 || shown.iter().enumerate().any(|(i, other)| i != at && other.iter().any(|o| o.0 == name));
+        let copies: Vec<Value> = copies.iter().enumerate().map(|(at, (source, id, _))| {
+            let entries: Vec<&String> = shown[at].iter().filter(|s| both(at, &s.0)).map(|s| &s.1).collect();
+            json!({"source": source.place(), "id": id, "entries": entries})
+        }).collect();
+        json!({"key": e.key, "name": e.name, "copies": copies})
+    }).collect()
+}
+
+fn installed_by(entry: &str, cat: &Catalog, l: &Local) -> Result<(Entry, Source, String, Installed), Fault> {
+    let Some((flat, name)) = local::owner(entry) else { return fault("byhand", entry) };
+    let listed = if flat { None } else { cat.by_pkg.get(&name).map(|&i| cat.entries[i].clone()) };
+    let key = l.foreign.iter().find(|(_, n)| !flat && **n == name).map_or_else(|| if flat { name.clone() } else { format!("package:{name}") }, |(k, _)| k.clone());
+    let found = listed.or_else(|| world::entry(cat, l, &key)).and_then(|e| {
+        let (source, name, one) = l.copy(&e, Some(flat), &name)?;
+        Some((e, source, name, one))
+    });
+    found.map_or_else(|| fault("gone", entry), Ok)
 }
 
 fn plan(r: &Value) -> Result<Value, Fault> {
     let (cat, l) = world::newest();
     if r["verb"] == "remove" {
-        let (_, source, name, one) = installed(&cat, &l, r["key"].as_str().unwrap_or(""))?;
-        return Ok(json!(source.plan_remove(&l, &name, &one)));
+        let (e, source, name, one) = r["entry"].as_str().map_or_else(|| installed(&cat, &l, r), |entry| installed_by(entry, &cat, &l))?;
+        let plan = source.plan_remove(&l, &name, &one);
+        let mut said = json!(plan);
+        said["running"] = json!(running::state(&What::of(source, &l, &name, &one, &plan.removes)));
+        said["card"] = cards(&l, [&e]).remove(0);
+        said["source"] = json!(source.place());
+        said["copy"] = json!(name);
+        said["entries"] = local::shown(source, &name, &one).into_iter().map(|s| s.1).collect();
+        said["stays"] = l.copies(&e).into_iter().filter(|c| c.0 != source).map(|c| json!(c.0.place())).collect();
+        return Ok(said);
     }
     let (e, source, id) = target(&cat, &l, r)?;
     Ok(json!(source.plan_install(&cat, &l, &e, &id)?))
+}
+
+/// Asks the program that is to go to close, and waits for it: what is left of it, as `running` of the plan.
+fn close(r: &Value) -> Result<Value, Fault> {
+    let (cat, l) = world::newest();
+    let (_, source, name, one) = installed(&cat, &l, r)?;
+    let along = source.plan_remove(&l, &name, &one).removes;
+    Ok(json!({"running": running::close(&What::of(source, &l, &name, &one, &along))}))
 }
 
 fn change(verb: &str, r: &Value) -> Result<Value, Fault> {
@@ -181,27 +245,28 @@ fn change(verb: &str, r: &Value) -> Result<Value, Fault> {
         let (e, source, id) = target(&cat, &l, r)?;
         (e, source.install(&l, id, seen)?)
     } else {
-        let (e, source, name, one) = installed(&cat, &l, r["key"].as_str().unwrap_or(""))?;
+        let (e, source, name, one) = installed(&cat, &l, r)?;
+        if verb == "remove" && r["running"] != true && !running::state(&What::of(source, &l, &name, &one, &[])).is_empty() {
+            return fault("open", name);
+        }
         let work = if verb == "remove" { source.remove(&l, name, &one, r["data"] == true) } else { source.update(&l, name, &one, seen) };
         (e, work?)
     };
     Ok(json!({"job": jobs::add(Some(&e), verb, work)?}))
 }
 
-fn open(key: &str) -> Result<Value, Fault> {
+fn open(r: &Value) -> Result<Value, Fault> {
     let (cat, l) = world::newest();
-    let (e, source, name, one) = installed(&cat, &l, key)?;
+    let (e, source, name, one) = installed(&cat, &l, r)?;
     let mut args: Vec<String> = Vec::new();
     if source == Source::Flathub {
         args.extend(["flatpak".into(), "run".into(), name]);
     } else {
-        let own = [util::data().join("applications"), "/usr/local/share/applications".into(), "/usr/share/applications".into()];
-        let file = own.iter().map(|f| f.join(&e.desktop)).find(|p| !e.desktop.is_empty() && !e.desktop.contains('/') && p.is_file());
-        let Some(file) = file.or_else(|| local::desktops(&one).into_iter().next()) else { return fault("gone", name) };
+        let Some(file) = local::menu_file(&e, &one) else { return fault("gone", name) };
         args.extend(["gio".into(), "launch".into(), file.to_string_lossy().into_owned()]);
     }
     let mut c = std::process::Command::new("setsid");
-    c.arg("-f").args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).current_dir(util::home_dir());
+    c.arg("-f").args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).current_dir(util::home());
     // These are meant for the window of the store
     for name in std::env::vars_os().map(|v| v.0).filter(|n| n.to_string_lossy().starts_with("MUDA_STORE") || n == "QT_QUICK_CONTROLS_STYLE" || n.to_string_lossy().starts_with("QS_")) {
         c.env_remove(name);
@@ -301,7 +366,23 @@ fn answer(r: &Value) -> Result<Value, Fault> {
         }
         "jobs" => Ok(json!({"jobs": jobs::list()})),
         "library" => Ok(library()),
-        "open" => open(&key),
+        "cards" => {
+            let (cat, l) = world::newest();
+            let (mut here, mut gone) = (Vec::new(), Vec::new());
+            for key in texts(r, "keys") {
+                match world::entry(&cat, &l, &key) {
+                    Some(e) => here.push(e),
+                    None => gone.push(key),
+                }
+            }
+            Ok(json!({"apps": cards(&l, &here), "gone": gone}))
+        }
+        "look" => {
+            world::check();
+            Ok(json!({}))
+        }
+        "open" => open(r),
+        "close" => close(r),
         "script" => {
             let (cat, l) = world::both();
             let Some(e) = world::entry(&cat, &l, &key).filter(|e| !e.aur.is_empty()) else { return fault("gone", key) };
@@ -342,8 +423,16 @@ extern "C" fn end(_: libc::c_int) {
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() != Some("serve") {
-        eprintln!("muda-store serve    one JSON object a line in and out, see modules/store/PROTOCOL.md");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let ["opens", kind, lang] = words[..] {
+        return say(&json!({"ok": true, "type": kind, "apps": Catalog::openers(kind, lang)}));
+    }
+    if let ["twice", lang] = words[..] {
+        return say(&json!({"ok": true, "programs": twice(lang)}));
+    }
+    if words.first() != Some(&"serve") {
+        eprintln!("muda-store serve    one JSON object a line in and out, see modules/store/PROTOCOL.md\nmuda-store opens TYPE LANG    the programs that open a kind of file\nmuda-store twice LANG    the programs that are here from two places");
         std::process::exit(2);
     }
     // Every thread would keep a store of memory of its own

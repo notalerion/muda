@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
 import qs.pieces
 import "../../../styles/nothing/glyph"
 
@@ -15,16 +14,15 @@ Stage {
     property real t: 1
 
     signal cancelled
-    signal fired(seconds: int, action: var)
+    signal fired(action: var)
 
     readonly property var modes: ["region", "window", "screen", "record"]
-    readonly property var delays: [0, 3, 13]
     readonly property var capture: root.services?.capture ?? null
 
     property int mode: root.capture?.startWithVideo ? 3 : 0
-    property int delay: 0
     property bool markup: false
     property bool letters: false // copy the text in it, not the picture
+    property bool scrolls: false
     property rect drag: Snip.NONE
     readonly property real mx: area.mouseX
     readonly property real my: area.mouseY
@@ -48,13 +46,29 @@ Stage {
     function setLetters(on: bool): void {
         root.letters = on;
         root.markup = root.markup && !on;
+        root.scrolls = root.scrolls && !on;
+    }
+
+    function setScrolls(on: bool): void {
+        root.scrolls = on;
+        root.letters = root.letters && !on;
     }
 
     function fire(): void {
         const r = root.sel.width > 2 && root.sel.height > 2 ? root.sel : root.whole;
         const { x, y, width, height } = Snip.onDesktop(Snip.scaled(r, root.s), root.screen);
-        const capture = root.capture, markup = root.markup, letters = root.letters;
-        root.fired(root.delays[root.delay], root.recording ? () => capture.recordArea(x, y, width, height, false) : letters ? () => capture.copyTextArea(x, y, width, height) : () => capture.screenshotArea(x, y, width, height, markup));
+        const capture = root.capture, markup = root.markup;
+        if (root.recording)
+            return root.fired(() => capture.recordArea(x, y, width, height, false));
+        if (root.scrolls)
+            return root.fired(() => capture.longArea(x, y, width, height, markup));
+        const stills = capture.takeStills();
+        root.fired(root.letters ? () => capture.copyTextArea(x, y, width, height, stills) : () => capture.screenshotArea(x, y, width, height, markup, null, stills));
+    }
+
+    function wait(seconds: int): void {
+        const capture = root.capture, name = root.screen.name;
+        root.fired(() => capture.wait(seconds, name));
     }
 
     focus: true
@@ -70,8 +84,8 @@ Stage {
             root.mode = (root.mode + 1) % 4;
         else if (event.key === Qt.Key_Backtab)
             root.mode = (root.mode + 3) % 4;
-        else if (event.key === Qt.Key_T)
-            root.delay = (root.delay + 1) % 3;
+        else if (event.key === Qt.Key_T && !root.recording)
+            root.wait(root.capture.secondsToWait[0]);
         else if (event.key === Qt.Key_E && !root.recording)
             root.setMarkup(!root.markup);
         else if (event.key === Qt.Key_S && root.recording)
@@ -81,14 +95,15 @@ Stage {
         event.accepted = true;
     }
 
-    ScreencopyView {
+    ScreenStill {
         id: still
 
         anchors.fill: parent
-        captureSource: root.screen
-        live: false
+        screen: root.screen
+        stills: root.capture?.stills ?? []
+        onFileChanged: picture.source = `file://${still.file}`
         onHasContentChanged: {
-            if (!hasContent || picture.grabbed || picture.status === Image.Ready)
+            if (!hasContent || file !== "" || picture.grabbed || picture.status === Image.Ready)
                 return;
             const turned = (sourceSize.width > sourceSize.height) !== (width > height);
             const size = turned ? Qt.size(sourceSize.height, sourceSize.width) : sourceSize;
@@ -313,16 +328,27 @@ Stage {
                 }
             }
             Item { width: 18; height: 36; Rectangle { anchors.centerIn: parent; width: 4; height: 4; radius: 2; color: Theme.mute } }
-            Chip {
-                text: root.delay ? `${root.delays[root.delay]}s` : root.tr("timer")
-                on: root.delay > 0
-                onTapped: root.delay = (root.delay + 1) % 3
+            Repeater {
+                model: root.recording ? [] : root.capture?.secondsToWait ?? []
+
+                Chip {
+                    required property int modelData
+
+                    text: root.tr("in %1s").arg(modelData)
+                    onTapped: root.wait(modelData)
+                }
             }
             Chip {
                 visible: !root.recording
                 text: root.tr("markup")
                 on: root.markup
                 onTapped: root.setMarkup(!root.markup)
+            }
+            Chip {
+                visible: !root.recording
+                text: root.tr("long")
+                on: root.scrolls
+                onTapped: root.setScrolls(!root.scrolls)
             }
             Chip {
                 visible: !root.recording && root.capture?.canReadText === true
@@ -340,7 +366,7 @@ Stage {
                 text: root.tr("pick")
                 onTapped: {
                     const capture = root.capture;
-                    root.fired(0, () => capture.colorPicker());
+                    root.fired(() => capture.colorPicker());
                 }
             }
         }
@@ -351,7 +377,7 @@ Stage {
             spacing: 28
 
             Repeater {
-                model: [root.tr("drag select"), root.tr("space window"), root.tr("tab mode"), root.tr("t timer"), root.tr("↵ capture"), root.tr("esc cancel")]
+                model: [root.tr("drag select"), root.tr("space window"), root.tr("tab mode"), root.tr("t in 3s"), root.tr("↵ capture"), root.tr("esc cancel")]
 
                 Lb {
                     required property string modelData

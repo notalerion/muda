@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import Quickshell
-import Quickshell.Wayland
 import qs.pieces
 import "../../../styles/windows"
 
@@ -52,7 +51,10 @@ Item {
             return;
         }
         const capture = root.capture, markup = bar.markup, at = Snip.onDesktop(area, root.screen);
-        root.fired(() => capture.screenshotArea(at.x, at.y, at.width, at.height, markup, points));
+        if (bar.mode === "long")
+            return root.fired(() => capture.longArea(at.x, at.y, at.width, at.height, markup));
+        const stills = root.capture.takeStills();
+        root.fired(() => capture.screenshotArea(at.x, at.y, at.width, at.height, markup, points, stills));
     }
 
     function read(area: rect): void {
@@ -90,6 +92,14 @@ Item {
         bar.setVideo(root.capture.startWithVideo);
     }
 
+    Connections {
+        target: root.capture
+
+        function onCodesRead(): void {
+            root.cancelled();
+        }
+    }
+
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape)
             root.cancelled();
@@ -102,12 +112,12 @@ Item {
         event.accepted = true;
     }
 
-    ScreencopyView {
+    ScreenStill {
         id: still
 
         anchors.fill: parent
-        captureSource: root.screen
-        live: false
+        screen: root.screen
+        stills: root.capture.stills
         onHasContentChanged: root.frozen = root.frozen || still.hasContent
     }
 
@@ -126,7 +136,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        cursorShape: ["rectangle", "freeform"].includes(bar.mode) ? Qt.CrossCursor : Qt.PointingHandCursor
+        cursorShape: ["rectangle", "long", "freeform"].includes(bar.mode) ? Qt.CrossCursor : Qt.PointingHandCursor
 
         onPressed: event => {
             if (event.button === Qt.RightButton)
@@ -134,7 +144,7 @@ Item {
             mouse.from = Qt.point(event.x, event.y);
             if (bar.mode === "freeform") {
                 root.outline = [mouse.from];
-            } else if (bar.mode === "rectangle") {
+            } else if (["rectangle", "long"].includes(bar.mode)) {
                 if (bar.letters)
                     root.forget();
                 root.drag = Snip.NONE;
@@ -241,7 +251,7 @@ Item {
                 leftPadding: 8
                 rightPadding: 8
                 visible: root.textLines.length === 0
-                font.pixelSize: 14
+                font.pixelSize: Looks.text(14)
                 color: Looks.colors.fg
                 text: !root.capture.canReadText ? root.tr("Text extractor needs the program tesseract")
                     : !root.marked ? root.tr("Select the area with the text")
@@ -263,7 +273,7 @@ Item {
                         id: copyWords
 
                         anchors.centerIn: parent
-                        font.pixelSize: 14
+                        font.pixelSize: Looks.text(14)
                         color: Looks.colors.fg
                         text: root.tr("Copy all text")
                     }
@@ -288,6 +298,10 @@ Item {
         onModeChanged: root.forget()
         onMenuClosed: root.forceActiveFocus()
         onStarted: root.record()
+        onWaitAsked: seconds => {
+            const capture = root.capture, name = root.screen.name;
+            root.fired(() => capture.wait(seconds, name));
+        }
         onColourAsked: {
             const capture = root.capture;
             root.fired(() => capture.colorPicker());

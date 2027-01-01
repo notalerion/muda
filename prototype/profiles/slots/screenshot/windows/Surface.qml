@@ -20,4 +20,27 @@ ScreenPanel {
         onCancelled: root.close()
         onFired: action => root.closeAndRun(0, action)
     }
+
+    CaptureCount {
+        screen: root.committed ? root.screen : null
+        capture: root.services.capture
+        style: root.style
+
+        content: Rectangle {
+            implicitWidth: 48
+            implicitHeight: 48
+            radius: Looks.radius.large
+            color: Looks.colors.bg0Base
+            border.width: 1
+            border.color: Looks.colors.bg2Border
+
+            WText {
+                anchors.centerIn: parent
+                text: root.services.capture.waiting
+                color: Looks.colors.fg
+                font.pixelSize: 20
+                font.weight: Looks.font.weight.strong
+            }
+        }
+    }
 }

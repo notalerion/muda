@@ -11,6 +11,7 @@ Rectangle {
     required property var note
     property bool popup: false
     readonly property var service: Theme.services?.notifications ?? null
+    property bool choosing: false
     readonly property bool critical: Number(root.note?.urgency ?? 1) === 2
     readonly property string app: String(root.note?.appName ?? "")
     readonly property var buttons: Array.from(root.note?.buttons ?? []).slice(0, 3)
@@ -67,7 +68,7 @@ Rectangle {
         width: parent.width - x - 18
 
         Lb {
-            width: parent.width - (cross.visible ? 24 : 0)
+            width: parent.width - (cross.visible ? 24 : 0) - (more.shown ? 26 : 0)
             elide: Text.ElideRight
             text: `${root.app || root.tr("app")} · ${root.note?.timeStr || root.tr("now")}`
             px: 11
@@ -131,13 +132,39 @@ Rectangle {
                 }
             }
         }
+
+        NoteChoices {
+            width: parent.width
+            visible: root.choosing
+            note: root.note
+        }
+    }
+
+    Icon {
+        id: more
+
+        readonly property bool shown: visible && (root.choosing || tap.containsMouse || moreTap.containsMouse || crossTap.containsMouse || tap.activeFocus || moreTap.activeFocus)
+
+        anchors { right: parent.right; rightMargin: 42; top: parent.top; topMargin: 14 }
+        visible: Boolean(root.note)
+        opacity: more.shown ? 1 : 0
+        text: "\u{F01D8}"
+        font.pixelSize: 16
+        color: root.choosing ? Theme.fg : Theme.grey
+
+        Tap {
+            id: moreTap
+
+            anchors.margins: -4
+            onTapped: root.choosing = !root.choosing
+        }
     }
 
     Icon {
         id: cross
 
         anchors { right: parent.right; rightMargin: 16; top: parent.top; topMargin: 14 }
-        visible: tap.containsMouse || crossTap.containsMouse || tap.activeFocus
+        visible: tap.containsMouse || crossTap.containsMouse || moreTap.containsMouse || tap.activeFocus
         text: "\u{F0156}"
         font.pixelSize: 16
         color: Theme.grey

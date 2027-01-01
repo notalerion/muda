@@ -27,14 +27,16 @@ Login {
     }
 
     onLoginRefused: {
-        password.text = "";
+        root.wipe(password);
         root.toPassword();
     }
     onAccountChosen: {
         root.choosingSession = false;
-        password.text = "";
+        root.wipe(password);
         (root.typingName && root.currentUser === "" ? name : password).forceActiveFocus();
     }
+
+    onFieldNeeded: root.toPassword()
 
     Component.onCompleted: root.begin()
 
@@ -331,7 +333,7 @@ Login {
                 onAccepted: root.signIn(text)
                 Keys.onUpPressed: root.stepUser(-1)
                 Keys.onDownPressed: root.stepUser(1)
-                Keys.onEscapePressed: text = ""
+                Keys.onEscapePressed: root.wipe(password)
             }
             Words {
                 x: root.px(18)

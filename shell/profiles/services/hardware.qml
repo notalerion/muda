@@ -10,6 +10,7 @@ import Quickshell.Wayland
 import Caelestia.I18n
 import Caelestia.Services
 import qs.components.misc
+import qs.pieces
 import qs.services
 import qs.utils
 import "hardware.js" as Sums
@@ -21,14 +22,14 @@ Scope {
     property string style: "default"
     property string accent: ""
     readonly property bool locked: SessionManager.locked
-    property bool onBattery: false
-    property bool lidClosed: false
+    readonly property bool onBattery: Power.onBattery
+    readonly property bool lidClosed: Power.lidAlone
     // Backup power: no light at all
-    property bool low: false
+    readonly property bool low: Reserve.on
     property var stylePalette: []
     // 0 to 1, below 0: not known
-    property real volume: -1
-    property real screenLevel: -1
+    readonly property real volume: Audio.muted ? 0 : Math.min(1, Audio.volume)
+    readonly property real screenLevel: Brightness.monitors[0]?.brightness ?? -1
 
     property bool ready: false
     property string error: ""
@@ -49,7 +50,7 @@ Scope {
     readonly property alias stored: file.stored
     readonly property bool together: root.stored.together === true
     readonly property bool perStyle: root.stored.perStyle === true
-    readonly property int darkAfter: Number(root.stored.darkAfter) || 0 // minutes, 0: never
+    readonly property real darkAfter: Number(root.stored.darkAfter) || 0 // minutes, 0: never
     readonly property bool darkOnBattery: root.stored.darkOnBattery === true
     readonly property bool darkLocked: root.stored.darkLocked === true
     readonly property bool darkLid: root.stored.darkLid === true
@@ -91,26 +92,6 @@ Scope {
             return Tr.tr("With your own device file");
         const how = best.level === "model" ? Tr.tr("This model is known") : Tr.tr("The maker is known, this model is not");
         return best.tried ? how : `${how}. ${Tr.tr("Not tried on a real one yet")}`;
-    }
-
-    // For pages of a style, which cannot import these files
-    readonly property Component lightPicture: Component {
-        LightPicture {
-            hardware: root
-        }
-    }
-    readonly property Component swatches: Component {
-        LightSwatches {
-            colors: root.palette
-        }
-    }
-    readonly property Component colorField: Component {
-        LightField {}
-    }
-    readonly property Component fanCurve: Component {
-        FanCurve {
-            hardware: root
-        }
     }
 
     // What the user changed and the device has not taken yet: { light id, "mode" or "curves": puts back what was there }
@@ -303,7 +284,7 @@ Scope {
     // What a page of the lights offers, for every style. The first usable one stands for all when they are set together
     readonly property var lightsShown: root.together ? root.lights.filter(l => l.usable).slice(0, 1) : root.lights
     readonly property var speeds: [{ text: Tr.tr("Slow"), value: "low" }, { text: Tr.tr("Medium"), value: "med" }, { text: Tr.tr("Fast"), value: "high" }]
-    readonly property var darkTimes: [0, 1, 2, 5, 10, 30].map(n => ({ text: n === 0 ? Tr.tr("Never") : n === 1 ? Tr.tr("After 1 minute") : Tr.tr("After %1 minutes").arg(n), value: n }))
+    readonly property var darkTimes: [0, 0.25, 0.5, 1, 2, 5, 10, 30].map(n => ({ text: n === 0 ? Tr.tr("Never") : n < 1 ? Tr.tr("After %1 seconds").arg(n * 60) : n === 1 ? Tr.tr("After 1 minute") : Tr.tr("After %1 minutes").arg(n), value: n }))
     readonly property var reactions: !root.canDraw ? [] : [
         { key: "keys", title: Tr.tr("Typed keys glow"), sub: root.keysWhy || Tr.tr("Only where a key was pressed, never which one; nothing is kept") },
         { key: "heat", title: Tr.tr("Heat of the processor as a bar"), sub: "" },
@@ -480,12 +461,9 @@ Scope {
     }
 
     function glowSaid(line: string): void {
-        let said;
-        try {
-            said = JSON.parse(line);
-        } catch (e) {
+        const said = Json.read(line, null, "hardware glow");
+        if (!said)
             return;
-        }
         if (said.frame) {
             const next = Object.assign({}, root.live);
             for (const id of Object.keys(said.frame))
@@ -508,6 +486,7 @@ Scope {
     // Lights the device has been told and has not answered yet
     property int unanswered: 0
     property bool started: false
+    property var outByRule: ({})
 
     // Not at once: a slider that moves would write many times, and some devices keep each one on disk
     function show(ids: var): void {
@@ -534,6 +513,10 @@ Scope {
             if (look.accent)
                 sent.zones = {};
             const drawn = root.drawnHere(id);
+            const wasOutByRule = root.outByRule[id] === true;
+            const othersSwitchItToo = root.lidClosed || root.low;
+            const goesDark = root.dark && !wasOutByRule && waiting[id] === "level" && !othersSwitchItToo;
+            root.outByRule[id] = root.dark;
             if (root.dark)
                 sent.on = false;
             // Pictures lie over a colour that stands still. It is written once, not with each change
@@ -555,8 +538,12 @@ Scope {
             root.unanswered++;
             setter.call(["light", id, JSON.stringify(sent)], said => {
                 root.unanswered--;
-                if (!said.ok)
+                if (!said.ok) {
                     delete root.applied[id];
+                    root.outByRule[id] = wasOutByRule;
+                } else if (goesDark && root.waiting[id] !== "all") {
+                    root.keepStep(id, said.was);
+                }
                 if (root.waiting[id])
                     root.takenBefore(id, said, () => root.wearAgain(id, chosen));
                 else
@@ -891,12 +878,9 @@ Scope {
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {
-                let said;
-                try {
-                    said = JSON.parse(line);
-                } catch (e) {
+                const said = Json.read(line, null, "hardware stay");
+                if (!said)
                     return;
-                }
                 if (said.what === undefined) {
                     root.holding = false;
                     root.holdCurves();
@@ -915,6 +899,14 @@ Scope {
         }
     }
 
+    function keepStep(id: string, step: var): void {
+        const light = root.lightOf(id);
+        const look = root.look(id);
+        if (!light || !root.looks[id] || typeof step !== "number" || step === (look.on ? Math.max(1, Math.round(look.level * light.steps / 100)) : 0))
+            return;
+        root.keepLooks(Object.assign({}, root.looks, { [id]: Object.assign(look, step > 0 ? { on: true, level: Math.round(step * 100 / light.steps) } : { on: false }) }));
+    }
+
     // The kernel has changed the light itself: only remember it
     function keyPressed(step: int): void {
         const light = root.keyLight();
@@ -922,8 +914,12 @@ Scope {
             return;
         const level = Math.round(step * 100 / light.steps);
         root.lights = root.lights.map(l => l.id === light.id ? Object.assign({}, l, { now: step }) : l);
-        if (root.looks[light.id])
-            root.keepLooks(Object.assign({}, root.looks, { [light.id]: Object.assign(root.look(light.id), step > 0 ? { on: true, level } : { on: false }) }));
+        root.keepStep(light.id, step);
+        const olderLevelOnItsWay = root.unanswered > 0;
+        if (olderLevelOnItsWay && root.looks[light.id]) {
+            root.waiting[light.id] = root.waiting[light.id] ?? "level";
+            soon.restart();
+        }
         root.sayLight(level);
     }
 

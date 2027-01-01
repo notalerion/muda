@@ -4,8 +4,6 @@ What either side took away is gone, what either side added is there; the result 
 New: git's own union brings back every line that only one side deleted, https://git-scm.com/docs/gitattributes#_built_in_merge_drivers"""
 import sys
 
-NEAR = 3
-
 
 def lines(path):
     with open(path, encoding="utf-8") as f:
@@ -19,8 +17,9 @@ def merged(base, ours, theirs):
     for at, line in enumerate(theirs):
         if not line.strip() or line in have or line in base:
             continue
-        before = next((l for l in reversed(theirs[max(0, at - NEAR):at]) if l.strip() and l in have), None)
-        out.insert(len(out) - out[::-1].index(before) if before else len(out), line)
+        before = next((l for l in reversed(theirs[:at]) if l.strip() and l in have), None)
+        place = len(out) - out[::-1].index(before) if before else 0
+        out[place:place] = ["", line] if at and not theirs[at - 1].strip() and place else [line]
         have.add(line)
     return out
 

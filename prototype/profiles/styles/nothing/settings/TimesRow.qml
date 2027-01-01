@@ -102,12 +102,17 @@ Item {
             height: root.lineY - y
             activeFocusOnTab: true
             Accessible.role: Accessible.Slider
-            Accessible.name: mark.event.title
+            Accessible.name: `${mark.event.title}, ${mark.minutes === 0 ? root.kit.tr("Never") : mark.minutes === 1 ? root.kit.tr("1 minute") : root.kit.tr("%1 minutes").arg(mark.minutes)}`
             Keys.onLeftPressed: mark.put(mark.minutes === 0 ? root.longest : Math.min(mark.minutes, root.longest + 1) - 1)
             Keys.onRightPressed: mark.put(mark.minutes === 0 ? root.longest + 1 : mark.minutes + 1)
             onValueChanged: {
                 if (!drag.pressed && !settle.running)
                     mark.minutes = mark.value;
+            }
+
+            Component.onDestruction: {
+                if (settle.running)
+                    mark.send();
             }
 
             Behavior on x {

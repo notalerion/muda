@@ -19,35 +19,35 @@ PageBase {
             icon: "dashboard"
             text: Tr.tr("Dashboard")
             subtext: Config.dashboard.enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status")
-            onClicked: root.nState.openSubPage(1)
+            onClicked: root.nState.openSubPage("panels/DashboardPanel.qml")
         }
 
         NavRow {
             icon: "dock_to_bottom"
             text: Tr.tr("Taskbar")
             subtext: Config.bar.persistent ? Tr.tr("Always visible") : Config.bar.showOnHover ? Tr.tr("Reveal on hover") : Tr.tr("Reveal on drag")
-            onClicked: root.nState.openSubPage(2)
+            onClicked: root.nState.openSubPage("panels/TaskbarPanel.qml")
         }
 
         NavRow {
             icon: "apps"
             text: Tr.tr("Launcher")
             subtext: Config.launcher.enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status")
-            onClicked: root.nState.openSubPage(3)
+            onClicked: root.nState.openSubPage("panels/LauncherPanel.qml")
         }
 
         NavRow {
             icon: "dock_to_right"
             text: Tr.tr("Sidebar")
             subtext: Config.sidebar.enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status")
-            onClicked: root.nState.openSubPage(4)
+            onClicked: root.nState.openSubPage("panels/SidebarPanel.qml")
         }
 
         NavRow {
             icon: "construction"
             text: Tr.tr("Utilities")
             subtext: Config.utilities.enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status")
-            onClicked: root.nState.openSubPage(5)
+            onClicked: root.nState.openSubPage("panels/UtilitiesPanel.qml")
         }
 
         NavRow {
@@ -55,7 +55,7 @@ PageBase {
             icon: "tune"
             text: Tr.tr("OSD")
             subtext: Config.osd.enabled ? Tr.trCtx("Enabled", "panel status") : Tr.trCtx("Disabled", "panel status")
-            onClicked: root.nState.openSubPage(6)
+            onClicked: root.nState.openSubPage("panels/OsdPanel.qml")
         }
     }
 }

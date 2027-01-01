@@ -7,17 +7,11 @@ Rectangle {
     id: root
 
     property var ui: null
-    property string said: ""
     readonly property bool wrong: ui.model.error !== ""
     default property alias tools: tools.data
     signal dismissed
 
-    function say(what: string): void {
-        root.said = what;
-        gone.restart();
-    }
-
-    visible: wrong || said !== ""
+    visible: wrong || said.text !== ""
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
     anchors.bottomMargin: 16
@@ -29,24 +23,11 @@ Rectangle {
     Accessible.role: Accessible.AlertMessage
     Accessible.name: words.text
 
-    Connections {
-        target: root.ui.model
-        ignoreUnknownSignals: true
+    Kit.Said {
+        id: said
 
-        function onSaid(what: string): void {
-            root.say(what);
-        }
-
-        function onCopied(what: string): void {
-            root.say(root.ui.model.tr("Copied"));
-        }
-    }
-
-    Timer {
-        id: gone
-
+        model: root.ui.model
         interval: 2500
-        onTriggered: root.said = ""
     }
 
     MouseArea {
@@ -72,7 +53,7 @@ Rectangle {
         size: 14
         wrapMode: Text.Wrap
         maximumLineCount: 4
-        text: root.ui.model.error || root.said
+        text: root.ui.model.error || said.text
     }
 
     Row {

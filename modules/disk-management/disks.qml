@@ -35,10 +35,11 @@ ShellRoot {
         }
 
         name: engine.title
+        appId: "muda-disk-management"
         iconName: "drive-harddisk"
         readonly property bool dotted: look.dots
 
-        titleShown: !dotted
+        titleShown: !dotted && look.ownTitle
         fullscreen: face.item?.whole ?? false
         implicitWidth: 960
         implicitHeight: 640
@@ -67,6 +68,17 @@ ShellRoot {
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_F5)
                     engine.read();
+            }
+
+            TitleBar {
+                visible: !window.titleShown
+                width: parent.width
+                height: 32
+                ui: window
+                win: window
+                tr: window.tr
+                captions: window.shownCaptions
+                close: () => window.askClose()
             }
 
             // --- Menu row ---
@@ -151,7 +163,10 @@ ShellRoot {
                     height: parent.height - 29
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    model: engine.volumes
+                    model: KeyedRows {
+                        objectProp: "device"
+                        rows: engine.volumes
+                    }
                     ScrollBar.vertical: ScrollBar {}
 
                     delegate: Rectangle {
@@ -229,6 +244,8 @@ ShellRoot {
                 border.color: window.edge
 
                 Words {
+                    id: emptyWords
+
                     anchors.centerIn: parent
                     width: parent.width - 40
                     horizontalAlignment: Text.AlignHCenter
@@ -239,12 +256,26 @@ ShellRoot {
                     text: engine.emptyText
                 }
 
+                Push {
+                    z: 1
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: emptyWords.bottom
+                    anchors.topMargin: 16
+                    visible: engine.failed !== ""
+                    ui: window
+                    text: window.tr("Try again")
+                    onClicked: engine.read()
+                }
+
                 ListView {
                     anchors.fill: parent
                     anchors.margins: 1
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    model: engine.disks
+                    model: KeyedRows {
+                        objectProp: "device"
+                        rows: engine.disks
+                    }
                     ScrollBar.vertical: ScrollBar {}
 
                     delegate: Item {
@@ -301,7 +332,7 @@ ShellRoot {
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 onClicked: mouse => {
                                     if (mouse.button === Qt.RightButton)
-                                        window.menuAt(this, mouse.x, mouse.y, [{ text: window.tr("Properties"), act: () => engine.diskProperties(disk.modelData) }]);
+                                        window.menuAt(this, mouse.x, mouse.y, [engine.format(disk.modelData), null, { text: window.tr("Properties"), act: () => engine.diskProperties(disk.modelData) }]);
                                 }
                             }
                         }
@@ -312,7 +343,10 @@ ShellRoot {
                             spacing: 4
 
                             Repeater {
-                                model: disk.modelData.parts
+                                model: KeyedRows {
+                                    objectProp: "device"
+                                    rows: disk.modelData.parts
+                                }
 
                                 Rectangle {
                                     id: part

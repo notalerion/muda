@@ -36,6 +36,8 @@ ColumnLayout {
             }))
 
     function press(row: var): void {
+        if (!row)
+            return;
         if (root.wired)
             return root.net.setCard(row.key, !row.on);
         if (row.on)
@@ -67,6 +69,7 @@ ColumnLayout {
         visible: !root.wired
         text: Tr.trCtx("Enabled", "toggle label")
         checked: Nmcli.wifiEnabled
+        disabled: ["service", "adapter", "switch"].includes(root.net?.wifiProblem ?? "service")
         onToggled: on => root.net.setWifi(on)
     }
 
@@ -116,6 +119,25 @@ ColumnLayout {
                 color: line.on ? Colours.palette.primary : Colours.palette.onSurface
             }
         }
+    }
+
+    StyledText {
+        Layout.fillWidth: true
+        visible: Boolean(root.net?.connected) && root.net.online === false && root.wired === (root.net.link === "ethernet")
+        text: root.net?.internetText ?? ""
+        color: Colours.palette.onSurfaceVariant
+        wrapMode: Text.Wrap
+        font: Tokens.font.body.small
+    }
+
+    TextButton {
+        Layout.fillWidth: true
+        visible: Boolean(root.net?.canSignIn) && root.wired === (root.net.link === "ethernet")
+        disabled: Boolean(root.net?.portalOpen)
+        type: TextButton.Tonal
+        verticalPadding: Tokens.padding.extraSmall
+        text: Tr.tr("Open sign-in page")
+        onClicked: root.net.openPortal()
     }
 
     StyledRect {

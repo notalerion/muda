@@ -13,6 +13,7 @@ local M = {}
 
 local AWAY              = "special:muda-desktop"
 local FLOATED_BY_US     = "muda-profile-floated"
+local GAME              = "game"
 local FLOATS_BY_ITSELF  = { "float", "float_50_60", "float_60_70", "float_70_80" } -- rules.lua
 local CASCADE_STEP      = 28
 local CASCADE_MOST      = 12
@@ -20,6 +21,9 @@ local SAME_PLACE        = 8
 local OVERSIZE_RATIO    = 0.90
 local VERSION           = 1
 local WRITE_AFTER       = 1000
+local LOOK_EVERY        = 100
+local LOOKS             = 20
+local SAME_MIDDLE       = 2
 
 local state = {
     enabled       = false,
@@ -70,14 +74,9 @@ local function load_positions()
 end
 
 -- A window that closes fades in that moment, and the disk may let the compositor wait
-local writer
+local writing = require("utils.countdown")()
 
 local function write_positions()
-    if not writer then
-        return
-    end
-    writer:set_enabled(false)
-    writer = nil
     if not state.newer_file then
         files.write(positions_path(), { version = VERSION, positions = state.positions })
     end
@@ -115,6 +114,61 @@ end
 
 local function is_inside(r, area)
     return r.x >= area.x and r.y >= area.y and r.x + r.w <= area.x + area.w and r.y + r.h <= area.y + area.h
+end
+
+local function is_larger(r, area)
+    return r.w > area.w or r.h > area.h
+end
+
+function M.grew_back(put, now)
+    return (now.w > put.w or now.h > put.h)
+        and math.abs(now.x + now.w / 2 - put.x - put.w / 2) <= SAME_MIDDLE
+        and math.abs(now.y + now.h / 2 - put.y - put.h / 2) <= SAME_MIDDLE
+end
+
+-- Hyprland gives a program its smallest size back at its next picture, around the middle and without an event:
+-- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/desktop/view/window/Window.cpp#L1791
+local function keep_title_in_sight(win, put, when_grown)
+    local key, looks, look = windows.key(win), 0, nil
+    local function look_soon() hl.timer(look, { timeout = LOOK_EVERY, type = "oneshot" }) end
+    look = function()
+        looks = looks + 1
+        local there = windows.find(key)
+        local now = there and there.mapped ~= false and windows.rect_of(there)
+        if now and looks < LOOKS and windows.near(now, put, 1) then
+            return look_soon()
+        end
+        if not now or not there.floating or windows.fullscreen(there) ~= 0 or snap.is_managed(there) or not M.grew_back(put, now) then
+            return
+        end
+        local _, area = screen_and_area(there)
+        if area and not is_inside(now, area) then
+            now = windows.into(now, area)
+            windows.move(there, now.x, now.y)
+        end
+        if when_grown then when_grown(now) end
+    end
+    look_soon()
+end
+
+function M.put_in_room(win, now, r, when_grown)
+    windows.put(win, r)
+    if r.w < now.w or r.h < now.h then
+        keep_title_in_sight(win, r, when_grown)
+    end
+end
+
+function M.toggle()
+    hl.dispatch(hl.dsp.window.float())
+    local win = hl.get_active_window()
+    if not win or not win.floating or windows.fullscreen(win) ~= 0 then
+        return
+    end
+    local _, area = screen_and_area(win)
+    local now = windows.rect_of(win)
+    if area and not is_inside(now, area) then
+        M.put_in_room(win, now, M.fit_single_screen(now, area))
+    end
 end
 
 local function has_no_place_yet(r, area)
@@ -179,7 +233,7 @@ local function remember_position(win, r)
     r = r or windows.rect_of(win)
     state.just_placed[windows.key(win)] = nil
     state.positions[name] = { x_rel = r.x - area.x, y_rel = r.y - area.y, w = r.w, h = r.h, monitor = screen.name }
-    writer = writer or hl.timer(write_positions, { timeout = WRITE_AFTER, type = "oneshot" })
+    writing.start_once(WRITE_AFTER, write_positions)
 end
 
 local function mark_as_floated(win)
@@ -191,12 +245,33 @@ local function mark_as_floated(win)
     windows.tag(win, FLOATED_BY_US, true)
 end
 
+local function covers_screen(r, screen)
+    return r.w >= screen.w and r.h >= screen.h
+end
+
+local function is_x11_menu_or_whole_screen(win, now, screen)
+    return windows.has_tag(win, "xwl_popup") or win.xwayland and covers_screen(now, screen)
+end
+
+local function bring_into_room(win)
+    local screen, area = screen_and_area(win)
+    local now = windows.rect_of(win)
+    if not win.floating or not area or not is_larger(now, area) or windows.has_tag(win, GAME) or is_x11_menu_or_whole_screen(win, now, screen) then
+        return false
+    end
+    M.put_in_room(win, now, M.fit_single_screen(now, area))
+    return true
+end
+
 --- A window that opened, on the screen that displays.lua chose: where its program stood last, else where it
 --- put itself, else in the middle; never exactly on another one of its program
 function M.place_new_window(win, was_tiled)
-    if not state.enabled or not win or win.mapped == false or win.pinned or windows.fullscreen(win) ~= 0
-        or win.workspace and win.workspace.special then
+    if not win or win.mapped == false or win.pinned or windows.fullscreen(win) ~= 0
+        or windows.is_special(win) then
         return false
+    end
+    if not state.enabled then
+        return bring_into_room(win)
     end
     mark_as_floated(win)
     local _, area = screen_and_area(win)
@@ -207,12 +282,28 @@ function M.place_new_window(win, was_tiled)
     if not win.floating then
         windows.float(win, true)
     end
+    if windows.has_tag(win, GAME) and is_larger(now, area) then
+        return true
+    end
     local r = cascaded(win, first_place(win, now, area, was_tiled), area)
     state.just_placed[windows.key(win)] = r
     if not windows.near(r, now, 1) then
-        windows.put(win, r)
+        M.put_in_room(win, now, r)
     end
     return true
+end
+
+--- The upper or the lower edge of a window that is taller than the free room
+function M.show_edge(direction)
+    local win = hl.get_active_window()
+    if not win or not win.floating or windows.fullscreen(win) ~= 0 or snap.is_managed(win) then
+        return
+    end
+    local _, area = screen_and_area(win)
+    local r = windows.rect_of(win)
+    if area and r.h > area.h then
+        windows.move(win, r.x, direction == "up" and area.y or area.y + area.h - r.h)
+    end
 end
 
 -- ── Super+D ───────────────────────────────────────────────────
@@ -258,7 +349,7 @@ function M.restore_desktop()
     session().parked = {}
     write_session()
     if last_used then
-        hl.dispatch(hl.dsp.focus({ window = last_used }))
+        windows.focus(last_used)
     end
     return true
 end
@@ -275,25 +366,9 @@ function M.unpark(win)
     return true
 end
 
-local function windows_in_sight()
-    local shown, out = {}, {}
-    for _, mon in ipairs(hl.get_monitors()) do
-        if mon.active_workspace then
-            shown[mon.active_workspace.id] = true
-        end
-    end
-    for _, win in ipairs(hl.get_windows()) do
-        local desktop = win.workspace
-        if win.mapped ~= false and not win.pinned and desktop and not desktop.special and shown[desktop.id] then
-            out[#out + 1] = win
-        end
-    end
-    return out
-end
-
 --- All windows in sight go away. With none in sight those that went come back
 function M.show_desktop()
-    local seen = windows_in_sight()
+    local seen = windows.in_sight()
     if #seen == 0 then
         return M.restore_desktop()
     end
@@ -321,32 +396,43 @@ end
 
 -- ── Another style and back ────────────────────────────────────
 
+function M.place_of(win)
+    local screen = win.monitor and windows.screen(win.monitor)
+    local r = screen and snap.restore_geometry_for(win)
+    if not r then
+        return nil
+    end
+    local entry = snap.get_entry(win) or {}
+    local snapped = entry.mode == "snapped"
+    return {
+        x            = r.x - screen.x,
+        y            = r.y - screen.y,
+        w            = r.w,
+        h            = r.h,
+        zone         = entry.zone or snap.is_maximized(win) and "maximize" or nil,
+        from_snapped = entry.from_snapped,
+        target       = snapped and entry.target or nil,
+        area         = snapped and entry.area or nil,
+    }
+end
+
+function M.stand_inside(win, mon, place)
+    local screen = windows.screen(mon)
+    local area = snap.usable_area(screen, 0, snap.titlebar_inset_for(win))
+    windows.put(win, M.fit_single_screen(windows.rect(screen.x + place.x, screen.y + place.y, place.w, place.h), area))
+end
+
 function M.keep_places()
     M.restore_desktop()
     local left = {}
     for _, win in ipairs(hl.get_windows()) do
         local ours = win.floating and not win.pinned and (windows.has_tag(win, FLOATED_BY_US) or snap.is_managed(win))
-        local screen = ours and win.monitor and windows.screen(win.monitor)
-        local r = screen and snap.restore_geometry_for(win)
-        if r then
-            local entry = snap.get_entry(win) or {}
-            local snapped = entry.mode == "snapped"
-            left[windows.key(win)] = {
-                x            = r.x - screen.x,
-                y            = r.y - screen.y,
-                w            = r.w,
-                h            = r.h,
-                zone         = entry.zone or snap.is_maximized(win) and "maximize" or nil,
-                from_snapped = entry.from_snapped,
-                target       = snapped and entry.target or nil,
-                area         = snapped and entry.area or nil,
-            }
-        end
+        left[windows.key(win)] = ours and M.place_of(win) or nil
     end
     session().left = left
 end
 
-local function put_back(win, was)
+function M.put_back(win, was)
     local screen = win.monitor and windows.screen(win.monitor)
     if not screen then
         return
@@ -365,7 +451,7 @@ function M.settle()
         local was = win.mapped ~= false and left[windows.key(win)]
         if was then
             mark_as_floated(win)
-            put_back(win, was)
+            M.put_back(win, was)
         elseif not win.floating and not windows.has_tag(win, FLOATED_BY_US) then
             snap.unmaximize(win)
             M.place_new_window(win, true)
@@ -406,7 +492,7 @@ local function raise_window_in_use(win, reason)
 end
 
 function M.enable()
-    write_positions()
+    writing.now()
     load_positions()
     if state.enabled then
         return
@@ -427,7 +513,7 @@ function M.enable()
             state.just_placed[windows.key(win)] = nil
         end),
         hl.on("config.unload", function()
-            write_positions()
+            writing.now()
             write_session()
         end),
     }

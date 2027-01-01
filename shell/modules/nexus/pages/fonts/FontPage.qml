@@ -39,6 +39,7 @@ PageBase {
             first: true
 
             ConnectedRect {
+                useKitChrome: true
                 width: parent?.width ?? 0
                 implicitHeight: sample.implicitHeight + Tokens.padding.extraLarge * 2
 

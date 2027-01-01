@@ -74,8 +74,7 @@ PageBase {
                     iconColour: step.modelData.state === "good" ? Colours.palette.success : step.modelData.state === "bad" ? Colours.palette.error : Colours.palette.onSurfaceVariant
                     label: step.modelData.title
                     subtext: step.modelData.sub
-                    // What is only worth knowing can be switched on too, one by one
-                    actions: step.modelData.state === "note" && step.modelData.fix !== "" ? [{ text: Tr.tr("Repair"), off: root.busy, run: () => root.care.repair([step.modelData.fix]) }] : []
+                    actions: step.modelData.button ? [{ text: step.modelData.button, off: root.busy, run: () => root.care.press(step.modelData) }] : []
                 }
             }
         }
@@ -94,11 +93,10 @@ PageBase {
                 icon: root.care?.current?.icon ?? "settings"
                 text: root.care?.area === "slow" ? Tr.tr("Task Manager") : Tr.tr("Settings: %1").arg(root.care?.current?.title ?? "")
                 onClicked: {
-                    const session = SettingsKit.services.session;
                     if (root.care.area === "slow")
-                        session.execApp("taskManager");
+                        SettingsKit.services.session.execApp("taskManager");
                     else
-                        root.nState.go(session.resolveSettingsPageIndex(root.care.current.page));
+                        root.nState.go(WindowFactory.findPageOrFirst(root.care.current.page), WindowFactory.innerPage(root.care.current.page)?.file ?? -1);
                 }
             }
         }

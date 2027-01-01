@@ -281,7 +281,7 @@ FocusScope {
                             icon: face.signs[modelData]
                             text: face.wide || deed.main ? deed.text : ""
                             says: deed.text
-                            onClicked: face.model.doDeed(modelData)
+                            onClicked: deed.run()
                         }
                     }
 

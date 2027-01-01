@@ -1,0 +1,10 @@
+[Unit]
+Description=Ends a new start of the system: the settings of before into a folder
+ConditionPathExists=/var/lib/muda/start-over.json
+RequiresMountsFor=/home
+Before=display-manager.service sddm.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/muda/start-over-first
+TimeoutStartSec=300

@@ -16,7 +16,7 @@ LockPart {
         return own && (all.stillOf(own) || own);
     }
 
-    readonly property var signs: ({ suspend: "sleep", hibernate: "hibernate", poweroff: "power", reboot: "arrow-counterclockwise" })
+    readonly property var signs: ({ suspend: "sleep", hibernate: "hibernate", poweroff: "power", reboot: "arrow-counterclockwise", rebootInto: "arrow-sync" })
 
     view: signIn
     Component.onCompleted: Looks.sync(root.tokens, root.services, root.bus)
@@ -37,9 +37,11 @@ LockPart {
         shown: root.committed
         picture: root.wallpaperSource
         family: Looks.font.family.ui
+        letters: Looks.text(14)
         accent: Looks.colors.accent
         fieldIdle: Looks.tinted("#B31F1F1F")
         fieldUsed: Looks.tinted("#D91C1C1C")
+        highContrast: Looks.contrast
         menuGround: Looks.darkColors.bg1Base
         pace: Motion.off ? 0 : Motion.scale
         tr: root.tr
@@ -51,6 +53,7 @@ LockPart {
         avatar: root.services.system.avatar
         busy: root.busy
         error: root.error
+        keyWords: root.keyWords
         capsLight: root.services.system.capsLock
         others: root.session.canSwitchUser ? [{ name: root.tr("Other user") }] : []
         power: root.session.offers(["suspend", "hibernate", "poweroff", "reboot"]).map(o => ({ sign: root.signs[o.id], text: o.text, run: o.run }))
@@ -74,7 +77,7 @@ LockPart {
                 Layout.alignment: Qt.AlignVCenter
                 text: root.reserve ? `${root.tr("Backup power")}: ${root.reserve.leftText}` : ""
                 color: root.reserve?.urgent || root.reserve?.ending ? "#ff99a4" : "#ffffff"
-                font.pixelSize: 14
+                font.pixelSize: Looks.text(14)
             }
             IconIndicator {
                 visible: Boolean(root.services.power?.hasBattery)
@@ -123,7 +126,7 @@ LockPart {
                         topMargin: 3
                     }
                     text: root.weather?.unit ?? ""
-                    font.pixelSize: 12
+                    font.pixelSize: Looks.text(12)
                     color: Looks.darkColors.fg
                 }
                 WText {
@@ -138,7 +141,7 @@ LockPart {
                     maximumLineCount: 2
                     elide: Text.ElideRight
                     text: root.weather?.description ?? ""
-                    font.pixelSize: 14
+                    font.pixelSize: Looks.text(14)
                     font.weight: Looks.font.weight.strong
                     color: Looks.darkColors.fg
                 }
@@ -170,7 +173,7 @@ LockPart {
                     }
                     elide: Text.ElideRight
                     text: root.song?.artist ?? ""
-                    font.pixelSize: 12
+                    font.pixelSize: Looks.text(12)
                     color: "#C5FFFFFF"
                 }
                 Row {
@@ -243,7 +246,7 @@ LockPart {
             }
             WText {
                 text: card.title
-                font.pixelSize: 12
+                font.pixelSize: Looks.text(12)
                 color: Looks.darkColors.fg
             }
         }
@@ -253,7 +256,7 @@ LockPart {
             width: card.width - 52
             elide: Text.ElideRight
             text: card.heading
-            font.pixelSize: 13
+            font.pixelSize: Looks.text(13)
             font.weight: Looks.font.weight.strong
             color: Looks.darkColors.fg
         }

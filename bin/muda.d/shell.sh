@@ -86,10 +86,14 @@ run_shell() { # folder release
     MUDA_RELEASE=$2 exec "$tree/bin/muda" shell start
 }
 
+draws() { [[ $(hyprctl -j layers 2>/dev/null) =~ \"pid\":\ $1[^0-9] ]]; }
+answers() { timeout 5 qs ipc --pid "$1" call lock isLocked >/dev/null 2>&1; }
+
 # On the screen for long enough: this start was a good one
 settle() { # process folder release
     sleep "${MUDA_SETTLE:-20}"
     shows "$1" && kill -0 "$1" 2>/dev/null || return 0
+    draws "$1" || answers "$1" || return 0
     rm -f "$state/starting" "$state/missed"
     [[ $(safe_level "$3") == 0 ]] || names tried "$3" || echo "$3" >"$state/again"
     if [[ $2 == "$3"/* && $(safe_level "$3") == 0 ]] && ! worked "$3"; then
@@ -141,13 +145,23 @@ start_shell() { # release; true once it shows
         [[ $pid ]] || pid=$(cat "$runtime/muda-shell.pid" 2>/dev/null) || continue
         # Without the file it did not die, `muda shell stop` ended it
         kill -0 "$pid" 2>/dev/null || { [[ -e $runtime/muda-shell.pid ]] || return 0; rm -f "$runtime/muda-shell.pid"; return 1; }
-        ! hyprctl -j layers 2>/dev/null | grep -q "\"pid\": $pid\b" || break
+        ! draws "$pid" || break
     done
     [[ $pid ]] || return 1
     # Alive but nothing on screen: the user may have turned everything off
     # In one step, so that a stop at this moment is not taken for a crash
     mv "$runtime"/muda-shell.{pid,up} 2>/dev/null || return 0
     settle "$pid" "$dir" "$wanted" </dev/null >/dev/null 2>&1 &
+}
+
+# xdg-desktop-portal asked for before Hyprland is up finds no helper and offers screen sharing as version 0 until it ends
+portal_of_this_session() {
+    local unit=xdg-desktop-portal.service pid
+    pid=$(systemctl --user show -P MainPID "$unit" 2>/dev/null) || return 0
+    [[ ${pid:-0} != 0 && -r /proc/$pid/environ ]] || return 0
+    ! grep -zqxF "HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE" "/proc/$pid/environ" || return 0
+    systemctl --user reset-failed 'xdg-desktop-portal*' 'plasma-xdg-desktop-portal*' 2>/dev/null || true
+    systemctl --user --no-block try-restart "$unit" || true
 }
 
 # The programs of ~/.config/autostart and /etc/xdg/autostart. Plasma and GNOME start them through
@@ -173,6 +187,7 @@ After=graphical-session-pre.target
 Before=graphical-session.target xdg-desktop-autostart.target
 U
     systemctl --user import-environment XDG_MENU_PREFIX XDG_CONFIG_DIRS XDG_SESSION_TYPE 2>/dev/null || true
+    portal_of_this_session
     systemctl --user daemon-reload && systemctl --user --no-block start "$unit" ||
         say "the programs that start at login could not be started" >&2
 }

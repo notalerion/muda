@@ -163,8 +163,12 @@ def watch(event):
 
     last = shape()
     say(last)
+    poller = select.poll()
+    poller.register(fd, select.POLLIN)
+    poller.register(1, select.POLLHUP | select.POLLERR)
     while True:
-        select.select([fd], [], [])
+        if any(ready == 1 for ready, _ in poller.poll()):
+            return last
         try:
             data = os.read(fd, EVENT.size * 64)
         except BlockingIOError:

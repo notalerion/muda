@@ -1,0 +1,206 @@
+#!/usr/bin/python3 -IB
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: looked at systemctl --boot-loader-entry (logind offers it only with systemd-boot), grub-reboot (a system that fails leaves one in the menu) and efibootmgr, which does the writing here
+"""Which system the next start takes, that one start only.
+
+  next-start list           the other systems of this computer: [{ id, name }]; anybody may ask
+  next-start check NUMBER   as root, through pkexec: is its loader still there? Changes nothing
+  next-start once NUMBER    as root: the next start goes there
+  next-start usual NUMBER   as root: the next start is the usual one again, when it was to go to NUMBER
+
+NUMBER has to come from `list`. Only BootNext is written, never the order: the firmware takes it away before it starts that system,
+and goes on with the usual order when the system does not start. https://uefi.org/specs/UEFI/2.10/03_Boot_Manager.html
+"""
+
+import ctypes
+import fcntl
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import uuid
+from pathlib import Path, PurePosixPath
+
+VARS, GLOBAL = Path("/sys/firmware/efi/efivars"), "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+PARTITIONS, BLOCK, UDEV = Path("/dev/disk/by-partuuid"), Path("/sys/class/block"), Path("/run/udev/data")
+EFIBOOTMGR = "/usr/bin/efibootmgr"
+ENTRY = re.compile(r"Boot([0-9A-F]{4})-" + GLOBAL)
+ACTIVE, HIDDEN, CATEGORY = 0x1, 0x8, 0x1F00
+MEDIA, HARD_DRIVE, FILE, END = 4, 1, 4, 0x7F
+GPT_GUID = 2
+WINDOWS_LOADER = "/efi/microsoft/boot/bootmgfw.efi"
+LOADER = re.compile(r"/efi/(?!boot/|muda(-\d+)?/)[^/]+/(shim|grub|systemd-boot|limine)[^/]*\.efi")
+WINDOWS_DISKS, LINUX_DISKS = {"ntfs", "BitLocker"}, {"ext4", "btrfs", "xfs", "f2fs", "crypto_LUKS", "LVM2_member"}
+SMALLEST_SYSTEM = 8 << 30
+SECTOR = 512
+CLONE_NEWNS = 0x20000
+LOOK = Path("/run/muda-next-start")
+
+
+class Refused(Exception):
+    pass
+
+
+def variable(name):
+    try:
+        return (VARS / f"{name}-{GLOBAL}").read_bytes()[4:]
+    except FileNotFoundError:
+        return b""
+
+
+def numbers(name):
+    return [f"{n:04X}" for (n,) in struct.iter_unpack("<H", variable(name))]
+
+
+def parsed(data):
+    """{ name, part, path } of an entry that starts a file on a GPT partition, else None"""
+    attributes, length = struct.unpack_from("<IH", data)
+    end = next(i for i in range(6, len(data) - 1, 2) if data[i:i + 2] == b"\0\0")
+    nodes, part, path, at = data[end + 2:end + 2 + length], "", "", 0
+    while at + 4 <= len(nodes):
+        kind, sub, size = struct.unpack_from("<BBH", nodes, at)
+        if kind == END or size < 4:
+            break
+        body = nodes[at + 4:at + size]
+        if (kind, sub) == (MEDIA, HARD_DRIVE) and len(body) >= 38 and body[37] == GPT_GUID:
+            part = str(uuid.UUID(bytes_le=body[20:36]))
+        elif (kind, sub) == (MEDIA, FILE):
+            path += "/" + body.decode("utf-16-le").rstrip("\0").replace("\\", "/")
+        at += size
+    path = re.sub("/+", "/", path)
+    if not attributes & ACTIVE or attributes & (HIDDEN | CATEGORY) or not part or not path or ".." in path.split("/"):
+        return None
+    name = "".join(c for c in data[6:end].decode("utf-16-le", "replace") if c.isprintable()).strip()[:40]
+    return {"name": name, "part": part, "path": path}
+
+
+def entries():
+    """{ number: entry } in the order of the firmware"""
+    found = {m[1] for p in VARS.glob("Boot*") if (m := ENTRY.fullmatch(p.name))}
+    order = [n for n in numbers("BootOrder") if n in found]
+    read = {}
+    for number in [*order, *sorted(found - set(order))]:
+        try:
+            read[number] = parsed(variable(f"Boot{number}"))
+        except (struct.error, StopIteration, ValueError):
+            continue
+    return {number: entry for number, entry in read.items() if entry}
+
+
+def mounts():
+    """[(device number, folder inside, place, source)]"""
+    lines = (line.split() for line in Path("/proc/self/mountinfo").read_text().splitlines())
+    return [(f[2], f[3], f[4], f[f.index("-") + 2]) for f in lines]
+
+
+def kinds_of_free_disks():
+    """What is on the partitions that the running system does not use and that are large enough for a system"""
+    used = {os.path.realpath(source) for *_, source in mounts() if source.startswith("/dev/")}
+    kinds = set()
+    for block in BLOCK.iterdir():
+        if int((block / "size").read_text()) * SECTOR < SMALLEST_SYSTEM:
+            continue
+        try:
+            about = (UDEV / f"b{(block / 'dev').read_text().strip()}").read_text(errors="replace").splitlines()
+        except FileNotFoundError:
+            continue
+        kind = next((line.removeprefix("E:ID_FS_TYPE=") for line in about if line.startswith("E:ID_FS_TYPE=")), "")
+        if kind in WINDOWS_DISKS or f"/dev/{block.name}" not in used and not any((block / "holders").glob("*")):
+            kinds.add(kind)
+    return kinds
+
+
+def systems():
+    """{ number: { name, part, path } } of the others that are on this computer"""
+    if not VARS.is_dir() or not os.access(EFIBOOTMGR, os.X_OK):
+        return {}
+    every, kinds, found = entries(), kinds_of_free_disks(), {}
+    here = lambda entry: (entry["part"], entry["path"].lower())
+    seen = {here(every[n]) for n in numbers("BootCurrent") if n in every}
+    for number, entry in every.items():
+        path = entry["path"].lower()
+        windows = path == WINDOWS_LOADER
+        if here(entry) in seen or not (PARTITIONS / entry["part"]).exists():
+            continue
+        if not (windows and kinds & WINDOWS_DISKS or LOADER.fullmatch(path) and entry["name"] and kinds & LINUX_DISKS):
+            continue
+        seen.add(here(entry))
+        name = "Windows" if windows else entry["name"]
+        same = sum(re.sub(r" \(\d+\)$", "", other["name"]) == name for other in found.values())
+        found[number] = {**entry, "name": f"{name} ({same + 1})" if same else name}
+    return found
+
+
+def own_mounts():
+    """What is mounted from here on is seen by this program only and gone with it"""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.unshare(CLONE_NEWNS):
+        raise OSError(ctypes.get_errno(), "unshare")
+    subprocess.run(["/usr/bin/mount", "--make-rprivate", "/"], check=True, capture_output=True, timeout=10)
+
+
+def has_loader(entry):
+    device = (PARTITIONS / entry["part"]).resolve(strict=True)
+    number = (BLOCK / device.name / "dev").read_text().strip()
+    place = next((Path(place) for n, inside, place, _ in mounts() if n == number and inside == "/"), None)
+    if not place:
+        own_mounts()
+        LOOK.mkdir(mode=0o700, exist_ok=True)
+        subprocess.run(["/usr/bin/mount", "-t", "vfat", "-o", "ro,nosuid,nodev,noexec", str(device), str(LOOK)], check=True, capture_output=True, timeout=10)
+        place = LOOK
+    file = place / PurePosixPath(entry["path"]).relative_to("/")
+    return file.is_file() and file.stat().st_size > 0
+
+
+def checked(number):
+    entry = systems().get(number)
+    if not entry or not has_loader(entry):
+        raise Refused("gone")
+
+
+def efibootmgr(*args):
+    subprocess.run([EFIBOOTMGR, "--quiet", *args], check=True, capture_output=True, timeout=10)
+
+
+def once(number):
+    checked(number)
+    efibootmgr("--bootnext", number)
+    if numbers("BootNext") != [number]:
+        raise Refused("firmware")
+
+
+def usual(number):
+    if numbers("BootNext") == [number]:
+        efibootmgr("--delete-bootnext")
+
+
+def main(args):
+    match args:
+        case ["list"]:
+            return {"systems": [{"id": number, "name": entry["name"]} for number, entry in systems().items()]}
+        case ["check", number]:
+            checked(number)
+        case ["once", number]:
+            once(number)
+        case ["usual", number]:
+            usual(number)
+        case _:
+            raise Refused("other")
+    return {}
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    try:
+        if sys.argv[1:] == ["list"]:
+            said = main(["list"])
+        else:
+            with open(os.open("/run/muda-next-start.lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600), "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                said = main(sys.argv[1:])
+        print(json.dumps({"ok": True, **said}))
+    except (Refused, OSError, ValueError, subprocess.SubprocessError) as e:
+        print(json.dumps({"ok": False, "error": str(e)}))
+        sys.exit(1)

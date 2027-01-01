@@ -104,7 +104,8 @@ def sandbox(shared, needs):
         command += ["--dev-bind-try", path, path]
     if os.path.exists("/usr/bin/gs"):  # KDE's EPS reader would run PostScript with it
         command += ["--ro-bind", "/dev/null", "/usr/bin/gs"]
-    for path in (HERE, MODULES / "twins/kit", LIBRARIES, PROFILES / "profiles", PROFILES / "styles/nothing/fonts"):
+    for path in (HERE, MODULES / "twins/kit", MODULES.parent / "shell/pieces", LIBRARIES, PROFILES / "profiles",
+                 PROFILES / "styles/nothing/fonts", MODULES / "widgets/kit/fonts"):
         command += ["--ro-bind-try", str(path), str(path)]
     if "sound" in needs:
         command += ["--ro-bind-try", str(RUNTIME / "pipewire-0"), "/run/muda/pipewire-0"]

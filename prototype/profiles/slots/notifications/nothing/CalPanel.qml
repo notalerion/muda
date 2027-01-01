@@ -8,30 +8,17 @@ import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-PanelView {
+ViewPanel {
     id: root
-
-    required property ShellScreen screen
-    required property var services
-    property bool open: false
 
     property int minutes: 25
 
-    readonly property real t: way.progress
     readonly property var service: root.services.notifications ?? null
     readonly property var notes: root.visible ? Array.from(root.service?.list ?? []) : []
     readonly property bool focusing: (root.service?.focusUntil ?? 0) > 0
     readonly property real rest: root.focusing ? Math.max(0, root.service.focusUntil - second.date.getTime()) : root.minutes * 60000
 
     readonly property var speech: Qt.locale(String(root.services.i18n?.locale || "en_US"))
-
-    function tr(text: string): string {
-        return root.services.i18n?.tr(text) ?? text;
-    }
-
-    function close(): void {
-        root.closeRequested();
-    }
 
     function toggleFocus(): void {
         if (root.focusing)
@@ -45,9 +32,13 @@ PanelView {
         return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
     }
 
-    motion: way
+    shade: Theme.bg
+    shadeStrength: 0.35
     firstFocus: stage
-    onOpening: month.shift = 0
+    onOpening: {
+        month.shift = 0;
+        dayPage.rest();
+    }
     onVisibleChanged: body.contentY = 0
 
     Month {
@@ -57,10 +48,21 @@ PanelView {
         locale: root.speech
     }
 
-    PanelMotion {
-        id: way
+    Planned {
+        id: planned
 
-        enterTime: Math.round(350 * Motion.factor)
+        calendar: dayPage.calendar
+        from: month.days[0].key
+        to: month.days[41].key
+        live: root.open
+    }
+
+    OtherPlaces {
+        id: places
+
+        services: root.services
+        now: root.services.clock?.date ?? new Date()
+        live: root.open
     }
 
     SystemClock {
@@ -70,25 +72,13 @@ PanelView {
         precision: SystemClock.Seconds
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Theme.bg
-        opacity: 0.35 * way.fade
-    }
-
-    FocusScope {
+    PanelStage {
         id: stage
 
-        readonly property real s: Math.max(1, Theme.scaleOf(root.screen))
         readonly property bool low: stage.height < 840
-        readonly property Item seen: stage.Window.activeFocusItem
 
-        width: parent.width / stage.s
-        height: parent.height / stage.s
-        scale: stage.s
-        transformOrigin: Item.TopLeft
-        focus: true
-        enabled: root.open
+        view: root
+        scrolls: body
         Keys.onPressed: event => {
             const key = event.key;
             if (key === Qt.Key_Escape)
@@ -105,20 +95,8 @@ PanelView {
                 return;
             event.accepted = true;
         }
-        onSeenChanged: {
-            let up = stage.seen;
-            while (up && up !== col)
-                up = up.parent;
-            if (!up || stage.seen === col)
-                return;
-            const y = stage.seen.mapToItem(col, 0, 0).y;
-            if (y < body.contentY + 6)
-                body.contentY = Math.max(0, y - 6);
-            else if (y + stage.seen.height + 6 > body.contentY + body.height)
-                body.contentY = Math.max(0, Math.min(body.contentHeight, y + stage.seen.height + 6) - body.height);
-        }
 
-        Rectangle {
+        Plate {
             id: panel
 
             readonly property real off: 92 - 24 * (1 - root.t)
@@ -128,14 +106,8 @@ PanelView {
             y: panel.onTop ? panel.off : (stage.height - height) / 2
             width: Math.min(440, stage.width - 28)
             height: Math.min(col.height + 52, stage.height - (panel.onTop ? 106 : 28))
-            opacity: way.fade
+            opacity: root.motion.fade
             radius: Theme.corner(36)
-            color: Theme.surf("panels")
-            border { width: 1; color: Theme.rim("panels") }
-
-            MouseArea {
-                anchors.fill: parent
-            }
 
             Flickable {
                 id: body
@@ -197,57 +169,134 @@ PanelView {
                             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                             spacing: 10
 
-                            Round { icon: "\u{F0141}"; onTapped: month.shift-- }
-                            Round { icon: "\u{F0142}"; onTapped: month.shift++ }
+                            RoundButton { icon: "\u{F0141}"; onTapped: month.shift-- }
+                            RoundButton { icon: "\u{F0142}"; onTapped: month.shift++ }
                         }
                     }
 
-                    Grid {
+                    Item {
                         width: parent.width
-                        columns: 7
+                        height: days.height
 
-                        Repeater {
-                            model: 7
+                        Grid {
+                            id: days
 
-                            Text {
-                                required property int index
+                            width: parent.width
+                            opacity: dayPage.shown ? 0 : 1
+                            enabled: !dayPage.shown
+                            columns: 7
 
-                                width: col.width / 7
-                                height: 28
-                                horizontalAlignment: Text.AlignHCenter
-                                textFormat: Text.PlainText
-                                text: root.speech.standaloneDayName((month.first + index) % 7, Locale.NarrowFormat).toUpperCase()
-                                font { family: Theme.mono; pixelSize: 11 }
-                                color: Theme.grey
+                            Repeater {
+                                model: 7
+
+                                Text {
+                                    required property int index
+
+                                    width: col.width / 7
+                                    height: 28
+                                    horizontalAlignment: Text.AlignHCenter
+                                    textFormat: Text.PlainText
+                                    text: root.speech.standaloneDayName((month.first + index) % 7, Locale.NarrowFormat).toUpperCase()
+                                    font { family: Theme.mono; pixelSize: 11 }
+                                    color: Theme.grey
+                                }
+                            }
+
+                            Repeater {
+                                model: 42
+
+                                Item {
+                                    id: day
+
+                                    required property int index
+                                    readonly property var at: month.days[day.index]
+
+                                    width: col.width / 7
+                                    height: stage.low ? 30 : 46
+
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        visible: day.at.now
+                                        width: Math.min(38, parent.height)
+                                        height: width
+                                        radius: width / 2
+                                        color: Theme.fg
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: day.at.day
+                                        font { family: Theme.mono; pixelSize: 14 }
+                                        color: day.at.now ? Theme.ink : !day.at.own ? Theme.mute : day.at.weekday % 6 === 0 ? Theme.grey : Theme.fg
+                                    }
+
+                                    Rectangle {
+                                        anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: parent.verticalCenter; verticalCenterOffset: 12 }
+                                        visible: planned.marked.has(day.at.key)
+                                        width: 4
+                                        height: 4
+                                        radius: 2
+                                        color: Theme.accent
+                                    }
+
+                                    Tap {
+                                        enabled: dayPage.can
+                                        activeFocusOnTab: day.at.now
+                                        anchors.margins: stage.low ? 0 : 4
+                                        onTapped: dayPage.show(day.at.key)
+                                    }
+                                }
                             }
                         }
 
+                        DayPage {
+                            id: dayPage
+
+                            anchors.fill: parent
+                            services: root.services
+                            live: root.open
+                        }
+                    }
+
+                    Column {
+                        width: parent.width
+                        visible: places.zones.length > 0
+                        spacing: 8
+
                         Repeater {
-                            model: 42
+                            model: places.zones
 
                             Item {
-                                id: day
+                                id: place
 
-                                required property int index
-                                readonly property var at: month.days[day.index]
+                                required property string modelData
+                                readonly property var there: places.at(place.modelData)
 
-                                width: col.width / 7
-                                height: stage.low ? 30 : 46
+                                width: col.width
+                                height: 20
 
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    visible: day.at.now
-                                    width: Math.min(38, parent.height)
-                                    height: width
-                                    radius: width / 2
-                                    color: Theme.fg
+                                Lb {
+                                    anchors { left: parent.left; right: day.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                    elide: Text.ElideRight
+                                    text: place.there.name
+                                }
+
+                                Lb {
+                                    id: day
+
+                                    anchors { right: time.left; rightMargin: text === "" ? 0 : 12; verticalCenter: parent.verticalCenter }
+                                    text: place.there.day
+                                    px: 10
                                 }
 
                                 Text {
-                                    anchors.centerIn: parent
-                                    text: day.at.day
+                                    id: time
+
+                                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                    textFormat: Text.PlainText
+                                    text: place.there.time
                                     font { family: Theme.mono; pixelSize: 14 }
-                                    color: day.at.now ? Theme.ink : !day.at.own ? Theme.mute : day.at.weekday % 6 === 0 ? Theme.grey : Theme.fg
+                                    color: Theme.fg
                                 }
                             }
                         }
@@ -415,28 +464,6 @@ PanelView {
                     }
                 }
             }
-        }
-    }
-
-    component Round: Rectangle {
-        id: round
-
-        property string icon
-
-        signal tapped
-
-        width: 44
-        height: 44
-        radius: 22
-        color: Theme.tile("panels")
-
-        Icon {
-            anchors.centerIn: parent
-            text: round.icon
-        }
-
-        Tap {
-            onTapped: round.tapped()
         }
     }
 }

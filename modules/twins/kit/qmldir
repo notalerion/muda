@@ -14,6 +14,7 @@ Bar 1.0 Bar.qml
 Look 1.0 Look.qml
 Helper 1.0 Helper.qml
 InputBox 1.0 InputBox.qml
+TextBox 1.0 TextBox.qml
 ListRow 1.0 ListRow.qml
 WindowActs 1.0 WindowActs.qml
 TitleBar 1.0 TitleBar.qml
@@ -21,3 +22,10 @@ Find 1.0 Find.js
 Size 1.0 Size.js
 FaceWindow 1.0 FaceWindow.qml
 Zoomed 1.0 Zoomed.qml
+KeyedRows 1.0 KeyedRows.qml
+Push 1.0 Push.qml
+ProgramPicture 1.0 ProgramPicture.qml
+Choice 1.0 Choice.qml
+Progress 1.0 Progress.qml
+WayBack 1.0 WayBack.qml
+Said 1.0 Said.qml

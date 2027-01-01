@@ -8,6 +8,7 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.components.controls
+import qs.modules.nexus
 import qs.services
 
 ColumnLayout {
@@ -18,14 +19,21 @@ ColumnLayout {
     readonly property bool shouldBeVisible: root.popouts.currentName === "wirelesspassword"
     readonly property string ssid: root.popouts.passwordSsid
     readonly property bool connecting: root.ssid !== "" && Nmcli.joiningSsid === root.ssid
-    property string failure: ""
+    readonly property var net: SettingsKit.services?.network ?? null
+    readonly property string failure: root.net && root.net.connectErrorSsid === root.ssid ? root.net.connectError : ""
+    readonly property int shortestKey: root.net?.networks.find(n => n.ssid === root.ssid)?.shortestKey ?? 8
+    readonly property bool whole: passwordContainer.passwordBuffer.length >= root.shortestKey
     readonly property bool failed: root.failure !== ""
 
     function join(): void {
-        if (root.ssid === "" || root.connecting || passwordContainer.passwordBuffer === "")
+        if (root.ssid === "" || root.connecting || !root.whole)
             return;
-        root.failure = "";
-        Nmcli.joinWifi(root.ssid, passwordContainer.passwordBuffer, null);
+        root.net?.connect(root.ssid, passwordContainer.passwordBuffer);
+    }
+
+    function forget(): void {
+        passwordContainer.passwordBuffer = "";
+        root.net?.clearError();
     }
 
     function closeDialog(): void {
@@ -40,12 +48,12 @@ ColumnLayout {
 
     Component.onCompleted: passwordContainer.forceActiveFocus()
 
+    Component.onDestruction: root.forget()
+
     onShouldBeVisibleChanged: {
-        if (!shouldBeVisible)
-            return;
-        passwordContainer.passwordBuffer = "";
-        root.failure = "";
-        passwordContainer.forceActiveFocus();
+        root.forget();
+        if (root.shouldBeVisible)
+            passwordContainer.forceActiveFocus();
     }
 
     Keys.onEscapePressed: closeDialog()
@@ -57,7 +65,6 @@ ColumnLayout {
             if (kind === "")
                 return root.closeDialog();
             passwordContainer.passwordBuffer = "";
-            root.failure = NetworkSignIn.describe(kind);
         }
 
         target: Nmcli
@@ -127,10 +134,27 @@ ColumnLayout {
                 Layout.maximumWidth: parent.width - Tokens.padding.extraLargeIncreased
             }
 
+            TextButton {
+                Layout.alignment: Qt.AlignHCenter
+                visible: root.failed && text !== ""
+                type: TextButton.Tonal
+                text: root.net?.connectFix ?? ""
+                onClicked: root.net.fixConnect()
+            }
+
             FocusScope {
                 id: passwordContainer
 
                 property string passwordBuffer: ""
+                readonly property int longest: 128
+
+                function add(text: string): void {
+                    passwordContainer.passwordBuffer = (passwordContainer.passwordBuffer + text.slice(0, longest).replace(/[\x00-\x1f\x7f]/g, "")).slice(0, longest);
+                    root.net?.clearError();
+                }
+
+                Accessible.role: Accessible.EditableText
+                Accessible.passwordEdit: true
 
                 objectName: "passwordContainer"
                 Layout.topMargin: Tokens.spacing.largeIncreased
@@ -145,9 +169,6 @@ ColumnLayout {
                         return;
                     }
 
-                    if (event.text.length > 0)
-                        root.failure = "";
-
                     if (event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
                         root.join();
                         event.accepted = true;
@@ -158,12 +179,13 @@ ColumnLayout {
                             passwordBuffer = passwordBuffer.slice(0, -1);
                         }
                         event.accepted = true;
-                    } else if (event.text && event.text.length > 0) {
-                        if (event.key === Qt.Key_Tab) {
-                            event.accepted = false;
-                            return;
-                        }
-                        passwordBuffer += event.text;
+                    } else if (event.matches(StandardKey.Paste)) {
+                        passwordContainer.add(Quickshell.clipboardText);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Tab || event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) {
+                        event.accepted = false;
+                    } else if (event.text !== "") {
+                        passwordContainer.add(event.text);
                         event.accepted = true;
                     }
                 }
@@ -300,6 +322,16 @@ ColumnLayout {
                 }
             }
 
+            StyledText {
+                Layout.fillWidth: true
+                visible: text !== ""
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: SettingsKit.services?.layouts.passwordNote ?? ""
+                color: Colours.palette.onSurfaceVariant
+                font: Tokens.font.body.small
+            }
+
             RowLayout {
                 Layout.topMargin: Tokens.spacing.medium
                 Layout.fillWidth: true
@@ -325,7 +357,7 @@ ColumnLayout {
                     inactiveColour: Colours.palette.primary
                     inactiveOnColour: Colours.palette.onPrimary
                     text: root.connecting ? Tr.tr("Connecting...") : Tr.tr("Connect")
-                    enabled: passwordContainer.passwordBuffer.length > 0 && !root.connecting
+                    enabled: root.whole && !root.connecting
                     onClicked: root.join()
                 }
             }

@@ -1,24 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The time now, renewed on the minute while `live`, or on the second
 import QtQuick
+import Quickshell
 
-Timer {
+QtObject {
+    id: root
+
     property bool live: false
     property bool seconds: false
-    property date date: new Date()
-    readonly property int span: seconds ? 1000 : 60000
-
-    function next(): int {
-        return span - Date.now() % span + 30;
-    }
-
-    running: live
-    triggeredOnStart: true
-    repeat: true
-    interval: next()
-    onSpanChanged: interval = next()
-    onTriggered: {
-        date = new Date();
-        interval = next();
+    readonly property date date: root.clock.date
+    readonly property SystemClock clock: SystemClock {
+        enabled: root.live
+        precision: root.seconds ? SystemClock.Seconds : SystemClock.Minutes
     }
 }

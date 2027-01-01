@@ -25,6 +25,7 @@ PageBase {
             first: true
 
             ChoiceRow {
+                icon: "history"
                 label: Tr.tr("Open again after signing in what was open")
                 subtext: root.again.mode === "ask" ? Tr.tr("A question after signing in") : root.again.mode === "always" ? Tr.tr("On the same screen, desktop and place") : Tr.tr("Nothing is remembered")
                 choices: [{ text: Tr.tr("No"), value: "off" }, { text: Tr.tr("Ask me"), value: "ask" }, { text: Tr.tr("Always"), value: "always" }]
@@ -34,6 +35,43 @@ PageBase {
 
             NoteText {
                 text: Tr.tr("Programs come back with what they keep themselves, such as tabs. Terminals come back in their folder.")
+            }
+        }
+
+        Group {
+            title: Tr.tr("Closed by mistake")
+
+            RowButton {
+                icon: "undo"
+                disabled: SettingsKit.services.closedWindows.last === null
+                text: Tr.tr("Open the last closed window")
+                subtext: SettingsKit.services.closedWindows.about || Tr.tr("No window was closed since you signed in")
+                onClicked: SettingsKit.services.closedWindows.open()
+            }
+
+            NoteText {
+                text: Tr.tr("Also in the search, and with a key you choose under Shortcuts. What was not saved does not come back. A browser opens as it always does; closed pages are in its own history. Private windows are not remembered, and at sign-out the list is gone.")
+            }
+        }
+
+        Group {
+            title: Tr.tr("Always open there")
+
+            NoteText {
+                text: Tr.tr("Right click on the button of a program in the bar, \"Always open here\". If the screen is not connected, the program opens as usual.")
+            }
+
+            Repeater {
+                model: SettingsKit.services.programPlaces.shown
+
+                ConfirmRow {
+                    required property var modelData
+
+                    action: modelData.name
+                    subtext: modelData.where
+                    question: Tr.tr("Press again to remove %1").arg(modelData.name)
+                    onConfirmed: SettingsKit.services.programPlaces.forget([modelData.class])
+                }
             }
         }
 

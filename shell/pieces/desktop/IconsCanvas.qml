@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Wayland
 import qs.pieces
+import "dragged.js" as Dragged
 
 Item {
     id: root
@@ -18,6 +19,7 @@ Item {
 
     function askWithNoButtonHeld(): void {
         asker.asking = true;
+        root.focusIcons();
     }
 
     function focusIcons(): void {
@@ -62,7 +64,7 @@ Item {
         DropArea {
             anchors.fill: parent
             onEntered: drag => {
-                if (root.icons.ownDrag(drag) || (drag.hasUrls && drag.urls.some(u => String(u).startsWith("file:"))))
+                if (root.icons.ownDrag(drag) || Dragged.isTaken(drag))
                     drag.accept(root.icons.dropAction(drag));
                 else
                     drag.accepted = false;

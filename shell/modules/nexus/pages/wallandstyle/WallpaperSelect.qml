@@ -158,7 +158,7 @@ PageBase {
                 onClicked: {
                     if (category) {
                         root.nState.selectedWallpaperCategory = category;
-                        root.nState.openSubPage(2); // Category page
+                        root.nState.openSubPage("wallandstyle/WallpaperCategory.qml");
                     } else {
                         Wallpapers.setWallpaper(modelData.path);
                         root.nState.closeSubPage();

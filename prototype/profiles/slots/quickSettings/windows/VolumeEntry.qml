@@ -48,8 +48,9 @@ RowLayout {
 
         Layout.fillWidth: true
         Layout.rightMargin: 10
-        value: root.volume
+        to: Looks.services?.audio?.loudest ?? 1
+        level: root.volume
         scrollable: true
-        onMoved: root.volumeMoved(slider.value)
+        onMoved: root.volumeMoved(slider.wanted)
     }
 }

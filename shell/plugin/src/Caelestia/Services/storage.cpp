@@ -217,20 +217,6 @@ bool Storage::isPseudoFs(QByteArrayView fsType) {
     return fsType.startsWith(QByteArrayView("fuse."));
 }
 
-QStringList Storage::resolveToPhysicalDisks(const QString& devicePath) {
-    if (devicePath.isEmpty() || !devicePath.startsWith(u'/')) {
-        return {};
-    }
-    struct stat st{};
-    if (::stat(devicePath.toLocal8Bit().constData(), &st) != 0) {
-        return {};
-    }
-    if (!S_ISBLK(st.st_mode)) {
-        return {};
-    }
-    return resolveByDevt(major(st.st_rdev), minor(st.st_rdev));
-}
-
 QHash<QByteArray, Storage::DeviceEntry> Storage::collectDevices() {
     QHash<QByteArray, DeviceEntry> byDevice;
 
@@ -267,7 +253,7 @@ Storage::AccumHash Storage::foldToDisks(const QHash<QByteArray, DeviceEntry>& by
 
         if (disks.isEmpty()) {
             // ZFS has no /dev block device to resolve, its "device" is a
-            // "pool/dataset" name (e.g. rpool/root), so resolveToPhysicalDisks
+            // "pool/dataset" name (e.g. rpool/root), so resolveToPhysicalDisksCached
             // returns nothing and the whole pool would be dropped. Fall back to
             // keying by the pool name. Datasets in a pool share the pool's free
             // space, so keep a single representative entry per pool (preferring

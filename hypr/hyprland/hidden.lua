@@ -2,6 +2,7 @@
 -- Black for the others while the screen is shared: windows (Settings > Security, modules/security/security.py option sharing)
 -- and our notifications (the choices of recording, shell/profiles/services/capture.qml).
 -- New: looked at input_kept.lua and touch.lua; read here when Hyprland loads, so a reload never leaves a moment without them.
+local classes = require("utils.class")
 local files = require("utils.files")
 local M = {}
 
@@ -21,7 +22,7 @@ function M.apply()
     for class in pairs(set) do
         rules[class] = rules[class] or hl.window_rule({
             name            = "muda-hidden-" .. class,
-            match           = { class = "^(" .. class:gsub("%.", "\\.") .. ")$" },
+            match           = { class = classes.exactly(class) },
             no_screen_share = true,
         })
     end

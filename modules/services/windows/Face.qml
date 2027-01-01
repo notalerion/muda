@@ -15,11 +15,6 @@ Skin {
     readonly property color strip: look.content
     readonly property color card: look.card
     readonly property color cardStroke: look.shade("cardLine", "#1affffff", "#0f000000")
-    readonly property color line: Qt.alpha(look.text, 0.1)
-    readonly property color selection: Qt.tint(look.content, Qt.alpha(look.accentColor, 0.14))
-    readonly property color control: look.control
-    readonly property color controlHover: Qt.tint(look.control, Qt.alpha(look.text, 0.03))
-    readonly property color controlStroke: look.cardLine
 
     readonly property bool roomy: width >= 1080
     property int navWish: -1               // what the menu button said: 1 open, 0 closed
@@ -131,7 +126,7 @@ Skin {
             root.navWish = 0;
         else if (event.key === Qt.Key_Escape && root.paneOver && !root.logOpen)
             root.paneOver = false;
-        else if ((event.key === Qt.Key_Escape || event.key === Qt.Key_Left && event.modifiers & Qt.AltModifier) && root.logOpen)
+        else if (event.key === Qt.Key_Escape && root.logOpen)
             m.closeLog();
         else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Down)
             root.takeKeys();
@@ -163,7 +158,7 @@ Skin {
             height: 16
             sourceSize: Qt.size(32, 32)
             mipmap: true
-            source: Qt.resolvedUrl("icons/service.svg")
+            source: root.win?.picture || Qt.resolvedUrl("icons/service.svg")
         }
 
         Kit.Words {

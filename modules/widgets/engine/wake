@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# From: https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html (WakeSystem=)
+# wake SECOND: this computer wakes up at that second since 1970, 0: at none. Says "yes" if it can, else "no"
+set -u
+second=${1:-0}
+unit=muda-alarm
+[[ $second =~ ^[0-9]+$ ]] || exit 2
+
+# Without the right or the clock systemd takes the timer all the same and it never wakes anything:
+# https://github.com/torvalds/linux/blob/v6.18/kernel/time/alarmtimer.c (alarmtimer_rtc_add_device, alarm_timer_create)
+can_wake() {
+    local manager rights
+    manager=$(systemctl show -P MainPID "user@$UID.service") || return
+    rights=$(awk '/^CapEff:/ { print $2 }' "/proc/$manager/status") || return
+    [[ $rights ]] && ((16#$rights >> 35 & 1)) && grep -qsx enabled /sys/class/rtc/rtc*/device/power/wakeup
+}
+arm() {
+    systemd-run --user --quiet --collect --unit="$unit" --description="Wake up for an alarm" \
+        --on-calendar="@$second" --timer-property=AccuracySec=1s --timer-property=WakeSystem=yes true
+}
+
+systemctl --user --quiet stop "$unit.timer" 2>/dev/null
+can_wake && { ((second <= EPOCHSECONDS)) || arm; } && echo yes || echo no

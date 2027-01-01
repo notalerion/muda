@@ -48,8 +48,9 @@ Scope {
     }
 
     function save(): void {
-        // Keyboard, mouse and headphones hang on it; also what does not say what it is
-        const free = Bluetooth.defaultAdapter?.enabled && !Bluetooth.devices.values.some(d => d.connected && !/^(phone|computer)/.test(d.icon));
+        // Keyboard, mouse and headphones hang on it; also what does not say what it is, and a mouse that sleeps
+        const sleeps = d => d.paired && /^input-(mouse|keyboard|tablet)/.test(d.icon) && !LaptopKeys.there;
+        const free = Bluetooth.defaultAdapter?.enabled && !Bluetooth.devices.values.some(d => d.connected && !/^(phone|computer)/.test(d.icon) || sleeps(d));
         Holds.hold("reserve", root.ways, free ? { bluetooth: false } : {});
     }
 
@@ -116,7 +117,7 @@ Scope {
     function setLight(l: var, value: real): void {
         Quickshell.execDetached(["brightnessctl", "-q", "-c", l.kind, "-d", l.name, "set", String(value)]);
         // Brightness.qml only knows what went through it
-        const panel = l.kind === "backlight" ? Brightness.monitors.find(m => /^(eDP|LVDS|DSI)/.test(m.modelData.name)) : null;
+        const panel = l.kind === "backlight" ? Brightness.panel : null;
         if (panel)
             panel.brightness = value / l.max;
     }

@@ -91,8 +91,8 @@ BarButton {
                     }
                 }
 
-                onScrollUp: root.services.audio.setVolume(Number(root.services.audio.volume ?? 0) + 0.05)
-                onScrollDown: root.services.audio.setVolume(Number(root.services.audio.volume ?? 0) - 0.05)
+                onScrollUp: root.services.audio.stepVolume(0.05)
+                onScrollDown: root.services.audio.stepVolume(-0.05)
             }
 
             IconHoverArea {
@@ -146,7 +146,7 @@ BarButton {
                         text: visible ? root.reserve.ending ? root.reserve.shortText : root.reserve.timeText : ""
                         color: root.batteryColor
                         font.family: Looks.font.family.ui
-                        font.pixelSize: 12
+                        font.pixelSize: Looks.text(12)
                     }
                 }
             }

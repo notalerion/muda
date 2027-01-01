@@ -5,6 +5,9 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.Config
+import Caelestia.I18n
+import Caelestia.Services
 import qs.services
 import qs.utils
 
@@ -12,6 +15,9 @@ Scope {
     id: root
 
     property real textScale: 1
+    // Our own boxes are as high as in the original and hold letters of this size; larger ones would be cut
+    readonly property real shellText: Math.max(1, Math.min(1.5, root.textScale))
+    onShellTextChanged: Tokens.setTextScale(root.shellText)
     property int pointerSize: 24
     property string pointerTheme: ""
     // [{ id, name, picture, here }], and whether the user chose one for this style
@@ -22,26 +28,34 @@ Scope {
     readonly property string pointerFolder: `${Paths.modules}/pointer`
     readonly property string pointerPicker: `file://${root.pointerFolder}/PointerPicker.qml`
     // The program that draws the on-screen keyboard, "" when there is none
-    property string keyboard: ""
+    readonly property var screenKeys: ScreenKeys
+    readonly property var colourFilter: ColourFilter
+    readonly property var findPointer: FindPointer
+    readonly property var pointerKeys: PointerKeys
+    readonly property var noticeFlash: NoticeFlash
+    readonly property var highContrast: HighContrast
+    property var foundPointer: null
+    property var notifications: null
     property var stylePointers: []
     // Text of programs: { font, font_size, mono_font, mono_font_size }, and what of it the user chose
     property var fonts: ({ font: "", font_size: 10, mono_font: "", mono_font_size: 10 })
     readonly property alias ownFonts: fontsFile.stored
     property bool wantsShippedFonts: false
+    readonly property list<string> scaleKey: ["org.gnome.desktop.interface", "text-scaling-factor"]
 
-    // The host writes them into the theme of the programs (themes/apply.py)
+    // The host writes them, and the size of the text, into the theme of the programs (themes/apply.py)
     signal fontsEdited
+
+    Component.onCompleted: scaling.call(["get", ...root.scaleKey], said => root.textScale = Number(said.text) || 1, null)
 
     function load(): void {
         reader.call(["-c", `g() { gsettings get org.gnome.desktop.interface "$1" 2>/dev/null | tr -d "'"; }
-            echo "$(g text-scaling-factor)"; echo "$(g font-name)"; echo "$(g monospace-font-name)"
-            for k in wvkbd-mobintl squeekboard; do command -v $k >/dev/null && { echo $k; break; }; done || true`], said => {
+            echo "$(g text-scaling-factor)"; echo "$(g font-name)"; echo "$(g monospace-font-name)"`], said => {
             const lines = said.text.split("\n");
             root.textScale = Number(lines[0]) || 1;
             const [font, size] = root.splitFont(lines[1] ?? "");
             const [mono, monoSize] = root.splitFont(lines[2] ?? "");
             root.fonts = { font: font, font_size: size, mono_font: mono, mono_font_size: monoSize };
-            root.keyboard = lines[3] ?? "";
         }, null);
         // A change that still waits answers with the list too
         if (pointer.queue.length === 0)
@@ -96,14 +110,47 @@ Scope {
         root.load();
     }
 
+    Connections {
+        target: PointerKeys
+
+        function onSwitched(): void {
+            root.notifications.tell(PointerKeys.on ? Tr.tr("Mouse keys are on") : Tr.tr("Mouse keys are off"), PointerKeys.on ? PointerKeys.sentence : "", "input-mouse");
+        }
+    }
+
+    Connections {
+        target: FindPointer
+
+        function onFound(screenName: string, x: real, y: real): void {
+            const screen = Quickshell.screens.find(s => s.name === screenName);
+            root.foundPointer = screen ? { screen: screen, at: Qt.point(x, y) } : null;
+        }
+    }
+
+    Variants {
+        model: root.foundPointer ? [root.foundPointer] : []
+
+        PointerRings {
+            onDone: root.foundPointer = null
+        }
+    }
+
+    Binding {
+        target: NoticeFlash
+        property: "watched"
+        value: Boolean(root.notifications?.recording || root.notifications?.sharing)
+    }
+
+    Variants {
+        model: NoticeFlash.showing && !SessionManager.locked ? Quickshell.screens : []
+
+        FlashWindow {}
+    }
+
     // "Noto Sans Bold 10": the last word is the size
     function splitFont(text: string): var {
         const m = /^(.*?),?\s+(\d+(?:\.\d+)?)$/.exec(text.trim());
         return m ? [m[1], Math.round(Number(m[2]))] : [text.trim(), 10];
-    }
-
-    function toggleKeyboard(): void {
-        Hypr.extras.message('eval require("hyprland.tools").screen_keyboard()');
     }
 
     // Not at every step of the slider
@@ -111,7 +158,15 @@ Scope {
         id: later
 
         interval: 300
-        onTriggered: Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", String(root.textScale)])
+        onTriggered: scaling.call(["set", ...root.scaleKey, String(root.textScale)], () => root.fontsEdited(), null)
+    }
+
+    HelperProcess {
+        id: scaling
+
+        script: "gsettings"
+        text: true
+        latest: true
     }
 
     HelperProcess {

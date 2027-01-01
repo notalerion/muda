@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../.." as Style
 
 // The parts of one side of the taskbar, to be dragged into another order
 InnerRow {
@@ -46,7 +47,7 @@ InnerRow {
 
                     anchors.centerIn: parent
                     page: root.page
-                    font.pixelSize: 12
+                    font.pixelSize: Style.Looks.text(12)
                     text: root.names[chip.part] ?? chip.part
                     color: chip.part === root.held ? root.page.kit.accentFg : root.page.kit.fg
                 }

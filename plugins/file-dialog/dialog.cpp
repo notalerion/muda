@@ -55,11 +55,6 @@ struct Choice {
 struct Chosen {
     QString id, value;
 };
-Q_DECLARE_METATYPE(Pattern)
-Q_DECLARE_METATYPE(Filter)
-Q_DECLARE_METATYPE(Option)
-Q_DECLARE_METATYPE(Choice)
-Q_DECLARE_METATYPE(Chosen)
 
 template<typename... Fields> QDBusArgument &packed(QDBusArgument &to, const Fields &...fields)
 {
@@ -85,6 +80,11 @@ QDBusArgument &operator<<(QDBusArgument &to, const Choice &c) { return packed(to
 const QDBusArgument &operator>>(const QDBusArgument &from, Choice &c) { return unpacked(from, c.id, c.label, c.options, c.chosen); }
 QDBusArgument &operator<<(QDBusArgument &to, const Chosen &c) { return packed(to, c.id, c.value); }
 const QDBusArgument &operator>>(const QDBusArgument &from, Chosen &c) { return unpacked(from, c.id, c.value); }
+
+template<typename... Types> void letTheBusCarry()
+{
+    ((qDBusRegisterMetaType<Types>(), qDBusRegisterMetaType<QList<Types>>()), ...);
+}
 
 namespace {
 
@@ -400,16 +400,7 @@ int main(int argc, char **argv)
     QApplication::setQuitOnLastWindowClosed(false);
     const auto letKdeTranslateItsLibraries = [] { KLocalizedString::setApplicationDomain("kio6"); };
     letKdeTranslateItsLibraries();
-    qDBusRegisterMetaType<Pattern>();
-    qDBusRegisterMetaType<QList<Pattern>>();
-    qDBusRegisterMetaType<Filter>();
-    qDBusRegisterMetaType<QList<Filter>>();
-    qDBusRegisterMetaType<Option>();
-    qDBusRegisterMetaType<QList<Option>>();
-    qDBusRegisterMetaType<Choice>();
-    qDBusRegisterMetaType<QList<Choice>>();
-    qDBusRegisterMetaType<Chosen>();
-    qDBusRegisterMetaType<QList<Chosen>>();
+    letTheBusCarry<Pattern, Filter, Option, Choice, Chosen>();
 
     Chooser chooser;
     QDBusConnection bus = QDBusConnection::sessionBus();

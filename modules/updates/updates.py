@@ -4,8 +4,8 @@
 
   updates.py status                 what is known now, without the network
   updates.py look                   asks everybody for new versions; writes found.json. A line for each answer: { waits: [who did not answer yet] }
-  updates.py run [undo | back ID | point | muda [alone]]   does it, in the background of the caller; how far: run.json
-                                    alone: without a password, so without the copy of Muda for root
+  updates.py run [undo [AT] | back ID | point | muda [alone]]   does it, in the background of the caller; how far: run.json
+                                    alone: without a password, so without the copy of Muda for root; stops where the connection costs
   updates.py follow                 goes on with a run whose program ended
   updates.py set KEY VALUE          one setting (JSON)
   updates.py read ID...             these news were read
@@ -13,7 +13,8 @@
   updates.py points                 looks for restore points (password)
   updates.py pacnew show|keep|take FILE | bootmenu | prepare
   updates.py history                the last updates of the system
-  updates.py muda-back              goes back to the Muda before
+  updates.py muda-back [RELEASE]    goes back to the Muda before
+                                    AT, RELEASE: as `status` told them; nothing is done when another update came since
   updates.py check                  whether every part of Muda loads
   updates.py checked                the same after an update, once
 
@@ -38,6 +39,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import hooks  # noqa: E402
+from flatpak_words import language  # noqa: E402
+from metered import metered  # noqa: E402
 HERE = Path(__file__).resolve().parent
 TREE = HERE.parent.parent
 HOME = Path.home()
@@ -75,6 +78,9 @@ def run(*args, wait=60, env=None, still=None):
     except subprocess.TimeoutExpired as e:
         end(proc)
         return 1, "", str(e)
+    except Problem:
+        end(proc)
+        raise
     finally:
         RUNNING.discard(proc)
     return proc.returncode, re.sub(r"\x1b\[[0-9;]*m", "", out).strip(), err.strip()
@@ -277,8 +283,8 @@ def look_news(since):
         raise Problem("news", str(e)) from None
 
 
-def muda(*args, wait=60):
-    return run(str(TREE / "bin/muda"), *args, wait=wait)
+def muda(*args, wait=60, **more):
+    return run(str(TREE / "bin/muda"), *args, wait=wait, **more)
 
 
 def look_muda():
@@ -335,6 +341,7 @@ def look():
         found["at"] = old.get("at", 0) # nothing is known that was not known before
     for p in found["system"]:
         p["kind"] = "kernel" if re.fullmatch(r"linux(-(lts|zen|hardened|rt|rt-lts|cachyos[a-z0-9-]*))?", p["name"]) else "driver" if DRIVER.fullmatch(p["name"]) else "desktop" if DESKTOP.fullmatch(p["name"]) else ""
+    found["sizes"] = old.get("sizes", {}) if "system" in found["errors"] else system.update_sizes(CACHE / "pacman") if found["system"] else {}
     found["ignored"] = run("pacman-conf", "IgnorePkg")[1].split()
     write(FOUND, found)
     return {}
@@ -404,6 +411,20 @@ def ways():
             "menu": boot_menu(), "canPrepare": which == "none" and place[1] == "btrfs" and bool(shutil.which("snapper")) and not os.path.exists("/.snapshots")}
 
 
+def flatpak_bytes(text):
+    m = re.match(r"([\d.,]+)\s*(bytes?|[kMGT]i?B)", text)
+    return int(float(m[1].replace(",", ".")) * 1000 ** ("b", "k", "M", "G", "T").index(m[2][0])) if m else 0
+
+
+def short_of(s, found, which):
+    """{ need, free } of the disk on which the updates that wait do not fit, None when they do"""
+    needs = system.update_needs(found.get("sizes") if found.get("system") else {}, which)
+    if s["flatpak"]:
+        needs.append(("/var/lib/flatpak", sum(flatpak_bytes(f.get("text", "")) for f in found.get("flatpak", []))))
+    short = system.lacking(needs)
+    return dict(zip(("need", "free"), short)) if short else None
+
+
 def status():
     if not RUN.exists():
         write(RUN, {}) # there from the start, so that the interface can watch it
@@ -412,8 +433,9 @@ def status():
         n["read"] = n["id"] in s["read"]
     plan = system.undo_plan()
     done = last_updates()
+    back = ways()
     code, out, _ = muda("facts")
-    return {"settings": s, "found": found, "run": r, "stale": r.get("state") == "working" and not alive(r), "restart": restart(), "pacnew": pacnews(), "ways": ways(), "aurWaits": aur_waits(found),
+    return {"settings": s, "found": found, "run": r, "stale": r.get("state") == "working" and not alive(r), "restart": restart(), "pacnew": pacnews(), "ways": back, "short": short_of(s, found, back["kind"]), "aurWaits": aur_waits(found),
             "undo": {"at": stamp(plan["at"]), "count": plan["count"], "missing": plan["missing"]}, "last": stamp(done[-1]["at"]) if done else 0,
             "tools": {"check": bool(shutil.which("checkupdates")), "aur": helper(), "flatpak": bool(shutil.which("flatpak")), "firmware": bool(shutil.which("fwupdmgr")), "pacman": bool(shutil.which("pacman"))},
             "muda": read_line(out), "after": AFTER.exists(), "low": battery_low()}
@@ -445,6 +467,23 @@ class Run:
             if s["name"] == name:
                 s.update(more)
         self.tell(step=name)
+
+
+@contextmanager
+def awake():
+    """No sleep, also with the lid closed, until this ends: however it does, the pipe closes, cat ends and the hold with it.
+    Switching off stays free, for a battery that is empty"""
+    try:
+        lock = subprocess.Popen(["systemd-inhibit", "--no-ask-password", "--what=sleep:handle-lid-switch", "--who=Muda", "--why=An update is running", "--mode=block", "cat"],
+                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        lock = None
+    try:
+        yield
+    finally:
+        if lock:
+            lock.stdin.close()
+            lock.wait()
 
 
 def follow_root(r, verb, *args):
@@ -493,10 +532,46 @@ def do_aur(r):
     logged(r, which, "-Sua", "--noconfirm", "--sudo", "pkexec", *extra)
 
 
+def steps_built(log):
+    """(done, all) of what is compiled just now, in the words of ninja and cargo; (0, 0) when they do not say. Two may run
+    beside each other: the larger one counts"""
+    counts = {}
+    for line in re.split(r"[\r\n]", log):
+        if m := re.match(r"\[(\d+)/(\d+)\] ", line) or re.search(r"Building \[[=> ]*\] (\d+)/(\d+)", line):
+            counts[int(m[2])] = int(m[1])
+        elif re.match(r"-- Build files have been written|Installed in |\s*Finished ", line):
+            counts.clear()
+    return max(((done, every) for every, done in counts.items() if done < every), key=lambda c: c[1], default=(0, 0))
+
+
+def build(r, verb):
+    """bin/muda with a verb that compiles, and how far that is, from the log it writes"""
+    begun = time.time()
+    releases = Path(os.environ.get("MUDA_SHARE") or Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "muda") / "releases"
+
+    def written(log):
+        try:
+            return log.stat().st_mtime
+        except OSError:
+            return 0
+
+    def far():
+        if r.data["alone"] and r.data["phase"] != "build" and metered():
+            raise Problem("metered")
+        log = max(releases.glob("*/build/build.log"), key=written, default=None)
+        if log and written(log) >= begun:
+            done, every = steps_built(system.tail(log, 60_000))
+            if (r.data["phase"], r.data["done"], r.data["total"]) != ("build", done, every):
+                r.tell(phase="build", done=done, total=every)
+
+    code, out, err = muda(verb, wait=3600, still=(3600, far), env={"CARGO_TERM_PROGRESS_WHEN": "always", "CARGO_TERM_PROGRESS_WIDTH": "80"})
+    return code, re.sub(r"[^\n]*\r", "", err or out)[-600:]
+
+
 def do_muda(r):
-    code, out, err = muda("update", wait=3600)
+    code, said = build(r, "update")
     if code:
-        raise Problem("muda", (err or out)[-600:])
+        raise Problem("muda", said)
 
 
 def hand_over(facts):
@@ -512,9 +587,9 @@ def do_fit(r):
     """Muda is built for one Hyprland and one Qt"""
     facts = read_line(muda("facts")[1])
     if facts.get("release") and (facts.get("stale") or facts.get("libs")):
-        code, _, err = muda("rebuild", wait=3600)
+        code, said = build(r, "rebuild")
         if code:
-            raise Problem("rebuild", err[-600:])
+            raise Problem("rebuild", said)
 
 
 def muda_waits(found):
@@ -561,7 +636,8 @@ def one_at_a_time():
 def start(kind="install", more=""):
     with one_at_a_time():
         r = begin(kind, more)
-    go(r)
+    with awake():
+        go(r)
 
 
 def begin(kind, more):
@@ -572,6 +648,10 @@ def begin(kind, more):
     if word := blocked(s, found) if kind in ("install", "undo") else "":
         if not (kind == "undo" and word == "news"):
             raise Problem(word)
+    if kind == "install" and (short := short_of(s, found, ways()["kind"])):
+        raise Problem("space", f"{short['need']} {short['free']}")
+    if kind == "undo" and more and more != str(stamp(system.undo_plan()["at"])):
+        raise Problem("newer")
     alone = more == "alone"
     r = Run({"format": 1, "id": int(time.time()), "kind": kind, "alone": alone, "back": more, "pid": os.getpid(), "state": "working", "error": "", "detail": "", "at": int(time.time()),
              "done": 0, "total": 0, "name": "", "phase": "", "point": "", "changed": False,
@@ -586,7 +666,8 @@ def follow():
         if r.data.get("state") != "working" or r.data.get("pid") != os.getpid() and alive(r.data):
             return
         r.tell(pid=os.getpid())
-    go(r)
+    with awake():
+        go(r)
 
 
 def go(r):
@@ -596,7 +677,7 @@ def go(r):
     commit = [facts["commit"]] if OF_ROOT.exists() and facts.get("commit") else []
     order = {"install": ["install", *([] if s["point"] else ["no-point"]), *commit], "undo": ["undo"], "back": ["back", r.data["back"]], "point": ["point"],
              "muda": ["renew", *commit]}[kind]
-    todo = {"muda": lambda: do_muda(r), "system": lambda: follow_root(r, *order), "aur": lambda: do_aur(r), "flatpak": lambda: logged(r, "flatpak", "update", "-y", "--noninteractive"),
+    todo = {"muda": lambda: do_muda(r), "system": lambda: follow_root(r, *order), "aur": lambda: do_aur(r), "flatpak": lambda: logged(r, "env", f"LANGUAGE={language()}", "flatpak", "update", "-y", "--noninteractive"),
             "fit": lambda: do_fit(r), "check": lambda: r.tell(broken=check()["broken"])}
     for step in list(r.data["steps"]):
         if step["state"] in ("done", "failed"):
@@ -607,6 +688,10 @@ def go(r):
             todo[step["name"]]()
             r.step(step["name"], state="done")
         except Problem as e:
+            if e.word == "metered":
+                r.step(step["name"], state="waiting")
+                r.tell(state="stopped", error=e.word, ended=int(time.time()))
+                return
             r.step(step["name"], state="failed", error=e.word, detail=e.detail)
             if step["name"] == ("muda" if kind == "muda" else "system"):
                 if r.data.get("changed"):
@@ -663,7 +748,9 @@ def check():
     if shutil.which("qs") and files and os.environ.get("WAYLAND_DISPLAY"):
         CACHE.mkdir(parents=True, exist_ok=True)
         (CACHE / "parts").write_text("\n".join(map(str, files)))
-        code, out, err = run("qs", "-p", str(HERE / "look"), wait=120, env={"MUDA_PARTS": str(CACHE / "parts"), "QT_QUICK_BACKEND": "software"})
+        built = (TREE / "build/prefix/lib/qt6").resolve()
+        modules = ":".join([str(built / "qml-local"), str(built / "qml"), *filter(None, [os.environ.get("QML_IMPORT_PATH")])])
+        code, out, err = run("qs", "-p", str(HERE / "look"), wait=120, env={"QML_IMPORT_PATH": modules, "QML2_IMPORT_PATH": modules, "MUDA_PARTS": str(CACHE / "parts"), "QT_QUICK_BACKEND": "software"})
         text = out + "\n" + err
         for m in re.finditer(r"PART-BROKEN (\S+) (.*)", text):
             p = Path(m[1])
@@ -697,7 +784,7 @@ def main(args):
             return status()
         case ["look"]:
             return look()
-        case ["run", *rest] if rest in ([], ["undo"], ["point"], ["muda"], ["muda", "alone"]) or rest[:1] == ["back"] and len(rest) == 2:
+        case ["run", *rest] if rest in ([], ["undo"], ["point"], ["muda"], ["muda", "alone"]) or rest[:1] in (["back"], ["undo"]) and len(rest) == 2:
             return start(*(rest or ["install"]))
         case ["follow"]:
             return follow()
@@ -721,7 +808,9 @@ def main(args):
             return root("pacnew", verb, name)
         case ["history"]:
             return history()
-        case ["muda-back"]:
+        case ["muda-back", *seen] if len(seen) < 2:
+            if seen and read_line(muda("facts")[1]).get("previous", [])[:1] != seen:
+                raise Problem("newer")
             code, out, err = muda("rollback", wait=3600)
             if code:
                 raise Problem("muda", (err or out)[-600:])

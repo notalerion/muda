@@ -71,7 +71,6 @@ public:
     Q_INVOKABLE void clearScreenWallpaper(const QString& screenName, bool commit = true);
     Q_INVOKABLE [[nodiscard]] QString mediaOrientation(const QString& path) const;
 
-    Q_INVOKABLE static QString defaultWallpaper();
     /// The picture Muda ships for the active style.
     Q_INVOKABLE [[nodiscard]] QString stylePicture() const;
     Q_INVOKABLE static QString categoryFor(const caelestia::shell::models::FileSystemEntry* entry);

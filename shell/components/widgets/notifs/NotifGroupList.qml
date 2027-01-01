@@ -23,10 +23,16 @@ LazyListView {
     required property color buttonColour
     readonly property bool rowPressed: pressedRows > 0
     property int pressedRows
+    property bool locked: false
 
     signal requestExpand(expand: bool)
     signal swiped(notif: NotifData)
-    signal linkActivated(notif: NotifData)
+    signal opened(notif: NotifData)
+
+    function open(notif: NotifData): void {
+        if (notif.invokeDefaultAction())
+            root.opened(notif);
+    }
 
     anchors.left: parent.left
     anchors.right: parent.right
@@ -80,10 +86,7 @@ LazyListView {
             onRequestExpand: expand => root.requestExpand(expand)
             onSwiped: root.swiped(modelData)
             onDismissed: modelData.dismiss()
-            onClicked: event => {
-                if (GlobalConfig.notifs.actionOnClick && event.button === Qt.LeftButton && !dragged)
-                    modelData.invokeDefaultAction();
-            }
+            onTapped: root.open(modelData)
 
             Connections {
                 function onClosed(): void {
@@ -116,6 +119,7 @@ LazyListView {
                 modelData: notif.modelData
                 expanded: root.expanded
                 single: root.single
+                locked: root.locked
                 ready: notif.LazyListView.ready
                 headerHeight: root.headerHeight
                 headerTitleWidth: root.headerTitleWidth
@@ -123,7 +127,7 @@ LazyListView {
                 expandedColour: root.itemColour
                 avatarColour: root.avatarColour
                 buttonColour: root.buttonColour
-                onLinkActivated: root.linkActivated(notif.modelData)
+                onLinkActivated: root.opened(notif.modelData)
             }
 
             Behavior on y {

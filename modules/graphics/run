@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# run [--strong | --game] ID -- COMMAND...   the program on the card chosen for it; it starts as it is when nobody can tell.
+# A game gets its strip with numbers and its limit here too (modules/games/numbers.py)
+how=
+case $1 in --*) how=$1; shift ;; esac
+id=$1
+shift 2
+set -f
+card=$(timeout 3 python3 -IB "${0%/*}/graphics.py" words "$id" "$how" "$@" 2>/dev/null)
+strip=
+[ -e "${XDG_STATE_HOME:-$HOME/.local/state}/muda/mangohud/state.json" ] && strip=$(timeout 3 python3 -IB "${0%/*}/../games/numbers.py" words "$id" "$@" 2>/dev/null)
+exec env $card $strip "$@"

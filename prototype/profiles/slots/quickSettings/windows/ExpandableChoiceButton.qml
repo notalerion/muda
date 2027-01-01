@@ -8,6 +8,7 @@ WChoiceButton {
     id: root
 
     property bool expanded: false
+    property var list: null
 
     checked: root.expanded
     clip: true
@@ -19,5 +20,9 @@ WChoiceButton {
         Move {}
     }
 
+    onExpandedChanged: {
+        if (root.expanded)
+            root.list?.closeOthers(root);
+    }
     onClicked: root.expanded = !root.expanded
 }

@@ -25,6 +25,10 @@ StyledRect {
     radius: Tokens.rounding.full
 
     focus: true
+
+    Accessible.role: Accessible.EditableText
+    Accessible.passwordEdit: true
+
     onActiveFocusChanged: {
         if (!activeFocus)
             forceActiveFocus();

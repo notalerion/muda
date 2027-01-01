@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import ".." as Tasks
 import "parts"
 
 Item {
@@ -109,59 +110,28 @@ Item {
         }
     }
 
-    ListView {
+    Tasks.TaskList {
         id: list
+
+        monitor: root.monitor
 
         x: 16
         y: head.height + 4
         width: parent.width - 24
         height: parent.height - y - 12
-        clip: true
         spacing: 2
-        boundsBehavior: Flickable.StopAtBounds
-        reuseItems: true
-        // Rows come and go at the end only and look up what they show. A list as model would build
-        // every row again each second, and a click between press and release would be lost.
-        model: ListModel {
-            readonly property int wanted: root.monitor?.rows.length ?? 0
-
-            function fit(): void {
-                while (count < wanted)
-                    append({ slot: 0 });
-                if (count > wanted)
-                    remove(wanted, count - wanted);
-            }
-
-            onWantedChanged: fit()
-            Component.onCompleted: fit()
-        }
         ScrollBar.vertical: Scroller {
             look: root.look
         }
 
-        Connections {
-            target: root.monitor
-
-            function onSelectedChanged(): void {
-                const at = root.monitor.rows.findIndex(r => r.key === root.monitor.selected);
-                if (at >= 0)
-                    list.positionViewAtIndex(at, ListView.Contain);
-            }
-        }
-
-        delegate: Item {
+        delegate: Tasks.TaskRow {
             id: row
 
-            required property int index
-            readonly property var none: ({ type: "head", key: "", label: "" })
-            readonly property var item: root.monitor?.rows[index] ?? none
-            readonly property bool title: item.type === "head"
-            readonly property bool numbers: item.type === "task" || item.type === "part"
-            readonly property bool current: !title && root.monitor.selected === item.key
             readonly property bool first: index === 0 || root.monitor?.rows[index - 1]?.type === "head"
-            readonly property bool last: (root.monitor?.rows[index + 1] ?? none).type === "head"
+            readonly property bool last: root.monitor.rows[index + 1]?.type === "head"
             readonly property color ink: current ? root.look.tone("onSecondaryContainer", "#d3e5f5", "#0c1d29") : root.look.text
 
+            ui: root.ui
             width: head.width
             height: 40
 
@@ -186,7 +156,7 @@ Item {
             }
 
             Image {
-                visible: row.item.type === "task"
+                visible: row.task
                 x: 12
                 anchors.verticalCenter: parent.verticalCenter
                 width: 24
@@ -194,11 +164,11 @@ Item {
                 sourceSize: Qt.size(48, 48)
                 mipmap: true
                 asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
-                source: row.item.type === "task" ? row.item.icon : ""
+                source: row.task ? row.item.icon : ""
             }
 
             Symbol {
-                visible: row.item.type === "task" && !row.item.icon
+                visible: row.task && !row.item.icon
                 x: 12
                 anchors.verticalCenter: parent.verticalCenter
                 size: 24
@@ -208,12 +178,12 @@ Item {
 
             Words {
                 visible: !row.title
-                x: row.item.type === "task" ? 48 : 64
+                x: row.task ? 48 : 64
                 width: root.nameWidth - x - 36
                 anchors.verticalCenter: parent.verticalCenter
                 look: root.look
-                color: row.item.type === "task" ? row.ink : row.current ? row.ink : root.look.dim
-                text: row.item.type === "task" && row.item.count > 1 ? `${row.item.label} (${row.item.count})` : row.item.label
+                color: row.task ? row.ink : row.current ? row.ink : root.look.dim
+                text: row.label
             }
 
             MouseArea {
@@ -222,12 +192,8 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 enabled: !row.title
-                onPressed: {
-                    root.ui.takeKeys();
-                    root.monitor.selected = row.item.key;
-                }
-                onDoubleClicked: if (row.item.canOpen)
-                    root.monitor.toggle(row.item.key)
+                onPressed: row.pick()
+                onDoubleClicked: row.toggle()
             }
 
             Press {
@@ -239,7 +205,7 @@ Item {
                 look: root.look
                 icon: row.item.open ? "expand_less" : "expand_more"
                 says: root.monitor.tr("Show its processes")
-                onClicked: root.monitor.toggle(row.item.key)
+                onClicked: row.toggle()
             }
 
             Repeater {

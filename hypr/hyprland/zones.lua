@@ -245,7 +245,8 @@ end
 function M.title_in_reach(r, bar, screen, usual_bar)
     local area, taken = M.area(screen, 0, 0), screen.reserved
     local row = bar > 0 and bar or usual_bar
-    local top = clamp(r.y - bar, area.y, area.y + area.h - row)
+    local lower_edge_in_sight = area.y + area.h - r.h - bar
+    local top = clamp(r.y - bar, math.min(area.y, lower_edge_in_sight), area.y + area.h - row)
     local min_x = taken.left > 0 and area.x + TITLEBAR_BUTTONS + OWN_TITLE_ROW - r.w or -math.huge
     local max_x = taken.right > 0 and area.x + area.w - OWN_TITLE_ROW or math.huge
     return windows.rect(clamp(r.x, min_x, max_x), top + bar, r.w, r.h)

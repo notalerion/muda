@@ -1,5 +1,5 @@
 { "name": "Calendar", "description": "The month and what is planned", "symbol": "calendar_month", "sizes": ["small", "medium", "large"],
   "settings": [
     { "key": "source", "type": "text", "default": "", "label": "Another calendar (.ics)", "hint": "Address or file" },
-    { "key": "monday", "type": "choice", "default": "", "label": "First day of the week", "choices": [{ "value": "", "label": "Of the language" }, { "value": "1", "label": "Monday" }, { "value": "0", "label": "Sunday" }] }
+    { "key": "monday", "type": "choice", "default": "", "label": "First day of the week", "choices": [{ "value": "", "label": "Of the region" }, { "value": "1", "label": "Monday" }, { "value": "0", "label": "Sunday" }] }
   ] }

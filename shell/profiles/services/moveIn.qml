@@ -10,6 +10,7 @@ import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.Scheme
+import qs.modules.nexus
 import qs.services
 import qs.utils
 import "moveIn.js" as MoveIn
@@ -18,13 +19,14 @@ Scope {
     id: root
 
     required property var services
-    required property var openPage
 
     // choose, opening, password, homes, list, taking, done; save, saving, saved
     property string phase: "choose"
     property string trouble: ""
 
     property int visitors: 0
+    property var picker: null
+    readonly property bool picking: FilePick.asked !== null && FilePick.asked === root.picker
     property var disks: []
     property var source: null
     property var people: []
@@ -92,7 +94,7 @@ Scope {
 
     readonly property string sourceName: root.source ? root.source.path ? root.shown(root.source.path.split("/").pop() || "/") : root.diskName(root.source) : ""
     readonly property string sentence: ({
-            choose: root.disks.length > 0 ? Tr.tr("Choose the disk they are on, or a folder. Nothing on it is changed.") : Tr.tr("Plug in the old disk or a stick with your files, it appears here. Or choose a folder. If Muda runs on the other computer: Settings, Accounts, Bring your things saves a file there with your setups, programs and Wi-Fi."),
+            choose: root.disks.length > 0 ? Tr.tr("Choose the disk they are on, or a folder. Nothing on it is changed.") : Tr.tr("Plug in the old disk or a stick with your files, it appears here. Or choose a folder."),
             opening: Tr.tr("Looking at %1...").arg(root.sourceName),
             password: (root.source?.path ? Tr.tr("%1 is encrypted. Write the password that was chosen when it was saved.") : Tr.tr("%1 is encrypted. Its password is only used to read it.")).arg(root.sourceName),
             homes: Tr.tr("Whose things should come?"),
@@ -171,25 +173,26 @@ Scope {
         if (!kind.counted)
             return Tr.tr("Counting...");
         const cloud = kind.cloud > 0 ? Tr.tr("%1 are only in OneDrive and cannot come").arg(kind.cloud) : "";
-        const files = kind.files > 0 ? `${Tr.tr("%1 files").arg(kind.files)}, ${root.size(kind.bytes)}` : cloud ? "" : Tr.tr("Empty");
+        const files = kind.files > 0 ? `${Tr.trN("%n file", "%n files", kind.files)}, ${root.size(kind.bytes)}` : cloud ? "" : Tr.tr("Empty");
         return [files, cloud].filter(Boolean).join(" · ");
     }
 
     function told(id: string, report: var): var {
+        const count = key => report[key]?.count ?? 0;
         const notes = [
-            ["renamed", Tr.tr("%1 have a new name, because another file here has theirs: %2")],
-            ["failed", Tr.tr("%1 could not be brought: %2")],
-            ["closed", Tr.tr("%1 are closed, only their owner may read them: %2")],
-            ["cloud", Tr.tr("%1 are only in OneDrive: %2")],
-            ["links", Tr.tr("%1 are links and were left out: %2")],
-            ["hidden", Tr.tr("%1 are hidden and were left out: %2")],
-            ["special", Tr.tr("%1 are no files and were left out: %2")]
-        ].filter(([key]) => report[key]?.count > 0).map(([key, words]) => {
+            ["renamed", Tr.trN("%n has a new name, because another file here has that name: %1", "%n have a new name, because another file here has theirs: %1", count("renamed"))],
+            ["failed", Tr.trN("%n could not be brought: %1", "%n could not be brought: %1", count("failed"))],
+            ["closed", Tr.trN("%n is closed, only its owner may read it: %1", "%n are closed, only their owner may read them: %1", count("closed"))],
+            ["cloud", Tr.trN("%n is only in OneDrive: %1", "%n are only in OneDrive: %1", count("cloud"))],
+            ["links", Tr.trN("%n is a link and was left out: %1", "%n are links and were left out: %1", count("links"))],
+            ["hidden", Tr.trN("%n is hidden and was left out: %1", "%n are hidden and were left out: %1", count("hidden"))],
+            ["special", Tr.trN("%n is no file and was left out: %1", "%n are no files and were left out: %1", count("special"))]
+        ].filter(([key]) => count(key) > 0).map(([key, words]) => {
             const names = report[key].names.slice(0, 10).map(root.shown).join(", ");
-            return words.replace("%1", report[key].count).replace("%2", () => report[key].count > 10 ? `${names}, …` : names);
+            return words.replace("%1", () => count(key) > 10 ? `${names}, …` : names);
         });
-        const came = report.files > 0 ? Tr.tr("%1 files came, %2").arg(report.files).arg(root.size(report.bytes)) : Tr.tr("No new files");
-        const there = report.there > 0 ? Tr.tr("%1 were here already").arg(report.there) : "";
+        const came = report.files > 0 ? Tr.trN("%n file came, %1", "%n files came, %1", report.files).arg(root.size(report.bytes)) : Tr.tr("No new files");
+        const there = report.there > 0 ? Tr.trN("%n was here already", "%n were here already", report.there) : "";
         return { id, title: root.kindName(id, ""), sub: [came, there].filter(Boolean).join(" · "), notes };
     }
 
@@ -213,7 +216,14 @@ Scope {
         helper.stdinEnabled = false;
     }
 
+    function pick(what: var): void {
+        root.picker = what;
+        FilePick.asked = what;
+    }
+
     function forget(): void {
+        if (root.picking)
+            FilePick.asked = null;
         root.phase = "choose";
         root.trouble = "";
         root.source = null;
@@ -249,7 +259,7 @@ Scope {
     }
 
     function chooseFolder(): void {
-        FilePick.asked = {
+        root.pick({
             title: Tr.tr("Choose the folder with your things, or a file of Muda"),
             patterns: ["*.muda"],
             kinds: FileSystemModel.Files | FileSystemModel.Dirs,
@@ -260,7 +270,7 @@ Scope {
                 root.trouble = "";
                 root.open("");
             }
-        };
+        });
     }
 
     function startSaving(): void {
@@ -271,7 +281,7 @@ Scope {
     }
 
     function save(password: string): void {
-        FilePick.asked = {
+        root.pick({
             title: Tr.tr("Choose the folder or stick for the file"),
             patterns: [],
             kinds: FileSystemModel.Dirs,
@@ -283,7 +293,7 @@ Scope {
                 root.phase = "saving";
                 helper.tell({ do: "save", to: `${folder}/${words.name}.muda`, words, pictures, wifi: password !== "", password, helper: NetworkSignIn.helper });
             }
-        };
+        });
     }
 
     function openProgram(id: string): void {
@@ -358,11 +368,15 @@ Scope {
         return { all: root.services.setups.ownPicture(Wallpapers.current), screens: own.map(name => ({ name, path: root.services.setups.ownPicture(Wallpapers.wallpaperForScreen(name)) })) };
     }
 
+    function wearsWhatCame(was: var): bool {
+        return was.now === undefined || was.now === Wallpapers.current && !Quickshell.screens.some(s => Wallpapers.hasScreenWallpaper(s.name));
+    }
+
     function takeBack(): void {
         const before = root.last?.before;
         if (!before)
             return;
-        if (before.wallpaper) {
+        if (before.wallpaper && root.wearsWhatCame(before.wallpaper)) {
             root.services.wallpaper.wearEverywhere(before.wallpaper.all || Wallpapers.stylePicture());
             for (const screen of before.wallpaper.screens)
                 Wallpapers.setWallpaperForScreen(screen.name, screen.path || Wallpapers.stylePicture(), true);
@@ -375,7 +389,7 @@ Scope {
         const worn = said.wallpaper !== "";
         if (worn)
             root.services.wallpaper.wearEverywhere(said.wallpaper);
-        root.finish({ end: said.end, kinds: said.kinds, before: worn ? { wallpaper: root.before } : {} });
+        root.finish({ end: said.end, kinds: said.kinds, before: worn ? { wallpaper: Object.assign({ now: Wallpapers.current }, root.before) } : {} });
     }
 
     function finish(said: var): void {
@@ -394,7 +408,7 @@ Scope {
             return;
         notices.tell(title, text, "folder-download", {
             buttons: [["default", button]],
-            pressed: () => root.openPage()
+            pressed: () => WindowFactory.openPage("move-in")
         });
         root.rest();
     }
@@ -435,11 +449,18 @@ Scope {
         }
     }
 
+    function keepDisks(list: var): void {
+        root.disks = list;
+        const asked = root.phase === "password" ? root.source : null;
+        if (asked?.id && !list.some(d => ["id", "drive", "label", "fs", "size", "state"].every(part => d[part] === asked[part])))
+            root.forget();
+    }
+
     function heard(said: var): void {
         if (said.event === "closed")
             helper.unansweredCloses = Math.max(0, helper.unansweredCloses - 1);
         else if (said.event === "sources")
-            root.disks = said.list;
+            root.keepDisks(said.list);
         else if (helper.unansweredCloses > 0)
             return;
         else if (said.event === "taken" && root.canStop)
@@ -500,7 +521,7 @@ Scope {
 
     Connections {
         target: root.services.devices
-        enabled: root.visitors > 0 && root.phase === "choose"
+        enabled: root.visitors > 0 && ["choose", "password"].includes(root.phase)
 
         function onDrivesChanged(): void {
             root.lookForDisks();

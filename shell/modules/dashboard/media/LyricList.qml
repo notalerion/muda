@@ -283,12 +283,13 @@ Item {
                 id: mouse
 
                 anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
+                readonly property bool canJump: Boolean(Players.active?.canSeek && Players.active.positionSupported)
+
+                cursorShape: mouse.canJump ? Qt.PointingHandCursor : Qt.ArrowCursor
                 hoverEnabled: true
                 onClicked: {
-                    const p = Players.active;
-                    if (p)
-                        p.position = Lyrics.timeForIndex(lyric.index);
+                    if (mouse.canJump)
+                        Players.active.position = Math.max(0, Lyrics.timeForIndex(lyric.index));
                 }
             }
         }

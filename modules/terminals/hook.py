@@ -14,7 +14,6 @@ import os
 import re
 import shutil
 import signal
-import subprocess
 import sys
 from pathlib import Path
 
@@ -32,10 +31,7 @@ def write(path, text):
 
 
 def output(*command):
-    try:
-        return subprocess.run(command, capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    return hooks.asked(command, 5)[1]
 
 
 def palette(styles, mode):

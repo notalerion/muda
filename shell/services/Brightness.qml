@@ -6,6 +6,8 @@ import Quickshell
 import Caelestia.Config
 import qs.profiles.services
 import qs.services
+import qs.utils
+import "../profiles/services/displays.js" as Screens
 
 Singleton {
     id: root
@@ -18,7 +20,43 @@ Singleton {
         return map;
     }
     readonly property list<Monitor> monitors: variants.instances
+    readonly property var panel: root.monitors.find(m => Screens.isPanel(m.modelData.name)) ?? null
     property bool appleDisplayPresent: false
+    // Names of the screens that ddcutil has looked for, and of those that ever answered it: one still waking up is no screen without a way
+    property list<string> asked: []
+    property list<string> answered: []
+    readonly property real darkestPicture: 0.3
+
+    function pictureLight(level: real): real {
+        return root.darkestPicture + (1 - root.darkestPicture) * level;
+    }
+
+    Kept {
+        id: choice
+
+        name: "brightness"
+        standards: ({ together: false })
+    }
+
+    readonly property var dimmable: root.monitors.filter(m => m.way !== "" && isFinite(m.brightness))
+    readonly property bool canTogether: root.dimmable.length > 1
+    readonly property bool together: root.canTogether && choice.values.together
+    onTogetherChanged: root.monitors.forEach(m => m.pastEnd = 0)
+
+    function setTogether(together: bool): void {
+        choice.change({ together });
+    }
+
+    function move(leader: var, by: real, lowest: real): void {
+        const before = leader.brightness;
+        const group = root.together && leader.way !== "" ? [leader, ...root.dimmable.filter(m => m !== leader)] : [leader];
+        const ends = group.map(m => m === leader ? lowest : m.gentlest);
+        const untilAllEnd = Math.max(0, ...group.map((m, i) => by > 0 ? 1 - m.brightness - m.pastEnd : m.brightness + m.pastEnd - ends[i]));
+        const step = Math.sign(by) * Math.min(Math.abs(by), untilAllEnd);
+        group.forEach((m, i) => m.go(step, ends[i], m !== leader));
+        if (leader.brightness === before && Math.abs(leader.pastEnd) > 0.01)
+            leader.stuck();
+    }
 
     function getMonitorForScreen(screen: ShellScreen): var {
         return monitors.find(m => m.modelData === screen);
@@ -39,7 +77,7 @@ Singleton {
 
     function step(by: real): void {
         const monitor = getMonitor("active");
-        monitor?.setBrightness(monitor.brightness + by);
+        monitor?.step(by);
     }
 
     function increaseBrightness(): void {
@@ -51,13 +89,19 @@ Singleton {
     }
 
     onMonitorsChanged: {
-        ddcMonitors = [];
+        const names = monitors.map(m => m.modelData.name);
+        asked = asked.filter(name => names.includes(name));
+        answered = answered.filter(name => names.includes(name));
+        ddcMonitors = ddcMonitors.filter(m => names.includes(m.connector));
         // One screen that does not say all of it must not hide the others
         screens.call(["ddcutil", "detect", "--brief"], said => {
             root.ddcMonitors = said.text.trim().split("\n\n").filter(d => d.startsWith("Display ")).map(d => ({
                         busNum: d.match(/I2C bus:[ ]*\/dev\/i2c-([0-9]+)/)?.[1],
                         connector: d.match(/DRM connector:\s+(.*)/)?.[1].replace(/^card\d+-/, "") // strip "card1-"
                     })).filter(m => m.busNum && m.connector);
+            root.monitors.forEach(m => m.unanswered = 0);
+            root.answered = [...new Set([...root.answered, ...root.ddcMonitors.map(m => m.connector)])];
+            root.asked = names;
         });
     }
 
@@ -75,6 +119,12 @@ Singleton {
         script: "env"
         text: true
         Component.onCompleted: call(["asdbctl", "get"], said => root.appleDisplayPresent = said.text.trim().length > 0)
+    }
+
+    Binding {
+        target: ScreenColours
+        property: "levels"
+        value: root.monitors.filter(m => m.light < 1).reduce((levels, m) => Object.assign(levels, { [m.modelData.name]: m.light }), {})
     }
 
     InternalIpc.Handler {
@@ -102,7 +152,10 @@ Singleton {
                 return `Invalid brightness format: ${value}\nExpected: 0.1, +0.1, 0.1-, 10%, +10%, 10%-`;
 
             const amount = parseFloat(number) / (percent ? 100 : 1);
-            monitor.setBrightness(plus ? monitor.brightness + amount : minus ? monitor.brightness - amount : amount);
+            if (plus || minus)
+                monitor.step(plus ? amount : -amount);
+            else
+                monitor.setBrightness(amount);
 
             return `Set monitor ${monitor.modelData.name} brightness to ${+monitor.brightness.toFixed(2)}`;
         }
@@ -118,61 +171,132 @@ Singleton {
         readonly property bool isDdc: ddcInfo !== null
         readonly property string busNum: ddcInfo?.busNum ?? ""
         readonly property bool isAppleDisplay: root.appleDisplayPresent && modelData.model.startsWith("StudioDisplay")
-        property real brightness
-        property real queuedBrightness: NaN
+        property int unanswered: 0
+        readonly property bool silent: unanswered >= 2
+        property bool hasBacklight: Screens.isPanel(modelData.name)
+        readonly property string way: {
+            if (isAppleDisplay)
+                return "apple";
+            if (isDdc && !silent)
+                return "ddc";
+            if (hasBacklight)
+                return "backlight";
+            const none = root.asked.includes(modelData.name) && (silent || !root.answered.includes(modelData.name));
+            return none && ScreenColours.there ? "picture" : "";
+        }
+        readonly property real light: way === "picture" ? root.pictureLight(brightness) : 1
+        property real brightness: NaN
+        property bool known: false
+        property bool byItself: false
+        property bool along: false
+        property real pastEnd: 0
+        readonly property real lampStillOn: 0.01
+        readonly property real gentlest: Math.min(brightness, 0.05)
 
         readonly property HelperProcess asker: HelperProcess {
             script: "env"
             text: true
         }
 
-        readonly property Timer timer: Timer {
-            interval: 500
-            onTriggered: {
-                if (!isNaN(monitor.queuedBrightness)) {
-                    monitor.setBrightness(monitor.queuedBrightness);
-                    monitor.queuedBrightness = NaN;
-                }
-            }
+        readonly property HelperProcess sender: HelperProcess {
+            script: "env"
+            text: true
+            latest: true
+            limit: 10
+        }
+
+        signal stuck()
+        signal chosen(level: real)
+
+        function follow(value: real): void {
+            byItself = true;
+            take(value);
+            byItself = false;
+            pastEnd = 0;
         }
 
         function setBrightness(value: real): void {
-            value = Math.max(0, Math.min(1, value));
-            const rounded = Math.round(value * 100);
+            if (isFinite(brightness))
+                root.move(monitor, Math.max(lampStillOn, Math.min(1, value)) - brightness - pastEnd, lampStillOn);
+            else
+                take(value);
+        }
 
-            // Before the look whether it changes: back to what it was takes the place of the waiting wish too
-            if (isDdc && timer.running) {
-                queuedBrightness = value;
+        function step(by: real, lowest = monitor.lampStillOn): void {
+            if (isFinite(brightness))
+                root.move(monitor, by, lowest);
+        }
+
+        function go(by: real, lowest: real, led: bool): void {
+            const place = brightness + pastEnd + by;
+            const level = Math.max(lowest, Math.min(1, place));
+            along = led;
+            take(level);
+            along = false;
+            pastEnd = place - brightness;
+        }
+
+        function take(value: real): void {
+            if (way === "")
                 return;
-            }
-
-            if (Math.round(brightness * 100) === rounded)
+            value = Math.max(lampStillOn, Math.min(1, value));
+            if (!byItself)
+                chosen(value);
+            const lamp = Math.round(value * 100);
+            if (Math.round(brightness * 100) === lamp)
                 return;
-
             brightness = value;
 
-            if (isAppleDisplay)
-                Quickshell.execDetached(["asdbctl", "set", rounded]);
-            else if (isDdc)
-                Quickshell.execDetached(["ddcutil", "-b", busNum, "setvcp", "10", rounded]);
-            else
-                Quickshell.execDetached(["brightnessctl", "s", `${rounded}%`]);
+            if (way === "apple")
+                Quickshell.execDetached(["asdbctl", "set", lamp]);
+            else if (way === "ddc")
+                sender.call(["ddcutil", "-b", busNum, "setvcp", "10", lamp]);
+            else if (way === "backlight")
+                Quickshell.execDetached(["brightnessctl", "s", `${lamp}%`]);
+        }
 
-            if (isDdc)
-                timer.restart();
+        function found(level: real): void {
+            brightness = level;
+            pastEnd = 0;
+            known = isFinite(level);
         }
 
         function initBrightness(): void {
-            if (isAppleDisplay)
-                asker.call(["asdbctl", "get"], said => monitor.brightness = parseInt(said.text) / 101);
-            else
-                asker.call(isDdc ? ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"] : ["sh", "-c", "echo a b c $(brightnessctl g) $(brightnessctl m)"], said => {
-                    const [, , , cur, max] = said.text.split(" ");
-                    monitor.brightness = parseInt(cur) / parseInt(max);
+            if (way === "apple")
+                asker.call(["asdbctl", "get"], said => monitor.found(parseInt(said.text) / 101));
+            else if (way === "ddc")
+                asker.call(["ddcutil", "-b", busNum, "getvcp", "10", "--brief"], said => {
+                    monitor.foundOf(said);
+                    if (monitor.known)
+                        return;
+                    monitor.unanswered++;
+                    if (!monitor.silent)
+                        monitor.initBrightness();
                 });
+            else if (way === "backlight")
+                asker.call(["sh", "-c", "echo a b c $(brightnessctl -c backlight g) $(brightnessctl -c backlight m)"], said => {
+                    monitor.foundOf(said);
+                    monitor.hasBacklight = monitor.known;
+                });
+            else if (way === "picture") {
+                byItself = true;
+                found(1);
+                byItself = false;
+            } else {
+                known = false;
+            }
         }
 
-        onBusNumChanged: initBrightness()
+        function foundOf(said: var): void {
+            const [, , , cur, max] = said.text.split(" ");
+            found(parseInt(cur) / parseInt(max));
+        }
+
+        onWayChanged: initBrightness()
+        onBusNumChanged: {
+            unanswered = 0;
+            initBrightness();
+        }
         Component.onCompleted: initBrightness()
     }
 }

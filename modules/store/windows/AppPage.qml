@@ -173,6 +173,21 @@ Flickable {
                 onClicked: root.model.remove(root.app.id)
             }
 
+            Repeater {
+                model: root.model.offers
+
+                Parts.PushButton {
+                    required property var modelData
+
+                    width: about.width
+                    height: 36
+                    ui: root.ui
+                    text: modelData.text
+                    hint: modelData.text
+                    onClicked: root.model.takeOffer(modelData)
+                }
+            }
+
             Kit.Words {
                 visible: root.app?.keep === true
                 width: parent.width
@@ -257,7 +272,7 @@ Flickable {
                     wrapMode: Text.Wrap
                     ui: root.ui
                     size: 13
-                    text: !a ? "" : [root.model.tr("%1 people voted for it").arg(a.votes), a.submitted > 0 ? root.model.tr("here since %1").arg(root.model.dateText(a.submitted)) : "", a.updated > 0 ? root.model.tr("last changed %1").arg(root.model.dateText(a.updated)) : "",
+                    text: !a ? "" : [(a.votes === 1 ? root.model.tr("1 person voted for it") : root.model.tr("%1 people voted for it").arg(a.votes)), a.submitted > 0 ? root.model.tr("here since %1").arg(root.model.dateText(a.submitted)) : "", a.updated > 0 ? root.model.tr("last changed %1").arg(root.model.dateText(a.updated)) : "",
                         a.orphan ? root.model.tr("nobody looks after it") : "", a.outdated > 0 ? root.model.tr("reported as too old") : ""].filter(w => w).join(", ") + "."
                 }
             }
@@ -274,13 +289,19 @@ Flickable {
             ListView {
                 id: strip
 
+                readonly property string shownOf: root.app?.id ?? ""
+                onShownOfChanged: strip.positionViewAtBeginning()
+
                 width: parent.width
                 height: Math.round(Math.min(280, Math.max(160, width * 0.42)))
                 orientation: ListView.Horizontal
                 spacing: 10
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                model: root.app?.pictures ?? []
+                model: Kit.KeyedRows {
+                    objectProp: "key"
+                    rows: (root.app?.pictures ?? []).map(p => Object.assign({ key: `${root.app.id}/${p.index}` }, p))
+                }
 
                 delegate: Shot {
                     id: shot
@@ -492,7 +513,10 @@ Flickable {
             }
 
             Repeater {
-                model: root.allSources ? others.list : []
+                model: Kit.KeyedRows {
+                    objectProp: "source"
+                    rows: root.allSources ? others.list : []
+                }
 
                 Item {
                     id: source
@@ -527,9 +551,9 @@ Flickable {
 
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        enabled: !source.modelData.installed && root.now?.state === "get"
+                        enabled: !source.modelData.installed && root.now?.busy === false
                         ui: root.ui
-                        text: source.modelData.installed ? root.model.tr("Installed") : root.model.tr("Install this one")
+                        text: source.modelData.installed ? root.model.tr("Installed") : root.now?.state === "get" ? root.model.tr("Install this one") : root.model.tr("Install this one too")
                         onClicked: root.model.otherSource(source.modelData.source)
                     }
                 }

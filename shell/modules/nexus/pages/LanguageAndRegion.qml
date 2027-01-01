@@ -34,6 +34,7 @@ PageBase {
 
             InfoRow {
                 visible: Boolean(root.lang?.signInAgain)
+                icon: "logout"
                 label: Tr.tr("Sign in again")
                 subtext: Tr.tr("Your programs use the new language and formats after you sign in again.")
                 actions: [{ text: Tr.tr("Sign out"), run: () => SettingsKit.services.session.logout() }]
@@ -68,13 +69,51 @@ PageBase {
                 onPicked: value => root.lang.speak(value)
             }
 
+            InfoRow {
+                readonly property var words: root.lang?.programWords ?? null
+
+                visible: words?.shown ?? false
+                icon: "apps"
+                label: words?.title ?? ""
+                subtext: words?.text ?? ""
+                actions: words?.loading ? [] : [{ text: words?.verb ?? "", run: () => words.load() }]
+            }
+
             ChoiceRow {
                 visible: (root.lang?.translated ?? false) || !root.can
+                icon: "globe"
                 label: Tr.tr("Language of the desktop")
                 subtext: root.can ? Tr.tr("Where it should be another one than that of programs") : Tr.tr("That of programs needs the language service of systemd, which does not answer")
                 choices: SettingsData.languages
                 value: SettingsData.language
                 onPicked: value => SettingsData.setLanguage(value)
+            }
+        }
+
+        Group {
+            title: Tr.tr("Spelling")
+
+            PickRow {
+                page: root
+                icon: "spellcheck"
+                label: Tr.tr("Check spelling in")
+                subtext: root.lang?.spellingText ?? ""
+                fallbackText: Tr.tr("Add")
+                choices: root.lang?.moreSpelling ?? []
+                onPicked: value => root.lang.addSpelling(value)
+            }
+
+            Repeater {
+                model: root.lang?.spellingRows ?? []
+
+                InfoRow {
+                    required property var modelData
+
+                    icon: "check"
+                    label: modelData.text
+                    subtext: modelData.about
+                    actions: modelData.own ? [{ text: Tr.tr("Remove"), run: () => root.lang.removeSpelling(modelData.id) }] : []
+                }
             }
         }
 
@@ -102,8 +141,8 @@ PageBase {
                     value: layout.inUse ? Tr.tr("In use") : ""
                     actions: [
                         ...(layout.inUse ? [] : [{ text: Tr.tr("Use"), run: () => root.board.use(layout.index) }]),
-                        ...(layout.index > 0 ? [{ text: Tr.tr("Use first"), run: () => root.board.first(layout.index) }] : []),
-                        ...(root.board.list.length > 1 ? [{ text: Tr.tr("Remove"), run: () => root.board.remove(layout.index) }] : [])
+                        ...(root.board.canLead(layout.index) ? [{ text: Tr.tr("Use first"), run: () => root.board.first(layout.index) }] : []),
+                        ...(root.board.canRemove(layout.index) ? [{ text: Tr.tr("Remove"), run: () => root.board.remove(layout.index) }] : [])
                     ]
                 }
             }
@@ -119,12 +158,41 @@ PageBase {
                 onPicked: value => root.board.add(value.layout, value.variant)
             }
 
+            ToggleRow {
+                visible: root.board?.canKeep ?? false
+                icon.name: "keyboard"
+                text: Tr.tr("Remember the layout for each window")
+                subtext: Tr.tr("A new window begins with the first one")
+                checked: root.board?.wantsKeep ?? false
+                onToggled: root.board.keepForEach(checked)
+            }
+
+            ChoiceRow {
+                visible: root.board !== null
+                icon: "keyboard"
+                label: Tr.tr("Write accents with a key")
+                subtext: root.board?.composeText ?? ""
+                choices: root.board?.composeChoices ?? []
+                value: root.board?.compose ?? ""
+                onPicked: value => root.board.setCompose(value)
+            }
+
+            NoteText {
+                text: root.board?.composeExamples ?? ""
+            }
+
             RowButton {
                 icon: "keyboard_command_key"
                 text: Tr.tr("Keyboard shortcuts")
                 subtext: Tr.tr("See all of them and change them: Super + Shift + /")
                 trailingIcon: "open_in_new"
                 onClicked: SettingsKit.services?.shortcuts.show()
+            }
+
+            NavRow {
+                icon: "apps"
+                text: Tr.tr("A key for a program")
+                onClicked: root.nState.openSubPage("language/ProgramKeysPage.qml")
             }
         }
 
@@ -177,10 +245,11 @@ PageBase {
                 icon: "schedule"
                 text: Tr.tr("Date & time")
                 subtext: Tr.tr("Time zone, setting the clock, other places")
-                onClicked: root.nState.openSubPage(1)
+                onClicked: root.nState.openSubPage("language/DateTimePage.qml")
             }
 
             TextFieldRow {
+                icon: "bookmark"
                 label: Tr.tr("City for the weather")
                 subtext: Tr.tr("Empty: found by itself")
                 value: SettingsData.city

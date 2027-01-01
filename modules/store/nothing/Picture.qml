@@ -3,39 +3,22 @@
 import QtQuick
 import QtQuick.Effects
 import Quickshell
-import Quickshell.Widgets
 import ".." as Store
 import "parts/parts" as Dots
 
-ClippingRectangle {
+Store.PictureBase {
     id: root
 
     property var ui: null
-    property string source: ""
-    property string letter: ""          // stands where there is no icon
-    property bool icon: true
-    property string instead: ""         // the icon, large, when there is no picture
-    property bool fill: false
     property bool alive: false          // with its colours
-
-    // A picture of a program instead of an icon: which one, loaded through the engine
-    property var model: null
-    property string shotOf: ""
-    property int shotIndex: 0
-    property string shotSize: "small"
-    readonly property string shown: shotOf ? shot.url : source
-
-    Store.ShotSource {
-        id: shot
-
-        store: root.model
-        app: root.shotOf
-        index: root.shotIndex
-        size: root.shotSize
-    }
 
     radius: icon ? 0 : 16
     color: icon ? "transparent" : ui.card
+    image.anchors.margins: tone.lost ? Math.round(width * 0.19) : 0
+    image.layer.enabled: image.status === Image.Ready && grey.saturation < 0
+    image.layer.effect: MultiEffect {
+        saturation: grey.saturation
+    }
 
     // An icon as dark as the page (light on a light page) would not be seen: it gets a round of the other colour
     ColorQuantizer {
@@ -51,26 +34,11 @@ ClippingRectangle {
     }
 
     Rectangle {
-        visible: tone.lost && image.status === Image.Ready
+        z: -1
+        visible: tone.lost && root.image.status === Image.Ready
         anchors.fill: parent
         radius: width / 2
         color: root.ui.dark ? "#d4d4d4" : "#2b2b2b"
-    }
-
-    Image {
-        id: image
-
-        anchors.fill: parent
-        anchors.margins: tone.lost ? Math.round(root.width * 0.19) : 0
-        asynchronous: !String(source).startsWith("image:")    // theme icons are not safe in the thread of the pictures
-        source: root.shown
-        sourceSize.width: root.icon ? Math.ceil(root.width * Screen.devicePixelRatio) : 0
-        sourceSize.height: Math.ceil(root.height * Screen.devicePixelRatio)
-        fillMode: root.fill ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-        layer.enabled: status === Image.Ready && grey.saturation < 0
-        layer.effect: MultiEffect {
-            saturation: grey.saturation
-        }
     }
 
     QtObject {
@@ -85,19 +53,8 @@ ClippingRectangle {
         }
     }
 
-    Image {
-        id: other
-
-        anchors.centerIn: parent
-        width: Math.min(128, parent.height * 0.6)
-        height: width
-        asynchronous: !String(source).startsWith("image:")    // theme icons are not safe in the thread of the pictures
-        source: shot.none ? root.instead : ""
-        sourceSize: Qt.size(width * Screen.devicePixelRatio, width * Screen.devicePixelRatio)
-    }
-
     Dots.Digits {
-        visible: image.status !== Image.Ready && other.status !== Image.Ready
+        visible: root.empty
         anchors.centerIn: parent
         ui: root.ui
         size: Math.min(96, root.height * 0.8)

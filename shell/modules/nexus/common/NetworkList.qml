@@ -29,11 +29,24 @@ Repeater {
     }
 
     function stateText(n: var): string {
-        return root.net.repairOf(n.ssid, n.active) || (n.connecting ? Tr.tr("Connecting...") : n.active ? Tr.trCtx("Connected", "network connected") : n.known ? Tr.trCtx("Saved", "network saved") : "");
+        return root.net.repairOf(n.ssid, n.active) || (n.connecting ? Tr.tr("Connecting...") : n.active ? Tr.trCtx("Connected", "network connected") : n.refusedText || (n.known ? Tr.trCtx("Saved", "network saved") : ""));
     }
+
+    function takeWanted(): void {
+        const ssid = root.net?.wantedSsid ?? "";
+        if (root.shown.some(n => n.ssid === ssid) && root.net.takeWanted(ssid))
+            root.asking = ssid;
+    }
+
+    onShownChanged: Qt.callLater(root.takeWanted)
+    Component.onCompleted: Qt.callLater(root.takeWanted)
 
     readonly property Connections answers: Connections {
         target: root.net
+
+        function onWantedSsidChanged(): void {
+            root.takeWanted();
+        }
 
         function onConnectErrorSsidChanged(): void {
             if (root.net.connectErrorSsid !== "" && root.net.connectErrorKind === "password")
@@ -57,7 +70,7 @@ Repeater {
         required property string modelData
         readonly property var n: root.net?.networks.find(n => n.ssid === entry.modelData) ?? ({})
         readonly property string error: root.net?.connectErrorSsid === entry.modelData ? root.net.connectError : ""
-        readonly property int shortest: String(entry.n.security ?? "").includes("WEP") ? 5 : 8
+        readonly property int shortest: entry.n.shortestKey ?? 8
 
         icon: Icons.getNetworkIcon(entry.n.strength ?? 0)
         text: entry.modelData

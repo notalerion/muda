@@ -153,25 +153,25 @@ Item {
     Timer {
         id: clearTimer
 
+        property var leaving: []
+
         repeat: true
         triggeredOnStart: true
         interval: Math.max(15, Math.min(80, 69.8 - 12.3 * Math.log(Notifs.list.length)))
         onTriggered: {
-            const group = Notifs.groups[0];
+            leaving = leaving.filter(n => Notifs.list.includes(n));
+            const group = Notifs.groups.find(g => g.notifs.some(n => leaving.includes(n)));
             if (!group) {
+                leaving = [];
                 stop();
                 return;
             }
 
-            let cleared = 0;
-            for (const n of [...group.notifs]) {
+            const notifs = group.notifs.filter(n => leaving.includes(n));
+            for (const n of notifs.slice(0, 30))
                 n.dismiss();
-                cleared++;
-                if (cleared > 30) {
-                    interval = 5;
-                    return;
-                }
-            }
+            if (notifs.length > 30)
+                interval = 5;
         }
     }
 
@@ -190,7 +190,11 @@ Item {
 
             icon: "clear_all"
             font: Tokens.font.icon.large
-            onClicked: clearTimer.start()
+            onClicked: {
+                Notifs.cleared();
+                clearTimer.leaving = [...Notifs.list];
+                clearTimer.start();
+            }
 
             Elevation {
                 anchors.fill: parent

@@ -8,45 +8,12 @@ the name of a style. Status 1 when it says something; nothing calls it by itself
 
 New: looked at tools/pieces, which lists parts to take, and prototype/profiles/check.sh, which looks at imports only.
 """
-import collections, difflib, os, re, subprocess, sys
+import collections, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 PAGE = "docs/LAYERS.md"
 SLOTS, STYLES, SERVICES = "prototype/profiles/slots/", "prototype/profiles/styles/", "shell/profiles/services/"
 NAMES = ("windows", "nothing", "default")
-
-# what stands more than once: name, its place in the engine, what may break, [(file, words of the line where it begins)].
-# Done: lines fewer in the styles, lines in the service, counted from the commit. The others: best saving for least danger first
-W, N, P = "windows/", "nothing/", "settings/pages/"
-DONE = [
-    ("Alt+Tab: order of use, choice, rows, keys, pointer at rest", "`services.switcher`", "756 fewer, 278 in the engine",
-     [(SERVICES + "switcher.qml", "function ordered"), (SLOTS + "altTab/windows/AltTabContent.qml", "SwitcherContent"),
-      (SLOTS + "altTab/nothing/AltTabContent.qml", "SwitcherContent")]),
-    ("Task view: desktops and windows shown, rows, drop on a desktop or another screen", "`services.overview`", "250 fewer, 95 in the engine",
-     [(SERVICES + "overview.qml", "function windows("), (SLOTS + "taskView/windows/TaskViewContent.qml", "OverviewContent"),
-      (SLOTS + "taskView/nothing/TaskViewContent.qml", "OverviewContent")]),
-    ("Choice of a wallpaper: list, groups, search, preview and back", "`services.wallpaper.choice`", "436 fewer, 175 in the engine",
-     [(SERVICES + "WallpaperChoice.qml", "function begin"), (SLOTS + "wallpaper/default/Surface.qml", "WallpaperSurface"),
-      (SLOTS + "wallpaper/windows/Surface.qml", "WallpaperSurface"), (SLOTS + "wallpaper/nothing/Walls.qml", "root.service.choice")]),
-    ("Game controller page: letters of the maker, who holds it, list of keys", "`services.gamepads`", "83 fewer, 25 in the engine",
-     [(SERVICES + "gamepads.qml", "readonly property var letters"), (STYLES + W + P + "ControllerPage.qml", "PadTest"), ("shell/modules/nexus/pages/hardware/ControllersPage.qml", "PadTest")]),
-    ("Power page: times in words, lists of choices", "`services.power.choices`", "58 fewer, 54 in the engine",
-     [(SERVICES + "PowerChoices.qml", "function span"), (STYLES + W + P + "PowerPage.qml", "property var words")]),
-    ("Icons of the desktop: places, selection, drag, renaming, menu, questions", "`shell/pieces/desktop`", "moved, the styles have only a skin",
-     [("shell/pieces/desktop/DesktopIcons.qml", "function beginDrag"), (SLOTS + "desktop/default/Surface.qml", "DesktopSkin"),
-      (SLOTS + "desktop/windows/Surface.qml", "DesktopSkin"), (SLOTS + "desktop/nothing/Surface.qml", "DesktopSkin")]),
-    ("Way of a panel in and out, and when it is built", "`shell/pieces`", "159 fewer",
-     [("shell/pieces/PanelWay.qml", "function open"), ("shell/pieces/PanelKeeper.qml", "onShowingChanged"),
-      (STYLES + N + "PanelMotion.qml", "PanelWay"), (STYLES + W + "PanelMotion.qml", "PanelWay")]),
-    ("Question for the password: on which screen, stays there, goes when locked, what is typed", "`shell/pieces`", "some 130 fewer",
-     [("shell/pieces/PasswordSurface.qml", "function sync"), ("shell/pieces/PasswordContent.qml", "function submit"),
-      (SLOTS + "polkit/nothing/Surface.qml", "PasswordSurface"), (SLOTS + "polkit/windows/Surface.qml", "PasswordSurface")]),
-    ("List of key combinations: search, groups, wait for a new one", "`shell/pieces`", "moved, the styles have only a skin",
-     [("shell/pieces/ShortcutChoice.qml", "readonly property var found"), (SLOTS + "shortcuts/nothing/Surface.qml", "ShortcutChoice {"),
-      (SLOTS + "shortcuts/windows/Surface.qml", "ShortcutChoice {")]),
-]
-TWICE = [
-]
 
 BASE = "right: `default` is Caelestia without a style, not one more style"
 # file: (how many lines, why). Fewer or more than that is said
@@ -115,19 +82,6 @@ def users_in_engine(name, ident, files):
     return out + (["other services"] if inside > 2 else [])
 
 
-def place(path, words):
-    for i, line in enumerate(lines_of(path), 1):
-        if words in line:
-            return f"`{path.replace('prototype/profiles/', '').replace('shell/profiles/', '')}:{i}`"
-    return None
-
-
-def same_lines(a, b):
-    """lines that stand in both files in runs of four and more"""
-    one, two = ([re.sub(r"\s+", " ", line.strip()) for _, line in code_of(f) if len(line.strip()) > 2] for f in (a, b))
-    return sum(m.size for m in difflib.SequenceMatcher(None, one, two, autojunk=False).get_matching_blocks() if m.size > 3)
-
-
 NAMED = re.compile(r"""(?:\b(?:\w*style\w*|\w*profile|\w*fallback|parentName|activeName|state\.name|\bname|now|initial)\b[\])]*"""
                    r"""\s*[!=]==?\s*|style\w*\.includes\()"(?:windows|nothing|default)\"""", re.I)
 WORK = re.compile(r"\b(?:Process|FileView|execDetached|startDetached|setText|openUrlExternally|XMLHttpRequest|FolderListModel)\b")
@@ -179,16 +133,7 @@ def main():
     free = {n: users_in_engine(n, names[n], engine) for n in sorted(set(names) - taken)}
     page += ["", f"Only `windows` takes: {row(by_style['windows'] - by_style['nothing'] - by_style['default'])}. "
              f"Only `nothing`: {row(by_style['nothing'] - by_style['windows'] - by_style['default'])}.", "",
-             "No style takes: " + "; ".join(f"{n} ({', '.join(u[:3])})" if u else f"{n} (**nobody**)" for n, u in free.items()) + ".", "",
-             "## The same behaviour, written more than once", "",
-             "Best saving for least danger first; those at the top are done. Lines: the same in both files, in runs of four and more; so many",
-             "stand once too often. A sum written with other words is not counted.", "",
-             "|behaviour|belongs into|where|lines|may break|", "|---|---|---|---|---|"]
-    for name, into, lines, places in DONE:
-        page.append(f"|{name}|done: {into}|{places_of(name, places, said)}|{lines}|-|")
-    for name, into, risk, places in TWICE:
-        pairs = list(zip(places[::2], places[1::2]))
-        page.append(f"|{name}|{into}|{places_of(name, places, said)}|{sum(same_lines(a[0], b[0]) for a, b in pairs)}|{risk}|")
+             "No style takes: " + "; ".join(f"{n} ({', '.join(u[:3])})" if u else f"{n} (**nobody**)" for n, u in free.items()) + "."]
 
     page += ["", "## Over the border, and why", "", "`tools/layers --look` says every new one. No hook, nothing is blocked.", "",
              "|file|what|times|why|", "|---|---|---|---|"]
@@ -199,12 +144,6 @@ def main():
             f.write("\n".join(page) + "\n")
     print("\n".join(said) or "layers: nothing new over the border")
     return bool(said)
-
-
-def places_of(name, places, said):
-    out = [place(*p) if os.path.isfile(f"{ROOT}/{p[0]}") else None for p in places]
-    said += [f"{path}: `{words}` is gone, for: {name}" for (path, words), at in zip(places, out) if not at]
-    return " ".join(filter(None, out))
 
 
 if __name__ == "__main__":

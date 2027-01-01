@@ -87,97 +87,20 @@ Item {
             }
             spacing: 0
 
-            RowLayout {
-                Layout.fillWidth: true
+            WindowHead {
+                id: head
+
                 Layout.preferredHeight: winCard.headerHeight - 8
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
                 opacity: winCard.Drag.active ? 0 : 1
-                spacing: 8
-
-                Rectangle {
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: 34
-                    implicitHeight: 34
-                    radius: 17
-                    color: winCard.lit ? (Theme.light ? Theme.s1 : Theme.ink) : Theme.s3
-
-                    AppSign {
-                        anchors.centerIn: parent
-                        width: 21
-                        height: 21
-                        names: [winCard.win.appId]
-                        role: winCard.role
-                        active: winCard.panelVisible
-                    }
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                    text: winCard.win.title || winCard.win.appId
-                    color: winCard.lit ? Theme.ink : winCard.win.minimized ? Theme.grey : Theme.fg
-                    font {
-                        family: Theme.ui
-                        weight: Font.Medium
-                        pixelSize: 15
-                    }
-                }
-
-                Rectangle {
-                    visible: winCard.win.minimized
-                    Layout.alignment: Qt.AlignVCenter
-                    radius: 8
-                    color: winCard.theme.bg
-                    border {
-                        width: 1
-                        color: winCard.theme.s3
-                    }
-                    implicitWidth: minLbl.implicitWidth + 10
-                    implicitHeight: 18
-
-                    GlyphLabel {
-                        id: minLbl
-
-                        anchors.centerIn: parent
-                        text: winCard.tr("min")
-                        px: 9
-                        color: winCard.theme.grey
-                    }
-                }
-
-                Rectangle {
-                    id: closePill
-
-                    visible: cardMouse.containsMouse || closePillMa.containsMouse
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: 28
-                    implicitHeight: 28
-                    radius: 14
-                    color: closePillMa.containsMouse ? Theme.red : winCard.lit ? "transparent" : Theme.s2
-
-                    Icon {
-                        anchors.centerIn: parent
-                        text: "\u{F0156}"
-                        font.pixelSize: 16
-                        color: closePillMa.containsMouse ? Theme.on(Theme.red) : winCard.lit ? Theme.ink : Theme.fg
-                    }
-
-                    MouseArea {
-                        id: closePillMa
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: event => {
-                            event.accepted = true;
-                            winCard.win.close();
-                        }
-                    }
-                }
+                title: winCard.win.title || winCard.win.appId
+                appId: winCard.win.appId
+                role: winCard.role
+                disc: 34
+                lit: winCard.lit
+                minimized: winCard.win.minimized
+                closes: cardMouse.containsMouse || head.overCross
+                active: winCard.panelVisible
+                onCloseRequested: winCard.win.close()
             }
 
             Item {
@@ -250,81 +173,45 @@ Item {
                 }
             }
 
-            MenuItem {
-                id: pinItem
-
+            Choice {
                 text: winCard.win.pinned ? winCard.tr("Unpin window") : winCard.tr("Pin on all workspaces")
                 onTriggered: winCard.win.pin()
-                background: Rectangle {
-                    radius: 20
-                    color: pinItem.highlighted ? winCard.theme.s2 : "transparent"
-                }
-                contentItem: GlyphLabel {
-                    text: pinItem.text
-                    px: 10
-                    color: pinItem.enabled ? winCard.theme.fg : winCard.theme.mute
-                    verticalAlignment: Text.AlignVCenter
-                    leftPadding: 8
-                    rightPadding: 8
-                }
             }
 
-            MenuItem {
-                id: programItem
-
+            Choice {
                 text: winCard.win.programPinned ? winCard.tr("Unpin program") : winCard.tr("Pin program on all workspaces")
                 onTriggered: winCard.win.pinProgram()
-                background: Rectangle {
-                    radius: 20
-                    color: programItem.highlighted ? winCard.theme.s2 : "transparent"
-                }
-                contentItem: GlyphLabel {
-                    text: programItem.text
-                    px: 10
-                    color: winCard.theme.fg
-                    verticalAlignment: Text.AlignVCenter
-                    leftPadding: 8
-                    rightPadding: 8
-                }
             }
 
-            MenuItem {
-                id: minItem
-
+            Choice {
                 text: winCard.win.minimized ? winCard.tr("Restore") : winCard.tr("Minimize")
                 onTriggered: winCard.win.minimizeOrRestore()
-                background: Rectangle {
-                    radius: 20
-                    color: minItem.highlighted ? winCard.theme.s2 : "transparent"
-                }
-                contentItem: GlyphLabel {
-                    text: minItem.text
-                    px: 10
-                    color: winCard.theme.fg
-                    verticalAlignment: Text.AlignVCenter
-                    leftPadding: 8
-                    rightPadding: 8
-                }
             }
 
-            MenuItem {
-                id: closeItem
-
+            Choice {
                 text: winCard.tr("Close")
+                ink: winCard.theme.danger
                 onTriggered: winCard.win.close()
-                background: Rectangle {
-                    radius: 20
-                    color: closeItem.highlighted ? winCard.theme.s2 : "transparent"
-                }
-                contentItem: GlyphLabel {
-                    text: closeItem.text
-                    px: 10
-                    color: winCard.theme.danger
-                    verticalAlignment: Text.AlignVCenter
-                    leftPadding: 8
-                    rightPadding: 8
-                }
             }
+        }
+    }
+
+    component Choice: MenuItem {
+        id: choice
+
+        property color ink: winCard.theme.fg
+
+        background: Rectangle {
+            radius: 20
+            color: choice.highlighted ? winCard.theme.s2 : "transparent"
+        }
+        contentItem: GlyphLabel {
+            text: choice.text
+            px: 10
+            color: choice.ink
+            verticalAlignment: Text.AlignVCenter
+            leftPadding: 8
+            rightPadding: 8
         }
     }
 }

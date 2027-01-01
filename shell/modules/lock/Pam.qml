@@ -23,6 +23,7 @@ Scope {
     readonly property alias passwd: passwd
     readonly property alias fprint: fprint
     readonly property alias face: face
+    readonly property bool keyAsks: key.asks
 
     // Name of both the PAM config in assets/pam.d and the provider's executable
     readonly property string faceAuthProvider: {
@@ -112,6 +113,7 @@ Scope {
         }
 
         onCompleted: res => {
+            root.buffer = "";
             if (res === PamResult.Success)
                 return SessionManager.unlockRequested();
 
@@ -134,6 +136,7 @@ Scope {
         }
 
         onError: error => {
+            root.buffer = "";
             root.passwordErrorMessage = PamError.toString(error);
         }
     }
@@ -168,6 +171,17 @@ Scope {
         maxTries: GlobalConfig.lock.maxFaceAuthTries
     }
 
+    KeyTouch {
+        id: key
+
+        secure: root.lock.secure
+        onOpened: SessionManager.unlockRequested()
+    }
+
+    Loader {
+        Component.onCompleted: setSource("WrongTries.qml", { pam: root })
+    }
+
     Connections {
         function onResumed(): void {
             if (face.canAttempt && !face.active && GlobalConfig.lock.triggerFaceAuthOnWake)
@@ -179,12 +193,12 @@ Scope {
 
     Connections {
         function onSecureChanged(): void {
+            root.buffer = "";
             if (root.lock.secure) {
                 fprint.checkAvailable();
                 face.checkAvailable();
                 fprint.reset();
                 face.reset();
-                root.buffer = "";
                 root.state = Pam.None;
                 root.lockMessage = "";
             }
@@ -318,7 +332,10 @@ Scope {
             id: errorRetry
 
             interval: 800
-            onTriggered: pam.start()
+            onTriggered: {
+                if (ctx.canAttempt)
+                    pam.start();
+            }
         }
 
         Timer {

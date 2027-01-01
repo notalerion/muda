@@ -21,17 +21,6 @@ Item {
     }
 
     Rectangle {
-        visible: !root.recording.whole
-        x: root.area.x - 2
-        y: root.area.y - 2
-        width: root.area.width + 4
-        height: root.area.height + 4
-        color: "transparent"
-        border.width: 2
-        border.color: root.counts ? root.theme.fg : root.theme.danger
-    }
-
-    Rectangle {
         visible: root.counts
         x: root.area.x + (root.area.width - width) / 2
         y: root.area.y + (root.area.height - height) / 2

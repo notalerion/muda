@@ -28,7 +28,6 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import hooks  # noqa: E402
 
-SAFE_DESKTOP_ID_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
 LOCALIZED_NAME_RE = re.compile(r"^\s*Name\[[^\]]+\]\s*=")
 SECTION_RE = re.compile(r"^\s*\[(.+)\]\s*$")
 
@@ -42,6 +41,8 @@ STORE = MODULE_ROOT.parent / "store" / "open"
 # Pictures of our own programs that no icon theme has: name -> file. The folder pixmaps is searched after the themes
 OWN_ICONS = {"muda-store": MODULE_ROOT.parent / "store" / "windows" / "icons" / "store.svg"}
 TWIN = MODULE_ROOT.parent / "twins" / "open"
+GRAPHICS = MODULE_ROOT.parent / "graphics" / "graphics.py"
+NUMBERS = MODULE_ROOT.parent / "games" / "numbers.py"
 # Our own programs: id -> (command, comment, more lines of the desktop entry)
 OWN_APPS = {
     "muda-task-manager": ((TASK_MANAGER,), "Processes, performance, startup apps and services",
@@ -57,8 +58,12 @@ OWN_APPS = {
 }
 
 
+SETTINGS = ("Desktop and shell settings", "Categories=Settings;System;\nKeywords=settings;preferences;nexus;muda;control panel;\n")
+
+
 def own_app(norm_id: str) -> bool:
     return norm_id in OWN_APPS and OWN_APPS[norm_id][0][0].is_file()
+
 
 MARKER_FILENAME = ".muda-apps-managed"
 STATE_FILENAME = "apps-state.json"
@@ -71,70 +76,38 @@ SETTING_KEY_RE = re.compile(r"^role[._]([a-z0-9_-]+)[._](name|icon|app)$")
 
 
 def is_safe_desktop_id(desktop_id: Any) -> bool:
-    if not isinstance(desktop_id, str) or not desktop_id:
-        return False
-    if ".." in desktop_id or "/" in desktop_id or "\\" in desktop_id:
-        return False
-    return bool(SAFE_DESKTOP_ID_RE.match(desktop_id))
+    return isinstance(desktop_id, str) and ".." not in desktop_id and re.fullmatch(r"[a-zA-Z0-9._-]+", desktop_id) is not None
 
 
 def normalize_key(app_id: Any) -> str:
-    s = str(app_id or "").strip().lower()
-    if s.endswith(".desktop"):
-        s = s[:-8]
-    return s
+    return str(app_id or "").strip().lower().removesuffix(".desktop")
 
 
-def system_data_dirs_list(raw: str | None, exclude_root: Path) -> list[Path]:
-    raw_str = raw if raw is not None else os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
-    out: list[Path] = []
-    seen: set[str] = set()
-    try:
-        excl_resolved = exclude_root.resolve()
-    except OSError:
-        excl_resolved = exclude_root
-    for part in raw_str.split(":"):
-        part = part.strip()
-        if not part:
-            continue
-        p = Path(part)
-        try:
-            pr = p.resolve()
-        except OSError:
-            pr = p
-        # Never read back our own generated folder
-        if pr == excl_resolved or excl_resolved in pr.parents:
-            continue
-        key = str(pr)
-        if key not in seen:
-            seen.add(key)
-            out.append(p)
-    return out
+def system_data_dirs_list(raw: str | None, ours: Path) -> list[Path]:
+    """Each folder once, never what we made ourselves"""
+    given = raw if raw is not None else os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+    found: dict[Path, Path] = {}
+    for part in filter(None, map(str.strip, given.split(":"))):
+        found.setdefault(Path(part).resolve(), Path(part))
+    return [folder for real, folder in found.items() if not real.is_relative_to(ours.resolve())]
 
 
-def merge_overlay(merged: dict[str, dict[str, Any]], data: dict[str, Any] | None) -> None:
-    if not data or data.get("format") != 1:
+NO_ROLE: dict[str, Any] = {"name": "", "icon": "", "desktopIds": [], "preserveOriginal": False}
+
+
+def merge_overlay(merged: dict[str, dict[str, Any]], data: dict[str, Any]) -> None:
+    if data.get("format") != 1 or not isinstance(data.get("roles"), dict):
         return
-    roles = data.get("roles")
-    if not isinstance(roles, dict):
-        return
-    for role_key, src in roles.items():
-        if not isinstance(role_key, str) or not isinstance(src, dict):
-            continue
-        cur = merged.setdefault(
-            role_key,
-            {"name": "", "icon": "", "desktopIds": [], "wmClasses": [], "preserveOriginal": False},
-        )
-        if isinstance(src.get("name"), str):
-            cur["name"] = src["name"]
-        if isinstance(src.get("icon"), str):
-            cur["icon"] = src["icon"]
-        if isinstance(src.get("desktopIds"), list):
-            cur["desktopIds"] = [str(x) for x in src["desktopIds"] if isinstance(x, str) and x.strip()]
-        if isinstance(src.get("wmClasses"), list):
-            cur["wmClasses"] = [str(x) for x in src["wmClasses"] if isinstance(x, str) and x.strip()]
-        if isinstance(src.get("preserveOriginal"), bool):
-            cur["preserveOriginal"] = src["preserveOriginal"]
+    for role_key, src in data["roles"].items():
+        if isinstance(src, dict):
+            said = {key: src[key] for key, usual in NO_ROLE.items() if type(src.get(key)) is type(usual)}
+            if "desktopIds" in said:
+                said["desktopIds"] = [x for x in said["desktopIds"] if isinstance(x, str) and x.strip()]
+            merged[role_key] = merged.get(role_key, NO_ROLE) | said
+
+
+def with_first(app_id: str, ids: list[str]) -> list[str]:
+    return [app_id, *(each for each in ids if normalize_key(each) != normalize_key(app_id))]
 
 
 def merge_flat_settings(merged: dict[str, dict[str, Any]], settings: dict[str, Any] | None) -> None:
@@ -143,30 +116,14 @@ def merge_flat_settings(merged: dict[str, dict[str, Any]], settings: dict[str, A
         return
     for key, raw_val in settings.items():
         m = SETTING_KEY_RE.match(str(key))
-        if not m or not isinstance(raw_val, str):
+        val = raw_val.strip() if isinstance(raw_val, str) else ""
+        if not m or not val:
             continue
-        role_key = m.group(1).replace("_", "-")
-        field = m.group(2)
-        val = raw_val.strip()
-        if not val:
-            continue
-        cur = merged.setdefault(
-            role_key,
-            {"name": "", "icon": "", "desktopIds": [], "wmClasses": [], "preserveOriginal": False},
-        )
-        if field == "name":
-            cur["name"] = val
-            cur["preserveOriginal"] = False
-        elif field == "icon":
-            cur["icon"] = val
-            cur["preserveOriginal"] = False
-        elif field == "app":
-            clean_id = normalize_key(val)
-            if clean_id and is_safe_desktop_id(clean_id):
-                existing = [d for d in cur["desktopIds"] if normalize_key(d) != clean_id]
-                cur["desktopIds"] = [clean_id] + existing
-                wm_existing = [w for w in cur["wmClasses"] if normalize_key(w) != clean_id]
-                cur["wmClasses"] = [clean_id] + wm_existing
+        cur = merged.setdefault(m[1].replace("_", "-"), dict(NO_ROLE))
+        if m[2] != "app":
+            cur |= {m[2]: val, "preserveOriginal": False}
+        elif is_safe_desktop_id(normalize_key(val)):
+            cur["desktopIds"] = with_first(normalize_key(val), cur["desktopIds"])
 
 
 def put_chosen_first(merged: dict[str, dict[str, Any]], choice: dict[str, Any] | None) -> None:
@@ -177,8 +134,7 @@ def put_chosen_first(merged: dict[str, dict[str, Any]], choice: dict[str, Any] |
     for role_key, picked in choice["roles"].items():
         app = picked.get("app") if isinstance(picked, dict) else None
         if role_key in merged and is_safe_desktop_id(app):
-            ids = merged[role_key]["desktopIds"]
-            merged[role_key]["desktopIds"] = [app] + [d for d in ids if normalize_key(d) != normalize_key(app)]
+            merged[role_key]["desktopIds"] = with_first(app, merged[role_key]["desktopIds"])
 
 
 def load_effective_roles(
@@ -186,193 +142,78 @@ def load_effective_roles(
 ) -> tuple[dict[str, dict[str, Any]], bool]:
     """What each role is called, of the style, its parent and the user; and whether there was any list"""
     merged: dict[str, dict[str, Any]] = {}
-    found_any = False
-
-    for st in reversed(styles):
-        data = hooks.read_json(styles_dir / f"{st}.json")
-        if data is not None:
-            found_any = True
-            merge_overlay(merged, data)
-
     user_apps_dir = muda_config / "modules" / "apps"
-    for st in reversed(styles):
-        udata = hooks.read_json(user_apps_dir / "styles" / f"{st}.json")
-        if udata is not None:
-            found_any = True
-            merge_overlay(merged, udata)
-
+    maps = [data for folder in (styles_dir, user_apps_dir / "styles") for name in reversed(styles)
+            if (data := hooks.read_json(folder / f"{name}.json")) is not None]
+    for data in maps:
+        merge_overlay(merged, data)
     put_chosen_first(merged, hooks.read_json(user_apps_dir / "choice.json"))
-
-    # Optional user settings.json for direct CLI runs outside ModuleManager
-    usettings = hooks.read_json(user_apps_dir / "settings.json")
-    if usettings:
-        merge_flat_settings(merged, usettings)
-    if extra_settings:
-        merge_flat_settings(merged, extra_settings)
-
-    return merged, found_any
+    for settings in (hooks.read_json(user_apps_dir / "settings.json"), extra_settings):
+        merge_flat_settings(merged, settings)
+    return merged, bool(maps)
 
 
 def find_source_desktop_file(desktop_id: str, search_dirs: list[Path]) -> Path | None:
-    norm = normalize_key(desktop_id)
-    if not is_safe_desktop_id(norm):
-        return None
-    filename = f"{norm}.desktop"
-    for base in search_dirs:
-        candidate = base / "applications" / filename
-        if candidate.is_file():
-            return candidate
-    return None
+    places = (base / "applications" / f"{desktop_id}.desktop" for base in search_dirs)
+    return next((path for path in places if path.is_file()), None) if is_safe_desktop_id(desktop_id) else None
 
 
-def rewrite_desktop_entry(
-    source_text: str,
-    *,
-    role: str,
-    style: str,
-    override_name: str,
-    override_icon: str,
-) -> str:
-    """Rewrite Name/Icon inside [Desktop Entry] only, leaving [Desktop Action *] intact.
+def marks(role: str, style: str) -> list[str]:
+    return ["X-Muda-Managed=true", f"X-Muda-Role={hooks.desktop_value(role)}", f"X-Muda-Style={hooks.desktop_value(style)}"]
 
-    Strips localized Name[...]= in [Desktop Entry] when override_name is set so
-    non-English locales still display the active style's name. Preserves the
-    original name inside Keywords= so launchers still match the original app name.
+
+def rewrite_desktop_entry(source_text: str, *, role: str, style: str, override_name: str, override_icon: str) -> str:
+    """The program under the name and icon of the style, its actions as they were.
+
+    The name in other languages goes, or they would still show the old one; the old one stays in Keywords, so that it is found by it.
     """
-    safe_name = hooks.desktop_value(override_name)
-    safe_icon = hooks.desktop_value(override_icon)
-    safe_role = hooks.desktop_value(role)
-    safe_style = hooks.desktop_value(style)
-
     lines = source_text.splitlines()
-    out: list[str] = []
-    in_main = False
-    seen_name = False
-    seen_icon = False
-    seen_keywords = False
-    orig_name = ""
+    sections = [(n, found[1].strip()) for n, line in enumerate(lines) if (found := SECTION_RE.match(line))]
+    start = next((n + 1 for n, title in sections if title == "Desktop Entry"), None)
+    if start is None:
+        return source_text
+    end = next((n for n, _ in sections if n >= start), len(lines))
+    name, icon = hooks.desktop_value(override_name), hooks.desktop_value(override_icon)
+    entry = [line for line in lines[start:end] if not line.startswith("X-Muda-") and not (name and LOCALIZED_NAME_RE.match(line))]
 
-    def flush_main_additions() -> None:
-        nonlocal seen_name, seen_icon, seen_keywords
-        if safe_name and not seen_name:
-            out.append(f"Name={safe_name}")
-            seen_name = True
-        if safe_icon and not seen_icon:
-            out.append(f"Icon={safe_icon}")
-            seen_icon = True
-        if safe_name and orig_name and orig_name.lower() != safe_name.lower() and not seen_keywords:
-            out.append(f"Keywords={hooks.desktop_value(orig_name)};{safe_role};")
-            seen_keywords = True
-        out.append("X-Muda-Managed=true")
-        out.append(f"X-Muda-Role={safe_role}")
-        out.append(f"X-Muda-Style={safe_style}")
+    def said(key: str) -> str | None:
+        return next((line.partition("=")[2].strip() for line in entry if line.startswith(f"{key}=")), None)
 
-    for line in lines:
-        sec = SECTION_RE.match(line)
-        if sec:
-            if in_main:
-                flush_main_additions()
-            in_main = sec.group(1).strip() == "Desktop Entry"
-            out.append(line)
-            continue
+    def put(key: str, value: str) -> None:
+        had = [n for n, line in enumerate(entry) if line.startswith(f"{key}=")]
+        for n in reversed(had[1:]):
+            del entry[n]
+        here = had[0] if had else len(entry)
+        entry[here:here + 1] = [f"{key}={value}"]
 
-        if not in_main:
-            out.append(line)
-            continue
-
-        # Drop previous muda markers if any
-        if line.startswith(("X-Muda-Managed=", "X-Muda-Role=", "X-Muda-Style=")):
-            continue
-
-        if line.startswith("Name="):
-            if not orig_name:
-                orig_name = line[5:].strip()
-            if safe_name:
-                if not seen_name:
-                    out.append(f"Name={safe_name}")
-                    seen_name = True
-                continue
-            out.append(line)
-            continue
-
-        if safe_name and LOCALIZED_NAME_RE.match(line):
-            continue
-
-        if line.startswith("Icon="):
-            if safe_icon:
-                if not seen_icon:
-                    out.append(f"Icon={safe_icon}")
-                    seen_icon = True
-                continue
-            out.append(line)
-            continue
-
-        if line.startswith("Keywords="):
-            seen_keywords = True
-            existing = line[9:].strip()
-            extra: list[str] = []
-            if safe_name and orig_name and orig_name.lower() != safe_name.lower():
-                extra.append(hooks.desktop_value(orig_name))
-            if safe_role:
-                extra.append(safe_role)
-            if extra:
-                sep = "" if (not existing or existing.endswith(";")) else ";"
-                out.append(f"Keywords={existing}{sep}{';'.join(extra)};")
-            else:
-                out.append(line)
-            continue
-
-        out.append(line)
-
-    if in_main:
-        flush_main_additions()
-
-    return "\n".join(out) + "\n"
+    former, keywords = hooks.desktop_value(said("Name")), said("Keywords")
+    renamed = [former] if name and former and former.lower() != name.lower() else []
+    if name:
+        put("Name", name)
+    if icon:
+        put("Icon", icon)
+    if renamed or keywords is not None:
+        put("Keywords", "".join(f"{word};" for word in ((keywords or "").rstrip(";"), *renamed, hooks.desktop_value(role)) if word))
+    return "\n".join([*lines[:start], *entry, *marks(role, style), *lines[end:]]) + "\n"
 
 
-def generate_settings_desktop_entry(style: str, name: str, icon: str, exec_cmd: str) -> str:
-    safe_name = hooks.desktop_value(name) or "Settings"
-    safe_icon = hooks.desktop_value(icon) or "preferences-system"
-    safe_style = hooks.desktop_value(style)
-    safe_exec = hooks.desktop_value(exec_cmd) or "qs ipc call nexus open"
-    return (
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        f"Name={safe_name}\n"
-        "Comment=Desktop and shell settings\n"
-        f"Icon={safe_icon}\n"
-        f"Exec={safe_exec}\n"
-        "TryExec=qs\n"
-        "Terminal=false\n"
-        "Categories=Settings;System;\n"
-        "StartupWMClass=muda-settings\n"
-        "Keywords=settings;preferences;nexus;muda;control panel;\n"
-        "X-Muda-Managed=true\n"
-        "X-Muda-Role=settings\n"
-        f"X-Muda-Style={safe_style}\n"
-    )
-
-
-def generate_own_desktop_entry(app_id: str, role: str, style: str, name: str, icon: str) -> str:
+def own_desktop_entry(app_id: str, role: str, style: str, name: str, icon: str, command: tuple[Path | str, ...], comment: str, more: str) -> str:
     # Written again at every start of a style, so the path follows an update of ours
-    (path, *words), comment, more = OWN_APPS[app_id]
-    command = re.sub(r'(["`$\\\\])', r"\\\1", str(path)).replace("%", "%%")
-    files = " %F" if "MimeType=" in more else ""
-    return (
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        f"Name={hooks.desktop_value(name) or app_id}\n"
-        f"Comment={comment}\n"
-        f"Icon={hooks.desktop_value(icon)}\n"
-        f'Exec={" ".join([chr(34) + command + chr(34), *words])}{files}\n'
-        "TryExec=qs\n"
-        "Terminal=false\n"
-        f"StartupWMClass={app_id}\n"
-        f"{more}"
-        "X-Muda-Managed=true\n"
-        f"X-Muda-Role={role}\n"
-        f"X-Muda-Style={hooks.desktop_value(style)}\n"
-    )
+    path, *words = command
+    files = ["%F"] if "MimeType=" in more else []
+    return "\n".join((
+        "[Desktop Entry]",
+        "Type=Application",
+        f"Name={hooks.desktop_value(name) or app_id}",
+        f"Comment={comment}",
+        f"Icon={hooks.desktop_value(icon)}",
+        " ".join((f"Exec={hooks.exec_word(path)}", *words, *files)),
+        "TryExec=qs",
+        "Terminal=false",
+        f"StartupWMClass={app_id}",
+        *more.splitlines(),
+        *marks(role, style),
+    )) + "\n"
 
 
 def default_programs(app_ids: list[str]) -> str:
@@ -388,8 +229,6 @@ def default_programs(app_ids: list[str]) -> str:
         if kind
     ]
     return "[Default Applications]\n" + "\n".join(lines) + "\n" if lines else ""
-
-
 
 
 def lay(path: Path, text: str) -> None:
@@ -427,6 +266,38 @@ def lay_pictures(styles_dir: Path, styles: list[str], icons_out: Path, search_di
                 shutil.copyfile(source, out)
 
 
+def led_by(script: Path, word: str, system_dirs: str | None) -> tuple[str, list[str]]:
+    if not script.is_file():
+        return "", []
+    env = os.environ | ({"XDG_DATA_DIRS": system_dirs} if system_dirs else {})
+    try:
+        done = subprocess.run([sys.executable, "-IB", str(script), word], capture_output=True, text=True, timeout=10, env=env, check=False)
+        said = json.loads(done.stdout)
+        return str(said["run"]), [i for i in said["ids"] if is_safe_desktop_id(i)]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return "", []
+
+
+def led_by_run(system_dirs: str | None) -> tuple[str, list[str]]:
+    """The programs that need a word about the graphics card, the games that show their numbers, and the command that says it to both"""
+    by_card, for_card = led_by(GRAPHICS, "entries", system_dirs)
+    by_strip, for_strip = led_by(NUMBERS, "ids", system_dirs)
+    return by_card or by_strip, sorted({*for_card, *for_strip})
+
+
+def lay_led_by_run(apps_out: Path, search_dirs: list[Path], system_dirs: str | None) -> int:
+    run, ids = led_by_run(system_dirs)
+    laid = 0
+    for app in ids:
+        source = next((p for p in (d / f"{app}.desktop" for d in (apps_out, *(s / "applications" for s in search_dirs))) if p.is_file()), None)
+        if source is None:
+            continue
+        entry = re.sub(r"(?m)^DBusActivatable=.*\n", "", source.read_text(encoding="utf-8", errors="replace"))
+        lay(apps_out / f"{app}.desktop", re.sub(r"(?m)^Exec=(?=\S)", lambda _: f'Exec="{run}" {app} -- ', entry))
+        laid += 1
+    return laid
+
+
 def write_konsole(stage_dir: Path, styles: list[str], mode: str) -> None:
     """Colours, a profile and its place as default, all in our folder: a profile the user made
     the default in ~/.config/konsolerc wins. The colours are those of the kitty theme."""
@@ -456,6 +327,69 @@ def write_konsole(stage_dir: Path, styles: list[str], mode: str) -> None:
     lay(config / "konsolerc", (
         "[Desktop Entry]\nDefaultProfile=Muda.profile\n\n[KonsoleWindow]\nShowMenuBarByDefault=false\n\n"
         "[MainWindow]\nToolBarsMovable=Disabled\n\n[TabBar]\nTabBarPosition=Top\n"))
+
+
+def lay_roles(roles: dict[str, dict[str, Any]], style: str, stage: Path, apps_root: Path, search_dirs: list[Path]) -> list[str]:
+    """One entry for each role: ours, or the first program of it that is installed, or there would be two Notepads"""
+    entries: dict[str, str] = {}
+    for role, spec in sorted(roles.items()):
+        name, icon = spec["name"].strip(), spec["icon"].strip()
+        if spec["preserveOriginal"] or not name and not icon:
+            continue
+        ids = [normalize_key(each) for each in spec["desktopIds"]]
+        if role == "settings":
+            opener = stage / "bin" / "open-settings"
+            opener.parent.mkdir()
+            shutil.copyfile(MODULE_ROOT / "open-settings.sh", opener)
+            opener.chmod(0o755)
+            command = (apps_root / "current/bin/open-settings",)
+            entries["muda-settings"] = own_desktop_entry("muda-settings", role, style, name or "Settings", icon or "preferences-system", command, *SETTINGS)
+        elif ids and own_app(ids[0]):
+            entries.setdefault(ids[0], own_desktop_entry(ids[0], role, style, name, icon, *OWN_APPS[ids[0]]))
+        elif found := next(((each, file) for each in ids if each != "muda-settings" and (file := find_source_desktop_file(each, search_dirs))), None):
+            app, file = found
+            text = rewrite_desktop_entry(file.read_text(encoding="utf-8", errors="replace"), role=role, style=style, override_name=name, override_icon=icon)
+            if app == "org.kde.kcalc":
+                # Kvantum paints its own frame over KCalc's key colours; Breeze fills the whole key.
+                # Without Breeze, Qt ignores the option and takes the normal style.
+                text = re.sub(r"(?m)^Exec=kcalc\b", "Exec=kcalc -style breeze", text)
+            entries[app] = text
+    for app, text in entries.items():
+        lay(stage / "applications" / f"{app}.desktop", text)
+    return list(entries)
+
+
+def link_private(private: Path, stage: Path) -> bool:
+    """The Windows icons, pointers and sounds of the user, where they have some; never in the repository"""
+    icons, sounds = private / "icons", private / "sounds"
+    if icons.is_dir():
+        (stage / "icons").mkdir()
+        for theme in sorted(icons.iterdir()):
+            (stage / "icons" / theme.name).symlink_to(theme)
+    if sounds.is_dir():
+        (stage / "sounds").symlink_to(sounds)
+    return icons.is_dir() or sounds.is_dir()
+
+
+def lay_configs(configs_dir: Path, style: str, mode: str, stage: Path) -> None:
+    """Settings of programs for the style, read behind those of the user, whose files are never touched"""
+    out = stage / "xdg-config"
+    out.mkdir()
+    for item in (configs_dir / style).iterdir():
+        if item.is_file() and not item.is_symlink():
+            shutil.copy2(item, out / item.name)
+    # What differs between dark and light: more groups for the same files
+    for item in (configs_dir / f"{style}-{mode}").glob("*rc"):
+        with open(out / item.name, "a", encoding="utf-8") as more:
+            more.write("\n" + item.read_text(encoding="utf-8"))
+    layouts = configs_dir.parent / "kxmlgui"
+    if layouts.is_dir():
+        shutil.copytree(layouts, stage / "kxmlgui5")
+    theme = configs_dir.parent / "editor" / f"{style}-{mode}.theme"
+    if theme.is_file():
+        themes = stage / "org.kde.syntax-highlighting" / "themes"
+        themes.mkdir(parents=True)
+        shutil.copy2(theme, themes / "muda.theme")
 
 
 def apply_style(
@@ -490,7 +424,7 @@ def apply_style(
         # Style without any map -> undo cleanly, no error
         if not found_any:
             reset_unlocked(ddir, mstate)
-            return {"active": "", "generated": 0, "skipped_no_map": True}
+            return {"active": "", "generated": [], "skipped_no_map": True}
 
         search_dirs = system_data_dirs_list(system_data_dirs_raw, apps_root)
         profiles_dir = apps_root / "profiles"
@@ -502,121 +436,28 @@ def apply_style(
         try:
             apps_out = stage_dir / "applications"
             apps_out.mkdir(parents=True, exist_ok=True)
-            generated_ids: list[str] = []
-
-            for role_key, spec in sorted(roles.items()):
-                if spec.get("preserveOriginal"):
-                    continue
-                override_name = str(spec.get("name") or "").strip()
-                override_icon = str(spec.get("icon") or "").strip()
-                if not override_name and not override_icon:
-                    continue
-
-                if role_key == "settings":
-                    helper_src = MODULE_ROOT / "open-settings.sh"
-                    if helper_src.is_file():
-                        bin_out = stage_dir / "bin"
-                        bin_out.mkdir(parents=True, exist_ok=True)
-                        helper_dst = bin_out / "open-settings"
-                        shutil.copy2(helper_src, helper_dst)
-                        os.chmod(helper_dst, 0o755)
-                        exec_cmd = f'"{apps_root / "current" / "bin" / "open-settings"}"'
-                    else:
-                        exec_cmd = "qs ipc call nexus open"
-                    settings_path = apps_out / "muda-settings.desktop"
-                    lay(
-                        settings_path,
-                        generate_settings_desktop_entry(style, override_name, override_icon, exec_cmd),
-                    )
-                    generated_ids.append("muda-settings")
-                    # muda-settings owns the settings role; keep systemsettings under its own name
-                    continue
-
-                own_id = normalize_key(next(iter(spec.get("desktopIds", [])), ""))
-                if own_app(own_id):
-                    if own_id not in generated_ids:
-                        lay(
-                            apps_out / f"{own_id}.desktop",
-                            generate_own_desktop_entry(own_id, role_key, style, override_name, override_icon),
-                        )
-                        generated_ids.append(own_id)
-                    continue
-
-                # Only shadow the first installed desktopId for each role (avoid duplicate names like two Notepads)
-                for did in spec.get("desktopIds", []):
-                    norm_id = normalize_key(did)
-                    if not norm_id or norm_id == "muda-settings" or not is_safe_desktop_id(norm_id):
-                        continue
-                    src_file = find_source_desktop_file(norm_id, search_dirs)
-                    if src_file is None:
-                        continue
-                    src_text = src_file.read_text(encoding="utf-8", errors="replace")
-                    rewritten = rewrite_desktop_entry(
-                        src_text,
-                        role=role_key,
-                        style=style,
-                        override_name=override_name,
-                        override_icon=override_icon,
-                    )
-                    if norm_id == "org.kde.kcalc":
-                        # Kvantum paints its own frame over KCalc's key colours; Breeze fills the whole key.
-                        # Without Breeze, Qt ignores the option and takes the normal style.
-                        rewritten = re.sub(r"(?m)^Exec=kcalc\b", "Exec=kcalc -style breeze", rewritten)
-                    lay(apps_out / f"{norm_id}.desktop", rewritten)
-                    if norm_id not in generated_ids:
-                        generated_ids.append(norm_id)
-                    break
+            generated_ids = lay_roles(roles, style, stage_dir, apps_root, search_dirs)
+            led = lay_led_by_run(apps_out, search_dirs, system_data_dirs_raw)
 
             for icon_name, picture in OWN_ICONS.items():
                 if picture.is_file():
                     (stage_dir / "pixmaps").mkdir(exist_ok=True)
                     shutil.copy2(picture, stage_dir / "pixmaps" / f"{icon_name}.svg")
 
-            # Expose private Windows icon/cursor and sound themes if present on this machine (never inside repo)
             user_styles = (muda_config or hooks.config_dir()) / "modules" / "apps" / "styles"
             wears_private = any((hooks.read_json(folder / f"{name}.json") or {}).get("privatePictures") is True
                                 for name in worn for folder in (user_styles, styles_dir))
-            private_icons_dir = ddir / "muda" / "private" / "windows-icons" / "icons"
-            private_sounds_dir = ddir / "muda" / "private" / "windows-icons" / "sounds"
-            has_private_assets = False
-            if wears_private and private_icons_dir.is_dir():
-                (stage_dir / "icons").mkdir()
-                for theme in sorted(private_icons_dir.iterdir()):
-                    os.symlink(theme, stage_dir / "icons" / theme.name)
-                has_private_assets = True
+            has_private_assets = wears_private and link_private(ddir / "muda" / "private" / "windows-icons", stage_dir)
             lay_pictures(styles_dir, worn, stage_dir / "icons", search_dirs)
-            if wears_private and private_sounds_dir.is_dir():
-                os.symlink(str(private_sounds_dir), stage_dir / "sounds")
-                has_private_assets = True
-
-            # Expose per-style app layout config overlays (read-only reference copy, never touching ~/.config/<app>rc)
             configured = hooks.first_with(worn, lambda name: (configs_dir / name).is_dir())
             if configured:
-                cfg_src = configs_dir / configured
-                cfg_out = stage_dir / "xdg-config"
-                cfg_out.mkdir(parents=True, exist_ok=True)
-                for item in sorted(cfg_src.iterdir()):
-                    if item.is_file() and not item.is_symlink():
-                        shutil.copy2(item, cfg_out / item.name)
-                # What differs between dark and light: more groups for the same files
-                for item in sorted((configs_dir / f"{configured}-{mode}").glob("*rc")):
-                    with open(cfg_out / item.name, "a", encoding="utf-8") as out:
-                        out.write("\n" + item.read_text(encoding="utf-8"))
-                layouts = configs_dir.parent / "kxmlgui"
-                if layouts.is_dir():
-                    shutil.copytree(layouts, stage_dir / "kxmlgui5")
-                editor_theme = configs_dir.parent / "editor" / f"{configured}-{mode}.theme"
-                if editor_theme.is_file():
-                    themes_out = stage_dir / "org.kde.syntax-highlighting" / "themes"
-                    themes_out.mkdir(parents=True)
-                    shutil.copy2(editor_theme, themes_out / "muda.theme")
-
+                lay_configs(configs_dir, configured, mode, stage_dir)
             write_konsole(stage_dir, worn, mode)
 
-            if not generated_ids and not has_private_assets and not configured:
+            if not generated_ids and not led and not has_private_assets and not configured:
                 shutil.rmtree(stage_dir, ignore_errors=True)
                 reset_unlocked(ddir, mstate)
-                return {"active": style, "generated": 0, "desktopIds": [], "untouched": True}
+                return {"active": style, "generated": [], "untouched": True}
 
             defaults = default_programs(generated_ids)
             if defaults:
@@ -647,54 +488,20 @@ def apply_style(
             shutil.rmtree(stage_dir, ignore_errors=True)
             raise
 
-        state_payload = {
-            "format": 1,
-            "active": style,
-            "fallback": fallback or "",
-            "current": str(apps_root / "current"),
-            "generated": generated_ids,
-            "mode": mode,
-            "settings": extra_settings or {},
-        }
-        hooks.write(
-            mstate / STATE_FILENAME,
-            json.dumps(state_payload, indent=2, ensure_ascii=False) + "\n",
-        )
-        return {
-            "active": style,
-            "fallback": fallback or "",
-            "current": str(apps_root / "current"),
-            "generated": len(generated_ids),
-            "desktopIds": generated_ids,
-        }
+        hooks.write_json(mstate / STATE_FILENAME, {"format": 1, "active": style, "fallback": fallback or "", "mode": mode, "settings": extra_settings or {}})
+        return {"active": style, "generated": generated_ids}
 
 
 def reset_unlocked(data_dir: Path, muda_state: Path) -> dict[str, Any]:
-    apps_root = data_dir / "muda" / "apps"
-    hooks.owned(data_dir, "muda", "apps")
-
-    removed = False
-    if apps_root.exists():
-        # Safety check: only delete managed contents inside our owned apps_root
-        current_link = apps_root / "current"
-        if current_link.is_symlink() or current_link.exists():
-            current_link.unlink()
-            removed = True
-        profiles_dir = apps_root / "profiles"
-        if profiles_dir.is_dir() and not profiles_dir.is_symlink():
-            shutil.rmtree(profiles_dir)
-            removed = True
-        marker = apps_root / MARKER_FILENAME
-        if marker.is_file() and not marker.is_symlink():
-            marker.unlink()
-        with contextlib.suppress(OSError):
-            apps_root.rmdir()
-
-    state_file = muda_state / STATE_FILENAME
-    if state_file.is_file() and not state_file.is_symlink():
-        state_file.unlink()
-        removed = True
-
+    ours, state = hooks.owned(data_dir, "muda", "apps"), muda_state / STATE_FILENAME
+    removed = ours.exists() or state.is_file()
+    for path in (ours / "current", ours / MARKER_FILENAME, state):
+        path.unlink(missing_ok=True)
+    profiles = ours / "profiles"
+    if profiles.is_dir() and not profiles.is_symlink():
+        shutil.rmtree(profiles)
+    with contextlib.suppress(OSError):
+        ours.rmdir()
     return {"active": "", "removed": removed}
 
 
@@ -702,7 +509,7 @@ def refresh_style() -> dict[str, Any]:
     """Once more with what was applied last, after the user picked another program."""
     state = hooks.read_json(hooks.state_dir() / STATE_FILENAME) or {}
     if not state.get("active"):
-        return {"active": "", "generated": 0}
+        return {"active": "", "generated": []}
     return apply_style(state["active"], fallback=state.get("fallback") or None, mode=str(state.get("mode") or "dark"),
                        extra_settings=state.get("settings") if isinstance(state.get("settings"), dict) else None)
 

@@ -31,6 +31,7 @@ NM = GLib = GObject = None
 TLS_OLD = 0x20 | 0x40  # NMSetting8021xAuthFlags: tls-1-0-enable, tls-1-1-enable
 OLD_CIPHERS = "DEFAULT@SECLEVEL=0"  # short keys of old servers
 PMF_DISABLE, PMF_OPTIONAL = 1, 2
+POWERSAVE_DISABLE = 2
 MAC_OF_NM = {"fixed": "permanent", "random": "random", "stable": "stable"}
 BAND_OF_NM = {"2.4": "bg", "5": "a", "6": "6GHz"}
 WAIT, SLOW = 45, 90  # seconds: for a connection, for an address from a slow server
@@ -49,23 +50,31 @@ def load():
     NM, GLib, GObject = nm, glib, gobject
 
 
-def wait_for(start, finish, *args):
-    """Runs one asynchronous call of libnm to its end."""
+def wait_for(thing, name, *args):
+    """Runs one asynchronous call of libnm, NAME_async and NAME_finish, to its end."""
     loop, box = GLib.MainLoop(), []
 
     def ready(source, result, *_):
         try:
-            box.append((finish(result), None))
+            box.append((getattr(thing, f"{name}_finish")(result), None))
         except GLib.Error as e:
             box.append((None, e))
         loop.quit()
 
-    start(*args, None, ready)
+    getattr(thing, f"{name}_async")(*args, None, ready)
     loop.run()
     value, error = box[0]
     if error:
         raise error
     return value
+
+
+def told(command):
+    """What a program of the system says, empty when it is missing or does not answer."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
 
 
 def start_alone(command):
@@ -76,12 +85,7 @@ def start_alone(command):
 
 def journal(since):
     """The lines of NetworkManager and wpa_supplicant; empty for a user who may not read them."""
-    try:
-        r = subprocess.run(["journalctl", "-q", "-o", "cat", "--no-pager", "--since", f"@{int(since)}", "-u", "NetworkManager", "-u", "wpa_supplicant", "-u", "iwd"],
-                           capture_output=True, text=True, errors="replace", timeout=5)
-        return r.stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
+    return told(["journalctl", "-q", "-o", "cat", "--no-pager", "--since", f"@{int(since)}", "-u", "NetworkManager", "-u", "wpa_supplicant", "-u", "iwd"])
 
 
 OLD_TLS = re.compile(r"unsupported protocol|protocol version|version too low|no protocols available|dh key too small|ee key too small|ca md too weak"
@@ -121,11 +125,8 @@ def explain(reason, lines, enterprise=False):
 
 def no_country():
     """Without a country Linux leaves out channels that other devices use (12, 13, much of 5 and 6 GHz)."""
-    try:
-        r = subprocess.run(["iw", "reg", "get"], capture_output=True, text=True, timeout=5)
-        return r.returncode == 0 and bool(re.search(r"^country 00", r.stdout, re.M)) and not re.search(r"^country [A-Z]{2}", r.stdout, re.M)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+    rules = told(["iw", "reg", "get"])
+    return bool(re.search(r"^country 00", rules, re.M)) and not re.search(r"^country [A-Z]{2}", rules, re.M)
 
 
 def do_explain(req):
@@ -189,13 +190,20 @@ def do_cat(req):
 
 # ---- Profiles ----------------------------------------------------------------------------------
 
-def connection(kind, name):
+def connection(kind, name, *settings, **own):
     """Does not start by itself until it worked once: a wrong password again and again locks an account."""
     con = NM.SimpleConnection.new()
-    s = NM.SettingConnection.new()
-    s.props.id, s.props.uuid, s.props.type, s.props.autoconnect = name, str(uuid.uuid4()), kind, False
-    con.add_setting(s)
+    for s in (NM.SettingConnection(id=name, uuid=str(uuid.uuid4()), type=kind, **{"autoconnect": False, **own}), *settings):
+        con.add_setting(s)
     return con
+
+
+def wifi(ssid, hidden):
+    return NM.SettingWireless(ssid=GLib.Bytes.new(ssid), hidden=bool(hidden))
+
+
+def offers(ap, flag):
+    return bool(ap and ap.get_rsn_flags() & getattr(getattr(NM, "80211ApSecurityFlags"), flag))
 
 
 def sign_in_settings(req):
@@ -249,24 +257,12 @@ def sign_in_settings(req):
 
 
 def sign_in_profile(req, ap):
+    sign_in = sign_in_settings(req)
     if req.get("card"):
-        con = connection("802-3-ethernet", req.get("name") or req["card"])
-        con.get_setting_connection().props.interface_name = req["card"]
-        con.get_setting_connection().props.autoconnect_priority = 1
-        con.add_setting(NM.SettingWired.new())
-    else:
-        con = connection("802-11-wireless", req["ssid"])
-        w = NM.SettingWireless.new()
-        w.props.ssid = GLib.Bytes.new(req["ssid"].encode())
-        w.props.hidden = bool(req.get("hidden"))
-        con.add_setting(w)
-        sec = NM.SettingWirelessSecurity.new()
-        flags = ap.get_rsn_flags() if ap else 0
-        only_suite_b = flags & getattr(NM, "80211ApSecurityFlags").KEY_MGMT_EAP_SUITE_B_192 and not flags & getattr(NM, "80211ApSecurityFlags").KEY_MGMT_802_1X
-        sec.props.key_mgmt = "wpa-eap-suite-b-192" if only_suite_b else "wpa-eap"
-        con.add_setting(sec)
-    con.add_setting(sign_in_settings(req))
-    return con
+        return connection("802-3-ethernet", req.get("name") or req["card"], NM.SettingWired(), sign_in, interface_name=req["card"], autoconnect_priority=1)
+    only_suite_b = offers(ap, "KEY_MGMT_EAP_SUITE_B_192") and not offers(ap, "KEY_MGMT_802_1X")
+    return connection("802-11-wireless", req["ssid"], wifi(req["ssid"].encode(), req.get("hidden")),
+                      NM.SettingWirelessSecurity(key_mgmt="wpa-eap-suite-b-192" if only_suite_b else "wpa-eap"), sign_in)
 
 
 def heard(client, ssid):
@@ -311,7 +307,7 @@ def activate(client, con, device=None):
             end.append(reason)
             loop.quit()
 
-    ac = wait_for(client.activate_connection_async, client.activate_connection_finish, con, device, None)
+    ac = wait_for(client, "activate_connection", con, device, None)
     watched = []
 
     def state(*_):
@@ -341,7 +337,7 @@ def activate(client, con, device=None):
         GLib.source_remove(timer)
     if end[0] in (1000, STOPPED):
         try:
-            wait_for(client.deactivate_connection_async, client.deactivate_connection_finish, ac)
+            wait_for(client, "deactivate_connection", ac)
         except GLib.Error:
             pass
     for obj, handler in watched:
@@ -351,23 +347,23 @@ def activate(client, con, device=None):
 
 def delete(con):
     try:
-        wait_for(con.delete_async, con.delete_finish)
+        wait_for(con, "delete")
     except GLib.Error:
         pass
 
 
-def save(con):
-    wait_for(lambda *a: con.commit_changes_async(True, *a), con.commit_changes_finish)
+def save(con, on_disk=True):
+    wait_for(con, "commit_changes", on_disk)
 
 
 def add(client, con):
-    return wait_for(lambda *a: client.add_connection_async(con, True, *a), client.add_connection_finish)
+    return wait_for(client, "add_connection", con, True)
 
 
 def psk(con):
     """The password of a saved Wi-Fi, "" when NetworkManager does not give it."""
     try:
-        secrets = wait_for(lambda *a: con.get_secrets_async("802-11-wireless-security", *a), con.get_secrets_finish)
+        secrets = wait_for(con, "get_secrets", "802-11-wireless-security")
     except GLib.Error:
         return ""
     return secrets.unpack().get("802-11-wireless-security", {}).get("psk", "")
@@ -457,8 +453,16 @@ def do_signin(req):
 
 def mixed(ap):
     """The access point offers WPA2 and WPA3 at once."""
-    flags = getattr(NM, "80211ApSecurityFlags")
-    return bool(ap and ap.get_rsn_flags() & flags.KEY_MGMT_PSK and ap.get_rsn_flags() & flags.KEY_MGMT_SAE)
+    return offers(ap, "KEY_MGMT_PSK") and offers(ap, "KEY_MGMT_SAE")
+
+
+def setter(part, name, value):
+    """A change of one value: of the part of a profile, where it has this part."""
+    def put(con, wanted):
+        s = getattr(con, f"get_setting_{part}")()
+        if s:
+            setattr(s.props, name, value(wanted))
+    return put
 
 
 def set_tls(con, on):
@@ -475,25 +479,12 @@ def set_mac(con, how):
         s.props.cloned_mac_address = MAC_OF_NM.get(how)
 
 
-def set_frames(con, on):
-    s = con.get_setting_wireless_security()
-    if s:
-        s.props.pmf = PMF_OPTIONAL if on else 0
-
-
 def set_wpa2(con, on):
     """WPA3 needs protected management frames: without them NetworkManager offers WPA2 only."""
     s = con.get_setting_wireless_security()
     if s and s.props.key_mgmt in ("wpa-psk", "sae"):
         s.props.key_mgmt = "wpa-psk"
         s.props.pmf = PMF_DISABLE if on else 0
-
-
-def set_power(con, on):
-    """Many cards lose weak or old access points when they sleep between packets."""
-    s = con.get_setting_wireless()
-    if s:
-        s.props.powersave = 2 if on else 0  # NMSettingWirelessPowersave: disable
 
 
 def set_dhcp(con, on):
@@ -507,30 +498,12 @@ def set_dhcp(con, on):
             s.props.link_local = 4 if on else 0  # NMSettingIP4LinkLocal: fallback
 
 
-def set_band(con, band):
-    s = con.get_setting_wireless()
-    if s:
-        s.props.band = BAND_OF_NM.get(band)
-
-
-def set_ipv6(con, on):
-    s = con.get_setting_ip6_config()
-    if s:
-        s.props.method = "auto" if on else "disabled"
-
-
 def set_first(con, on):
     """Of two networks at once this one carries the traffic; of two Wi-Fi networks it is joined first."""
     for s in (con.get_setting_ip4_config(), con.get_setting_ip6_config()):
         if s:
             s.props.route_metric = 50 if on else -1  # NetworkManager: cable 100, Wi-Fi 600
     con.get_setting_connection().props.autoconnect_priority = 50 if on else 0
-
-
-def set_hidden(con, on):
-    s = con.get_setting_wireless()
-    if s:
-        s.props.hidden = on
 
 
 def set_proxy(con, url):
@@ -541,6 +514,11 @@ def set_proxy(con, url):
     con.add_setting(s)
 
 
+set_frames = setter("wireless_security", "pmf", lambda on: PMF_OPTIONAL if on else 0)
+set_power = setter("wireless", "powersave", lambda on: POWERSAVE_DISABLE if on else 0)
+set_band = setter("wireless", "band", BAND_OF_NM.get)
+set_ipv6 = setter("ip6_config", "method", lambda on: "auto" if on else "disabled")
+set_hidden = setter("wireless", "hidden", bool)
 CHANGES = {"tls": set_tls, "mac": set_mac, "frames": set_frames, "wpa2": set_wpa2, "power": set_power, "dhcp": set_dhcp,
            "band": set_band, "ipv6": set_ipv6, "first": set_first, "hidden": set_hidden}
 
@@ -568,7 +546,7 @@ def parts(con):
     x, sec, w = con.get_setting_802_1x(), con.get_setting_wireless_security(), con.get_setting_wireless()
     card, ip4, ip6 = w or con.get_setting_wired(), con.get_setting_ip4_config(), con.get_setting_ip6_config()
     return {"tls": bool(x and int(x.props.phase1_auth_flags) & TLS_OLD), "mac": ours(MAC_OF_NM, card.props.cloned_mac_address, "other") if card else "",
-            "frames": bool(sec and sec.props.pmf == PMF_OPTIONAL), "wpa2": bool(sec and sec.props.pmf == PMF_DISABLE), "power": bool(w and w.props.powersave == 2),
+            "frames": bool(sec and sec.props.pmf == PMF_OPTIONAL), "wpa2": bool(sec and sec.props.pmf == PMF_DISABLE), "power": bool(w and w.props.powersave == POWERSAVE_DISABLE),
             "dhcp": bool(ip4 and ip4.props.dhcp_timeout >= SLOW), "band": ours(BAND_OF_NM, w.props.band) if w else "",
             "ipv6": not ip6 or ip6.props.method != "disabled", "first": bool(ip4 and ip4.props.route_metric == 50)}
 
@@ -615,6 +593,30 @@ def do_change(client, con, req):
     except GLib.Error:
         return {"kind": "values"}
     return do_read(req)
+
+
+def keep_word(con, word, on_disk):
+    con.get_setting_wireless_security().props.psk = word
+    save(con, on_disk)
+
+
+@on_profile
+def do_password(client, con, req):
+    """{ uuid, password }: another password in the same profile. On the disk only when it works, else the old one is back."""
+    sec = con.get_setting_wireless_security()
+    if not sec or sec.props.key_mgmt not in ("wpa-psk", "sae"):
+        return {"kind": "enterprise"}
+    old = psk(con)
+    try:
+        keep_word(con, req["password"], False)
+    except GLib.Error:
+        return {"kind": "values"}
+    answer = attempt(client, con)
+    if answer["kind"] == "":
+        keep_word(con, req["password"], True)
+    elif old:
+        keep_word(con, old, True)
+    return answer
 
 
 @on_profile
@@ -708,16 +710,10 @@ def do_bring(req):
         if ssid in here:
             told.append({"name": name, "state": "there"})
             continue
-        con = connection("802-11-wireless", name)
-        own = con.get_setting_connection()
-        own.props.autoconnect = True
-        own.add_permission("user", pwd.getpwuid(os.getuid()).pw_name, None)
-        con.add_setting(NM.SettingWireless(ssid=GLib.Bytes.new(ssid), hidden=bool(net.get("hidden"))))
+        con = connection("802-11-wireless", name, wifi(ssid, net.get("hidden")), autoconnect=True)
+        con.get_setting_connection().add_permission("user", pwd.getpwuid(os.getuid()).pw_name, None)
         if net["key"] != "none":
-            sec = NM.SettingWirelessSecurity(key_mgmt=net["key"])
-            if net["psk"]:
-                sec.props.psk = net["psk"]
-            con.add_setting(sec)
+            con.add_setting(NM.SettingWirelessSecurity(key_mgmt=net["key"], psk=net["psk"] or None))
         try:
             add(client, con)
             here.add(ssid)
@@ -763,27 +759,15 @@ def do_import(req):
 def do_dial(req):
     """{ type: "pppoe", card, user, password } or { type: "gsm", apn, user, password, pin }"""
     client = NM.Client.new(None)
+    user, word = req.get("user"), req.get("password") or ""
     if req["type"] == "pppoe":
-        con = connection("pppoe", req.get("name") or "PPPoE")
-        s = NM.SettingPppoe.new()
-        s.props.username, s.props.password = req["user"], req.get("password") or ""
-        if req.get("card"):
-            s.props.parent = req["card"]
-            con.get_setting_connection().props.interface_name = "ppp0"
-        con.add_setting(NM.SettingPpp.new())
-        con.add_setting(NM.SettingWired.new())
+        card = {"parent": req["card"]} if req.get("card") else {}
+        con = connection("pppoe", req.get("name") or "PPPoE", NM.SettingPpp(), NM.SettingWired(), NM.SettingPppoe(username=req["user"], password=word, **card),
+                         **({"interface_name": "ppp0"} if card else {}))
     else:
-        con = connection("gsm", req.get("name") or req.get("apn") or "Mobile")
-        s = NM.SettingGsm.new()
-        if req.get("apn"):
-            s.props.apn = req["apn"]
-        else:
-            s.props.auto_config = True
-        if req.get("user"):
-            s.props.username, s.props.password = req["user"], req.get("password") or ""
-        if req.get("pin"):
-            s.props.pin = req["pin"]
-    con.add_setting(s)
+        apn = {"apn": req["apn"]} if req.get("apn") else {"auto_config": True}
+        con = connection("gsm", req.get("name") or req.get("apn") or "Mobile",
+                         NM.SettingGsm(**apn, pin=req.get("pin") or None, **({"username": user, "password": word} if user else {})))
     try:
         con.normalize()
         saved = add(client, con)
@@ -800,6 +784,7 @@ def do_dial(req):
 # ---- Pages that ask for a sign-in ---------------------------------------------------------------
 
 CHECK = "http://ping.archlinux.org/nm-check.txt"
+PAUSED_BY_SECURITY = "muda-vpn"
 
 
 def primary(client):
@@ -882,21 +867,57 @@ def own_dns(client, device, applied):
     c = applied.get_setting_connection()
     if asked - theirs - {a for a in asked if ":" in a} or int(c.props.dns_over_tls) > 0:
         return True
-    r = subprocess.run(["busctl", "--system", "get-property", "org.freedesktop.resolve1", "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager", "DNSOverTLS"],
-                       capture_output=True, text=True, timeout=5) if shutil.which("busctl") else None
-    return bool(r and r.returncode == 0 and '"no"' not in r.stdout)
+    encrypted = told(["busctl", "--system", "get-property", "org.freedesktop.resolve1", "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager", "DNSOverTLS"])
+    return bool(encrypted) and '"no"' not in encrypted
 
 
 def reapply(device, con, version=0):
-    wait_for(lambda *a: device.reapply_async(con, version, 0, *a), device.reapply_finish)
+    wait_for(device, "reapply", con, version, 0)
 
 
 def shell_lives():
     return os.path.exists(f"/proc/{stop['shell']}")
 
 
+def wait_for_end(child):
+    loop, left = GLib.MainLoop(), [stop["now"]]
+
+    def look():
+        if child.poll() is not None:
+            loop.quit()
+            return False
+        if not shell_lives() and not left[0]:
+            left[0] = True
+            child.terminate()
+        return True
+
+    if stop["now"]:
+        child.terminate()
+    GLib.timeout_add_seconds(1, look)
+    loop.run()
+
+
+def through_security(guard, pause):
+    """The page in the browser of Security, which alone gets out until the internet is there or its time is over.
+    pause() comes after the yes of the administrator and before the browser."""
+    child = subprocess.Popen(["python3", *guard], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    said = json.loads(child.stdout.readline() or "{}")
+    if said.get("opened"):
+        stop["tell"] = child.terminate
+        try:
+            pause()
+        except BaseException:
+            child.terminate()
+            raise
+        finally:
+            child.stdin.close()
+            wait_for_end(child)
+        said = json.loads(child.stdout.readline() or "{}")
+    return {"kind": "" if said.get("online") else "portal", "needless": bool(said.get("needless")), "why": "" if said.get("ok") else str(said.get("error") or "other")}
+
+
 def do_portal(req):
-    """{ title, note, vpnNote, vpn, resume }: opens the page, and until the sign-in is done asks the DNS of this network
+    """{ title, note, vpnNote, vpn, resume, guard }: opens the page, and until the sign-in is done asks the DNS of this network
     and pauses the VPN. Only the running connection changes, not the saved one: whatever happens to us,
     the next connection is as before."""
     client = NM.Client.new(None)
@@ -904,16 +925,32 @@ def do_portal(req):
     if not device:
         return {"kind": "gone"}
     paused, off, changed, original = [], [], False, None
+    guard = req.get("guard")
     loop = GLib.MainLoop()
     stop["tell"] = loop.quit
     state = {"online": False}
+    asked_to_pause = []
+    tunnel = any(a.get_id() == PAUSED_BY_SECURITY for a in client.get_active_connections())
+
+    def pause():
+        asked_to_pause.append(True)
+        say(step="pause")
+        sys.stdin.read()
+        vpns = [a for a in client.get_active_connections() if a.get_vpn() or a.get_connection_type() == "wireguard"]
+        if guard and (vpns or tunnel or req.get("vpn")):
+            say(step="resting")
+        for vpn in vpns:
+            if guard and vpn.get_id() == PAUSED_BY_SECURITY:
+                continue
+            paused.append(vpn.get_connection())
+            wait_for(client, "deactivate_connection", vpn)
+
     try:
-        for vpn in list(client.get_active_connections()):
-            if vpn.get_vpn() or vpn.get_connection_type() == "wireguard":
-                paused.append(vpn.get_connection())
-                wait_for(client.deactivate_connection_async, client.deactivate_connection_finish, vpn)
+        if guard:
+            return {**through_security(guard, pause), "off": off}
+        pause()
         try:
-            original, version = wait_for(lambda *a: device.get_applied_connection_async(0, *a), device.get_applied_connection_finish)
+            original, version = wait_for(device, "get_applied_connection", 0)
             if own_dns(client, device, original):
                 plain = NM.SimpleConnection.new_clone(original)
                 for s in (plain.get_setting_ip4_config(), plain.get_setting_ip6_config()):
@@ -965,7 +1002,7 @@ def do_portal(req):
             if not back:
                 off.append(con.get_id())
         # The VPN of a program of its own is started by the shell, unless the shell is gone
-        if not shell_lives() and req.get("resume"):
+        if asked_to_pause and not shell_lives() and req.get("resume"):
             start_alone(req["resume"])
     return {"kind": "" if state["online"] else "portal", "off": off}
 
@@ -985,7 +1022,9 @@ def show_page(uri, req, loop):
         return
     GLib.set_prgname("muda-network-page")
     win = Gtk.Window(title=req.get("title") or "Sign in", default_width=520, default_height=680)
-    view = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
+    context = WebKit2.WebContext.new_ephemeral()
+    context.connect("download-started", lambda _context, download: download.cancel())
+    view = WebKit2.WebView.new_with_context(context)
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     bar = Gtk.Label(label="", ellipsize=3, xalign=0, margin=8, selectable=True)
     note = Gtk.Label(label=req.get("note") or "", wrap=True, xalign=0, margin_start=8, margin_end=8, margin_bottom=8)
@@ -1020,7 +1059,7 @@ def apart():
 
 def main():
     try:
-        req = json.load(sys.stdin)
+        req = json.loads(sys.stdin.readline())
         work = globals()["do_" + req["do"]]
     except (ValueError, KeyError, TypeError):
         sys.exit("network_helper: no request")
@@ -1029,7 +1068,7 @@ def main():
             apart()
         if req["do"] != "cat":
             load()
-        if req["do"] in ("signin", "rescue", "dial", "portal"):
+        if req["do"] in ("signin", "password", "rescue", "dial", "portal"):
             stop_on_signal()
         answer = work(req)
     except (ImportError, ValueError) as e:

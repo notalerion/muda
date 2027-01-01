@@ -3,6 +3,8 @@
 // Recording without a style: the card of Windows+G, and what stands on the screen while it counts down and records
 import QtQuick
 import Caelestia.Config
+import Caelestia.Scheme
+import qs.components
 import qs.pieces
 
 ScreenPanel {
@@ -32,6 +34,7 @@ ScreenPanel {
         services: root.services
         committed: root.committed
         style: root.style
+        frame: overlay.counts ? Colours.palette.primary : Colours.palette.error
 
         content: RecorderStrip {
             Config.screen: root.screenName

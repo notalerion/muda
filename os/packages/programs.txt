@@ -21,4 +21,5 @@ gwenview
 haruna
 kcalc
 kate
+hunspell
 zed

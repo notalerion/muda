@@ -16,4 +16,6 @@ PersistentProperties {
     property int dashboardTab
     property int dashboardMonthsAway
     property bool dashboardTyping // a page with fields to write in
+
+    signal dashboardKeysWanted
 }

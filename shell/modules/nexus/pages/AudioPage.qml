@@ -16,6 +16,8 @@ PageBase {
     readonly property var audio: SettingsKit.services?.audio ?? null
     readonly property var eq: SettingsKit.services?.equaliser ?? null
 
+    readonly property var together: SettingsKit.services?.together ?? null
+
     title: Tr.tr("Audio")
     Component.onCompleted: root.eq?.hold(true)
     Component.onDestruction: root.eq?.hold(false)
@@ -34,6 +36,7 @@ PageBase {
             required property var modelData
 
             icon: devices.sign
+            picture: modelData ? SettingsKit.devicePicture(`${SettingsKit.services?.soundNames.pictureWord(modelData.id) ?? ""} ${modelData.id} ${modelData.name}`, devices.sign === "mic" ? "microphone" : "speaker") : ""
             label: modelData?.name ?? ""
             active: modelData?.isDefault ?? false
             onPicked: modelData.use()
@@ -51,15 +54,18 @@ PageBase {
             title: Tr.trCtx("Output", "audio output")
 
             SliderRow {
+                visible: Audio.sinks.length > 0
                 icon: Icons.getVolumeIcon(Audio.volume, Audio.muted)
                 label: Tr.tr("Volume")
                 valueLabel: Strings.percentOne(value)
+                to: Audio.loudest
                 value: Audio.volume
                 enabled: !Audio.muted
                 onMoved: v => Audio.setVolume(v)
             }
 
             ToggleRow {
+                visible: Audio.sinks.length > 0
                 text: Tr.trCtx("Muted", "audio output muted")
                 checked: Audio.muted
                 onToggled: Audio.setStreamMuted(Audio.sink, checked)
@@ -78,18 +84,67 @@ PageBase {
         }
 
         Group {
+            visible: alsoOn.count > 0
+            title: Tr.tr("Play together")
+
+            Repeater {
+                id: alsoOn
+
+                model: ScriptModel {
+                    values: root.together?.others ?? []
+                }
+
+                ToggleRow {
+                    required property var modelData
+
+                    text: root.together?.title(modelData?.name ?? "") ?? ""
+                    subtext: Tr.tr("In step with the first one, at its own volume")
+                    checked: root.together?.isOn(modelData?.id ?? "") ?? false
+                    onToggled: root.together.setOn(modelData.id, checked)
+                }
+            }
+
+            Repeater {
+                model: ScriptModel {
+                    values: root.together?.alongside ?? []
+                }
+
+                SliderRow {
+                    required property var modelData
+
+                    icon: "speaker"
+                    label: modelData?.name ?? ""
+                    valueLabel: Strings.percentOne(value)
+                    value: modelData?.volume ?? 0
+                    to: Audio.loudest
+                    enabled: !modelData?.muted
+                    onMoved: v => modelData.setVolume(v)
+                }
+            }
+
+            NoteText {
+                bad: true
+                visible: text !== ""
+                text: root.together?.error ?? ""
+            }
+        }
+
+        Group {
             title: Tr.trCtx("Input", "audio input")
 
             SliderRow {
+                visible: Audio.sources.length > 0
                 icon: Icons.getMicVolumeIcon(Audio.sourceVolume, Audio.sourceMuted)
                 label: Tr.tr("Volume")
                 valueLabel: Strings.percentOne(value)
+                to: Audio.loudest
                 value: Audio.sourceVolume
                 enabled: !Audio.sourceMuted
                 onMoved: v => Audio.setSourceVolume(v)
             }
 
             ToggleRow {
+                visible: Audio.sources.length > 0
                 text: Tr.trCtx("Muted", "audio input muted")
                 checked: Audio.sourceMuted
                 onToggled: Audio.setStreamMuted(Audio.source, checked)
@@ -131,7 +186,16 @@ PageBase {
                 onClicked: root.nState.openSubPage("audio/DevicePage.qml")
             }
 
+            ToggleRow {
+                icon.name: "volume_up"
+                text: Tr.tr("Only one plays at a time")
+                subtext: Tr.tr("What you start, or a call, pauses what played before. Afterwards that goes on")
+                checked: Players.oneAtATime.on
+                onToggled: Players.oneAtATime.setOn(checked)
+            }
+
             StepperRow {
+                icon: "volume_up"
                 label: Tr.tr("Max volume")
                 subtext: Tr.tr("Above 100 % the sound may be distorted")
                 value: Math.round(GlobalConfig.services.maxVolume * 100)

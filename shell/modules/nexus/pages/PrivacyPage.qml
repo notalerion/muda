@@ -12,6 +12,7 @@ PageBase {
     id: root
 
     readonly property var privacy: SettingsKit.services?.privacy ?? null
+    readonly property bool recentOnly: SettingsKit.kit?.table?.page(root.nState.currentPageIdx)?.name === "activity"
     readonly property var recent: root.privacy?.recent ?? ({ on: false, days: -1, count: 0 })
 
     function useOf(kind: string): string {
@@ -33,6 +34,7 @@ PageBase {
 
         Group {
             first: true
+            visible: !root.recentOnly
             title: Tr.tr("What apps may use")
 
             Repeater {
@@ -57,6 +59,19 @@ PageBase {
         }
 
         Group {
+            visible: !root.recentOnly
+            title: Tr.tr("Internet")
+
+            NavRow {
+                icon: "globe"
+                text: Tr.tr("What asks the internet")
+                subtext: Tr.tr("Whom this desktop asks, when, and what it tells them")
+                onClicked: root.nState.openSubPage("privacy/InternetPage.qml")
+            }
+        }
+
+        Group {
+            visible: !root.recentOnly
             title: Tr.tr("Saved passwords")
 
             NavRow {
@@ -68,9 +83,11 @@ PageBase {
         }
 
         Group {
-            title: Tr.tr("Recent files")
+            first: root.recentOnly
+            title: root.recentOnly ? "" : Tr.tr("Recent files")
 
             ToggleRow {
+                icon.name: "history"
                 text: Tr.tr("Remember the files I open")
                 subtext: Tr.tr("They appear in the launcher, in the file manager and in the menus of apps")
                 checked: root.recent.on
@@ -80,8 +97,9 @@ PageBase {
             ChoiceRow {
                 enabled: root.recent.on
                 menuOnTop: true
+                icon: "schedule"
                 label: Tr.tr("Keep them for")
-                fallbackText: Tr.tr("%1 days").arg(root.recent.days)
+                fallbackText: Tr.trN("%n day", "%n days", root.recent.days)
                 choices: [{ text: Tr.tr("1 day"), value: 1 }, { text: Tr.tr("7 days"), value: 7 }, { text: Tr.tr("30 days"), value: 30 }, { text: Tr.tr("Always"), value: -1 }]
                 value: root.recent.days
                 onPicked: value => root.privacy.setRecentDays(value)
@@ -90,14 +108,14 @@ PageBase {
             ConfirmRow {
                 action: Tr.tr("Clear the list")
                 question: Tr.tr("Press again to clear it")
-                subtext: root.recent.count > 0 ? Tr.tr("%1 files are in it. The files themselves stay").arg(root.recent.count) : Tr.tr("It is empty")
+                subtext: root.recent.count > 0 ? Tr.trN("%n file is in it. The file itself stays", "%n files are in it. The files themselves stay", root.recent.count) : Tr.tr("It is empty")
                 disabled: root.recent.count === 0
                 onConfirmed: root.privacy.clearRecent()
             }
         }
 
         Group {
-            visible: SettingsKit.pageIndex("diagnostics") < 0
+            visible: !root.recentOnly && SettingsKit.pageIndex("diagnostics") < 0
             title: Tr.tr("This desktop")
 
             NavRow {

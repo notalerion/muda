@@ -6,7 +6,6 @@ over other text, a panel that is empty or reaches outside the screen. Nobody ask
 file. With nothing else to do it goes through everything. Pictures: build/eye/{windows,nothing,default}[-PANEL].png
 
     tools/eye/eye          stays; one is enough (a second one ends at once). Takes changes of its own file by itself
-    tools/eye/eye --once   one round through everything
     tools/eye/eye --reach FILE...   what it would look at for these files
 """
 import collections, fcntl, filecmp, glob, hashlib, json, os, re, subprocess, sys, time
@@ -14,8 +13,6 @@ import collections, fcntl, filecmp, glob, hashlib, json, os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 DIR, LAB = f"{ROOT}/build/eye", f"{ROOT}/tools/nested/lab"
 SEE = f"{ROOT}/tools/eye/see"
-TRIAL = False  # True: what `see` finds goes to build/eye/seen.log and to nobody, until it raises no false alarm
-STRANGERS = True  # False: like TRIAL, for what belongs to another style
 STYLES = ("windows", "nothing", "default")
 PANELS = ("launcher", "sidebar", "utilities", "session", "dashboard")
 SLOTS = {"launcher": "launcher", "notifications": "sidebar", "quickSettings": "utilities", "power": "session", "widgets": "dashboard"}
@@ -74,19 +71,34 @@ def area(path):
 
 def pages(tree):
     """{file of a page of Settings: [(style, the name or number it opens with)]}, several for a page that styles share"""
-    out = {}
+    shared = "shell/modules/nexus/pages"
+    out, old = {}, f"{tree}/shell/modules/nexus/PageCompRegistry.qml"  # a copy from before ticket 454 still has it
+    with open(f"{tree}/shell/modules/nexus/PageRegistry.qml", encoding="utf-8") as f:
+        known = dict(re.findall(r'\{ name: "([\w-]+)",(?: parent: "[\w-]+",)? file: "([\w/]+\.qml)"', f.read()))
     for s in STYLES[:2]:
         folder = f"prototype/profiles/styles/{s}/settings/pages"
         with open(f"{tree}/{folder}/PageTable.qml", encoding="utf-8") as f:
-            for n, kind, file in re.findall(r'\bname: "([\w-]+)", (file|shared): "([\w/]+\.qml)"', f.read()):
-                ways = out.setdefault(f"{folder if kind == 'file' else 'shell/modules/nexus/pages'}/{file}", [])
+            for n, kind, file in re.findall(r'\bname: "([\w-]+)"(?:, (file|shared): "([\w/]+\.qml)")?', f.read()):
+                if not file and n not in known:
+                    continue
+                ways = out.setdefault(f"{folder if kind == 'file' else shared}/{file or known[n]}", [])
                 if s not in dict(ways):
                     ways.append((s, n))
-    with open(f"{tree}/shell/modules/nexus/PageCompRegistry.qml", encoding="utf-8") as f:
-        for i, part in enumerate(re.split(r"\bStackPage \{", f.read())[1:]):  # in the order of PageRegistry
-            for file in re.findall(r'"(pages/[\w/]+\.qml)"', part):
-                out.setdefault(f"shell/modules/nexus/{file}", []).append(("default", str(i)))
+    for n, file in known.items():
+        out.setdefault(f"{shared}/{file}", []).append(("default", n))
+    if os.path.exists(old):
+        with open(old, encoding="utf-8") as f:
+            for i, part in enumerate(re.split(r"\bStackPage \{", f.read())[1:]):  # in the order of PageRegistry
+                for file in re.findall(r'"(pages/[\w/]+\.qml)"', part):
+                    out.setdefault(f"shell/modules/nexus/{file}", []).append(("default", str(i)))
     return out
+
+
+def seen_at(style, page):
+    try:
+        return os.stat(f"{DIR}/{style}-settings-{page}.png").st_mtime
+    except OSError:
+        return 0
 
 
 def reach(tree, changed, every):
@@ -98,7 +110,7 @@ def reach(tree, changed, every):
                 words[p] = set(re.findall(r"\b[A-Z]\w+", f.read()))
         except OSError:
             words[p] = set()
-    looks, windows, todo, settings = {}, set(), list(changed), pages(tree)
+    looks, windows, todo, settings, shown = {}, set(), list(changed), pages(tree), {}
 
     def add(style, *panels):
         for s in STYLES if style is None else (style,):
@@ -113,10 +125,9 @@ def reach(tree, changed, every):
         if slot:
             add(of, *[SLOTS[slot[1]]] if slot[1] in SLOTS else [])
             continue
-        if p in settings:  # three of them show a piece that all pages have
+        if p in settings:
             for style, page in settings[p]:
-                if sum(x.startswith("settings:") for x in looks.get(style, ())) < 3:
-                    add(style, f"settings:{page}")
+                shown.setdefault(style, []).append((p not in changed, seen_at(style, page), f"settings:{page}"))
             continue
         if panel and panel[1] != "nexus":  # its users inside the same part are in the same picture
             add("default", *[panel[1]] if panel[1] in PANELS else [])
@@ -138,6 +149,8 @@ def reach(tree, changed, every):
                                                         or of == "twins" and area(u)[0] == "module"):
                 users.add(u)
                 todo.append(u)
+    for style, some in shown.items():  # three of them show a piece that all pages have: the changed ones, then the longest not seen
+        add(style, *[page for *_, page in sorted(some)[:3]])
     return looks, windows
 
 
@@ -149,19 +162,39 @@ def log():
         return []
 
 
+def built():
+    """the commit whose compiled code the shell has, written by tools/build/build.sh"""
+    try:
+        with open(f"{ROOT}/build/obj/tree/built", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def behind():
+    """the files given together with compiled code that no build has brought yet; None: nothing is missing"""
+    commits = git("rev-list", f"{built()}..HEAD", "--", "shell/plugin").split() if built() else []
+    return {p for c in commits for p in git("show", "--name-only", "--format=", "--no-renames", c).split("\n")} if commits else None
+
+
 def faults(lines, tree, every, **more):
+    old = behind()
     for l in lines:
         if not re.search(r"WARN|ERROR", l):
             continue
+        l = l.replace("qs:@/qs/", "@")  # so a part is named that was made later, a page of Settings for one
         m = re.search(r"(?:@|" + re.escape(tree) + r"/)([\w./-]+\.(?:qml|js))[\[:](\d+)[:\]\d]*:?\s*(.*)", l)
         if not m:
             continue
         base, text = os.path.dirname(more.get("panel") or ""), m[3].removeprefix("-1]: ")
-        path = next((p for p in map(os.path.normpath, (m[1], f"shell/{m[1]}", f"{base}/{m[1]}")) if p in every), None)
+        ways = [f"{tree}/{p}" for p in (m[1], f"shell/{m[1]}", f"{base}/{m[1]}")]  # as written, then through a linked folder
+        path = next((p for real in (os.path.normpath, os.path.realpath) for p in (os.path.relpath(real(w), real(tree)) for w in ways) if p in every), None)
         if not path:  # a window of its own names its files from its own folder
             same = [p for p in every if p.endswith("/" + m[1])]
             path = same[0] if len(same) == 1 else None
-        if path and "unavailable" not in text:
+        if old and (path in old or re.search(r"Property '\w+' of object caelestia::.* is not a function", text)):  # looked at when the build is through
+            continue
+        if path and "unavailable" not in text and not (path.endswith(".js") and "is used before its declaration" in text):  # a library may do so, it calls later
             yield {"id": hashlib.sha1(f"{path}{text}".encode()).hexdigest()[:10], "tree": name(tree), "file": path,
                    "line": int(m[2]), "text": text[:240], **more}
 
@@ -181,13 +214,6 @@ def panel_file(style, panel, every):
     slot = next((s for s, p in SLOTS.items() if p == panel), "")
     ways = (f"prototype/profiles/slots/{slot}/{style}/", f"shell/modules/{panel}/")
     return next((p for way in ways for p in sorted(every, key=lambda p: ("Surface" not in p, len(p))) if p.startswith(way)), "shell/shell.qml")
-
-
-def trial(found, quiet=TRIAL):
-    if quiet and found:
-        with open(f"{DIR}/seen.log", "a", encoding="utf-8") as f:
-            f.writelines(f"{time.strftime('%H:%M:%S')} {x['tree'] or 'main'} {x['style']} {x['panel'] or '-'} | {x['file']} | {x['text']}\n" for x in found)
-    return [] if quiet else found
 
 
 def look_faults(saw, tree, every, changed, **more):
@@ -297,16 +323,16 @@ def signed(found, since, commit):
     def stem(path):
         return os.path.basename(path).rsplit(".", 1)[0]
 
-    def makers(file):
+    def makers(file, own_window):
         its = words(file)
-        for near in (lambda p: p == file, lambda p: stem(p) in its or stem(file) in words(p), lambda p: True):
+        for near in (lambda p: p == file, lambda p: stem(p) in its or stem(file) in words(p), lambda p: not own_window):  # those are seldom looked at: what is seen now can be old
             if commits := [c for c, paths in news.items() if any(near(p) for p in paths if p.endswith((".qml", ".js")))]:
                 return sorted({gave.get(c, "") for c in commits} - {""})
         return []
 
     for f in found:
         old = known.get((f["id"], f["style"]))
-        f.update({k: old[k] for k in ("commit", "makers") if k in old} if old else {"commit": commit[:8], "makers": makers(f["file"])})
+        f.update({k: old[k] for k in ("commit", "makers") if k in old} if old else {"commit": commit[:8], "makers": makers(f["file"], "/" in f["panel"])})
     return found
 
 
@@ -368,6 +394,18 @@ def wear(style, ask):
                   f"drawn 4; {ask}")[1]
 
 
+def worn(style):
+    """does the desktop show this style now? A shell that has just started can miss the word to change"""
+    text = inside("q profile status")[1]
+    return '"state":"idle"' in text and '"profile":""' in text if style == "default" else f'"profile":"{style}"' in text and '"state":"ready"' in text
+
+
+def shot_of(window):
+    """the name of its picture: the folder for the window a module is known by, with its own name for the others there"""
+    folder, own = window.split("/")[1], os.path.basename(window)[:-4]
+    return folder if own in ("shell", "disks", folder) else f"{folder}-{own}"
+
+
 def again(tree, looks):
     """these panels and those with a fault that is still open, so that it is seen once more or goes"""
     out = {s: set(panels) for s, panels in looks.items()}
@@ -375,6 +413,45 @@ def again(tree, looks):
         if f.get("tree", "") == name(tree) and f["style"] in STYLES and (f["panel"] in PANELS or f["panel"].startswith("settings:")):
             out.setdefault(f["style"], set()).add(f["panel"])
     return out
+
+
+PAGES = """import QtQuick
+import Quickshell
+
+ShellRoot {
+    Component.onCompleted: {
+        const files = Quickshell.env("PAGES").split(" ");
+        for (const file of files) {
+            const made = Qt.createComponent(file.startsWith("file:") ? file : Qt.resolvedUrl(file));
+            if (made.status === Component.Error)
+                console.warn("page:", made.errorString().trim().split("\\n").pop());
+        }
+        console.info("pages looked at:", files.length);
+    }
+}
+"""
+
+
+def broken_pages(at, every):
+    """what the log says when each page of Settings, sub pages too, and each part of a style is made ready and not drawn: a page 'could not be opened', a lock falls back to the plain one without a word"""
+    files = sorted(p for p in every if re.match(r"(shell/modules/nexus|prototype/profiles/styles/\w+/settings)/pages/.*\.qml$|prototype/profiles/slots/\w+/\w+/Surface\.qml$", p))
+    needs = set()
+    for p in files:
+        with open(f"{at}/{p}", encoding="utf-8", errors="replace") as f:
+            needs |= set(re.findall(r"^import qs\.[\w.]+", f.read(), re.M))  # Quickshell knows only what its first file asks for
+    root = f"{at}/shell/pages-check.qml"
+    with open(root, "w", encoding="utf-8") as f:
+        f.write("\n".join([*sorted(needs), PAGES]))
+    names = " ".join(p.removeprefix("shell/") if p.startswith("shell/") else f"file://{at}/{p}" for p in files)
+    try:
+        text = inside(f"eval \"$({at}/tools/build/env.sh)\"; o=$(mktemp); PAGES='{names}' qs -p {root} >$o 2>&1 & w=$!; "
+                      "until-ok 30 grep -q 'pages looked at' $o; kill $w; cat $o; rm -f $o", limit=45)[1]
+    finally:
+        os.remove(root)
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    if "pages looked at" not in text:
+        print("the pages of Settings were not looked at:", text[-300:], flush=True)
+    return [l for l in text.splitlines() if " page: " in l]
 
 
 def outdated():
@@ -437,14 +514,24 @@ def look(tree, looks, windows, changed, stop=lambda: False, sign=lambda found: f
         first += [{"id": hashlib.sha1(f"{p}{last}".encode()).hexdigest()[:10], "tree": name(tree), "file": p, "line": 0, "style": "start",
                    "panel": "", "text": f"the shell does not start with this: {last}"} for p in changed or ["shell/shell.qml"]]
     tell(tree, first, "start", [""], changed, sign)
+    if tree == FIXED and up:
+        broken = list(faults([named(l) for l in broken_pages(at, every)], tree, every, style="pages", panel=""))
+        tell(tree, broken, "pages", [""], changed, sign)
+        first += broken
     if not up:  # nothing loads: that is the fault of all styles
         return True
     for style in sorted(looks, key=STYLES.index):
         if stop():
             return False
-        saw, closed = seen_in(named(wear(style, ask)))
-        found = gather(style, "") + trial(list(look_faults(saw, tree, every, changed, style=style, panel="")))
-        found += trial(list(strangers(saw, tree, style=style, panel="")), not STRANGERS)
+        text = wear(style, ask)
+        if not worn(style):
+            text = wear(style, ask)
+            if not worn(style):  # else its pictures would show another style under this name
+                print("not looked at, the change of style did not come:", style, inside("q profile status")[1][-200:], flush=True)
+                continue
+        saw, closed = seen_in(named(text))
+        found = gather(style, "") + list(look_faults(saw, tree, every, changed, style=style, panel=""))
+        found += list(strangers(saw, tree, style=style, panel=""))
         for p in sorted(looks[style], key=lambda p: (p.startswith("settings:"), p)):
             if stop():
                 return False
@@ -453,31 +540,31 @@ def look(tree, looks, windows, changed, stop=lambda: False, sign=lambda found: f
                 _, text = inside(f"hyprctl eval \"hl.dispatch(hl.dsp.event('muda-shell>>settings>>{page}'))\"; "
                        "until-ok 5 sh -c 'hyprctl -j activewindow | grep -q quickshell'; drawn 4; "
                        f"grim -s 0.5 -l 1 -o WAYLAND-1 {pic}{style}-settings-{page}.png; {ask}hyprctl eval 'hl.dispatch(hl.dsp.window.close())'", limit=30)
-                found += gather(style, p) + trial(list(look_faults(seen_in(named(text))[0], tree, every, changed, style=style, panel=p)))
+                found += gather(style, p) + list(look_faults(seen_in(named(text))[0], tree, every, changed, style=style, panel=p))
                 continue
             _, text = inside(f"shut {p}; q drawers toggle {p}; drawn 3; grim -s 0.5 -l 1 -o WAYLAND-1 {pic}{style}-{p}.png; {ask}shut {p}", limit=20)
             saw, open_ = seen_in(named(text))
-            found += gather(style, p) + trial(list(look_faults(saw, tree, every, changed, style=style, panel=p)))
+            found += gather(style, p) + list(look_faults(saw, tree, every, changed, style=style, panel=p))
             if saw and closed and not open_ - closed and empty_again(style, p, closed, open_):
                 path = panel_file(style, p, every)
-                found += trial([{"id": hashlib.sha1(f"{path}empty".encode()).hexdigest()[:10], "tree": name(tree), "file": path, "line": 0,
-                              "text": f"{p} opens empty, or not at all: not one new word on the screen", "style": style, "panel": p}])
+                found += [{"id": hashlib.sha1(f"{path}empty".encode()).hexdigest()[:10], "tree": name(tree), "file": path, "line": 0,
+                              "text": f"{p} opens empty, or not at all: not one new word on the screen", "style": style, "panel": p}]
         inside(f"drawn 3; grim -l 1 -o WAYLAND-1 {pic}{style}.png")  # last, when the icons of the style have come
         for w in sorted(windows):
             if stop():
                 return False
-            shot = f"{pic}{style}-{w.split('/')[1]}.png"
+            shot = f"{pic}{style}-{shot_of(w)}.png"
             _, text = inside(f"{eyes}eval \"$({at}/tools/build/env.sh)\"; qs -p {at}/{w} & w=$!; until-ok 8 sh -c \"hyprctl -j clients | grep -q '\\\"pid\\\": $w,'\"; drawn 3; "
                              f"grim -s 0.5 -l 1 -o WAYLAND-1 {shot}; {ask.replace('--json', '--json $w')}kill $w", limit=30)
-            found += trial(list(look_faults(seen_in(named(text))[0], tree, every, changed, style=style, panel=w)))
+            found += list(look_faults(seen_in(named(text))[0], tree, every, changed, style=style, panel=w))
             found += faults(re.sub(r"\x1b\[[0-9;]*m", "", named(text)).splitlines(), tree, every, style=style, panel=w)
         tell(tree, found, style, ["", *looks[style], *windows], changed, sign)
-        total += len(found)
+        total += len({f["id"] for f in found})  # one warning comes once for each button that has it
     left = {}
     for style in ("windows", "default", "nothing", "windows") if whole and ask else ():  # with those above: each to each
         if stop():
             return False
-        left.setdefault(style, []).extend(trial(list(strangers(seen_in(named(wear(style, ask)))[0], tree, style=style, panel="change")), not STRANGERS))
+        left.setdefault(style, []).extend(list(strangers(seen_in(named(wear(style, ask)))[0], tree, style=style, panel="change")))
     for style, found in left.items():
         tell(tree, found, style, ["change"], (), sign)
         total += len(found)
@@ -497,7 +584,7 @@ def main():
         fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         sys.exit("the eye is open already")
-    known, whole, asked, me = {}, True, 0, os.stat(__file__).st_mtime_ns
+    known, whole, anew, windows_at, asked, me, has = {}, True, True, 0, 0, os.stat(__file__).st_mtime_ns, built()
     seen, noticed = git("rev-parse", "HEAD"), {}
     good = seen
     fix(seen)
@@ -530,6 +617,11 @@ def main():
         return sorted(out, key=lambda job: job[0])
 
     while True:
+        if outdated() and free() >= 6 and NAME in lab("list")[1].split() and lab("stop", NAME)[0] == 0:
+            whole = anew = True  # then our own windows too: their title bars and places come from hypr/
+            print("the sandbox opens anew, hypr/ has changed", flush=True)
+        if built() != has:
+            has, whole = built(), True
         jobs = waiting()
         start = time.time()
         if jobs:
@@ -544,23 +636,22 @@ def main():
             looks, windows = reach(tree, new, now)
             if windows and not looks:
                 looks = {s: set() for s in STYLES if any(f"/{s}/" in p for p in new)} or {s: set() for s in STYLES}
+            if tree == FIXED and anew and time.time() - windows_at > 1800:  # a time at rest may not come for hours
+                windows |= reach(FIXED, now, now)[1]
+                anew, windows_at = False, time.time()
             known[tree] = now
             look(tree, looks, windows, new, sign=sign)
             whole = whole or tree == FIXED
             print(f"{seen[:8] if tree == FIXED else ''} {time.time() - start:.0f} s, {time.time() - when:.0f} s since it was noticed", flush=True)
             asked = time.time()
-        elif outdated() and free() >= 7 and NAME in lab("list")[1].split() and lab("stop", NAME)[0] == 0:
-            whole = True
-            print("the sandbox opens anew, hypr/ has changed", flush=True)
         elif whole:
-            if look(FIXED, everything, (), (), stop=lambda: bool(waiting()), sign=lambda found: signed(found, good, seen)):
-                whole, good = False, seen
+            own_windows = reach(FIXED, files(FIXED), files(FIXED))[1] if anew else ()
+            if look(FIXED, everything, own_windows, (), stop=lambda: bool(waiting()), sign=lambda found: signed(found, good, seen)):
+                whole, anew, windows_at, good = False, False, time.time() if anew else windows_at, seen
                 if os.path.exists(f"{ROOT}/tools/pieces"):  # keeps docs/PIECES.md as the tree is
                     print(subprocess.run([f"{ROOT}/tools/pieces"], capture_output=True, text=True, timeout=60).stdout.strip(), end=" ")
                 print(f"{time.time() - start:.0f} s, everything", flush=True)
             asked = time.time()
-        if "--once" in sys.argv and not whole:
-            return
         if os.stat(__file__).st_mtime_ns != me and subprocess.run([sys.executable, "-m", "py_compile", __file__], capture_output=True).returncode == 0:
             os.execv(sys.executable, [sys.executable, *sys.argv])
         if time.time() - asked > 600:  # so that the lab does not close

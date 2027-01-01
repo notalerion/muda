@@ -249,7 +249,7 @@ PanelSurface {
 
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: choice.paste(row.modelData)
+                        onClicked: mouse => choice.take(row.modelData, mouse.modifiers)
                     }
 
                     Text {
@@ -257,7 +257,7 @@ PanelSurface {
 
                         x: 16
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 120
+                        width: parent.width - 160
                         visible: !row.image
                         text: row.modelData.text
                         textFormat: Text.PlainText
@@ -290,8 +290,9 @@ PanelSurface {
 
                         Repeater {
                             model: [
-                                { icon: "bookmark", lit: row.modelData.pinned, act: () => choice.pin(row.modelData) },
-                                { icon: "delete", lit: false, act: () => choice.remove(row.modelData) }
+                                ...(row.image ? [] : [{ icon: "format_clear", says: root.tr("Paste as text"), lit: false, act: () => choice.pasteWords(row.modelData) }]),
+                                { icon: "bookmark", says: row.modelData.pinned ? root.tr("Unpin item") : root.tr("Pin item"), lit: row.modelData.pinned, act: () => choice.pin(row.modelData) },
+                                { icon: "delete", says: root.tr("Delete"), lit: false, act: () => choice.remove(row.modelData) }
                             ]
 
                             Item {
@@ -301,6 +302,9 @@ PanelSurface {
 
                                 width: 40
                                 height: 40
+                                Accessible.role: Accessible.Button
+                                Accessible.name: button.modelData.says
+                                Accessible.onPressAction: button.modelData.act()
 
                                 readonly property color ink: button.modelData.lit ? theme.accent : buttonArea.containsMouse ? theme.fg : theme.grey
 

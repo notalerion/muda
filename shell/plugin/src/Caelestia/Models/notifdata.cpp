@@ -167,6 +167,10 @@ bool NotifData::hasCustomTimeout() const {
     return m_hasCustomTimeout;
 }
 
+bool NotifData::stands() const {
+    return m_hasCustomTimeout ? m_expireTimeout == 0 : m_urgency == Urgency::Critical;
+}
+
 NotifData::Urgency NotifData::urgency() const {
     return m_urgency;
 }
@@ -201,13 +205,14 @@ void NotifData::dismiss() {
         onBackerClosed();
 }
 
-void NotifData::invokeDefaultAction() {
-    if (m_actions.isEmpty())
-        return;
-
+bool NotifData::invokeDefaultAction() {
     const auto it = std::ranges::find(m_actions, u"default"_s, &NotifAction::identifier);
-    auto action = it == m_actions.end() ? m_actions.first() : *it;
+    if (it == m_actions.end())
+        return false;
+
+    auto action = *it;
     action.invoke();
+    return true;
 }
 
 bool NotifData::isSameImage(const QString& path) const {
@@ -291,7 +296,10 @@ void NotifData::syncFromBacker() {
         dirty = true;
         emit progressChanged();
     }
-    if (const auto timeout = static_cast<int>(m_backer->property("expireTimeout").toReal() * 1000); timeout > 0) {
+    // Milliseconds as sent, not the seconds of its documentation:
+    // https://github.com/quickshell-mirror/quickshell/blob/v0.3.2/src/services/notifications/notification.cpp#L115
+    if (const auto sent = m_backer->property("expireTimeout"); sent.isValid() && sent.toReal() >= 0) {
+        const auto timeout = static_cast<int>(sent.toReal());
         m_hasCustomTimeout = true;
         if (assign(m_expireTimeout, timeout)) {
             dirty = true;

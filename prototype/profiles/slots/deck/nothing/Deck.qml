@@ -343,6 +343,8 @@ Rectangle {
             }
             Item { width: 1; height: 8 }
             Controls { anchors.horizontalCenter: parent.horizontalCenter; size: 20; play: 48 }
+            Item { width: 1; height: 2; visible: stopAfter.visible }
+            StopAfter { id: stopAfter; width: parent.width }
         }
     }
 

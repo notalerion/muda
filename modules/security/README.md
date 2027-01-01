@@ -12,6 +12,7 @@ Four modes, apps in tunnels, a firewall, a kill switch and a check. Off until th
 
 - **An app in a tunnel** lives in a network namespace that holds only the WireGuard interface. There is no rule to forget: without the tunnel there is no network.
 - **Stricter** needs no password, **looser** does. `muda-net` compares both states itself.
+- **Home** is decided by `muda-net` alone (`here` in its status; `/run/muda-net/here.json`): a Wi-Fi with a password by its connection, a cable by its connection and the hardware address of the router, a Wi-Fi without a password never. Others that need to know read `here`, never `trusted`.
 - What can cut the network waits 30 seconds for "Keep"; without an answer a systemd timer goes back.
 - The user's own modes: `~/.config/muda/security-modes.json`, same form as `modes.json`.
 - `muda security status|mode NAME|open APP|check` does the same without the shell.

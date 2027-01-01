@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import qs.pieces
 
 Rectangle {
     id: root
@@ -9,6 +10,10 @@ Rectangle {
     property bool primary: false
 
     signal clicked
+
+    function take(): void {
+        area.forceActiveFocus(Qt.TabFocusReason);
+    }
 
     implicitWidth: Math.max(96, label.implicitWidth + 24)
     implicitHeight: 32
@@ -34,7 +39,7 @@ Rectangle {
         color: root.primary && !root.enabled ? (root.page.kit.dark === false ? "#ffffff" : "#87ffffff") : root.primary ? root.page.kit.accentFg : root.page.kit.fg
     }
 
-    Tap {
+    TapArea {
         id: area
 
         anchors.fill: parent

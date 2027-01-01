@@ -2,8 +2,10 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 import ".."
+import "../.." as Style
 
 Rectangle {
     id: root
@@ -57,7 +59,7 @@ Rectangle {
         width: Math.min(implicitWidth, root.width * 0.45)
         text: root.value
         soft: true
-        font.pixelSize: 12
+        font.pixelSize: Style.Looks.text(12)
     }
     SettingsIcon {
         anchors.right: parent.right
@@ -67,7 +69,7 @@ Rectangle {
         size: 12
         color: root.page.kit.subfg
     }
-    Tap {
+    TapArea {
         id: area
 
         anchors.fill: parent

@@ -4,6 +4,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import "../kit" as Kit
+import "parts" as Parts
 
 Skin {
     id: main
@@ -11,20 +13,13 @@ Skin {
     readonly property var monitor: model
     readonly property color content: look.sheet
     readonly property color strip: dark ? look.content : look.sheet
-    readonly property color line: Qt.alpha(look.text, 0.1)
     readonly property var shades: look.shades({
-            field: ["card", "#2d2d2d", "#fbfcfd"],
-            fieldInUse: ["content", "#1f1f1f", "#ffffff"],
-            fieldLine: ["cardLine", "#3a3a3a", "#dfe3e6"],
-            fieldFoot: ["dim", "#9a9a9a", "#868686"],
-            scroll: ["dim", "#9b9b9b", "#8a8a8a"],
             graph: ["sheet", "#191919", "#ffffff"],
             smallGraph: ["card", "#292929", "#ffffff"],
             grid: ["cardLine", "#2a2a2a", "#f0f0f0"],
             graphEdge: ["stroke", "#4a4a4a", "#8a8a8a"],
             smallGraphEdge: ["stroke", "#303030", "#8a8a8a"],
             device: ["card", "#292929", "#f3f3f3"],
-            chosen: ["cardHover", "#2f3b46", "#dfe8f5"],
             card: ["card", "#2b2b2b", "#fbfbfb"],
             box: ["control", "#343434", "#fefefe"],
             boxHover: ["control", "#3a3a3a", "#f6f6f6"],
@@ -91,7 +86,7 @@ Skin {
             text: main.monitor.ownName
         }
 
-        Field {
+        Parts.Field {
             id: search
 
             visible: main.searchShown
@@ -324,7 +319,7 @@ Skin {
                         required property var modelData
 
                         ui: main
-                        enabled: modelData.can
+                        enabled: main.monitor.canService(modelData.verb)
                         iconName: modelData.verb === "start" ? "play" : modelData.verb
                         text: modelData.word
                         onClicked: main.monitor.service(modelData.verb)
@@ -332,13 +327,18 @@ Skin {
                 }
             }
 
-            TaskMenu {
+            Kit.Menu {
                 id: moreMenu
 
                 ui: main
                 y: 44
                 x: parent.width - width - 8
-                entries: [[main.monitor.byType ? main.monitor.tr("Do not group by type") : main.monitor.tr("Group by type"), () => main.monitor.byType = !main.monitor.byType], null, [main.monitor.tr("Expand all"), () => main.monitor.expandAll(true)], [main.monitor.tr("Collapse all"), () => main.monitor.expandAll(false)]]
+                entries: [
+                    { text: main.monitor.byType ? main.monitor.tr("Do not group by type") : main.monitor.tr("Group by type"), act: () => main.monitor.byType = !main.monitor.byType },
+                    null,
+                    { text: main.monitor.tr("Expand all"), act: () => main.monitor.expandAll(true) },
+                    { text: main.monitor.tr("Collapse all"), act: () => main.monitor.expandAll(false) }
+                ]
             }
 
             Rectangle {

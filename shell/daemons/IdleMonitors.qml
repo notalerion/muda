@@ -15,7 +15,7 @@ Scope {
 
     property bool restarting: false
     readonly property bool enabled: {
-        if (restarting || (Power.awake && Power.awakeScreen) || Power.mediaPlaying || Power.idleBlocked)
+        if (restarting || (Power.awake && Power.awakeScreen) || Power.mediaPlaying || Power.idleBlocked || Power.recording)
             return false;
         if (GlobalConfig.general.idle.inhibitWhenCharging && !Power.onBattery)
             return false;
@@ -56,9 +56,18 @@ Scope {
         active: dim.isIdle
     }
 
+    Binding {
+        target: Power
+        property: "dimmed"
+        value: dim.isIdle
+    }
+
     Step {
         step: "screenOff"
-        onIsIdleChanged: Power.screens(!isIdle)
+        onIsIdleChanged: {
+            if (!Power.dark)
+                Power.screens(!isIdle);
+        }
     }
 
     Step {
@@ -85,6 +94,46 @@ Scope {
         onIsIdleChanged: {
             if (isIdle)
                 Power.act("hibernate", false);
+        }
+    }
+
+    property bool lookingWhoHolds: false
+
+    function lookWhoHolds(on: bool): void {
+        if (root.lookingWhoHolds === on)
+            return;
+        root.lookingWhoHolds = on;
+        Power.holdReasons(on);
+    }
+
+    IdleClock {
+        id: leftAlone
+
+        readonly property int longAfterSleep: Math.max(3600, Power.plan.sleep + 60)
+
+        wanted: Power.onBattery && Power.canSuspend && Power.plan.sleep > 0 && !Power.awake && !Power.recording
+        wait: longAfterSleep
+        respectInhibitors: false
+        onIsIdleChanged: root.lookWhoHolds(isIdle)
+    }
+
+    IdleMonitor {
+        id: heldByNoWindow
+
+        enabled: leftAlone.isIdle
+        timeout: 60
+        respectInhibitors: true
+    }
+
+    IdleClock {
+        wanted: leftAlone.wanted
+        wait: leftAlone.longAfterSleep + 90
+        respectInhibitors: false
+        onIsIdleChanged: {
+            if (!isIdle)
+                return;
+            Power.tellHeld(!heldByNoWindow.isIdle);
+            root.lookWhoHolds(false);
         }
     }
 

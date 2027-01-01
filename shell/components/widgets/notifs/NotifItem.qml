@@ -8,6 +8,7 @@ import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.Scheme
 import qs.components
+import qs.services
 
 StyledRect {
     id: root
@@ -20,13 +21,17 @@ StyledRect {
     property bool showAvatar: true
     property bool single: false
     property bool ready: true
+    property bool locked: false
+    readonly property var sender: NoticeSenders.ofNotice(root.modelData.id)
+    readonly property bool wordless: root.locked && root.sender?.lock === false
+    readonly property string title: root.wordless ? Tr.tr("New notification") : root.modelData.summary
     property real headerHeight
     property real headerTitleWidth
 
     readonly property bool critical: modelData.urgency === NotifData.Critical
     readonly property bool low: modelData.urgency === NotifData.Low
     // Text fetches the pictures that Markdown and HTML name: https://doc.qt.io/qt-6/qml-qtquick-text.html#textFormat-prop
-    readonly property string bodyWithoutPictures: root.modelData.body.replace(/!\[/g, "!\\[").replace(/<(?!\/?(?:b|i|u|a|br\s*\/?)>|a\s+href=(["'])(?:https?|mailto):[^"'\s<>]*\1\s*>)/gi, "&lt;")
+    readonly property string bodyWithoutPictures: root.wordless ? "" : root.modelData.body.replace(/!\[/g, "!\\[").replace(/<(?!\/?(?:b|i|u|a|br\s*\/?)>|a\s+href=(["'])(?:https?|mailto):[^"'\s<>]*\1\s*>)/gi, "&lt;")
     readonly property StyledText body: (expandedContent.item as ExpandedBody)?.body ?? null
     readonly property real padding: single ? 0 : Tokens.padding.medium
     readonly property real headerSummaryOffset: -(headerHeight + summaryHeightMetrics.height) / 2
@@ -61,12 +66,12 @@ StyledRect {
         id: summaryMetrics
 
         font: dummySummary.font
-        text: root.modelData.summary
+        text: root.title
         elide: Text.ElideRight
         elideWidth: root.single ? root.headerTitleWidth : root.width
     }
 
-    WrappedLoader {
+    ShownLoader {
         id: avatar
 
         shouldBeActive: root.expanded && root.showAvatar
@@ -77,16 +82,16 @@ StyledRect {
 
         sourceComponent: NotifAvatar {
             owner: root.modelData
-            image: root.modelData.image
+            image: root.wordless ? "" : root.modelData.image
             icon: root.modelData.appIcon
             urgency: root.modelData.urgency
             lowFillColour: root.avatarColour
-            summary: root.modelData.summary
+            summary: root.title
             progress: root.modelData.progress / 100
         }
     }
 
-    WrappedLoader {
+    ShownLoader {
         id: compactSummary
 
         shouldBeActive: !root.expanded
@@ -117,10 +122,10 @@ StyledRect {
         anchors.left: parent.left
 
         visible: false
-        text: root.modelData.summary
+        text: root.title
     }
 
-    WrappedLoader {
+    ShownLoader {
         id: compactBody
 
         shouldBeActive: !root.expanded
@@ -146,7 +151,7 @@ StyledRect {
         }
     }
 
-    WrappedLoader {
+    ShownLoader {
         id: summary
 
         shouldBeActive: root.expanded
@@ -158,7 +163,7 @@ StyledRect {
 
         sourceComponent: StyledText {
             animate: root.ready
-            text: root.modelData.summary
+            text: root.title
             color: root.critical ? Colours.palette.onSecondaryContainer : root.low ? Colours.palette.onSurfaceVariant : Colours.palette.onSurface
             wrapMode: Text.WordWrap
         }
@@ -172,7 +177,7 @@ StyledRect {
         }
     }
 
-    WrappedLoader {
+    ShownLoader {
         id: timeStr
 
         shouldBeActive: root.expanded && !root.single
@@ -192,7 +197,7 @@ StyledRect {
         }
     }
 
-    WrappedLoader {
+    ShownLoader {
         id: expandedContent
 
         shouldBeActive: root.expanded
@@ -235,60 +240,20 @@ StyledRect {
         }
 
         NotifActions {
+            id: actions
+
             Layout.fillWidth: true
             notif: root.modelData
             buttonColour: root.buttonColour
-        }
-    }
-
-    component WrappedLoader: Loader {
-        id: comp
-
-        required property bool shouldBeActive
-
-        active: false
-        opacity: 0
-
-        // Makes the loader load on the same frame shouldBeActive becomes true, which ensures size is set
-        states: State {
-            name: "active"
-            when: comp.shouldBeActive
-
-            PropertyChanges {
-                comp.opacity: 1
-                comp.active: true
-            }
+            choosable: root.sender !== null
         }
 
-        transitions: [
-            Transition {
-                from: ""
-                to: "active"
-
-                SequentialAnimation {
-                    PropertyAction {
-                        property: "active"
-                    }
-                    Anim {
-                        type: Anim.DefaultEffects
-                        property: "opacity"
-                    }
-                }
-            },
-            Transition {
-                from: "active"
-                to: ""
-
-                SequentialAnimation {
-                    Anim {
-                        type: Anim.DefaultEffects
-                        property: "opacity"
-                    }
-                    PropertyAction {
-                        property: "active"
-                    }
-                }
-            }
-        ]
+        NotifChoices {
+            Layout.fillWidth: true
+            visible: actions.choosing
+            sender: root.sender
+            fillColour: actions.fillColour
+            textColour: actions.buttonTextColour
+        }
     }
 }

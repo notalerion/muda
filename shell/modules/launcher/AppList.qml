@@ -84,14 +84,32 @@ StyledListView {
             SettingsKit.services.session.openSettings(p.page);
         }
     }))
+    readonly property var otherSystems: (SettingsKit.services?.session?.findOtherSystems(root.displayText) ?? []).map(o => ({
+        name: o.text,
+        desc: Tr.tr("This once, then the usual start again"),
+        icon: "swap_horiz",
+        onClicked: list => {
+            list.screenState.launcher = false;
+            o.run();
+        }
+    }))
+    readonly property var programs: SettingsKit.services?.apps ?? null
+    readonly property var closed: (root.programs?.closedFor(root.displayText.trim()) ?? []).map(c => ({
+        name: c.name,
+        desc: c.comment,
+        icon: "undo",
+        onClicked: list => {
+            list.screenState.launcher = false;
+            root.programs.launch(c.id);
+        }
+    }))
     property var shownSum: []
 
-    // The answer to a sum, the programs with these words in their name, then in what they are, pages of Settings, other programs, files
     function everything(words: string, apps: var): var {
         const named = Find.find(apps, words, a => a.name);
         const others = apps.filter(a => !named.includes(a));
         const kinds = Find.find(others, words, a => `${a.genericName ?? ""} ${a.id}`);
-        return [...root.sum, ...named, ...kinds, ...root.pages, ...others.filter(a => !kinds.includes(a)), ...root.files];
+        return [...root.sum, ...named, ...root.closed, ...kinds, ...root.otherSystems, ...root.pages, ...others.filter(a => !kinds.includes(a)), ...root.files];
     }
 
     readonly property var finder: SettingsKit.services?.search?.available ? SettingsKit.services.search : null
@@ -101,11 +119,11 @@ StyledListView {
 
     onFindingChanged: {
         if (root.finding)
-            SettingsKit.services.search.begin();
+            root.finder.begin();
         else
             SettingsKit.services?.search?.end();
     }
-    Component.onDestruction: if (root.finding) SettingsKit.services?.search?.end()
+    Component.onDestruction: if (root.finding) root.finder?.end()
 
     headerPositioning: ListView.OverlayHeader
     header: Item {
@@ -441,8 +459,9 @@ StyledListView {
     Connections {
         function onTextChanged() {
             root.syncDisplayText();
-            root.finder?.ask(root.requestedState === "apps" ? root.search.text : "");
-            SettingsKit.services?.search?.wonder(root.requestedState === "apps" ? root.search.text : "");
+            const typed = root.requestedState === "apps" ? root.search.text : "";
+            root.finder?.ask(typed);
+            SettingsKit.services?.search?.wonder(typed);
         }
 
         target: root.search

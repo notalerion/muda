@@ -34,14 +34,6 @@ public:
         const QString& text, const QString& plural, int n, const QString& context) const;
     // NOLINTEND(readability-identifier-naming)
 
-    Q_INVOKABLE [[nodiscard]] static QString mark(const QString& text, const QStringList& args = {});
-    Q_INVOKABLE [[nodiscard]] static QString markCtx(
-        const QString& text, const QString& context, const QStringList& args = {});
-    Q_INVOKABLE [[nodiscard]] static QString markN(
-        const QString& text, const QString& plural, int n, const QStringList& args = {});
-    Q_INVOKABLE [[nodiscard]] static QString markCtxN(
-        const QString& text, const QString& plural, int n, const QString& context, const QStringList& args = {});
-
 signals:
     void languageChanged();
 

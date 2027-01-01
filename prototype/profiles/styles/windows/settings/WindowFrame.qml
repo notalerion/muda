@@ -2,10 +2,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import QtQuick.Layouts
 import Quickshell
 import ".."
 import "pages"
+import ".." as Style
 
 Rectangle {
     id: root
@@ -120,7 +122,7 @@ Rectangle {
                         opacity: parent.usable ? 1 : 0.36
                     }
 
-                    Tap {
+                    TapArea {
                         id: backArea
 
                         activeFocusOnTab: parent.usable
@@ -147,7 +149,7 @@ Rectangle {
                         color: root.fgColor
                     }
 
-                    Tap {
+                    TapArea {
                         id: menuArea
 
                         anchors.fill: parent
@@ -160,7 +162,7 @@ Rectangle {
                     visible: text !== ""
                     color: root.fgColor
                     font.family: root.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Style.Looks.text(12)
                     font.weight: Font.Normal
                 }
             }

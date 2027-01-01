@@ -3,23 +3,17 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-PanelView {
+ViewPanel {
     id: root
-
-    required property ShellScreen screen
-    required property var services
-    property bool open: false
 
     property int filter: 0
     property string ask: ""
     property int choice: 0
 
-    readonly property real t: way.progress
     readonly property var past: root.services.clipboard
     readonly property var filters: ["all", "text", "links", "images"]
     readonly property var signs: ({
@@ -41,10 +35,7 @@ PanelView {
         { text: root.past.paused ? root.tr("resume") : root.tr("pause"), run: () => { root.ask = ""; root.past.paused = !root.past.paused; } },
         ...(history.clearable ? [{ text: root.tr("clear all"), run: () => { root.choice = 0; root.ask = "clear"; } }] : [])
     ]
-
-    function tr(text: string): string {
-        return root.services.i18n?.tr(text) ?? text;
-    }
+    onChoicesChanged: root.choice = Math.min(root.choice, root.choices.length - 1)
 
     function kind(text: string): string {
         const t = text.trim();
@@ -62,11 +53,6 @@ PanelView {
         return s.length === 9 ? "#" + s.slice(7) + s.slice(1, 7) : s;
     }
 
-    function close(): void {
-        root.closeRequested();
-    }
-
-    motion: way
     firstFocus: search.input
     onOpening: {
         const place = root.past.takePlace();
@@ -76,7 +62,7 @@ PanelView {
         root.ask = place?.menu ? "menu" : "";
         history.start();
     }
-    onFilterChanged: history.at = 0
+    onFilterChanged: history.toTop()
 
     ClipboardChoice {
         id: history
@@ -86,50 +72,25 @@ PanelView {
         list: rows
         entries: root.entries
         typed: search.text
-        pinnedStay: true
         fits: e => root.filter === 0 || root.filter === (e.type === "link" ? 2 : e.type === "image" ? 3 : 1)
         onDone: root.close()
     }
 
-    PanelMotion {
-        id: way
-
-        enterTime: Math.round(350 * Motion.factor)
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        color: Theme.scrim
-        opacity: way.fade
-    }
-
-    FocusScope {
+    PanelStage {
         id: stage
 
-        readonly property real s: Math.max(1, Theme.scaleOf(root.screen))
         readonly property real edge: Math.min(140, stage.height * 0.13)
 
-        width: parent.width / stage.s
-        height: parent.height / stage.s
-        scale: stage.s
-        transformOrigin: Item.TopLeft
-        focus: true
+        view: root
 
-        Rectangle {
+        Plate {
             id: panel
 
             x: (stage.width - width) / 2
             y: stage.edge + 24 * (1 - root.t)
             width: Math.min(1120, stage.width - 32)
             height: Math.min(stage.height - 2 * stage.edge, 760)
-            opacity: way.fade
-            radius: Theme.corner(44)
-            color: Theme.surf("panels")
-            border { width: 1; color: Theme.rim("panels") }
-
-            MouseArea {
-                anchors.fill: parent
-            }
+            opacity: root.motion.fade
 
             SearchPill {
                 id: search
@@ -266,6 +227,12 @@ PanelView {
                     visible: history.current !== null
 
                     Chip {
+                        visible: history.current?.kind === "text"
+                        text: root.tr("paste as text")
+                        onTapped: history.pasteWords(history.current)
+                    }
+
+                    Chip {
                         text: history.current?.pinned ? root.tr("pinned") : root.tr("pin")
                         on: history.current?.pinned ?? false
                         onTapped: history.pin(history.current)
@@ -289,7 +256,7 @@ PanelView {
             KeyHints {
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 28 }
                 plated: (root.screen?.height ?? 0) > (root.screen?.width ?? 0)
-                words: [`↑↓ ${root.tr("select")}`, `↵ ${root.tr("paste")}`, `tab ${root.tr("filter")}`, `^p ${root.tr("pin")}`, `del ${root.tr("delete")}`, `^m ${root.tr("more")}`, `esc ${root.tr("close")}`]
+                words: [`↑↓ ${root.tr("select")}`, `↵ ${root.tr("paste")}`, `⇧↵ ${root.tr("as text")}`, `tab ${root.tr("filter")}`, `^p ${root.tr("pin")}`, `del ${root.tr("delete")}`, `^m ${root.tr("more")}`, `esc ${root.tr("close")}`]
             }
         }
     }
@@ -308,16 +275,21 @@ PanelView {
         color: row.on ? Theme.fg : "transparent"
 
         Tap {
+            id: tap
+
+            property int modifiers: 0
+
             activeFocusOnTab: false
             radius: row.radius
+            onPressed: mouse => tap.modifiers = mouse.modifiers
             onTapped: {
-                if (row.on)
-                    history.paste(row.modelData);
+                if (row.on || tap.modifiers & Qt.ShiftModifier)
+                    history.take(row.modelData, tap.modifiers);
                 else
-                    history.at = row.index;
+                    history.choose(row.index);
             }
             onMenu: {
-                history.at = row.index;
+                history.choose(row.index);
                 history.pin(row.modelData);
             }
         }

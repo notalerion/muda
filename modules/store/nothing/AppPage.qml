@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import ".." as Store
+import "../kit" as Kit
 import "parts" as Parts
 import "parts/parts" as Dots
 
@@ -133,6 +134,24 @@ Store.ProgramPage {
                 text: root.model.jobByApp[root.ident]?.text ?? ""
             }
 
+            Flow {
+                visible: root.model.offers.length > 0
+                width: parent.width
+                spacing: 8
+
+                Repeater {
+                    model: root.model.offers
+
+                    Parts.Key {
+                        required property var modelData
+
+                        ui: root.ui
+                        text: modelData.text
+                        onClicked: root.model.takeOffer(modelData)
+                    }
+                }
+            }
+
             Row {
                 visible: root.app?.source === "aur"
                 spacing: 10
@@ -154,48 +173,22 @@ Store.ProgramPage {
                 }
             }
 
-            ListView {
-                id: shots
-
-                visible: root.shots.length > 0
+            Store.Shots {
+                page: root
                 width: parent.width
                 height: root.wide ? 280 : 180
-                orientation: ListView.Horizontal
-                spacing: 12
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: root.shots
 
-                delegate: Picture {
-                    id: shot
-
-                    required property var modelData
-                    required property int index
-
-                    height: shots.height
-                    width: Math.min(shots.width, Math.round(height * (modelData.width / modelData.height || 16 / 9)))
+                picture: Picture {
                     ui: root.ui
                     icon: false
                     alive: true
                     model: root.model
                     shotOf: root.ident
-                    shotIndex: modelData.index
+                    shotIndex: parent?.shotIndex ?? -1
                     instead: root.app?.icon ?? ""
                     letter: root.app?.name ?? ""
                     border.width: 1
-                    border.color: activeFocus ? root.ui.text : root.ui.line
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: modelData.caption || root.model.tr("Picture %1 of %2").arg(index + 1).arg(root.shots.length)
-                    Accessible.onPressAction: root.large = index
-                    Keys.onReturnPressed: root.large = index
-                    Keys.onSpacePressed: root.large = index
-                    onActiveFocusChanged: if (activeFocus) shots.positionViewAtIndex(index, ListView.Contain)
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.large = shot.index
-                    }
+                    border.color: parent?.activeFocus ? root.ui.text : root.ui.line
                 }
             }
 
@@ -271,14 +264,17 @@ Store.ProgramPage {
                     }
 
                     Repeater {
-                        model: root.others ? root.app?.sources ?? [] : []
+                        model: Kit.KeyedRows {
+                            objectProp: "source"
+                            rows: root.others ? root.app?.sources ?? [] : []
+                        }
 
                         Parts.Key {
                             required property var modelData
 
                             ui: root.ui
                             current: modelData.source === root.app?.source
-                            text: [root.model.sourceName(modelData.source), modelData.version].filter(t => t).join("  ")
+                            text: [root.model.sourceName(modelData.source), modelData.installed ? root.model.tr("Installed") : "", modelData.version].filter(t => t).join("  ")
                             onClicked: if (!current) root.model.otherSource(modelData.source)
                         }
                     }

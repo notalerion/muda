@@ -17,7 +17,8 @@ preference lists; only themes actually installed on the machine are applied
 file there.
 
 `apply.py` chooses and says what goes into which file, `colours.py` reckons the colours,
-`ini.py` reads and changes INI files, `give_back.py` writes and gives back.
+`ini.py` reads and changes INI files, `give_back.py` writes and gives back. `flatpak.py` lets
+programs in Flatpak read the look, and only that; its note is `$XDG_STATE_HOME/muda/flatpak-look.json`.
 
 ## Usage
 

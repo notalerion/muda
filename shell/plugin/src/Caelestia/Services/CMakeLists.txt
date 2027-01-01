@@ -27,7 +27,7 @@ qml_module(caelestia-services
         memory.cpp
         diskinfo.cpp
         storage.cpp
-        lyriccandidate.cpp
+        lyriccandidate.hpp
         lyriclines.cpp
         lyrics.cpp
         lyricsnet.cpp
@@ -35,6 +35,7 @@ qml_module(caelestia-services
         sessionmanager.cpp
         powermanager.cpp
         buswatch.cpp
+        launcherentries.cpp
         networkusage.cpp
         hyprdevices.cpp
         hyprextras.cpp

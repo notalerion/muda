@@ -33,6 +33,7 @@ title bar) when the `windows` or `nothing` profile is active.
 |`press.cpp`|Pointer: buttons, edges, dragging, what Lua is told|
 |`frame.cpp`|Whether a client draws its own frame, and what it is told about it|
 |`shadow.cpp`|The shadow|
+|`start.cpp`|Our settings and Lua functions|
 
 Upstream draws round buttons with a text character and one shadow for all. The
 patch adds, only while `fluent = true`:

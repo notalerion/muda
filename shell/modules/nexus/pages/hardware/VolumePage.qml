@@ -16,7 +16,7 @@ PageBase {
     id: root
 
     readonly property var service: SettingsKit.services?.disks ?? null
-    readonly property var part: [].concat(...(root.service?.disks ?? []).map(d => d.parts)).find(p => p.device !== "" && p.device === root.nState.selectedVolume) ?? null
+    readonly property var part: [].concat(...(root.service?.disks ?? []).map(d => d.parts)).find(p => p.key !== "" && p.key === root.nState.selectedVolume) ?? null
     readonly property bool open: (root.part?.mounts.length ?? 0) > 0
     readonly property bool can: root.part !== null && !root.service.busy
 
@@ -42,10 +42,11 @@ PageBase {
         ToggleRow {
             first: true
             disabled: !root.can || root.part.system || !root.part.ends
+            icon.name: "volume_up"
             text: Tr.tr("In use")
             subtext: root.part?.system ? Tr.tr("The running system is on it") : root.part?.locked ? Tr.tr("It is locked. Open it in the file manager with its password") : root.open ? root.part.mounts[0] : root.part?.ends ? Tr.tr("Its files are not reachable now") : Tr.tr("It holds no files")
             checked: root.open
-            onToggled: checked ? root.service.mount(root.part.device) : root.service.unmount(root.part.device)
+            onToggled: checked ? root.service.mount(root.part.key) : root.service.unmount(root.part.key)
         }
 
         RowButton {
@@ -58,10 +59,11 @@ PageBase {
         ToggleRow {
             // Lines of fstab that somebody else wrote stay as they are
             disabled: !root.can || root.part.system || !root.part.ends || (root.part.start && !root.part.startOurs)
+            icon.name: "startup"
             text: Tr.tr("Open it at every start")
             subtext: root.part?.start && !root.part.startOurs ? Tr.tr("The system takes care of it") : Tr.tr("In a folder below /mnt")
             checked: root.part?.start ?? false
-            onToggled: root.service.start(root.part.device, checked)
+            onToggled: root.service.start(root.part.key, checked)
         }
 
         TextFieldRow {
@@ -73,7 +75,7 @@ PageBase {
             value: root.part?.label ?? ""
             onEditingFinished: value => {
                 if (root.part?.names && value !== root.part.label)
-                    root.service.label(root.part.device, value);
+                    root.service.label(root.part.key, value);
             }
         }
 

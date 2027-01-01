@@ -87,6 +87,18 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">apply</annotate>
   </action>
+  <action id="org.muda.net.home">
+    <description>Opening this computer to a home network needs an administrator</description>
+    <message>Opening this computer to a home network needs an administrator</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">home</annotate>
+  </action>
   <action id="org.muda.net.import">
     <description>Adding a tunnel needs an administrator</description>
     <message>Adding a tunnel needs an administrator</message>
@@ -122,5 +134,53 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">portal</annotate>
+  </action>
+  <action id="org.muda.net.portal-close">
+    <description>Closing the way of the sign-in browser</description>
+    <message>Closing the way of the sign-in browser</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">portal-close</annotate>
+  </action>
+  <action id="org.muda.net.cast">
+    <description>Let a television at home show this screen</description>
+    <message>Let a television at home show this screen</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">cast</annotate>
+  </action>
+  <action id="org.muda.net.cast-anyway">
+    <description>Letting a television in a network that is not home reach this computer needs an administrator</description>
+    <message>Letting a television in a network that is not home reach this computer needs an administrator</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">cast-anyway</annotate>
+  </action>
+  <action id="org.muda.net.cast-close">
+    <description>No television reaches this computer any more</description>
+    <message>No television reaches this computer any more</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">cast-close</annotate>
   </action>
 </policyconfig>

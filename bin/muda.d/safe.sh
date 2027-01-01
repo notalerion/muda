@@ -4,6 +4,7 @@
 # $state/starting names the release while it starts; it goes after 20 s on the screen
 # (settle), and an end in order too, whenever it comes, unless no shell lives by then (ended). Still there at the next login: that start failed. The first time
 # $state/missed gets the release and everything is tried once more (the power may have gone), the second time in a row it goes with less.
+# A release that never worked gets no such second try when there is one before it that did.
 # $state/safe: level, release, reason. It stays until `muda shell retry`, another release or the try below.
 # $state/again: the release that held for 20 s with less; the next login tries everything, once: it becomes $state/tried,
 # and there is no second try until a session with everything has ended in order, or `muda shell retry`.
@@ -135,7 +136,8 @@ session() {
             rm -f "$state"/{starting,safe,again,missed} || true
         fi
         if ((crashes == 0)) && names starting "$release" && [[ $(safe_level "$release") == 0 ]] &&
-            ! names tried "$release" && ! names missed "$release" && echo "$release" 2>/dev/null >"$state/missed"; then
+            ! names tried "$release" && ! names missed "$release" &&
+            { worked "$release" || ! before "$release" worked >/dev/null; } && echo "$release" 2>/dev/null >"$state/missed"; then
             :
         elif names starting "$release" || ((crashes > 1)); then
             if [[ $(safe_level "$release") != 0 ]] && ! worked "$release" && back=$(go_back "$release"); then

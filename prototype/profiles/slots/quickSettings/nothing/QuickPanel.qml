@@ -8,20 +8,16 @@ import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-PanelView {
+ViewPanel {
     id: root
 
-    required property ShellScreen screen
     required property var tokens
-    required property var services
     required property var bus
-    property bool open: false
 
     property string pick: ""
     property real bright: 1
 
     readonly property string screenNameKey: root.screen?.name ?? ""
-    readonly property real t: way.progress
     readonly property var net: root.services.network
     readonly property var bt: root.services.bluetooth
     readonly property var audio: root.services.audio
@@ -57,16 +53,12 @@ PanelView {
             record: { icon: "\u{F044A}", name: root.visible && root.services.capture.recording ? root.services.capture.recordTime : root.tr("record"), box: recordBox },
             vpn: { icon: "\u{F0483}", name: root.tr("vpn"), box: vpnBox },
             energySaver: { icon: "\u{F12A2}", name: root.tr("saver"), hidden: !root.power.hasBattery },
-            darkMode: { icon: "\u{F050E}", name: root.tr("dark") }
+            darkMode: { icon: "\u{F050E}", name: root.tr("dark") },
+            roomLight: { icon: "\u{F00E1}", name: root.tr("auto light") },
+            rotation: { icon: "\u{F0478}", name: root.tr("hold screen") },
+            touchScreen: { icon: "\u{F0741}", name: root.tr("touch screen") },
+            cast: { icon: "\u{F0118}", name: root.tr("cast") }
         })
-
-    function tr(text: string): string {
-        return root.services.i18n?.tr(text) ?? text;
-    }
-
-    function close(): void {
-        root.closeRequested();
-    }
 
     function show(what: string): void {
         root.pick = root.pick === what ? "" : what;
@@ -91,10 +83,11 @@ PanelView {
     }
 
     function readBright(): void {
-        root.bright = Math.max(0, Math.min(1, Number(root.services.brightness?.levelFor(root.screenNameKey) ?? 1)));
+        root.bright = Math.min(1, Number(root.services.brightness?.levelFor(root.screenNameKey) ?? 1));
     }
 
-    motion: way
+    shade: Theme.bg
+    shadeStrength: 0.35
     firstFocus: stage
     onVisibleChanged: {
         root.pick = "";
@@ -103,12 +96,6 @@ PanelView {
     onOpening: {
         root.readBright();
         root.security?.refresh?.();
-    }
-
-    PanelMotion {
-        id: way
-
-        enterTime: Math.round(350 * Motion.factor)
     }
 
     Connections {
@@ -120,23 +107,11 @@ PanelView {
         }
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Theme.bg
-        opacity: 0.35 * way.fade
-    }
-
-    FocusScope {
+    PanelStage {
         id: stage
 
-        readonly property real s: Math.max(1, Theme.scaleOf(root.screen))
-
-        width: parent.width / stage.s
-        height: parent.height / stage.s
-        scale: stage.s
-        transformOrigin: Item.TopLeft
-        focus: true
-        enabled: root.open
+        view: root
+        scrolls: body
         Keys.onEscapePressed: {
             if ((picker.item as Picker)?.closePassword())
                 return;
@@ -146,22 +121,7 @@ PanelView {
                 root.close();
         }
 
-        readonly property Item seen: stage.Window.activeFocusItem
-        onSeenChanged: {
-            let up = stage.seen;
-            while (up && up !== col)
-                up = up.parent;
-            if (!up || stage.seen === col)
-                return;
-            const y = stage.seen.mapToItem(col, 0, 0).y;
-            const most = Math.max(0, body.contentHeight - body.height);
-            if (y < body.contentY + 6)
-                body.contentY = Math.max(0, y - 6);
-            else if (y + stage.seen.height + 6 > body.contentY + body.height)
-                body.contentY = Math.min(most, y + stage.seen.height + 6 - body.height);
-        }
-
-        Rectangle {
+        Plate {
             id: panel
 
             readonly property bool under: root.tokens?.position !== "left" && Theme.state.barAt === "top"
@@ -171,14 +131,9 @@ PanelView {
             anchors { right: parent.right; rightMargin: 14 - 24 * (1 - root.t); bottom: parent.bottom; bottomMargin: 14 }
             width: Math.min(470, stage.width - 28)
             height: Math.min(panel.maxH, header.height + 16 + col.height + 44)
-            opacity: way.fade
+            opacity: root.motion.fade
             radius: Theme.corner(36)
-            color: Theme.surf("quick")
-            border { width: 1; color: Theme.rim("quick") }
-
-            MouseArea {
-                anchors.fill: parent
-            }
+            place: "quick"
 
             Item {
                 id: header
@@ -209,12 +164,14 @@ PanelView {
                     anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
                     spacing: 10
 
-                    Round {
+                    RoundButton {
+                        place: "quick"
                         icon: "\u{F0493}"
                         onTapped: root.openSettings("")
                     }
 
-                    Round {
+                    RoundButton {
+                        place: "quick"
                         icon: "\u{F0425}"
                         onTapped: root.bus.open("power", root.screenNameKey)
                     }
@@ -362,8 +319,16 @@ PanelView {
                         value: root.bright
                         onMoved: v => {
                             root.bright = v;
-                            root.services.brightness.setLevel(root.screenNameKey, v);
+                            root.services.brightness.setLevel(root.screenNameKey, root.bright);
                         }
+                    }
+
+                    Choice {
+                        visible: Boolean(root.services.brightness?.canTogether)
+                        label: root.tr("Brightness")
+                        opts: [root.tr("This screen"), root.tr("All screens")]
+                        cur: root.services.brightness?.together ? 1 : 0
+                        onPicked: i => root.services.brightness.setTogether(i === 1)
                     }
 
                     Column {
@@ -372,6 +337,7 @@ PanelView {
                         Slider {
                             icon: root.audio.muted ? "\u{F075F}" : "\u{F057E}"
                             value: root.audio.muted ? 0 : root.audio.volume
+                            to: root.audio.loudest
                             sign: true
                             box: true
                             onMoved: v => root.audio.setVolume(v)
@@ -439,7 +405,7 @@ PanelView {
                     Rectangle {
                         visible: root.hasPlayer
                         width: parent.width
-                        height: 86
+                        height: 86 + (stopAfter.visible ? stopAfter.height + 8 : 0)
                         radius: Theme.corner(30)
                         color: Theme.tile("quick")
 
@@ -447,7 +413,7 @@ PanelView {
                             id: art
 
                             x: 12
-                            anchors.verticalCenter: parent.verticalCenter
+                            y: 12
                             width: 62
                             height: 62
                             step: 4
@@ -455,7 +421,7 @@ PanelView {
                         }
 
                         Column {
-                            anchors { left: art.right; leftMargin: 16; right: controls.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
+                            anchors { left: art.right; leftMargin: 16; right: controls.left; rightMargin: 16; verticalCenter: art.verticalCenter }
 
                             Text {
                                 width: parent.width
@@ -482,9 +448,15 @@ PanelView {
                         Controls {
                             id: controls
 
-                            anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter }
+                            anchors { right: parent.right; rightMargin: 18; verticalCenter: art.verticalCenter }
                             size: 20
                             play: 44
+                        }
+
+                        StopAfter {
+                            id: stopAfter
+
+                            anchors { left: art.right; leftMargin: 16; right: parent.right; rightMargin: 18; top: art.bottom; topMargin: 6 }
                         }
                     }
 
@@ -588,28 +560,6 @@ PanelView {
             y: 16
             width: parent.width
             active: drawer.shown || drawer.height > 0
-        }
-    }
-
-    component Round: Rectangle {
-        id: round
-
-        property string icon
-
-        signal tapped
-
-        width: 44
-        height: 44
-        radius: 22
-        color: Theme.tile("quick")
-
-        Icon {
-            anchors.centerIn: parent
-            text: round.icon
-        }
-
-        Tap {
-            onTapped: round.tapped()
         }
     }
 

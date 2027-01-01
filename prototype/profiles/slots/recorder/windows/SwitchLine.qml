@@ -22,7 +22,7 @@ RowLayout {
             Layout.fillWidth: true
             text: root.choice.text
             wrapMode: Text.WordWrap
-            font.pixelSize: 14
+            font.pixelSize: Looks.text(14)
         }
         WText {
             Layout.fillWidth: true

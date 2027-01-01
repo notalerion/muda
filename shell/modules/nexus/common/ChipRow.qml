@@ -13,6 +13,7 @@ KitRow {
 
     property string label
     property string subtext
+    property string fallbackText
     property var choices: []
     property var value: null
 

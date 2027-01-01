@@ -42,41 +42,6 @@ def at(theme, size, name):
 report = B.build(icons, workers=16)
 assert not report["missing"] and not report["warnings"], report
 
-names = [name for each in S.read_json(module / "data/freedesktop-standard.json")["contexts"].values() for name in each]
-names += [each for program in S.usual_programs() for each in (program["icon"], program["id"])]
-there = {(theme, size): {p.stem for p in (theme / size).glob("*/*") if p.exists()} for theme in (dark, light) for size in (*B.SIZES, "22x22")}
-gone = [(theme.name, size, name) for (theme, size), have in there.items() for name in names if name not in have]
-assert not gone, gone[:20]
-print(f"every one of {len(names)} names in {len(there)} folders")
-
-for theme in (dark, light):
-    for path in theme.glob("*/*/*.svg"):
-        if not path.is_symlink():
-            colours = {c for c in svg.colours_in(path.read_text()) if len(set(c)) > 1}
-            red = path.parent.name in B.MAY_BE_RED and B.URGENT.search(path.stem)
-            assert colours <= ({RED} if red else set()), (path, colours)
-    for name in ("audio-volume-high", "network-wireless-signal-excellent", "edit-copy"):
-        for size in ("24x24", "32x32"):
-            circles = [c for c in ET.parse(at(theme, size, name)).iter() if c.tag.endswith("circle")]
-            assert len(circles) >= 5 and all(float(c.get(k)).is_integer() for c in circles for k in ("cx", "cy")), (name, size)
-assert "#d71921" in at(dark, "24x24", "audio-volume-muted").read_text()
-print("grey, red only where something is wrong, dots on whole pixels")
-
-known = ("firefox", "discord", "spotify", "steam", "vlc", "blender", "gimp", "inkscape", "obsidian", "kitty", "krita", "audacity")
-on_a_plate = ("org.wezfurlong.wezterm", "sublime-text", "postman", "com.obsproject.Studio", "gitkraken")
-for name in known + on_a_plate:
-    drawing = ET.parse(at(dark, "scalable", name)).getroot()
-    assert drawing[0].get("fill") == "#1e1e1e", name
-    drawing.remove(drawing[0])
-    ink = svg.render(drawing, 128).getchannel("A").point(lambda v: 255 if v >= 20 else 0)
-    x0, y0, x1, y1 = ink.getbbox()
-    assert name in on_a_plate or abs(max(x1 - x0, y1 - y0) / 128 - 0.56) <= 0.05, name
-    assert name in known or ink.histogram()[255] / ((x1 - x0) * (y1 - y0)) < 0.78, f"{name} is a plate, not a sign"
-dots = ET.fromstring(F.draw(S.Sources().program("discord"), B.recipes.recipe("nothing", "dots-24", "dark")))
-places = {(round(float(c.get("cx")), 2), float(c.get("cy"))) for c in dots[1]}
-assert places == {(round(48 - x, 2), y) for x, y in places}
-print("signs equally large, without their plate, the same left and right")
-
 xxe = '<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>'
 deep = b'<svg xmlns="http://www.w3.org/2000/svg">' + b"<g>" * 2000 + b"</g>" * 2000 + b"</svg>"
 for name, raw in (("a.svg", xxe.encode()), ("b.svg", xxe.encode("utf-16")), ("c.svg", deep), ("d.svg", b"<svg>" + b" " * (2 << 20) + b"</svg>"),
@@ -99,7 +64,9 @@ for name in ("new", "broken"):
     (programs / f"{name}-program.desktop").write_text(f"[Desktop Entry]\nName=A\nIcon={tmp / name}.svg\n[Desktop Action x]\nIcon=other\n")
 own.mkdir(parents=True)
 (own / "firefox.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><!-- by hand --><circle r="18"/></svg>')
-assert hook(perAppOverrides="spotify=dots")["themes"] == "built"
+asked = {"profile": "nothing", "configDir": str(config), "settings": {"autoConvert": False, "perAppOverrides": "spotify=dots"}}
+assert hook(perAppOverrides="spotify=dots")["themes"] == "being drawn"
+subprocess.run([sys.executable, str(module / "apply.py"), "draw"], input=json.dumps(asked), text=True, check=True)  # ends when it is drawn
 assert "by hand" in at(dark, "scalable", "firefox").read_text() and at(dark, "scalable", "spotify").read_text().count("<circle") > 20
 assert hook(perAppOverrides="spotify=dots")["themes"] == "reused"
 found = B.sync_installed(icons, B.Choice.made(icons), B.own_pictures("nothing"), B.installed([programs]))

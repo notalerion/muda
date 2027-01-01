@@ -17,6 +17,8 @@ PageBase {
     readonly property var fonts: SettingsKit.services?.fonts ?? null
     property bool own: false
     property int shown: 30
+    readonly property int columns: root.cappedWidth < 620 ? 1 : SettingsKit.numberValue("fontColumns", 1)
+    readonly property bool tiles: root.columns > 1
     readonly property var found: Find.find((root.fonts?.list ?? []).filter(f => !root.own || f.own), search.text, f => f.family)
 
     onFoundChanged: root.shown = 30
@@ -60,6 +62,7 @@ PageBase {
             }
 
             ToggleRow {
+                icon.name: "person"
                 text: Tr.tr("Only those I installed")
                 checked: root.own
                 onToggled: root.own = checked
@@ -82,6 +85,10 @@ PageBase {
             text: root.found.length > 0 ? "" : root.fonts?.ready ? Tr.tr("No font found") : Tr.tr("One moment...")
         }
 
+        NoteText {
+            text: root.fonts?.standIns ?? ""
+        }
+
         Group {
             first: true
 
@@ -93,7 +100,8 @@ PageBase {
 
                     required property var modelData
 
-                    width: parent?.width ?? 0
+                    useKitChrome: root.tiles
+                    width: Math.floor(((parent?.width ?? 0) - (root.columns - 1) * (parent?.spacing ?? 0)) / root.columns)
                     implicitHeight: words.implicitHeight + Tokens.padding.medium * 2
 
                     StateLayer {
@@ -108,7 +116,7 @@ PageBase {
                         id: words
 
                         anchors.left: parent.left
-                        anchors.right: mark.left
+                        anchors.right: root.tiles ? parent.right : mark.left
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.leftMargin: Tokens.padding.largeIncreased
                         anchors.rightMargin: Tokens.spacing.medium
@@ -117,7 +125,9 @@ PageBase {
                         FontSample {
                             Layout.fillWidth: true
                             // Some fonts are three lines high
-                            Layout.preferredHeight: Math.min(implicitHeight, font.pointSize * 2.4)
+                            Layout.preferredHeight: root.tiles ? 72 : Math.min(implicitHeight, font.pointSize * 2.4)
+                            wrapMode: root.tiles ? Text.Wrap : Text.NoWrap
+                            maximumLineCount: root.tiles ? 2 : 1
                             verticalAlignment: Text.AlignVCenter
                             family: row.modelData.family
                             file: row.modelData.file
@@ -137,6 +147,8 @@ PageBase {
 
                     MaterialIcon {
                         id: mark
+
+                        visible: !root.tiles
 
                         anchors.right: parent.right
                         anchors.rightMargin: Tokens.padding.largeIncreased

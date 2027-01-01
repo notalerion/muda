@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From: upstream/glyph-rice/config/quickshell/glyph/prefs/Toggle.qml (GPL-3.0)
 import QtQuick
+import qs.pieces
 import ".."
 import "pages"
 
@@ -86,7 +87,7 @@ PillRow {
         }
     }
 
-    Tap {
+    TapArea {
         id: area
 
         anchors.fill: parent

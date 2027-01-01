@@ -136,7 +136,7 @@ Button {
                 id: livePreviewLoader
 
                 anchors.centerIn: parent
-                active: root.showing && !root.compact && Boolean(root.toplevel?.wayland)
+                active: root.showing && !root.compact && Boolean(root.toplevel?.wayland) && root.toplevel.pictured !== false
                 sourceComponent: ScreencopyView {
                     captureSource: root.toplevel.wayland
                     live: Boolean(root.services?.wm?.liveWindows)

@@ -20,7 +20,7 @@ Box {
 
     Repeater {
         model: KeyedRows {
-            objectProp: "name"
+            objectProp: "key"
             rows: root.net.vpns
         }
 

@@ -16,8 +16,8 @@ States: **ok** = tested here, **read** = the parts are there, by reading only, *
 |Screen sharing (Discord, OBS, browsers)|read|`xdg-desktop-portal-hyprland` and PipeWire. Never tried here|
 |Default programs|read|`mimeapps.list` of the user, which we do not change without asking|
 |Passwords of programs (keyring)|read|`gnome-keyring` starts with the session. Unlocking it at login depends on the PAM files of the login screen|
-|Look of GTK 3/4 and Qt 5/6|read|`themes/apply.py`. Flatpak programs follow dark mode only|
-|X11 programs on a scaled screen|open|Blurred, because Hyprland enlarges them. Sharp needs `force_zero_scaling` and a font size per screen; nothing to see at 100 %|
+|Look of GTK 3/4 and Qt 5/6|read|`themes/apply.py`. Flatpak programs too, by `themes/flatpak.py`; those of Qt drawn by Breeze in our colours|
+|X11 programs on a scaled screen|read|Sharp by themselves (`draw_x11` in `hypr/hyprland/displays.lua`): `force_zero_scaling`, and `Xft.dpi` by `xrdb` says how large. The main screen decides for all. Qt grows whole, GTK only its letters, Wine and plain Java stay small: Settings, Display, "Enlarged". Nothing changes at 100 %. Never seen here|
 |Input methods (fcitx, ibus)|unknown||
 |Drag and drop between programs|unknown||
 |Games in fullscreen|read|Tagged by class (`hypr/hyprland/rules.lua`); tearing is off|

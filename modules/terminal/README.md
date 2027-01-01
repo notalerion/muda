@@ -42,6 +42,14 @@ User rules live in `${XDG_CONFIG_HOME:-~/.config}/muda/terminal/user.conf` and l
 
 `Mineglyph Faithful` is not shipped because its licence has not been verified for redistribution; if installed locally, it can be selected via the `fontFamily` setting or `user.conf` (`font_family Mineglyph Faithful`).
 
+## A long command has ended
+`kitty/command_end.py` is a watcher: a command of 30 seconds or more in a window without the keyboard gives one notice, a press
+shows its window and tab. It needs kitty's shell integration (zsh, bash and fish as the shell of the window; on by itself).
+`settings.conf` carries `notify_on_cmd_finish unfocused 30 command true muda-command-end`; any line of the user for that option,
+in `kitty.conf` or `user.conf`, takes its place and kitty then tells it in its own way (`never` for silence).
+Quiet: editors, pagers, ssh, and what has an entry in the menu. A command typed with a space before it is not named. Values set before a program (`TOKEN=abc ./deploy`) are left out.
+foot, Alacritty and WezTerm have no such option.
+
 ## Title row of Windows Terminal (windows only)
 `kitty/windows_tabs.py` is loaded as a watcher and draws tabs, +, the arrow and the window buttons
 in kitty's own tab bar; `kitty/windows_menu.qml` is the menu behind the arrow. It wakes only with

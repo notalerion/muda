@@ -11,14 +11,14 @@ MenuItem {
 
     property color colBackground: ColorUtils.transparentize(Looks.colors.bg1)
     // Sizes and colours of WinUI's MenuFlyoutItem (microsoft/microsoft-ui-xaml, MIT)
-    property color colBackgroundHover: Looks.dark ? "#0FFFFFFF" : "#09000000"
-    property color colBackgroundActive: Looks.dark ? "#0AFFFFFF" : "#06000000"
+    property color colBackgroundHover: Looks.colors.rowHover
+    property color colBackgroundActive: Looks.colors.rowActive
     property color colBackgroundToggled: root.colBackgroundHover
     property color colBackgroundToggledHover: root.colBackgroundActive
     property color colBackgroundToggledActive: root.colBackgroundHover
     property color colForeground: Looks.colors.fg
     property color colForegroundToggled: Looks.colors.fg
-    property color colForegroundDisabled: Looks.dark ? "#5DFFFFFF" : "#5C000000"
+    property color colForegroundDisabled: Looks.colors.disabled
 
     property color color: {
         if (!root.enabled)

@@ -13,10 +13,10 @@ Item {
     property bool active: true
 
     readonly property var byRole: ({
-        files: "\u{F024B}", terminal: "\u{F018D}", settings: "\u{F0493}", "text-editor": "\u{F039E}", calculator: "\u{F00EC}",
+        files: "\u{F024B}", "file-tools": "\u{F024B}", terminal: "\u{F018D}", settings: "\u{F0493}", "text-editor": "\u{F039E}", calculator: "\u{F00EC}",
         photos: "\u{F02E9}", video: "\u{F0567}", music: "\u{F075A}", pdf: "\u{F0219}", archives: "\u{F003C}", screenshots: "\u{F0100}",
         "task-manager": "\u{F0A07}", services: "\u{F048B}", mail: "\u{F01EE}", calendar: "\u{F00ED}", clock: "\u{F0954}",
-        camera: "\u{F0100}", paint: "\u{F03D8}", disks: "\u{F02CA}", store: "\u{F04DC}", software: "\u{F049A}"
+        camera: "\u{F0100}", paint: "\u{F03D8}", disks: "\u{F02CA}", store: "\u{F04DC}", software: "\u{F049A}", restart: "\u{F0709}"
     })
     readonly property var byName: [
         [/^steam$/, "\u{F04D3}"], [/^(discord(-canary|-ptb)?|vesktop)$/, "\u{F066F}"], [/^(code|code-oss|codium|vscodium|visual-studio-code)$/, "\u{F0A1E}"],

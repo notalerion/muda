@@ -53,8 +53,6 @@
 //
 // All encoding and decoding functions are threade-safe.
 //
-// To reduce the compiled size of the encoder, set #define RGBCX_USE_SMALLER_TABLES to 1 before including this header.
-//
 #ifndef RGBCX_INCLUDE_H
 #define RGBCX_INCLUDE_H
 
@@ -67,12 +65,6 @@
 #include <algorithm>
 #include <assert.h>
 #include <limits.h>
-
-// By default, the table used to accelerate cluster fit on 4 color blocks uses a 969x128 entry table. 
-// To reduce the executable size, set RGBCX_USE_SMALLER_TABLES to 1, which selects the smaller 969x32 entry table. 
-#ifndef RGBCX_USE_SMALLER_TABLES
-#define RGBCX_USE_SMALLER_TABLES 0
-#endif
 
 namespace rgbcx
 {
@@ -216,11 +208,7 @@ namespace rgbcx
 	const uint32_t MIN_TOTAL_ORDERINGS = 1;
 	const uint32_t MAX_TOTAL_ORDERINGS3 = 32;
 
-#if RGBCX_USE_SMALLER_TABLES
-	const uint32_t MAX_TOTAL_ORDERINGS4 = 32;
-#else
 	const uint32_t MAX_TOTAL_ORDERINGS4 = 128;
-#endif
 	
 	// DEFAULT_TOTAL_ORDERINGS_TO_TRY is around 3x faster than libsquish at slightly higher average quality. 10-16 is a good range to start to compete against libsquish.
 	const uint32_t DEFAULT_TOTAL_ORDERINGS_TO_TRY = 10;

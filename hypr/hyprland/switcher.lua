@@ -5,6 +5,7 @@
 -- New: looked at Hyprland's focus({ last = true }), which knows one step only, and cycle_next, which goes by place.
 
 local files    = require("utils.files")
+local windows  = require("utils.windows")
 local minimize = require("hyprland.minimize")
 
 local LIST_MS   = 120
@@ -20,20 +21,6 @@ end
 
 local function only_this_desktop()
     return files.read(files.lasting("multitasking.json")).altTabWindows == "current"
-end
-
-local function on_shown_desktop(win)
-    local ws = win.monitor and win.monitor.active_workspace
-    return ws and win.workspace and win.workspace.id == ws.id
-end
-
-local function last_used_first()
-    local here, out = only_this_desktop(), {}
-    for _, win in ipairs(hl.get_windows() or {}) do
-        if win.mapped ~= false and (not here or on_shown_desktop(win)) then out[#out + 1] = win end
-    end
-    table.sort(out, function(a, b) return (a.focus_history_id or 0) < (b.focus_history_id or 0) end)
-    return out
 end
 
 local function layer_holds_keyboard()
@@ -87,7 +74,8 @@ function M.release()
     local sum = 0
     for _, by in ipairs(steps) do sum = sum + by end
     steps = nil
-    local list = last_used_first()
+    local here = only_this_desktop()
+    local list = windows.last_used_first(function(win) return not here or windows.is_in_sight(win) end)
     if #list > 0 then minimize.show(list[sum % #list + 1]) end
 end
 

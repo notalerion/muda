@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Own events are kept with the widgets; those of an .ics file or address are only read. Own events with a time are told when they start (engine/Alarms.qml).
+// The month and the entries of services.calendar; those of an .ics file or address are only read. The form is Day.qml
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -12,41 +12,29 @@ Item {
     property var w
     readonly property string today: month.today
     property string day: root.today
-    readonly property var own: root.w.store.events ?? []
-    property var others: []
-    readonly property string source: root.w.settings.source ?? ""
-    readonly property string asked: !root.w.live || root.source === "" ? "" : JSON.stringify([root.source, Days.key(new Date(month.year, month.month - 1, 20, 12)), Days.key(new Date(month.year, month.month + 2, 10, 12))])
-    property string trouble: ""
-    readonly property var marked: new Set([...root.own, ...root.others].map(e => e.date))
-    readonly property var plans: [...root.own, ...root.others].filter(e => root.w.small ? e.date >= root.today : e.date === root.day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
-    readonly property string heading: root.w.small ? "" : root.w.locale.toString(month.start, "MMMM yyyy")
-    property bool writing: false
+    readonly property var calendar: root.w.services?.calendar ?? null
+    readonly property var plans: root.w.small ? planned.all.filter(e => e.date >= root.today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)) : planned.on(root.day)
+    readonly property string heading: root.w.small || page.shown ? "" : root.w.locale.toString(month.start, "MMMM yyyy")
 
-    function read(): void {
-        const asked = root.asked;
-        root.trouble = "";
-        if (root.source === "")
-            root.others = [];
-        if (asked === "")
-            return;
-        root.w.ask(["ics", ...JSON.parse(asked)], 900, said => {
-            if (asked !== root.asked)
-                return;
-            root.trouble = said.ok ? "" : said.error;
-            root.others = said.events ?? [];
-        });
+    Planned {
+        id: planned
+
+        readonly property date ahead: new Date(month.now.getFullYear(), month.now.getMonth(), month.now.getDate() + 60, 12)
+
+        calendar: root.calendar
+        from: root.w.small ? root.today : month.days[0].key
+        to: root.w.small ? Days.key(planned.ahead) : month.days[41].key
+        live: root.w.live
     }
 
-    // "14:30 Dentist": the time is what stands in front
-    function add(text: string): void {
-        const found = text.trim().match(/^(?:(\d{1,2})[:.](\d{2})\s+)?(.+)$/);
-        root.writing = false;
-        if (!found || Number(found[1] ?? 0) > 23 || Number(found[2] ?? 0) > 59)
-            return;
-        root.w.save({ events: [...root.own, { id: Date.now().toString(36), date: root.day, time: found[1] ? `${found[1].padStart(2, "0")}:${found[2]}` : "", title: found[3] }] });
-    }
+    DayPage {
+        id: page
 
-    onWantedChanged: root.read()
+        z: 1
+        anchors.fill: parent
+        services: root.w.services
+        live: root.w.live
+    }
 
     Now {
         id: clock
@@ -59,11 +47,11 @@ Item {
 
         now: clock.date
         locale: root.w.locale
-        first: root.w.settings.monday === "" ? root.w.locale.firstDayOfWeek % 7 : Number(root.w.settings.monday)
+        first: root.w.settings.monday === "" ? Qt.locale().firstDayOfWeek % 7 : Number(root.w.settings.monday)
     }
 
     Item {
-        visible: !root.w.small
+        visible: !root.w.small && !page.shown
         width: parent.width
         height: 218
 
@@ -130,7 +118,7 @@ Item {
                     }
 
                     Rectangle {
-                        visible: root.marked.has(cell.at.key)
+                        visible: planned.marked.has(cell.at.key)
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 25
                         width: 4
@@ -145,7 +133,7 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         onClicked: root.day = cell.at.key
-                        onDoubleClicked: root.writing = true
+                        onDoubleClicked: page.write(root.day, null)
                     }
                 }
             }
@@ -154,6 +142,7 @@ Item {
 
     // The day that is chosen. In the medium size there is a line for it
     Item {
+        visible: !page.shown
         anchors.fill: parent
         anchors.topMargin: root.w.small ? 0 : 222
 
@@ -166,36 +155,23 @@ Item {
             Txt {
                 width: parent.width - 34
                 height: parent.height
-                visible: !root.writing
                 strong: true
                 text: {
-                    if (root.trouble !== "")
-                        return root.w.tr(root.trouble);
+                    if (planned.trouble !== "")
+                        return root.w.tr(planned.trouble);
                     if (root.w.size === "medium" && root.plans.length > 0)
                         return root.plans.map(e => `${e.time} ${e.title}`.trim()).join("  ·  ");
                     return root.w.locale.toString(new Date(root.day.replace(/-/g, "/")), root.w.locale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM");
                 }
             }
 
-            Field {
-                width: parent.width - 34
-                height: parent.height
-                visible: root.writing
-                hint: root.w.tr("14:30 Dentist")
-                onVisibleChanged: {
-                    text = "";
-                    if (visible)
-                        input.forceActiveFocus();
-                }
-                onAccepted: text => root.add(text)
-            }
-
             Btn {
                 anchors.right: parent.right
                 height: parent.height
-                icon: root.writing ? "close" : "add"
-                hint: root.w.tr("New event")
-                onClicked: root.writing = !root.writing
+                visible: page.can && !root.w.trial
+                icon: "add"
+                hint: root.w.tr("New entry")
+                onClicked: page.write(root.day, null)
             }
         }
 
@@ -212,6 +188,8 @@ Item {
 
                 width: ListView.view.width
                 height: 30
+                button: !event.modelData.fixed && !root.w.trial
+                onClicked: page.write(event.modelData.date, event.modelData)
 
                 Rectangle {
                     x: 8
@@ -219,22 +197,14 @@ Item {
                     width: 3
                     height: 16
                     radius: 1.5
-                    color: root.w.look.accent
+                    color: event.modelData.fixed ? root.w.look.sub : root.w.look.accent
                 }
 
                 Txt {
                     x: 18
-                    width: parent.width - 48
+                    width: parent.width - 26
                     height: parent.height
                     text: [root.w.small && event.modelData.date !== root.today ? root.w.locale.toString(new Date(event.modelData.date.replace(/-/g, "/")), "d MMM") : "", event.modelData.time, event.modelData.title].filter(Boolean).join("  ")
-                }
-
-                Btn {
-                    anchors.right: parent.right
-                    visible: Boolean(event.modelData.id)
-                    icon: "close"
-                    iconSize: 12
-                    onClicked: root.w.save({ events: root.own.filter(e => e.id !== event.modelData.id) })
                 }
             }
 

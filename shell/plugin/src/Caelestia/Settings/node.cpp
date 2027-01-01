@@ -58,10 +58,6 @@ void Node::detachFallback() {
         child->detachFallback();
 }
 
-bool Node::isGlobalOnly() const {
-    return m_globalOnly;
-}
-
 bool Node::isOverride(const QString& key) const {
     return m_overrides.contains(key);
 }

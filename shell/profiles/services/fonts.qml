@@ -13,9 +13,13 @@ Scope {
     // [{ family, faces, own, file }]
     property var list: []
     property bool ready: false
+    // One sentence: which font of documents is shown in which other, "" when none is
+    property string standIns: ""
     // The family whose page is open, and { family, faces: [...] } of it
     property string opened: ""
     property var details: null
+    // A file that is looked at: { path, ok, title, installed, picture }
+    property var file: null
     property string error: ""
     property string message: ""
     readonly property bool busy: helper.busy
@@ -26,6 +30,8 @@ Scope {
         helper.call(["list"], said => {
             // Without fontconfig's programs: the names at least
             root.list = said.ok && said.fonts.length > 0 ? said.fonts : root.loaded.map(f => ({ family: f, faces: 0, own: false, file: "" }));
+            const pairs = (said.standIns ?? []).map(s => Tr.tr("%1 in %2").arg(s.family).arg(s.by));
+            root.standIns = pairs.length > 0 ? Tr.tr("Not installed, shown in a font of the same width: %1").arg(pairs.join(", ")) : "";
             root.ready = true;
         }, null);
     }
@@ -36,6 +42,10 @@ Scope {
         root.error = "";
         root.message = "";
         helper.call(["info", family], said => root.details = said.ok ? said : { family, faces: [] }, null);
+    }
+
+    function look(path: string, ink: color): void {
+        helper.call(["look", path, String(Qt.rgba(ink.r, ink.g, ink.b, 1)), Tr.tr("The quick brown fox jumps over the lazy dog")], said => root.file = Object.assign({ path }, said), null);
     }
 
     function install(paths: var): void {

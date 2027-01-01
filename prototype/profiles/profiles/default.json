@@ -49,6 +49,9 @@
     "shape": {"panel": 20, "card": 24, "row": 20, "field": 16, "small": 14, "tile": 12, "button": 99, "control": 38, "text": 14, "title": 32, "margin": 26}
   },
   "slots": {
+    "ask": {
+      "impl": "default"
+    },
     "bar": {
       "impl": "default",
       "tokens": {

@@ -12,12 +12,13 @@ Rectangle {
     property bool current: false
     property bool opened: false
 
-    signal chosen
+    signal chosen(modifiers: int)
+    signal wordsChosen
     signal more
     signal pinned
     signal removed
 
-    implicitHeight: Math.max(76, body.height + 24) + (root.opened ? 40 : 0)
+    implicitHeight: Math.max(76, body.height + 24) + (root.opened ? actions.height + 8 : 0)
     radius: Looks.radius.medium
     color: area.pressed ? Looks.colors.bg2Active : area.containsMouse ? Looks.colors.bg2Hover : Looks.colors.bg2
     border.width: root.current ? 2 : 1
@@ -28,7 +29,7 @@ Rectangle {
 
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: root.chosen()
+        onClicked: mouse => root.chosen(mouse.modifiers)
     }
 
     Item {
@@ -98,26 +99,51 @@ Rectangle {
         }
     }
 
-    WBorderlessButton {
+    Column {
+        id: actions
+
         visible: root.opened
         x: 6
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 6
+
+        Action {
+            visible: root.entry.kind === "text"
+            sign: "clipboard"
+            says: root.tr("Paste as text")
+            onClicked: root.wordsChosen()
+        }
+
+        Action {
+            sign: "delete"
+            says: root.tr("Delete")
+            onClicked: root.removed()
+        }
+    }
+
+    component Action: WBorderlessButton {
+        id: action
+
+        required property string sign
+        required property string says
+
         implicitHeight: 32
-        implicitWidth: 92
-        onClicked: root.removed()
+        implicitWidth: label.x + label.implicitWidth + 24
+        Accessible.name: action.says
 
         contentItem: Item {
             FluentIcon {
                 x: 4
                 anchors.verticalCenter: parent.verticalCenter
                 implicitSize: 16
-                icon: "delete"
+                icon: action.sign
             }
             WText {
+                id: label
+
                 x: 28
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.tr("Delete")
+                text: action.says
             }
         }
     }

@@ -6,6 +6,7 @@ Question {
     id: root
 
     required property int count
+    property string where: ""
 
     signal done(yes: bool)
 
@@ -18,8 +19,8 @@ Question {
 
     Text {
         width: parent.width
-        text: root.count === 1 ? root.tr("Are you sure you want to permanently delete this file?")
-            : root.tr("Are you sure you want to permanently delete these %1 items?").arg(root.count)
+        text: [root.count === 1 ? root.tr("Are you sure you want to permanently delete this file?")
+            : root.tr("Are you sure you want to permanently delete these %1 items?").arg(root.count), root.where].filter(Boolean).join(" ")
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
         font.family: root.skin.font

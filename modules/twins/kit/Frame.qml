@@ -11,11 +11,16 @@ FloatingWindow {
 
     property string name: ""
     property string iconName: ""
+    property string appId: ""
+    readonly property string picture: root.appId ? Pictures.program(root.appId, root.iconName) : Pictures.icon(root.iconName)
     property int titleHeight: 32
     property bool plainTitle: true          // icon and name; false when the program fills the row itself
     property bool titleShown: true
     property bool zooms: true
     property var captions: ["minimize", "maximize", "close"]
+    // A style without title bars leaves the cross and what the program itself has in the row
+    readonly property bool titled: look.ownTitle || look.dots
+    readonly property var shownCaptions: root.titled ? root.captions : root.captions.filter(c => c === "close")
     property var askClose: () => Qt.quit()
     property alias titleItems: titleItems.data
     property color titleColor: "transparent"
@@ -95,26 +100,23 @@ FloatingWindow {
             ui: root
             win: root
             tr: root.tr
-            captions: root.captions
+            captions: root.shownCaptions
             captionHeight: Math.min(40, root.titleHeight)
             close: () => root.askClose()
 
-            Image {
-                visible: root.plainTitle
+            ProgramPicture {
+                visible: root.plainTitle && root.titled
                 x: 16
                 y: Math.round((parent.height - 16) / 2)
-                width: 16
-                height: 16
-                sourceSize: Qt.size(48, 48)
-                mipmap: true
-                source: Quickshell.iconPath(root.iconName, true)
+                source: root.picture
+                grey: look.dots
             }
 
             Words {
-                visible: root.plainTitle
+                visible: root.plainTitle && root.titled
                 x: 48
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, parent.width - 52 - 46 * root.captions.length)
+                width: Math.max(0, parent.width - 52 - 46 * root.shownCaptions.length)
                 ui: root
                 text: root.name
             }
@@ -122,7 +124,7 @@ FloatingWindow {
             Item {
                 id: titleItems
 
-                width: parent.width - 46 * root.captions.length
+                width: parent.width - 46 * root.shownCaptions.length
                 height: parent.height
             }
         }

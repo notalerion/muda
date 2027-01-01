@@ -10,7 +10,7 @@
   privacy.py off KIND on|off         no program that asks the portal gets it
   privacy.py allow KIND APP on|off
   privacy.py forget-screen APP       it asks again which screen to share
-  privacy.py using                   { ok, now: [{ kind, app, binary }] } at this moment
+  privacy.py using                   { ok, now: [{ kind, app, binary, loopback }] } at this moment
   privacy.py secrets                 { ok, locked, items: [{ id, label, user, where, changed }] }: names, never a secret
   privacy.py unlock                  the keyring asks for its password itself
   privacy.py secret ID               { ok, secret }, for the caller that has checked the user's password
@@ -191,14 +191,17 @@ def target(link):
 
 def recorders(dump):
     """(number, kind, properties) of each stream that records camera, microphone or screen, from what pw-dump says"""
-    nodes = {o["id"]: (o.get("info") or {}).get("props") or {} for o in dump if o.get("type", "").endswith(":Node")}
+    def props(kind):
+        return {o["id"]: (o.get("info") or {}).get("props") or {} for o in dump if o.get("type", "").endswith(kind)}
+
+    nodes, clients = props(":Node"), props(":Client")
     sources = {}
     for o in dump:
         if o.get("type", "").endswith(":Link") and o.get("info"):
             sources.setdefault(o["info"]["input-node-id"], []).append(nodes.get(o["info"]["output-node-id"], {}))
     for number, p in nodes.items():
         what = p.get("media.class", "")
-        if not what.startswith("Stream/Input/"):
+        if not what.startswith("Stream/Input/") or is_own_cleaner(p, clients.get(p.get("client.id"), {})):
             continue
         for source in sources.get(number, []):
             if what.endswith("Audio"):
@@ -210,13 +213,55 @@ def recorders(dump):
                 yield number, kind, p
 
 
+def is_started_by_the_shell(process):
+    parent = Path(f"/proc/{process}/stat").read_text(errors="replace").rpartition(")")[2].split()[1]
+    return parent == str(os.getppid())
+
+
+def is_own_cleaner(p, client):
+    """The filter of cleaner.qml. Any program can take its name, so the process counts that PipeWire itself saw at the socket"""
+    if p.get("media.class") != "Stream/Input/Audio" or not p.get("node.name", "").startswith("muda-clean"):
+        return False
+    process = client.get("pipewire.sec.pid")
+    try:
+        return is_started_by_the_shell(process) and os.path.basename(os.readlink(f"/proc/{process}/exe")) == "pipewire"
+    except OSError:
+        return False
+
+
+def is_loopback(p):
+    """A copy of the microphone to another place, as record.py makes for our recording. Any program can take this name"""
+    return p.get("node.name", "").startswith("input.loopback-")
+
+
+def own_name(name):
+    """Settings itself, when it shows the level of a microphone or the picture of a camera"""
+    return "muda-settings" if name in ("Quickshell Peak Detect", "quickshell") else name
+
+
+def is_own_helper(process, name):
+    """camera.py, which hears of the cover of a camera while Settings shows its picture"""
+    if not name.startswith("python"):
+        return False
+    return is_started_by_the_shell(process)
+
+
+def shown_name(p):
+    return own_name(p.get("application.name") or p.get("node.name", ""))
+
+
+def program(p):
+    """What tells one line of "Used by" from another; security.py ends a program by it"""
+    return p.get("application.process.binary", "") or shown_name(p)
+
+
 def using():
     heard = True
     try:
         dump = json.loads(run("pw-dump"))
     except (OSError, ValueError, subprocess.TimeoutExpired):
         dump, heard = [], False
-    found = [{"kind": kind, "app": p.get("application.name") or p.get("node.name", ""), "binary": p.get("application.process.binary", "")}
+    found = [{"kind": kind, "app": shown_name(p), "binary": p.get("application.process.binary", ""), "program": program(p), "loopback": is_loopback(p), "direct": False}
              for _, kind, p in recorders(dump)]
     # Many programs open the camera without PipeWire
     for process in filter(str.isdigit, os.listdir("/proc")):
@@ -224,14 +269,15 @@ def using():
             if not any(re.fullmatch(r"/dev/video\d+", target(fd)) for fd in os.scandir(f"/proc/{process}/fd")):
                 continue
             name = os.path.basename(os.readlink(f"/proc/{process}/exe"))
+            name = "quickshell" if is_own_helper(process, name) else name
         except OSError:
             continue
         if name not in ("pipewire", "wireplumber"):
-            found.append({"kind": "camera", "app": name, "binary": name})
+            found.append({"kind": "camera", "app": own_name(name), "binary": name, "program": name, "loopback": False, "direct": True})
     # One line for each program: PipeWire's name is the nicer one
     once = {}
     for f in found:
-        once.setdefault((f["kind"], f["binary"] or f["app"]), f)
+        once.setdefault((f["kind"], f["program"]), f)
     return {"ok": True, "now": list(once.values()), "heard": heard}
 
 

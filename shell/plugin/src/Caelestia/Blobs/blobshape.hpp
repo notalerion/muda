@@ -2,6 +2,7 @@
 
 #include <qmatrix4x4.h>
 #include <qquickitem.h>
+#include <qsgnode.h>
 #include <qvector.h>
 
 #include "blobmaterial.hpp"
@@ -46,7 +47,6 @@ protected:
 
     [[nodiscard]] virtual bool isInvertedRect() const;
     [[nodiscard]] virtual bool isExcluded(const BlobShape* other) const;
-    [[nodiscard]] virtual bool isCornerExcluded(const BlobShape* other) const;
 
     virtual void cornerRadii(float out[4]) const;
     virtual void updatePhysics();
@@ -54,6 +54,7 @@ protected:
     virtual void registerWithGroup();
     virtual void unregisterFromGroup();
     void updateCenteredDeformMatrix();
+    void updateMaterial(QSGGeometryNode* node) const;
 
     [[nodiscard]] QRectF localPaddedRect(float pad) const;
     [[nodiscard]] QRectF paddedSceneRect(const QPointF& scenePos, float pad) const;
@@ -63,11 +64,11 @@ protected:
     void computeExcludeMasks(const QVector<BlobShape*>& rectShapes);
     [[nodiscard]] bool isNearInvertedBorder(float cx, float cy, float hw, float hh, float margin) const;
     void cacheInvertedRect(float pad);
-    void accumulateNeighbourFill(qsizetype index, const QVector<BlobShape*>& rectShapes, const float cornerX[4],
-        const float cornerY[4], float smoothFactor, float factors[4]) const;
+    void accumulateNeighbourFill(
+        qsizetype index, const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const;
     void accumulateInvertedFill(
         const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const;
-    void applyCornerFill(float smoothFactor, const QVector<BlobShape*>& rectShapes);
+    void applyCornerFill(float smoothFactor);
 
     BlobGroup* m_group = nullptr;
     qreal m_radius = 0;

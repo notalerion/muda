@@ -3,11 +3,12 @@
 
   layouts.py list               all of them: [{ layout, variant, name, lang, mark }]
   layouts.py set L[:V] [...]    use these, now and at the next login
+  layouts.py free L|V|O [...]   the keys that can write accents on all these keyboards (layouts, variants, options)
 
 The names come from xkeyboard-config, in the user's language when it is there.
 """
+import ctypes
 import gettext
-import json
 import os
 import pathlib
 import re
@@ -56,11 +57,64 @@ def use(wanted):
                    stdout=subprocess.DEVNULL, check=True, timeout=5)
 
 
-try:
-    if sys.argv[1:2] == ["set"]:
-        use(sys.argv[2:])
-        print(json.dumps({"ok": True}))
-    else:
-        print(json.dumps({"ok": True, "all": every()}, ensure_ascii=False))
-except (OSError, ValueError, ET.ParseError, subprocess.SubprocessError) as error:
-    print(json.dumps({"ok": False, "error": str(error)}))
+class Names(ctypes.Structure):
+    _fields_ = [(field, ctypes.c_char_p) for field in ("rules", "model", "layout", "variant", "options")]
+
+
+# https://xkbcommon.org/doc/current/group__keymap.html
+def xkbcommon():
+    lib = ctypes.CDLL("libxkbcommon.so.0")
+    pointer, number, syms = ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)
+    for name, answer, takes in (
+        ("xkb_context_new", pointer, [ctypes.c_int]),
+        ("xkb_keymap_new_from_names", pointer, [pointer, ctypes.POINTER(Names), ctypes.c_int]),
+        ("xkb_keymap_num_layouts_for_key", number, [pointer, number]),
+        ("xkb_keymap_key_get_syms_by_level", ctypes.c_int, [pointer, number, number, number, ctypes.POINTER(syms)]),
+        ("xkb_keymap_unref", None, [pointer]),
+        ("xkb_context_unref", None, [pointer]),
+    ):
+        function = getattr(lib, name)
+        function.restype, function.argtypes = answer, takes
+    return lib
+
+
+ALT_R, CONTROL_R, MENU, CAPS_LOCK, COMPOSE = 0xFFEA, 0xFFE4, 0xFF67, 0xFFE5, 0xFF20
+ACCENT_KEYS = {"ralt": (108, ALT_R), "rctrl": (105, CONTROL_R), "menu": (135, MENU), "caps": (66, CAPS_LOCK)}
+
+
+def free(keyboards):
+    lib = xkbcommon()
+    context = lib.xkb_context_new(0)
+
+    def says(layouts, variants, options, code):
+        names = Names(None, None, layouts.encode(), variants.encode(), ",".join(options).encode())
+        keymap = lib.xkb_keymap_new_from_names(context, ctypes.byref(names), 0)
+        if not keymap:
+            raise ValueError("the layout cannot be read")
+        found = set()
+        for group in range(lib.xkb_keymap_num_layouts_for_key(keymap, code)):
+            syms = ctypes.POINTER(ctypes.c_uint32)()
+            count = lib.xkb_keymap_key_get_syms_by_level(keymap, code, group, 0, ctypes.byref(syms))
+            found.add(syms[0] if count == 1 else 0)
+        lib.xkb_keymap_unref(keymap)
+        return found
+
+    def can(key, keyboard):
+        layouts, variants, options = keyboard.split("|")
+        others = [o for o in options.replace(" ", "").split(",")
+                  if o and o.removeprefix("compose:") not in ACCENT_KEYS]
+        code, unneeded = ACCENT_KEYS[key]
+        return (says(layouts, variants, others, code) == {unneeded}
+                and says(layouts, variants, [*others, f"compose:{key}"], code) == {COMPOSE})
+
+    try:
+        return [key for key in ACCENT_KEYS if all(can(key, keyboard) for keyboard in keyboards)]
+    finally:
+        lib.xkb_context_unref(context)
+
+
+hooks.serve({
+    "list": lambda: {"all": every()},
+    "set": lambda *wanted: use(wanted),
+    "free": lambda *names: {"free": free(names)},
+}, ET.ParseError)

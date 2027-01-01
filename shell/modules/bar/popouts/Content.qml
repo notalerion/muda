@@ -17,10 +17,11 @@ Item {
     readonly property Item current: currentPopout?.item ?? null
 
     readonly property var trayItems: SystemTray.items.values.filter(i => i.status !== Status.Passive && !GlobalConfig.bar.tray.hiddenIcons.includes(i.id))
-    readonly property var trayItemsToIndices: root.trayItems.reduce((acc, item, i) => {
-        acc[item.id] = i;
-        return acc;
-    }, {})
+
+    onTrayItemsChanged: {
+        if (root.popouts.currentName === "traymenu" && !root.trayItems.includes(root.popouts.trayItem))
+            root.popouts.hasCurrent = false;
+    }
 
     implicitWidth: currentPopout ? currentPopout.implicitWidth + Tokens.padding.large * 2 : 0
     implicitHeight: currentPopout ? currentPopout.implicitHeight + Tokens.padding.large * 2 : 0
@@ -69,7 +70,7 @@ Item {
 
         // What the icons without a panel of their own are
         Repeater {
-            model: ["logo", "clock", "power", "focus"]
+            model: ["logo", "clock", "power", "focus", "quiet"]
 
             Popout {
                 id: hint
@@ -78,7 +79,7 @@ Item {
 
                 name: `hint-${modelData}`
                 sourceComponent: StyledText {
-                    text: hint.modelData === "focus" ? (SettingsKit.services?.notifications?.onBreak ? Tr.tr("Break") : Tr.tr("Focus session")) : hint.modelData === "clock" ? Time.format("dddd, d MMMM") : hint.modelData === "power" ? Tr.tr("Power") : Tr.tr("Programs")
+                    text: hint.modelData === "focus" ? (SettingsKit.services?.notifications?.onBreak ? Tr.tr("Break") : Tr.tr("Focus session")) : hint.modelData === "clock" ? Time.format("dddd, d MMMM") : hint.modelData === "power" ? Tr.tr("Power") : hint.modelData === "quiet" ? SettingsKit.services?.notifications?.quietText ?? "" : Tr.tr("Programs")
                 }
             }
         }
@@ -149,7 +150,7 @@ Item {
 
                 required property SystemTrayItem modelData
 
-                name: `traymenu${root.trayItemsToIndices[modelData.id]}`
+                name: root.popouts.trayItem === modelData ? "traymenu" : "traymenu of another"
                 sourceComponent: trayMenuComp
 
                 Connections {

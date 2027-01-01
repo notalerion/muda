@@ -42,6 +42,16 @@ Column {
         }
     }
 
+    LookRow {
+        width: parent.width
+        implicitHeight: 76
+        toggle: true
+        title: Tr.tr("Show the weather")
+        sub: Tr.tr("Asks open-meteo.com each hour, for the city that ipwho.is guesses from your internet address")
+        chosen: page.start.all.internet.on.weather
+        onClicked: page.start.all.internet.choose("weather", !page.start.all.internet.on.weather)
+    }
+
     Loader {
         width: parent.width
         active: page.start.all.diagnostics.aloneKnown

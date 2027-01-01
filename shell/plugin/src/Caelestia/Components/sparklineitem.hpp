@@ -22,7 +22,6 @@ class SparklineItem : public QQuickPaintedItem {
     Q_PROPERTY(qreal maxValue READ maxValue WRITE setMaxValue NOTIFY maxValueChanged)
     Q_PROPERTY(qreal slideProgress READ slideProgress WRITE setSlideProgress NOTIFY slideProgressChanged)
     Q_PROPERTY(int historyLength READ historyLength WRITE setHistoryLength NOTIFY historyLengthChanged)
-    Q_PROPERTY(qreal lineWidth READ lineWidth WRITE setLineWidth NOTIFY lineWidthChanged)
 
 public:
     explicit SparklineItem(QQuickItem* parent = nullptr);
@@ -56,9 +55,6 @@ public:
     [[nodiscard]] int historyLength() const;
     void setHistoryLength(int length);
 
-    [[nodiscard]] qreal lineWidth() const;
-    void setLineWidth(qreal width);
-
 signals:
     void line1Changed();
     void line2Changed();
@@ -69,7 +65,6 @@ signals:
     void maxValueChanged();
     void slideProgressChanged();
     void historyLengthChanged();
-    void lineWidthChanged();
 
 private:
     void drawLine(QPainter* painter, CircularBuffer* buffer, const QColor& color, qreal fillAlpha);
@@ -84,7 +79,6 @@ private:
     qreal m_maxValue = 1024.0;
     qreal m_slideProgress = 0.0;
     int m_historyLength = 30;
-    qreal m_lineWidth = 2.0;
 };
 
 } // namespace caelestia::shell::components

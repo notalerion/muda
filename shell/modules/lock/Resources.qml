@@ -12,6 +12,7 @@ import qs.components
 import qs.components.controls
 import qs.components.effects
 import qs.components.widgets
+import qs.pieces
 import qs.services
 import qs.utils
 
@@ -159,6 +160,7 @@ StyledRect {
 
                 transform: buttonsTranslate
                 opacity: root.sessionControlsShown ? 1 : 0
+                enabled: root.sessionControlsShown
 
                 Behavior on opacity {
                     Anim {}
@@ -167,18 +169,26 @@ StyledRect {
                 SessionButton {
                     icon: Config.session.icons.logout
                     command: Config.session.commands.logout
+                    name: Tr.tr("Sign out")
+                    endsWork: true
                 }
                 SessionButton {
                     icon: Config.session.icons.shutdown
                     command: Config.session.commands.shutdown
+                    name: Tr.tr("Shut down")
+                    endsWork: true
                 }
                 SessionButton {
                     icon: Config.session.icons.hibernate
                     command: Config.session.commands.hibernate
+                    name: Tr.tr("Hibernate")
+                    visible: Power.canHibernate
                 }
                 SessionButton {
                     icon: Config.session.icons.reboot
                     command: Config.session.commands.reboot
+                    name: Tr.tr("Restart")
+                    endsWork: true
                 }
             }
         }
@@ -188,17 +198,29 @@ StyledRect {
         id: button
 
         required property list<string> command
+        required property string name
+        property bool endsWork: false
 
         function exec(): void {
+            if (endsWork && !again.press())
+                return;
             if (!Power.exec(command))
                 Quickshell.execDetached(command);
         }
 
+        SecondPress {
+            id: again
+
+            about: root.sessionControlsShown
+        }
+
+        description: again.sure ? Tr.tr("Press again") : name
+
         Layout.fillWidth: true
         Layout.preferredHeight: width
 
-        inactiveColour: activeFocus ? Colours.palette.secondaryContainer : Colours.tPalette.surfaceContainerHigh
-        inactiveOnColour: activeFocus ? Colours.palette.onSecondaryContainer : Colours.palette.onSurface
+        inactiveColour: again.sure ? Colours.palette.errorContainer : activeFocus ? Colours.palette.secondaryContainer : Colours.tPalette.surfaceContainerHigh
+        inactiveOnColour: again.sure ? Colours.palette.onErrorContainer : activeFocus ? Colours.palette.onSecondaryContainer : Colours.palette.onSurface
         radius: pressed ? Tokens.rounding.medium : activeFocus ? Tokens.rounding.extraLarge : Tokens.rounding.largeIncreased
         font: Tokens.font.icon.builders.large.scale(root.fontScale * 1.3).build()
         onClicked: exec()

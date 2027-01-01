@@ -82,7 +82,7 @@ PageBase {
             icon: "home_work"
             text: Tr.tr("Known screens and places")
             subtext: Tr.tr("What is set again by itself with each display, place and device")
-            onClicked: root.nState.openSubPage(2)
+            onClicked: root.nState.openSubPage("services/KnownPage.qml")
         }
 
         // Notifications
@@ -96,7 +96,7 @@ PageBase {
             icon: "notifications"
             text: Tr.tr("Notifications")
             subtext: Tr.tr("Notifications, toasts, timeouts")
-            onClicked: root.nState.openSubPage(1)
+            onClicked: root.nState.openSubPage("services/NotificationsPage.qml")
         }
 
         // Polling

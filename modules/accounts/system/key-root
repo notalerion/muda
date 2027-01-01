@@ -1,0 +1,195 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: pamu2fcfg (Yubico) teaches a key and prints a line; nothing found keeps that line out of the reach of the user
+"""Which security key opens the lock of whom. Asked for through pkexec by services/accounts.py, writes as root.
+
+  key-root add           reads {"name", "number", "plug"} from stdin: teaches the one key that is plugged in to whoever asked;
+                         number: the key's own, "" when it has none; plug: which one was seen, plug_of() of it.
+                         Prints {"touch": true} when it waits for the finger; when stdin ends meanwhile nothing is taught
+  key-root remove ID     a key of whoever asked
+  key-root forget USER   all keys of an account, before it is deleted or made
+
+FOLDER/USER is read by pam_u2f (shell/assets/pam.d/key): the public half only. FOLDER/USER.names is for the eye.
+"""
+
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import pwd
+import re
+import select
+import subprocess
+import sys
+from pathlib import Path
+
+FOLDER = Path("/etc/muda/security-keys")
+ORIGIN = "pam://muda"
+USER = re.compile(r"[a-z_][a-z0-9_-]{0,30}")
+KEY = re.compile(r"[A-Za-z0-9+/=]{16,2000},[A-Za-z0-9+/=]{16,2000},(es256|es384|eddsa|rs256),\+presence")
+MOST = 10
+PATIENCE = 60
+ENV = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
+
+
+def said(**answer):
+    print(json.dumps(answer), flush=True)
+
+
+def write(path, text):
+    new = path.with_name(f".{path.name}.muda-new")
+    new.unlink(missing_ok=True)
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as f:
+        f.write(text)
+        os.fchmod(f.fileno(), 0o644)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(new, path)
+
+
+def ident(key):
+    return hashlib.sha256(key.split(",")[0].encode()).hexdigest()[:16]
+
+
+def taught(user):
+    try:
+        first, *keys = (FOLDER / user).read_text().strip().split(":")
+    except (OSError, ValueError):
+        return []
+    return [k for k in keys if first == user and KEY.fullmatch(k)]
+
+
+def names(user):
+    try:
+        found = json.loads((FOLDER / f"{user}.names").read_text())
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def keep(user, keys, called):
+    if not keys:
+        for file in (FOLDER / user, FOLDER / f"{user}.names"):
+            file.unlink(missing_ok=True)
+        return
+    write(FOLDER / user, ":".join([user, *keys]) + "\n")
+    write(FOLDER / f"{user}.names", json.dumps({i: n for i, n in called.items() if i in map(ident, keys)}) + "\n")
+
+
+@contextlib.contextmanager
+def alone():
+    FOLDER.mkdir(mode=0o755, parents=True, exist_ok=True)
+    folder = os.open(FOLDER, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(folder, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(folder)
+
+
+def asker():
+    user = pwd.getpwuid(int(os.environ["PKEXEC_UID"])).pw_name
+    if not USER.fullmatch(user):
+        raise OSError("The name of this account cannot have a security key")
+    return user
+
+
+def plugged():
+    """The devices that udev knows as security keys."""
+    found = []
+    for device in sorted(Path("/sys/class/hidraw").glob("hidraw*")):
+        with contextlib.suppress(OSError):
+            if "E:ID_FIDO_TOKEN=1" in Path(f"/run/udev/data/c{(device / 'dev').read_text().strip()}").read_text().splitlines():
+                found.append(f"/dev/{device.name}")
+    return found
+
+
+def plug_of(device):
+    """Another one each time a key is plugged in"""
+    return (Path("/sys/class/hidraw") / Path(device).name / "device").resolve().name
+
+
+def always_asks(device):
+    done = subprocess.run(["fido2-token", "-I", device], capture_output=True, text=True, env=ENV, stdin=subprocess.DEVNULL, timeout=20)
+    return re.search(r"^options:.*\balwaysUv\b", done.stdout, re.M) is not None
+
+
+def why_not(complaint):
+    for sign, words in (("PIN_INVALID", "This is not the number of the key"),
+                        ("PIN_AUTH_BLOCKED", "Too many wrong numbers. Take the key out and plug it in again"),
+                        ("PIN_BLOCKED", "The key has locked itself after too many wrong numbers"),
+                        ("PIN", "This key wants its number"),
+                        ("TIMEOUT", "Nobody touched the key")):
+        if sign in complaint:
+            return words
+    return "The key was not learned"
+
+
+def learn(user, number):
+    # In a session of its own there is no terminal, and pamu2fcfg reads the number from stdin
+    asked = subprocess.Popen(["pamu2fcfg", "-u", user, "-o", ORIGIN, "-i", ORIGIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, env=ENV, start_new_session=True)
+    with contextlib.suppress(BrokenPipeError):
+        asked.stdin.write(f"{number}\n")
+        asked.stdin.close()
+    asked.stdin = None
+    said(touch=True)
+    person, ended = sys.stdin.fileno(), os.pidfd_open(asked.pid)
+    ready = select.select([person, ended], [], [], PATIENCE)[0]
+    os.close(ended)
+    if person in ready or not ready:
+        asked.kill()
+        asked.wait()
+        raise OSError("Stopped" if ready else "Nobody touched the key")
+    line, complaint = asked.communicate()
+    who, _, key = line.strip().partition(":")
+    if asked.returncode or who != user or not KEY.fullmatch(key):
+        raise OSError(why_not(complaint))
+    return key
+
+
+def add(user, name, number, plug):
+    if not 0 < len(name) <= 40 or any(ord(c) < 32 or ord(c) == 127 for c in name + number) or len(number) > 63:
+        raise OSError("This text cannot be used")
+    if len(taught(user)) >= MOST:
+        raise OSError("There are ten keys already. Remove one first")
+    devices = plugged()
+    if len(devices) != 1:
+        raise OSError("Plug in only the key that you want to add" if devices else "Plug in the key first")
+    if always_asks(devices[0]):
+        raise OSError("This key always wants its own number, and the lock screen cannot ask for it")
+    if plugged() != devices or plug_of(devices[0]) != plug:
+        raise OSError("Another key is plugged in now. Look again, then add it")
+    key = learn(user, number)
+    with alone():
+        keep(user, [*taught(user), key], names(user) | {ident(key): name})
+
+
+def remove(user, which):
+    with alone():
+        keep(user, [k for k in taught(user) if ident(k) != which], names(user))
+
+
+def main(args):
+    match args:
+        case ["add"]:
+            wanted = json.loads(sys.stdin.readline(2000))
+            add(asker(), str(wanted["name"]).strip(), str(wanted["number"]), str(wanted["plug"]))
+        case ["remove", which] if re.fullmatch(r"[0-9a-f]{16}", which):
+            remove(asker(), which)
+        case ["forget", user] if USER.fullmatch(user):
+            with alone():
+                keep(user, [], {})
+        case _:
+            raise OSError("Unknown request")
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    try:
+        main(sys.argv[1:])
+        said(ok=True)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+        said(ok=False, error=str(e) if type(e) is OSError and e.errno is None else "That did not work")
+        sys.exit(1)

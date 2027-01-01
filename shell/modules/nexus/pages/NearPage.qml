@@ -28,23 +28,37 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         NoteText {
+            id: pageNote
+
             bad: true
             text: root.near?.shut ? Tr.tr("Closed in the mode Strict of Security.") : root.near?.error ?? ""
         }
 
         SectionHeader {
-            first: true
+            first: pageNote.text === ""
             text: Tr.tr("Phones")
         }
 
         ToggleRow {
             first: true
-            last: !root.near?.phoneOn
+            last: !root.near?.phoneOn && !SettingsKit.kit?.phoneBesideStart
             enabled: Boolean(root.near?.phoneInstalled) && !root.near?.shut
+            icon.name: "phone"
             text: Tr.tr("Connect phones")
             subtext: root.near?.phoneInstalled ? Tr.tr("With the free app KDE Connect, in your own network") : Tr.tr("%1 is not installed.").arg("kdeconnect")
             checked: Boolean(root.near?.phoneOn)
             onToggled: root.near.setPhone(checked)
+        }
+
+        ToggleRow {
+            visible: Boolean(SettingsKit.kit?.phoneBesideStart)
+            last: !root.near?.phoneOn
+            enabled: Boolean(root.near?.phoneInstalled) && !root.near?.shut
+            icon.name: "phone"
+            text: Tr.tr("Show mobile device in Start")
+            subtext: Tr.tr("Its notifications, photos and files beside the menu")
+            checked: Boolean(root.near?.beside)
+            onToggled: root.near.setBeside(checked)
         }
 
         Repeater {
@@ -63,7 +77,7 @@ PageBase {
                 onClicked: {
                     if (modelData.paired) {
                         root.nState.nearDevice = modelData.id;
-                        root.nState.openSubPage(1);
+                        root.nState.openSubPage("near/PhonePage.qml");
                     } else if (modelData.asks) {
                         root.near.answerPair(modelData.id, true);
                     } else if (modelData.waits) {
@@ -99,6 +113,7 @@ PageBase {
         ChoiceRow {
             first: true
             enabled: !root.near?.shut
+            icon: "share"
             label: Tr.tr("Who may send to me")
             subtext: root.near?.allUntil > 0 ? Tr.tr("All until %1").arg(SettingsKit.services.clock.time(new Date(root.near.allUntil))) : Tr.tr("From phones, Windows, Mac and Linux with the free app LocalSend. You are asked each time")
             choices: root.near?.visibleChoices ?? []
@@ -107,6 +122,16 @@ PageBase {
         }
 
         ToggleRow {
+            icon.name: "bluetooth"
+            text: Tr.tr("Take files by Bluetooth")
+            subtext: root.near?.takesBluetoothText ?? ""
+            checked: Boolean(root.near?.takesBluetooth)
+            disabled: Boolean(root.near?.shut)
+            onToggled: root.near.setTakesBluetooth(checked)
+        }
+
+        ToggleRow {
+            icon.name: "download"
             text: Tr.tr("Do not ask for known devices")
             subtext: Tr.tr("Not possible yet: Muda cannot be sure who is sending")
             checked: false
@@ -114,6 +139,7 @@ PageBase {
         }
 
         TextFieldRow {
+            icon: "rename"
             label: Tr.tr("Name of this computer")
             subtext: Tr.tr("Others see it")
             placeholderText: root.near?.hostName ?? ""
@@ -126,6 +152,7 @@ PageBase {
         }
 
         ToggleRow {
+            icon.name: "draft"
             text: Tr.tr("In the menu of files")
             subtext: Tr.tr("“Send to…” by right click in the file manager")
             checked: Boolean(root.near?.menu)

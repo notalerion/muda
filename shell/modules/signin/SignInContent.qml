@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// From: NetworkSignIn.qml of windows and nothing and the form of Caelestia that stood here; the rows draw themselves in each style
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
-import qs.components
-import qs.components.controls
+import qs.modules.nexus.common
 import qs.pieces
 import qs.services
 
-// Inside of the sign-in window in Caelestia's own look
+// Inside of the sign-in window
 Item {
     id: root
 
+    readonly property bool asksForm: !form.asksTrust && !NetworkSignIn.worked
+
+    Component.onCompleted: Qt.callLater(userField.takeKeys)
     implicitHeight: body.implicitHeight + Tokens.padding.extraLarge * 2
 
     SignInForm {
@@ -26,38 +28,7 @@ Item {
         keyPassword: keyWordField.text
         domain: domainField.text
         anonymous: anonymousField.text
-        onNamed: server => domainField.text = server
-    }
-
-    component Words: StyledText {
-        Layout.fillWidth: true
-        visible: text !== ""
-        wrapMode: Text.Wrap
-        textFormat: Text.PlainText
-        color: Colours.palette.onSurfaceVariant
-        font: Tokens.font.body.small
-    }
-
-    component Choices: RowLayout {
-        id: choices
-
-        property var model: []
-        property string value
-        signal picked(value: string)
-
-        spacing: Tokens.spacing.small
-
-        Repeater {
-            model: choices.model
-
-            TextButton {
-                required property var modelData
-
-                type: choices.value === modelData[0] ? TextButton.Filled : TextButton.Tonal
-                text: modelData[1]
-                onClicked: choices.picked(modelData[0])
-            }
-        }
+        onNamed: server => domainField.write(server)
     }
 
     ColumnLayout {
@@ -66,15 +37,19 @@ Item {
         x: Tokens.padding.extraLarge
         y: Tokens.padding.extraLarge
         width: parent.width - x * 2
-        spacing: Tokens.spacing.large
+        spacing: Tokens.spacing.small
 
-        Words {
+        SectionHeader {
+            first: true
             text: form.asksTrust ? Tr.tr("Is this the real network?") : NetworkSignIn.name
-            color: Colours.palette.onSurface
-            font: Tokens.font.body.large
         }
 
-        Words {
+        NoteText {
+            visible: form.asksTrust
+            text: Tr.tr("If you expect to find \"%1\" in this location, go ahead and connect. Otherwise, it may be a different network with the same name.").arg(NetworkSignIn.name)
+        }
+
+        NoteText {
             text: {
                 if (NetworkSignIn.busy)
                     return NetworkSignIn.busyText;
@@ -82,163 +57,157 @@ Item {
                     return NetworkSignIn.workedText(NetworkSignIn.worked);
                 if (form.asksTrust)
                     return NetworkSignIn.certificateText(form.certificate?.problem ?? "");
-                return form.cat ? [form.cat.name, form.cat.help].filter(t => t).join("\n") : Tr.tr("Enter your user name and password");
+                return form.cat ? [form.cat.name, form.cat.help].filter(Boolean).join("\n") : Tr.tr("Enter your user name and password");
             }
         }
-        Words {
+
+        NoteText {
             visible: form.asksTrust
-            text: [[Tr.tr("Server:"), form.certificate?.server], [Tr.tr("Issued by:"), form.certificate?.issuer], [Tr.tr("Fingerprint (SHA-256):"), form.certificate?.sha256]].filter(f => f[1]).map(f => f.join(" ")).join("\n")
             wrapMode: Text.WrapAnywhere
+            text: [[Tr.tr("Server:"), form.certificate?.server], [Tr.tr("Issued by:"), form.certificate?.issuer], [Tr.tr("Fingerprint (SHA-256):"), form.certificate?.sha256]].filter(f => f[1]).map(f => f.join(" ")).join("\n")
         }
-        TextButton {
-            visible: form.asksTrust
-            type: TextButton.Tonal
-            text: ({ name: Tr.tr("This name is right"), domain: Tr.tr("Enter the domain") })[form.certificate?.problem] ?? Tr.tr("Select the certificate...")
-            onClicked: {
-                const wantsDomain = form.certificate?.problem === "domain";
-                form.settle();
-                if (wantsDomain)
-                    domainField.forceActiveFocus();
+
+        NoteText {
+            bad: true
+            text: NetworkSignIn.errorText
+        }
+
+        GroupRows {
+            Layout.fillWidth: true
+
+            RowButton {
+                visible: form.asksTrust
+                text: ({ name: Tr.tr("This name is right"), domain: Tr.tr("Enter the domain") })[form.certificate?.problem] ?? Tr.tr("Select the certificate...")
+                onClicked: {
+                    const wantsDomain = form.certificate?.problem === "domain";
+                    form.settle();
+                    if (wantsDomain)
+                        domainField.takeKeys();
+                }
+            }
+
+            RowButton {
+                visible: NetworkSignIn.failedUuid !== "" && !NetworkSignIn.busy
+                text: Tr.tr("Try with compatibility")
+                onClicked: NetworkSignIn.repair()
             }
         }
 
-        Words {
-            text: NetworkSignIn.errorText
-            color: Colours.palette.error
-        }
-        TextButton {
-            visible: NetworkSignIn.failedUuid !== "" && !NetworkSignIn.busy
-            type: TextButton.Tonal
-            text: Tr.tr("Try with compatibility")
-            onClicked: NetworkSignIn.repair()
-        }
-
-        ColumnLayout {
+        GroupRows {
             Layout.fillWidth: true
-            visible: !form.asksTrust && !NetworkSignIn.worked
+            visible: root.asksForm
             enabled: !NetworkSignIn.busy
-            spacing: Tokens.spacing.large
 
-            StyledTextField {
+            TextFieldRow {
                 id: userField
 
-                Layout.fillWidth: true
                 visible: form.asks.user
-                placeholderText: Tr.tr("User name")
-                leadingIcon: "person"
-                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                onAccepted: wordField.forceActiveFocus()
-                Component.onCompleted: forceActiveFocus()
+                label: Tr.tr("User name")
+                placeholderText: form.userHint
+                onAccepted: wordField.takeKeys()
             }
-            StyledTextField {
+
+            TextFieldRow {
                 id: wordField
 
-                Layout.fillWidth: true
                 visible: form.asks.password
-                placeholderText: Tr.tr("Password")
-                leadingIcon: "key"
-                echoMode: TextInput.Password
-                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                label: Tr.tr("Password")
+                secret: true
                 onAccepted: form.send()
             }
-            TextButton {
+
+            RowButton {
                 visible: form.asks.key
-                type: TextButton.Tonal
-                text: form.key === "" ? Tr.tr("Select your certificate...") : form.fileName(form.key)
+                text: Tr.tr("Select your certificate...")
+                subtext: form.fileName(form.key)
                 onClicked: NetworkSignIn.pickFile("key", path => form.key = path)
             }
-            StyledTextField {
+
+            TextFieldRow {
                 id: keyWordField
 
-                Layout.fillWidth: true
                 visible: form.asks.keyPassword
-                placeholderText: Tr.tr("Password of the certificate")
-                leadingIcon: "key"
-                echoMode: TextInput.Password
-                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                label: Tr.tr("Password of the certificate")
+                secret: true
                 onAccepted: form.send()
             }
-            TextButton {
-                type: TextButton.Text
-                text: form.more ? Tr.tr("Fewer options") : Tr.tr("More options")
-                onClicked: form.more = !form.more
+
+            ToggleRow {
+                visible: !NetworkSignIn.card
+                text: Tr.tr("Connect automatically")
+                checked: form.automatic
+                onToggled: form.automatic = checked
             }
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                visible: form.more
-                spacing: Tokens.spacing.large
-
-                TextButton {
-                    type: TextButton.Tonal
-                    text: form.cat ? Tr.tr("Remove the file of your school") : Tr.tr("Use the file of your school (eduroam)...")
-                    onClicked: {
-                        if (form.cat)
-                            NetworkSignIn.cat = null;
-                        else
-                            NetworkSignIn.pickFile("school", path => NetworkSignIn.useCat(path));
-                    }
-                }
-                Choices {
-                    visible: form.asks.method
-                    model: [["", Tr.tr("Automatic")], ["peap", "PEAP"], ["ttls", "TTLS"], ["tls", Tr.tr("Certificate")]]
-                    value: form.method
-                    onPicked: v => form.choose(v)
-                }
-                Choices {
-                    visible: form.asks.method && form.method === "ttls"
-                    model: [["mschapv2", "MSCHAPv2"], ["pap", "PAP"]]
-                    value: form.inner
-                    onPicked: v => form.inner = v
-                }
-                StyledTextField {
-                    id: anonymousField
-
-                    Layout.fillWidth: true
-                    visible: form.asks.anonymous
-                    placeholderText: Tr.tr("Anonymous identity (seen by everybody)")
-                    leadingIcon: "visibility_off"
-                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                }
-                StyledTextField {
-                    id: domainField
-
-                    Layout.fillWidth: true
-                    visible: form.asks.domain
-                    placeholderText: Tr.tr("Domain of the server")
-                    leadingIcon: "dns"
-                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                }
-                Choices {
-                    visible: form.asks.method
-                    model: [["", Tr.tr("Known to this computer")], ["file", form.ca === "" ? Tr.tr("From a file...") : form.fileName(form.ca)]]
-                    value: form.ca === "" ? "" : "file"
-                    onPicked: v => {
-                        if (v === "")
-                            form.ca = "";
-                        else
-                            NetworkSignIn.pickFile("certificate", path => form.ca = path);
-                    }
-                }
+            RowButton {
+                text: form.more ? Tr.tr("Fewer options") : Tr.tr("More options")
+                trailingIcon: form.more ? "expand_less" : "expand_more"
+                onClicked: form.more = !form.more
             }
         }
 
-        RowLayout {
-            Layout.alignment: Qt.AlignRight
-            spacing: Tokens.spacing.small
+        GroupRows {
+            Layout.fillWidth: true
+            visible: root.asksForm && form.more
+            enabled: !NetworkSignIn.busy
 
-            TextButton {
-                type: form.asksTrust ? TextButton.Filled : TextButton.Text
-                text: NetworkSignIn.worked ? Tr.tr("Close") : Tr.tr("Cancel")
-                onClicked: NetworkSignIn.close()
+            RowButton {
+                text: form.cat ? Tr.tr("Remove the file of your school") : Tr.tr("Use the file of your school (eduroam)...")
+                subtext: form.cat ? form.fileName(form.cat.path) : ""
+                onClicked: {
+                    if (form.cat)
+                        NetworkSignIn.cat = null;
+                    else
+                        NetworkSignIn.pickFile("school", path => NetworkSignIn.useCat(path));
+                }
             }
-            TextButton {
-                visible: !NetworkSignIn.busy && !NetworkSignIn.worked
-                disabled: !form.good
-                type: form.asksTrust ? TextButton.Text : TextButton.Filled
-                text: form.asksTrust ? Tr.tr("Connect without a check") : Tr.tr("Connect")
-                onClicked: form.asksTrust ? form.sendUnchecked() : form.send()
+
+            TextFieldRow {
+                id: domainField
+
+                visible: form.asks.domain
+                label: Tr.tr("Domain of the server")
+                placeholderText: form.domainHint
             }
+
+            TextFieldRow {
+                id: anonymousField
+
+                visible: form.asks.anonymous
+                label: Tr.tr("Anonymous identity (seen by everybody)")
+                placeholderText: "anonymous@school.edu"
+            }
+
+            RowButton {
+                visible: form.asks.method
+                text: Tr.tr("Certificate of the network")
+                subtext: form.ca === "" ? Tr.tr("Known to this computer") : form.fileName(form.ca)
+                onClicked: NetworkSignIn.pickFile("certificate", path => form.ca = path)
+            }
+
+            RowButton {
+                visible: form.asks.method && form.ca !== ""
+                text: Tr.tr("Known to this computer")
+                onClicked: form.ca = ""
+            }
+
+            ChoiceRow {
+                visible: form.asks.method
+                menuOnTop: true
+                label: Tr.tr("Authentication")
+                choices: [["", Tr.tr("Automatic")], ["peap", "PEAP"], ["ttls mschapv2", "TTLS, MSCHAPv2"], ["ttls pap", "TTLS, PAP"], ["tls", Tr.tr("Certificate")]].map(c => ({ value: c[0], text: c[1] }))
+                value: form.method === "ttls" ? `ttls ${form.inner}` : form.method
+                onPicked: value => form.choose(...value.split(" "))
+            }
+        }
+
+        InfoRow {
+            first: true
+            last: true
+            actions: [
+                { text: NetworkSignIn.worked ? Tr.tr("Close") : Tr.tr("Cancel"), main: form.asksTrust, run: () => NetworkSignIn.close() },
+                ...(NetworkSignIn.busy || NetworkSignIn.worked ? [] : [{ text: form.asksTrust ? Tr.tr("Connect without a check") : Tr.tr("Connect"), main: !form.asksTrust, off: !form.good, run: () => form.asksTrust ? form.sendUnchecked() : form.send() }])
+            ]
         }
     }
 }

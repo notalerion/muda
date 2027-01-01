@@ -16,6 +16,7 @@ FocusScope {
     property bool shown: true
     property string picture: ""
     property string family: "Selawik"
+    property int letters: 14
     property color accent: "#4CC2FF"
     property color fieldIdle: "#B31F1F1F"
     property color fieldUsed: "#D91C1C1C"
@@ -31,12 +32,13 @@ FocusScope {
     property bool busy: false
     property string error: ""
     property bool emptyAllowed: false
+    property string keyWords: ""
     property var capsLight: undefined // undefined: nobody tells it, the letters do
 
     property bool asksName: false
     readonly property string typedName: nameBox.input.text.trim()
     property var others: [] // [{ name, picture, chosen }]
-    property var buttons: [] // [{ text(), hint, entries(), run }]
+    property var buttons: [] // [{ text(), sign, hint, entries(), run }]
     property var power: [] // [{ sign, text, run }]
     property Component cards: null
     property Component signs: null
@@ -75,10 +77,16 @@ FocusScope {
         root.stayAwake();
     }
 
+    function wipe(field: TextInput): void {
+        field.clear();
+        field.text = " ";
+        field.text = "";
+    }
+
     function leave(): void {
         if (!root.passwordView || root.busy)
             return;
-        passwordBox.input.text = "";
+        root.wipe(passwordBox.input);
         root.errorShown = false;
         root.menu?.close();
         root.passwordView = false;
@@ -91,12 +99,12 @@ FocusScope {
         if (root.asksName && root.typedName === "")
             return root.takeFocus();
         const password = passwordBox.input.text;
-        passwordBox.input.text = "";
+        root.wipe(passwordBox.input);
         root.entered(password);
     }
 
     function forget(): void {
-        passwordBox.input.text = "";
+        root.wipe(passwordBox.input);
         root.errorShown = false;
         root.takeFocus();
     }
@@ -139,7 +147,7 @@ FocusScope {
             if (!root.passwordView || event.modifiers !== Qt.NoModifier)
                 return;
             if (passwordBox.input.text !== "")
-                passwordBox.input.text = "";
+                root.wipe(passwordBox.input);
             else
                 root.leave();
         } else if (!root.passwordView) {
@@ -166,7 +174,7 @@ FocusScope {
         renderType: Text.NativeRendering
         verticalAlignment: Text.AlignVCenter
         font.family: root.family
-        font.pixelSize: 14
+        font.pixelSize: root.letters
         font.variableAxes: ({ "wdth": 87.5 })
     }
 
@@ -260,7 +268,7 @@ FocusScope {
                 selectionColor: Qt.alpha(root.accent, 0.35)
                 selectedTextColor: "#FFFFFF"
                 font.family: root.family
-                font.pixelSize: 14
+                font.pixelSize: root.letters
                 Accessible.name: box.hint
                 Keys.onPressed: event => {
                     root.guessCaps(event);
@@ -302,6 +310,7 @@ FocusScope {
         property var run: null
 
         font.family: root.family
+        font.pixelSize: root.letters
         leftPadding: sign === "" ? 12 : 0
         rightPadding: leftPadding
         onClicked: {
@@ -321,6 +330,7 @@ FocusScope {
             accent: root.accent
             pace: root.pace
             font.family: root.family
+            font.pixelSize: root.letters
             onAboutToShow: root.menu = flyout
         }
     }
@@ -475,6 +485,11 @@ FocusScope {
                 visible: passwordBox.visible && Boolean(root.capsLight ?? root.capsGuess)
                 text: root.tr("Caps Lock is on")
             }
+            Words {
+                Layout.alignment: Qt.AlignHCenter
+                visible: passwordBox.visible && text !== ""
+                text: root.keyWords
+            }
             Shape {
                 id: ring
 
@@ -529,6 +544,7 @@ FocusScope {
                 groundHover: "#40FFFFFF"
                 groundHeld: "#26FFFFFF"
                 font.family: root.family
+                font.pixelSize: root.letters
                 text: root.tr("OK")
                 onClicked: root.typeIn("")
             }
@@ -576,7 +592,7 @@ FocusScope {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         text: other.modelData.name
-                        font.pixelSize: 15
+                        font.pixelSize: root.letters + 1
                     }
                 }
             }
@@ -601,9 +617,10 @@ FocusScope {
                 Corner {
                     required property var modelData
 
-                    visible: text !== ""
+                    visible: text !== "" || sign !== ""
+                    sign: modelData.sign ?? ""
                     text: modelData.text()
-                    hint: `${modelData.hint}: ${text}`
+                    hint: text === "" ? modelData.hint : `${modelData.hint}: ${text}`
                     entries: modelData.entries?.() ?? []
                     run: modelData.run ?? null
                 }
@@ -665,6 +682,12 @@ FocusScope {
                 text: root.date
                 font.pixelSize: 25
                 font.weight: Font.DemiBold
+            }
+            Words {
+                anchors.horizontalCenter: parent.horizontalCenter
+                topPadding: 24
+                visible: text !== ""
+                text: root.keyWords
             }
         }
         Loader {

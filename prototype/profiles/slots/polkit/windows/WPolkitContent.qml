@@ -52,7 +52,7 @@ Pieces.PasswordContent {
                 }
             }
             radius: Looks.radius.large
-            borderColor: Looks.dark ? "#26FFFFFF" : "#1F000000"
+            borderColor: Looks.contrast ? Looks.colors.line : Looks.dark ? "#26FFFFFF" : "#1F000000"
             x: Math.max(8, Math.min(scrim.width - dialog.width - 8, Math.round((scrim.width - dialog.width) / 2 + dragHandler.persistentTranslation.x)))
             y: Math.max(8, Math.min(scrim.height - dialog.height - 8, Math.round((scrim.height - dialog.height) / 2 + dragHandler.persistentTranslation.y)))
 
@@ -72,7 +72,7 @@ Pieces.PasswordContent {
                     Layout.preferredWidth: dialog.dialogWidth
                     implicitWidth: dialog.dialogWidth
                     implicitHeight: headerContent.implicitHeight
-                    color: Looks.tinted(Looks.dark ? "#202020" : "#E6E6E6")
+                    color: Looks.contrast ? Looks.colors.bg0Base : Looks.tinted(Looks.dark ? "#202020" : "#E6E6E6")
 
                     // Windows 11 caption close button: 46x32 flush top-right, 10px 1px-stroke glyph,
                     // no colour at rest, #C42B1C hover with white glyph, clipped to 8px dialog corner.
@@ -124,7 +124,7 @@ Pieces.PasswordContent {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignLeft
                             text: contentRoot.tr("User Account Control")
-                            font.pixelSize: 12
+                            font.pixelSize: Looks.text(12)
                             font.weight: Looks.font.weight.regular
                             color: Looks.colors.fg
                         }
@@ -151,7 +151,7 @@ Pieces.PasswordContent {
                     Layout.preferredWidth: dialog.dialogWidth
                     implicitWidth: dialog.dialogWidth
                     implicitHeight: bodyContent.implicitHeight + 44
-                    color: Looks.dark ? "#2C2C2C" : "#FFFFFF"
+                    color: Looks.contrast ? Looks.colors.bg1Base : Looks.dark ? "#2C2C2C" : "#FFFFFF"
 
                     ColumnLayout {
                         id: bodyContent
@@ -209,9 +209,9 @@ Pieces.PasswordContent {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             horizontalAlignment: Text.AlignLeft
-                            font.pixelSize: 14
+                            font.pixelSize: Looks.text(14)
                             font.weight: Looks.font.weight.regular
-                            lineHeight: 20
+                            lineHeight: Looks.text(20)
                             lineHeightMode: Text.FixedHeight
                             color: Looks.colors.fg
                             textFormat: Text.PlainText
@@ -223,8 +223,8 @@ Pieces.PasswordContent {
                             visible: contentRoot.detailsShown
                             wrapMode: Text.WrapAnywhere
                             horizontalAlignment: Text.AlignLeft
-                            font.pixelSize: 14
-                            lineHeight: 20
+                            font.pixelSize: Looks.text(14)
+                            lineHeight: Looks.text(20)
                             lineHeightMode: Text.FixedHeight
                             color: Looks.colors.fg
                             textFormat: Text.PlainText
@@ -243,7 +243,7 @@ Pieces.PasswordContent {
 
                             contentItem: WText {
                                 text: contentRoot.detailsShown ? contentRoot.tr("Hide details") : contentRoot.tr("Show more details")
-                                font.pixelSize: 14
+                                font.pixelSize: Looks.text(14)
                                 font.underline: detailsLink.hovered
                                 color: Looks.dark ? "#99EBFF" : "#003E92"
                             }
@@ -275,7 +275,7 @@ Pieces.PasswordContent {
                                 horizontalAlignment: Text.AlignLeft
                                 elide: Text.ElideRight
                                 text: contentRoot.identity
-                                font.pixelSize: 14
+                                font.pixelSize: Looks.text(14)
                                 color: Looks.colors.fg
                             }
                         }
@@ -290,10 +290,10 @@ Pieces.PasswordContent {
                             radius: Looks.radius.medium
                             clip: true
                             color: inputField.activeFocus
-                                ? (Looks.dark ? "#1F1F1F" : "#FFFFFF")
-                                : (Looks.dark ? "#0FFFFFFF" : "#B3FFFFFF")
+                                ? (Looks.contrast ? Looks.colors.inputBg : Looks.dark ? "#1F1F1F" : "#FFFFFF")
+                                : (Looks.contrast ? Looks.colors.inputBg : Looks.dark ? "#0FFFFFFF" : "#B3FFFFFF")
                             border.width: 1
-                            border.color: Looks.dark ? "#18FFFFFF" : "#14000000"
+                            border.color: Looks.contrast ? Looks.colors.line : Looks.dark ? "#18FFFFFF" : "#14000000"
 
                             RowLayout {
                                 anchors {
@@ -312,7 +312,7 @@ Pieces.PasswordContent {
                                     Layout.fillHeight: true
                                     verticalAlignment: TextInput.AlignVCenter
                                     focus: true
-                                    font.pixelSize: 14
+                                    font.pixelSize: Looks.text(14)
                                     font.weight: Looks.font.weight.regular
                                     color: Looks.colors.fg
                                     echoMode: (contentRoot.responseVisible || revealBtn.down) ? TextInput.Normal : TextInput.Password
@@ -329,7 +329,7 @@ Pieces.PasswordContent {
                                         }
                                         visible: inputField.text.length === 0
                                         text: contentRoot.rawPrompt !== "" ? contentRoot.rawPrompt : contentRoot.tr("Password")
-                                        font.pixelSize: 14
+                                        font.pixelSize: Looks.text(14)
                                         color: Looks.colors.subfg
                                     }
 
@@ -378,8 +378,18 @@ Pieces.PasswordContent {
                                 height: inputField.activeFocus ? 2 : 1
                                 color: inputField.activeFocus
                                     ? Looks.colors.accent
-                                    : (Looks.dark ? "#8BFFFFFF" : "#72000000")
+                                    : (Looks.contrast ? Looks.colors.controlBg : Looks.dark ? "#8BFFFFFF" : "#72000000")
                             }
+                        }
+
+                        WText {
+                            Layout.fillWidth: true
+                            visible: text !== ""
+                            wrapMode: Text.Wrap
+                            horizontalAlignment: Text.AlignLeft
+                            text: contentRoot.keysNote
+                            color: Looks.colors.fg
+                            font.pixelSize: Looks.text(12)
                         }
 
                         WText {
@@ -389,8 +399,8 @@ Pieces.PasswordContent {
                             horizontalAlignment: Text.AlignLeft
                             text: contentRoot.errorText
                             color: contentRoot.errorColor
-                            font.pixelSize: 12
-                            lineHeight: 16
+                            font.pixelSize: Looks.text(12)
+                            lineHeight: Looks.text(16)
                             lineHeightMode: Text.FixedHeight
                         }
                     }
@@ -403,7 +413,7 @@ Pieces.PasswordContent {
                     Layout.preferredWidth: dialog.dialogWidth
                     implicitWidth: dialog.dialogWidth
                     implicitHeight: 80
-                    color: Looks.tinted(Looks.dark ? "#202020" : "#F3F3F3")
+                    color: Looks.contrast ? Looks.colors.bg0Base : Looks.tinted(Looks.dark ? "#202020" : "#F3F3F3")
 
                     RowLayout {
                         anchors {
@@ -456,7 +466,7 @@ Pieces.PasswordContent {
             radius: Looks.radius.medium
             color: {
                 if (!actBtn.enabled)
-                    return Looks.dark ? "#0AFFFFFF" : "#0A000000";
+                    return Looks.contrast ? Looks.colors.bg1Base : Looks.dark ? "#0AFFFFFF" : "#0A000000";
                 if (actBtn.accentStyle) {
                     if (actBtn.down)
                         return Looks.colors.accentActive;
@@ -465,15 +475,15 @@ Pieces.PasswordContent {
                     return Looks.colors.accent;
                 }
                 if (actBtn.down)
-                    return Looks.dark ? "#08FFFFFF" : "#0A000000";
+                    return Looks.contrast ? Looks.colors.rowActive : Looks.dark ? "#08FFFFFF" : "#0A000000";
                 if (actBtn.hovered)
-                    return Looks.dark ? "#16FFFFFF" : "#0D000000";
-                return Looks.dark ? "#0FFFFFFF" : "#FFFFFF";
+                    return Looks.contrast ? Looks.colors.rowHover : Looks.dark ? "#16FFFFFF" : "#0D000000";
+                return Looks.contrast ? Looks.colors.bg1Base : Looks.dark ? "#0FFFFFFF" : "#FFFFFF";
             }
             border.width: actBtn.accentStyle && actBtn.enabled ? 0 : 1
             border.color: actBtn.enabled
-                ? (Looks.dark ? "#18FFFFFF" : "#18000000")
-                : (Looks.dark ? "#10FFFFFF" : "#10000000")
+                ? (Looks.contrast ? Looks.colors.line : Looks.dark ? "#18FFFFFF" : "#18000000")
+                : (Looks.contrast ? Looks.colors.line : Looks.dark ? "#10FFFFFF" : "#10000000")
 
             Rectangle {
                 visible: actBtn.activeFocus
@@ -492,11 +502,11 @@ Pieces.PasswordContent {
             text: actBtn.labelText
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            font.pixelSize: 14
+            font.pixelSize: Looks.text(14)
             font.weight: Looks.font.weight.regular
             color: {
                 if (!actBtn.enabled)
-                    return Looks.dark ? "#5DFFFFFF" : "#5C000000";
+                    return Looks.colors.disabled;
                 if (actBtn.accentStyle)
                     return Looks.colors.accentFg;
                 return Looks.colors.fg;

@@ -35,7 +35,6 @@ class AnnotationDocument : public QObject {
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed FINAL)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed FINAL)
     Q_PROPERTY(bool empty READ isEmpty NOTIFY changed FINAL)
-    Q_PROPERTY(int nextCounter READ nextCounter NOTIFY changed FINAL)
     Q_PROPERTY(int selected READ selected NOTIFY selectedChanged FINAL)
     Q_PROPERTY(QRectF selectedBounds READ selectedBounds NOTIFY selectedBoundsChanged FINAL)
 
@@ -90,19 +89,16 @@ public:
     [[nodiscard]] bool canUndo() const;
     [[nodiscard]] bool canRedo() const;
     [[nodiscard]] bool isEmpty() const;
-    [[nodiscard]] int nextCounter() const;
     [[nodiscard]] int selected() const;
 
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
-    Q_INVOKABLE void clear();
     Q_INVOKABLE void deselect();
     Q_INVOKABLE void deleteSelected();
     Q_INVOKABLE void copy();
     Q_INVOKABLE void paste();
     Q_INVOKABLE void duplicate();
     Q_INVOKABLE void setText(int index, const QString& text);
-    Q_INVOKABLE [[nodiscard]] QString textAt(int index) const;
     Q_INVOKABLE [[nodiscard]] int shapeAt(const QPointF& point) const;
 
     Q_INVOKABLE void press(const QPointF& point, bool constrain);
@@ -140,6 +136,7 @@ private:
     using Shapes = QList<std::shared_ptr<annotation::Shape>>;
 
     [[nodiscard]] annotation::Style currentStyle() const;
+    [[nodiscard]] int nextCounter() const;
     [[nodiscard]] std::shared_ptr<annotation::Shape> createShape(const QPointF& point) const;
     void pushUndo();
     void commit(Shapes shapes);

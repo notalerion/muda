@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A sandbox that stays open: start it once, ask it many things. Your files are the real ones, seen as you save them.
 #
-#   tools/nested/lab start NAME [--dots]     the desktop with the QML of the tree as it is now; returns when it is drawn
+#   tools/nested/lab start NAME [--most 2G] [--dots]   the desktop with the QML of the tree as it is now; returns when it is drawn
 #   tools/nested/lab do NAME CMD [ARGS...]   runs CMD in it: output and status come back, no start in between
 #   tools/nested/lab reload NAME             the shell anew with your saved files, returns when it is drawn
 #   tools/nested/lab stop NAME               stops by itself after 20 minutes without a question
@@ -49,6 +49,8 @@ serve) # inside the sandbox: one question after the other
     done ;;
 start)
     shift 2
+    limited=()
+    [[ ${1:-} != --most ]] || { limited=(systemd-run --user --scope -q -p MemoryMax="${2:?lab: --most needs a size}" -p MemorySwapMax=0); shift 2; }
     lives && { echo "lab $name is open already"; exit 0; }
     if [[ $name != eye && $name != bus ]]; then
         others=$("$0" list | grep -cvxE 'eye|bus' || true)
@@ -62,7 +64,7 @@ start)
     fi
     rm -rf "$dir"; mkdir -p "$dir"
     # It closes the end of our pipes, else the caller would wait for it
-    setsid "$root/tools/nested/session" "$@" env LAB_DIR="$dir" "$root/tools/nested/lab" serve "$name" >"$dir/log" 2>&1 </dev/null &
+    setsid "${limited[@]}" "$root/tools/nested/session" "$@" env LAB_DIR="$dir" "$root/tools/nested/lab" serve "$name" >"$dir/log" 2>&1 </dev/null &
     pid=$!
     for _ in {1..1200}; do
         [[ ! -e $dir/ready ]] || { echo "lab $name is open: $(tail -n1 "$dir/shell")"; exit 0; }

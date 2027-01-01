@@ -12,6 +12,7 @@ Scope {
     id: root
 
     required property ProfileFiles files
+    readonly property bool waiting: runner.queue.length > 0
 
     signal dressed
 
@@ -19,8 +20,8 @@ Scope {
         root.start(args, null);
     }
 
-    function giveBack(): void {
-        root.start(["default"], () => Colours.setScheme(Colours.scheme, Colours.flavour, true));
+    function giveBack(options: list<string>): void {
+        root.start(["default", ...options], () => Colours.setScheme(Colours.scheme, Colours.flavour, true));
     }
 
     function wearsStyle(): bool {

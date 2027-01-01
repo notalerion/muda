@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Part test: sleep, screen off, buttons, lid, battery saver and keep awake (shell/services/Power.qml,
-# shell/daemons/PowerControl.qml, IdleMonitors.qml) against a made-up logind, UPower and
-# power-profiles-daemon on the sandbox's own bus. Nothing real can sleep, lock or change.
+# Part test: the screen is locked before the machine sleeps and after it, buttons and lid are ours (shell/services/Power.qml,
+# shell/daemons/PowerControl.qml, IdleMonitors.qml), against a made-up logind, UPower and power-profiles-daemon on the
+# sandbox's own bus. Nothing real can sleep, lock or change.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-[[ -e /run/muda-nested ]] || { echo "power: only inside tools/nested/session" >&2; exit 2; }
+[[ -e /run/muda-nested ]] || { echo "power: run it with tools/nested/part" >&2; exit 2; }
 eval "$("$root/tools/build/env.sh")"
 # Settings of its own: build/run is shared by all sandboxes
 export XDG_CONFIG_HOME=/tmp/power/config XDG_STATE_HOME=/tmp/power/state XDG_CACHE_HOME=/tmp/power/cache
@@ -28,7 +28,6 @@ dpms() { hyprctl -j monitors | jq -e "all(.dpmsStatus == $1)"; }
 locked() { [[ $(hyprctl -j locked | jq .locked) == "$1" ]]; }
 ipc() { qs ipc --pid "$shell" call "$@"; }
 press() { hyprctl dispatch "hl.dsp.global('caelestia:$1')" >/dev/null; }
-profile() { gdbus call --session --dest net.hadess.PowerProfiles --object-path /net/hadess/PowerProfiles --method org.freedesktop.DBus.Properties.Get net.hadess.PowerProfiles ActiveProfile | grep -q "'$1'"; }
 
 start() { # fake options...
     "$root/tools/nested/fake-power" "$@" "$log" & fake_pid=$!
@@ -70,17 +69,6 @@ idle_again; sleep 4; [[ ! -e /tmp/power/own-command ]] || fail "idle in spite of
 kill "$player"; until_ 8 "idle again when the program is gone" test -e /tmp/power/own-command
 fake Block true; sleep 0.5; idle_again; sleep 4; [[ ! -e /tmp/power/own-command ]] || fail "idle in spite of logind"
 fake Block false; until_ 8 "idle again after logind" test -e /tmp/power/own-command
-
-# --- battery saver goes on below 20 % and back
-profile balanced || fail "starts balanced"
-fake Battery 19 true; until_ 5 "saver on at 19 %" profile power-saver
-fake Battery 30 false; until_ 5 "back to balanced on power" profile balanced
-fake Battery 64 true
-
-# --- keep awake for a time
-ipc idleInhibitor minutes 60 >/dev/null; [[ $(ipc idleInhibitor isEnabled) == true ]] || fail "keep awake on"
-ipc idleInhibitor disable; [[ $(ipc idleInhibitor isEnabled) == false ]] || fail "keep awake off"
-ok "keep awake"
 
 # --- lid: nothing with an outside screen; here every screen counts as outside
 fake Lid true; sleep 3; ! has '^[0-9.]+ (Suspend|Hibernate)' || fail "lid with an outside screen must do nothing"

@@ -184,13 +184,6 @@ void AnnotationDocument::redo() {
     emit changed();
 }
 
-void AnnotationDocument::clear() {
-    if (m_shapes.empty())
-        return;
-
-    commit({});
-}
-
 void AnnotationDocument::deselect() {
     setSelected(-1);
 }
@@ -258,14 +251,6 @@ void AnnotationDocument::setText(int index, const QString& text) {
         shapes[index] = copy;
     }
     commit(std::move(shapes));
-}
-
-QString AnnotationDocument::textAt(int index) const {
-    if (index < 0 || index >= static_cast<int>(m_shapes.size()))
-        return {};
-
-    const auto* text = dynamic_cast<const Text*>(m_shapes[index].get());
-    return text ? text->text() : QString();
 }
 
 void AnnotationDocument::press(const QPointF& point, bool constrain) {

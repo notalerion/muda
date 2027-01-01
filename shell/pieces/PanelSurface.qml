@@ -27,6 +27,7 @@ Scope {
     property bool overBar: false
     // Nothing of the windows below is seen: one that opens there does not get the keyboard
     property bool covers: false
+    property bool staysBesideNewWindow: false
     // Leaves the keyboard and the rest of the screen alone
     property bool passive: false
     property bool keyboard: true
@@ -44,6 +45,7 @@ Scope {
     property bool holdsKeyboard: false
     property bool newWindowWaits: false
     property string newWindow: ""
+    property var startedBefore: []
 
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
@@ -78,6 +80,7 @@ Scope {
             return;
         }
         root.newWindowWaits = false;
+        root.startedBefore = root.services.apps?.awaited() ?? [];
         root.holdsKeyboard = true;
         root.picture.firstFocus?.forceActiveFocus();
         root.picture.opening();
@@ -93,10 +96,17 @@ Scope {
             root.alive = false;
     }
 
-    function windowOpened(address: string): void {
+    function windowOpened(address: string, windowClass: string): void {
         root.newWindow = address;
         root.newWindowWaits = root.holdsKeyboard;
+        const late = root.wanted ? root.services.apps?.whose(windowClass, root.startedBefore) : null;
+        if (late) {
+            root.startedBefore = root.startedBefore.filter(s => s !== late);
+            return;
+        }
         root.given = true;
+        if (!root.staysBesideNewWindow)
+            root.dismiss();
     }
 
     function windowClosed(): void {
@@ -186,9 +196,9 @@ Scope {
             if (event.name === "closewindow" && event.data === root.newWindow) {
                 root.windowClosed();
             } else if (event.name === "openwindow") {
-                const [address, desktop] = event.parse(4);
+                const [address, desktop, windowClass] = event.parse(4);
                 if (desktop === Hyprland.focusedWorkspace?.name)
-                    root.windowOpened(address);
+                    root.windowOpened(address, windowClass);
             } else if (lettingGo && (event.name === "activewindowv2" && event.data === "" || event.name === "closelayer" && event.data === root.surfaceNamespace)) {
                 root.keyboardReleased();
             }

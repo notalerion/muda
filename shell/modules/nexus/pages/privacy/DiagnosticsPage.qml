@@ -79,6 +79,7 @@ PageBase {
 
             ToggleRow {
                 enabled: Boolean(root.diag?.available)
+                icon.name: "error"
                 text: root.diag?.aloneTitle ?? ""
                 checked: Boolean(root.diag?.sendsAlone)
                 onToggled: root.diag.setSendsAlone(checked)
@@ -115,6 +116,7 @@ PageBase {
 
             ToggleRow {
                 enabled: Boolean(root.diag?.available)
+                icon.name: "history"
                 text: Tr.tr("Remember errors and performance")
                 subtext: root.diag?.available === false ? Tr.tr("The module diagnostics is not here.") : Tr.tr("For 30 days, on this computer")
                 checked: Boolean(root.diag?.on)
@@ -201,7 +203,7 @@ PageBase {
             ConfirmRow {
                 action: Tr.tr("Clear")
                 question: Tr.tr("Press again to clear it")
-                subtext: Tr.tr("All errors and numbers on this page")
+                subtext: Tr.tr("The errors and numbers of the last 30 days are deleted. Reports you made stay.")
                 disabled: !root.diag?.available
                 onConfirmed: root.diag.clear()
             }

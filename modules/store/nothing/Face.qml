@@ -114,7 +114,7 @@ Parts.Skin {
                     ui: root
                     current: deed.main
                     text: deed.text
-                    onClicked: root.model.doDeed(modelData)
+                    onClicked: deed.run()
                 }
             }
         ]

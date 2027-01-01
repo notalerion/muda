@@ -16,6 +16,7 @@ Scope {
     required property bool committed
     required property string style
     required property Component content
+    required property color frame
     // From the edge of the screen, when all of it is recorded
     property int fromTop: 16
     // Of the bar at the lower edge
@@ -70,6 +71,17 @@ Scope {
 
                 anchors.fill: parent
                 sourceComponent: root.content
+            }
+
+            Rectangle {
+                visible: !root.whole
+                x: root.area.x - border.width
+                y: root.area.y - border.width
+                width: root.area.width + border.width * 2
+                height: root.area.height + border.width * 2
+                color: "transparent"
+                border.width: 2
+                border.color: root.frame
             }
         }
     }

@@ -191,7 +191,7 @@ uninstall() {
     fi
     # By name: other things may live there too, such as private icons
     [[ ! -e $share/beside || ! -e $entry ]] || echo "  left   $entry; remove it with: sudo rm $entry"
-    for name in current releases repo src twindesk history channel lock beside start.lua muda.desktop; do
+    for name in current releases repo src twindesk czkawka history channel lock beside start.lua muda.desktop; do
         [[ -e $share/$name || -L $share/$name ]] || continue
         echo "  remove $share/$name"
         [[ ! $yes ]] || rm -rf "${share:?}/$name"

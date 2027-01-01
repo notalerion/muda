@@ -9,11 +9,11 @@ Rectangle {
     required property var places
     required property int index
     readonly property var page: root.places.page
-    readonly property bool several: root.page.screens.length > 1
-    readonly property var screen: root.page.screens[root.index] ?? null
-    readonly property var spot: root.places.drawn.find(s => s.name === root.screen?.name) ?? null
-    readonly property bool selected: root.screen !== null && root.screen.name === root.page.screen?.name
-    readonly property bool main: root.several && root.screen?.name === root.page.main
+    readonly property bool several: root.page?.screens.length > 1
+    readonly property var screen: root.page?.screens[root.index] ?? null
+    readonly property var spot: root.places.drawn?.find(s => s.name === root.screen?.name) ?? null
+    readonly property bool selected: root.screen !== null && root.screen.name === root.page?.screen?.name
+    readonly property bool main: root.several && root.screen?.name === root.page?.main
     readonly property real homeX: root.places.offX + ((root.spot?.x ?? 0) - root.places.minX) * root.places.zoom + 2
     readonly property real homeY: root.places.offY + ((root.spot?.y ?? 0) - root.places.minY) * root.places.zoom + 2
 

@@ -21,6 +21,7 @@ KEPT = {
     "d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2", "width", "height", "points", "transform",
     "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "fill-rule", "clip-rule",
 }
+PAINT = ("fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "fill-rule")
 STROKE = 2.2 / 48
 NOT_PROGRAMS = re.compile(r"^(steam_icon_|steam_|lutris_|preferences-|applications-|system-|utilities-|accessories-)")
 TOO_COMMON = {"client", "desktop", "scanner", "spot"}
@@ -35,6 +36,25 @@ FROM_LAWNICONS = {
 
 def plain(name):
     return re.sub(r"^(org|com|io|net|app|dev|de)\.[^.]+\.", "", name.lower())
+
+
+def shorter(svg):
+    """Three places after the point are enough for a drawing 48 wide. What stands before the point may be flags of an arc: never touched"""
+    def cut(number):
+        whole, places = number[0].split(".")
+        return f"{whole}.{min(999, round(float('.' + places) * 1000)):03d}".rstrip("0") if len(places) > 3 else number[0]
+    return re.sub(r"\d*\.\d+", lambda n: cut(n) + "0" if cut(n).endswith(".") else cut(n), svg)
+
+
+def painted_once(svg):
+    """What every line of the drawing says alike stands once, at its top"""
+    lines = re.findall(r"<(?!/|g\b|svg\b)[^>]*>", svg)
+    alike = set.intersection(*[set(re.findall(rf' (?:{"|".join(PAINT)})="[^"]*"', line)) for line in lines])
+    if len(lines) < 2:
+        return svg
+    for words in alike:
+        svg = svg.replace(words, "")
+    return svg.replace(">", "".join(sorted(alike)) + ">", 1)
 
 
 def drawing(path):
@@ -55,14 +75,12 @@ def drawing(path):
         own |= dict(p.split(":", 1) for p in (node.get("style") or "").split(";") if ":" in p)
         return {k.strip(): v.strip() for k, v in own.items() if k.strip() in KEPT}
 
-    paint = ("fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "fill-rule")
-
     def write(node, above):
         kind = node.tag.removeprefix(SVG)
         if kind not in DRAWN:
             return ""
         own = look(node, above)
-        handed = {k: v for k, v in own.items() if k in paint}
+        handed = {k: v for k, v in own.items() if k in PAINT}
         if kind == "g":
             inside = "".join(write(c, handed) for c in node)
             move = f' transform="{own["transform"]}"' if node.get("transform") else ""
@@ -76,9 +94,9 @@ def drawing(path):
             own.pop("transform", None)
         return f"<{kind} " + " ".join(f'{k}="{v}"' for k, v in own.items()) + "/>"
 
-    top = {k: v for k, v in look(root, {}).items() if k in paint}
+    top = {k: v for k, v in look(root, {}).items() if k in PAINT}
     body = "".join(write(c, top) for c in root)
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{" ".join(f"{v:g}" for v in box)}">{body}</svg>'
+    return painted_once(shorter(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{" ".join(f"{v:g}" for v in box)}">{body}</svg>'))
 
 
 def main(upstream, out):

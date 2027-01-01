@@ -2,19 +2,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The games of this computer, one line of JSON: { ok, detector, games }.
 
-A game: { id, title, cover, icon, source, command, folder, class }. `rgd` (AUR: rusty-game-detector,
+A game: { id, title, cover, icon, source, command, folder, class, entry }. `rgd` (AUR: rusty-game-detector,
 called as a program of its own) knows Steam, Heroic, Lutris, Prism Launcher and more; without it only
 the games with an entry in the menu are listed. A command is a list of words and never meets a shell.
 """
-import configparser
 import hashlib
 import json
 import os
-import pathlib
 import re
 import shlex
 import shutil
-import subprocess
+import sys
+from pathlib import Path
+
+MODULES = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(MODULES), str(MODULES / "graphics")]
+import graphics  # noqa: E402
+import hooks  # noqa: E402
 
 LAUNCHERS = re.compile(r"^(steam|lutris|com\.heroicgameslauncher|heroic|org\.prismlauncher|net\.lutris|com\.valvesoftware)", re.I)
 
@@ -37,16 +41,13 @@ def there(path):
 
 def game(title, command, source, **more):
     key = hashlib.sha1(f"{source}\0{title}".encode()).hexdigest()[:12]
-    return {"id": key, "title": title, "cover": "", "icon": "", "folder": "", "class": "", **more, "command": command, "source": source}
+    return {"id": key, "title": title, "cover": "", "icon": "", "folder": "", "class": "", "entry": "", **more, "command": command, "source": source}
 
 
 def detected():
-    if not shutil.which("rgd"):
-        return []
     try:
-        done = subprocess.run(["rgd", "list", "--json"], capture_output=True, text=True, timeout=30)
-        found = json.loads(done.stdout)
-    except (OSError, ValueError, subprocess.SubprocessError):
+        found = json.loads(hooks.asked(["rgd", "list", "--json"], 30)[1])
+    except ValueError:
         return []
     out = []
     for one in found if isinstance(found, list) else found.get("games", []):
@@ -59,26 +60,22 @@ def detected():
 
 def entries():
     out, seen = [], set()
-    data = [os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
-            *(os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
-    for root in data:
-        for path in sorted(pathlib.Path(root, "applications").glob("*.desktop")):
+    for folder in graphics.folders():
+        for path in sorted(folder.glob("*.desktop")):
             if path.name in seen:
                 continue
             seen.add(path.name)
-            parser = configparser.ConfigParser(interpolation=None, strict=False, delimiters=("=",))
+            entry = graphics.main_part(graphics.text(path))
             try:
-                parser.read(path, encoding="utf-8")
-                entry = parser["Desktop Entry"]
                 command = [w for w in shlex.split(entry.get("Exec", "")) if not re.fullmatch(r"%[a-zA-Z]", w)]
-            except (configparser.Error, KeyError, ValueError, OSError, UnicodeDecodeError):
+            except ValueError:
                 continue
             if "Game" not in entry.get("Categories", "").split(";") or not command or LAUNCHERS.match(path.stem):
                 continue
             if entry.get("NoDisplay", "").lower() == "true" or entry.get("Hidden", "").lower() == "true":
                 continue
             out.append(game(entry.get("Name", path.stem), command, "Menu", icon=entry.get("Icon", ""),
-                            **{"class": entry.get("StartupWMClass", "") or path.stem}))
+                            entry=path.stem, **{"class": entry.get("StartupWMClass", "") or path.stem}))
     return out
 
 

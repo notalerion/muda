@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "kind": "muda-programs",
+  "programs": [
+    { "source": "system", "id": "avahi", "name": "Avahi" },
+    { "source": "system", "id": "dnsmasq", "name": "dnsmasq" },
+    { "source": "system", "id": "gst-plugin-pipewire", "name": "GStreamer: screen" },
+    { "source": "system", "id": "gst-plugins-good", "name": "GStreamer: network" },
+    { "source": "system", "id": "gst-plugins-bad", "name": "GStreamer: television" },
+    { "source": "system", "id": "gst-plugins-ugly", "name": "GStreamer: H.264" },
+    { "source": "system", "id": "gst-rtsp-server", "name": "GStreamer: server" },
+    { "source": "system", "id": "json-glib", "name": "json-glib" },
+    { "source": "system", "id": "libadwaita", "name": "libadwaita" },
+    { "source": "system", "id": "libportal-gtk4", "name": "libportal" },
+    { "source": "system", "id": "libsoup3", "name": "libsoup" },
+    { "source": "system", "id": "meson", "name": "Meson" },
+    { "source": "system", "id": "protobuf-c", "name": "protobuf-c" }
+  ]
+}

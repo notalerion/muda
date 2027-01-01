@@ -63,9 +63,8 @@ fn icon_roots() -> Vec<PathBuf> {
 
 fn parents(theme: &str, roots: &[PathBuf]) -> Vec<String> {
     let Some(text) = roots.iter().find_map(|r| fs::read(r.join(theme).join("index.theme")).ok()) else { return vec![] };
-    let text = util::text(text);
-    let found = text.lines().find_map(|l| l.strip_prefix("Inherits")?.trim_start().strip_prefix('='));
-    found.map_or(vec![], |l| l.split(',').map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned).collect())
+    let found = desktop::section(&util::text(text), "Icon Theme").remove("Inherits").unwrap_or_default();
+    found.split(',').map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned).collect()
 }
 
 /// The theme, its parents, then the usual ones. hicolor stays last, whoever inherits it.
@@ -186,52 +185,10 @@ fn desktop_entries(dirs: &[PathBuf]) -> Vec<(String, Entry)> {
             if !seen.insert(ident.clone()) {
                 continue;
             }
-            if let Some(entry) = fs::read(&path).ok().and_then(|b| desktop::entry(&util::text(b), &['='], &['#'])) {
-                out.push((ident, entry));
-            }
+            out.extend(desktop::entry(&path).map(|entry| (ident, entry)));
         }
     }
     out
-}
-
-/// The words of a command as a shell sees them; None when a quote stays open
-fn words(command: &str) -> Option<Vec<String>> {
-    let (mut out, mut word) = (vec![], None::<String>);
-    let mut chars = command.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            ' ' | '\t' | '\r' | '\n' => out.extend(word.take()),
-            '\'' => {
-                let word = word.get_or_insert_default();
-                loop {
-                    match chars.next()? {
-                        '\'' => break,
-                        c => word.push(c),
-                    }
-                }
-            }
-            '"' => {
-                let word = word.get_or_insert_default();
-                loop {
-                    match chars.next()? {
-                        '"' => break,
-                        '\\' => {
-                            let next = chars.next()?;
-                            if next != '"' && next != '\\' {
-                                word.push('\\');
-                            }
-                            word.push(next);
-                        }
-                        c => word.push(c),
-                    }
-                }
-            }
-            '\\' => word.get_or_insert_default().push(chars.next()?),
-            c => word.get_or_insert_default().push(c),
-        }
-    }
-    out.extend(word);
-    Some(out)
 }
 
 fn base_name(path: &str) -> &str {
@@ -245,7 +202,7 @@ fn comes_before(word: &str) -> bool {
 
 /// The program of an Exec line, or "" when it only starts another one.
 fn program(command: &str) -> String {
-    let words = words(command).unwrap_or_else(|| command.split_whitespace().map(str::to_owned).collect());
+    let words = shlex::split(command).unwrap_or_else(|| command.split_whitespace().map(str::to_owned).collect());
     let Some(word) = words.iter().find(|w| !comes_before(w)) else { return String::new() };
     let name = base_name(word);
     let low = name.to_lowercase();
@@ -258,7 +215,7 @@ fn program(command: &str) -> String {
 
 /// The file an Exec line starts.
 fn program_file(command: &str) -> Option<PathBuf> {
-    let word = words(command)?.into_iter().find(|w| !comes_before(w))?;
+    let word = shlex::split(command)?.into_iter().find(|w| !comes_before(w))?;
     if WRAPPERS.contains(&base_name(&word).to_lowercase().as_str()) {
         return None;
     }
@@ -701,10 +658,7 @@ fn current_theme() -> String {
         return theme;
     }
     let text = util::read(util::xdg("XDG_CONFIG_HOME", ".config").join("kdeglobals"));
-    let part = text.lines().skip_while(|l| !l.starts_with("[Icons]")).skip(1).take_while(|l| !l.contains('['));
-    part.filter_map(|l| l.strip_prefix("Theme")?.trim_start().strip_prefix('=')?.split_whitespace().next().map(str::to_owned))
-        .next()
-        .unwrap_or_else(|| "breeze".into())
+    desktop::section(&text, "Icons").get("Theme").and_then(|t| t.split_whitespace().next()).unwrap_or("breeze").to_owned()
 }
 
 /// JSON with a space behind : and , as Python writes it

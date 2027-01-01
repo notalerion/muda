@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Battery charge limit, by the first way that is there: UPower, then the devices of modules/devices.
 
-  battery.py status      JSON: { ok, way, limit, choices, error }
+  battery.py status      JSON: { ok, way, limit, choices, batteries, error }
   battery.py set LIMIT   100 is no limit; then the same JSON
   battery.py full        no limit for now; then the same JSON
 
 way: "upower", the name of a device, "missing" (the battery can, but nothing here may set it) or "" (it cannot).
 limit is what the battery has now, read back: 100 none, 0 one that the system chooses by itself.
+batteries: for each one built in { held, cycles }: percent of what it held when new, and full charges; 0 not known.
 Never asks for a password. Interface: org.freedesktop.UPower.Device.xml.
 """
 
@@ -21,9 +22,12 @@ import time
 SUPPLIES = pathlib.Path(os.environ.get("MUDA_POWER_SUPPLY") or "/sys/class/power_supply")
 UPOWER = "org.freedesktop.UPower"
 DEVICE = "org.freedesktop.UPower.Device"
+MOST_WHEN_NEW = 110
 MODULES = pathlib.Path(os.environ.get("MUDA_MODULES_ROOT") or pathlib.Path(__file__).resolve().parents[3] / "modules")
-sys.path.insert(0, str(MODULES / "devices"))
+sys.path[:0] = [str(MODULES / "devices"), str(MODULES)]
 sys.dont_write_bytecode = True
+import hooks  # noqa: E402
+
 try:
     import devices
 except ImportError:
@@ -31,11 +35,7 @@ except ImportError:
 
 
 def bus(*args):
-    done = subprocess.run(["busctl", "--system", "--json=short", "--timeout=5", "--allow-interactive-authorization=no", *args],
-                          capture_output=True, text=True, timeout=10)
-    if done.returncode:
-        raise RuntimeError(done.stderr.strip() or "busctl failed")
-    return json.loads(done.stdout)["data"] if done.stdout.strip() else None
+    return hooks.bus(*args, options=("--system", "--allow-interactive-authorization=no"), within=5)
 
 
 def upower():
@@ -57,6 +57,39 @@ def in_battery():
         except (OSError, ValueError):
             pass
     return None
+
+
+def numbers(uevent):
+    return dict(line.removeprefix("POWER_SUPPLY_").split("=", 1) for line in uevent.splitlines() if "=" in line)
+
+
+def amount(said, key):
+    text = said.get(key, "")
+    return int(text) if text.isdecimal() else 0
+
+
+def built_in(said):
+    return said.get("TYPE") == "Battery" and said.get("SCOPE") != "Device" and said.get("PRESENT") != "0"
+
+
+def age(said):
+    """UPower's sum, but UPower makes 100 of everything above: https://sources.debian.org/src/upower/1.90.9-1/src/up-device-battery.c/#L573"""
+    kind = "ENERGY" if amount(said, "ENERGY_FULL") else "CHARGE"
+    full, design = amount(said, f"{kind}_FULL"), amount(said, f"{kind}_FULL_DESIGN")
+    held = round(100 * full / design) if design else 0
+    return {"held": min(100, held) if held <= MOST_WHEN_NEW else 0, "cycles": amount(said, "CYCLE_COUNT")}
+
+
+def ages():
+    found = []
+    for file in sorted(SUPPLIES.glob("*/uevent")):
+        try:
+            said = numbers(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if built_in(said):
+            found.append(age(said))
+    return found
 
 
 def look():
@@ -105,7 +138,7 @@ def main(args):
     except (RuntimeError, OSError, ValueError, IndexError, subprocess.TimeoutExpired) as problem:
         error = str(problem)
     way, limit, choices, _ = look()
-    print(json.dumps({"ok": error == "", "way": way, "limit": limit, "choices": choices, "error": error}))
+    print(json.dumps({"ok": error == "", "way": way, "limit": limit, "choices": choices, "batteries": ages(), "error": error}))
 
 
 if __name__ == "__main__":

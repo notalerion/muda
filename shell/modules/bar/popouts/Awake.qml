@@ -48,4 +48,53 @@ Column {
             }
         }
     }
+
+    StyledText {
+        visible: Later.offered || Later.on
+        text: Tr.tr("Switch off later")
+        font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
+    }
+
+    StyledText {
+        width: parent.width
+        visible: Later.offered || Later.on
+        wrapMode: Text.WordWrap
+        text: Later.status
+    }
+
+    Flow {
+        width: parent.width
+        spacing: Tokens.spacing.small
+
+        Repeater {
+            model: Later.offered ? Later.actions : []
+
+            TextButton {
+                required property var modelData
+
+                type: TextButton.Tonal
+                checked: modelData.value === Later.what
+                text: modelData.text
+                onClicked: Later.chooseWhat(modelData.value)
+            }
+        }
+    }
+
+    Flow {
+        width: parent.width
+        spacing: Tokens.spacing.small
+
+        Repeater {
+            model: Later.offered ? Later.choices() : []
+
+            TextButton {
+                required property var modelData
+
+                type: TextButton.Tonal
+                checked: modelData.value === Later.chosen
+                text: modelData.text
+                onClicked: Later.choose(modelData.value)
+            }
+        }
+    }
 }

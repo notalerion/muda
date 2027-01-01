@@ -25,6 +25,7 @@ RowButton {
         readonly property string subtext: root.sub
         readonly property string icon: root.icon
         readonly property string trailingIcon: !root.arrow ? "" : root.external ? "open_in_new" : "chevron_right"
+        readonly property bool plainEnd: !root.arrow
         readonly property bool disabled: !root.enabled
 
         function clicked(mouse: var): void {

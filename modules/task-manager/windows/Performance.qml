@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import "../kit" as Kit
 
 Item {
     id: root
@@ -23,7 +24,7 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: root.devices.length
-        ScrollBar.vertical: Bar {
+        ScrollBar.vertical: Kit.Bar {
             ui: root.ui
         }
 
@@ -99,7 +100,7 @@ Item {
         contentHeight: Math.max(height, body.y + graphs.y + 190 + numbers.height + 24)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: Bar {
+        ScrollBar.vertical: Kit.Bar {
             ui: root.ui
             parent: detail
             anchors.right: detail.right
@@ -133,6 +134,18 @@ Item {
                 text: root.current?.about ?? ""
             }
 
+            Words {
+                id: note
+
+                y: 44
+                width: parent.width
+                visible: text !== ""
+                ui: root.ui
+                color: root.ui?.warn ?? "white"
+                wrapMode: Text.Wrap
+                text: root.current?.note ?? ""
+            }
+
             // The first graph takes what is left over; a second one stays low
             Column {
                 id: graphs
@@ -140,7 +153,7 @@ Item {
                 readonly property int count: root.current?.graphs.length ?? 0
                 readonly property int free: body.height - y - numbers.height - 24 - (parts.visible ? 88 : 0)
 
-                y: 46
+                y: note.visible ? note.y + note.height + 10 : 46
                 width: parent.width
 
                 Repeater {

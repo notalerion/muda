@@ -13,6 +13,10 @@ Singleton {
     property var services: null
     property var bus: null
 
+    function tr(text: string): string {
+        return root.services?.i18n?.tr(text) ?? text;
+    }
+
     function sync(nextTokens, nextServices, nextBus) {
         if (nextTokens !== undefined)
             root.tokens = nextTokens;
@@ -84,14 +88,60 @@ Singleton {
     // text contrast over white (dark) and black (light); exact solid fallback when off.
     property real backgroundTransparency: root.effectiveTransparency ? Math.max(root.panelClear, root.dark ? 0.20 : 0.12) : 0
     property real panelBackgroundTransparency: root.effectiveTransparency ? Math.max(root.panelClear, root.dark ? 0.16 : 0.08) : 0
-    property real panelLayerTransparency: root.dark ? 0.9 : 0.7
-    property real contentTransparency: root.dark ? 0.87 : 0.5
+    property real panelLayerTransparency: root.contrast ? 0 : root.dark ? 0.9 : 0.7
+    property real contentTransparency: root.contrast ? 0 : root.dark ? 0.87 : 0.5
 
     function applyContentTransparency(col) {
         return ColorUtils.applyAlpha(col, 1 - root.contentTransparency);
     }
 
-    readonly property var lightColors: QtObject {
+    readonly property bool contrast: root.tokens?.contrast === true
+    readonly property var lightColors: root.contrast ? strongLight : root.usualLight
+    readonly property var darkColors: root.contrast ? strongDark : root.usualDark
+    readonly property var shades: root.dark ? root.darkColors : root.lightColors
+
+    component StrongShades: QtObject {
+        required property var ramp
+
+        property color bgPanelBody: ramp.surface
+        property color bgPanelSeparator: ramp.border
+        property color bg0: ramp.surface
+        property color bg1Base: ramp.surface
+        property color bg1: ramp.surface
+        property color bg1Hover: ramp.raised
+        property color bg1Active: ramp.raised
+        property color bg1Border: ramp.border
+        property color bg2: ramp.surface
+        property color bg2Base: ramp.surface
+        property color bg2Hover: ramp.raised
+        property color bg2Active: ramp.raised
+        property color bg2Border: ramp.border
+        property color subfg: ramp.muted
+        property color fg: ramp.fg
+        property color fg1: ramp.muted
+        property color inactiveIcon: ramp.quiet
+        property color controlBgInactive: ramp.muted
+        property color controlBg: ramp.fg
+        property color controlBgHover: ramp.fg
+        property color controlFg: ramp.surface
+        property color accentUnfocused: ramp.muted
+        property color link: ramp.fg
+        property color inputBg: ramp.surface
+    }
+
+    StrongShades {
+        id: strongLight
+
+        ramp: Tint.highContrast.light
+    }
+
+    StrongShades {
+        id: strongDark
+
+        ramp: Tint.highContrast.dark
+    }
+
+    readonly property var usualLight: QtObject {
         id: lightPalette
 
         property color bgPanelBody: root.glass("#F2F2F2")
@@ -120,7 +170,7 @@ Singleton {
         property color inputBg: ColorUtils.transparentize(lightPalette.bg0, 0.4)
     }
 
-    readonly property var darkColors: QtObject {
+    readonly property var usualDark: QtObject {
         id: darkPalette
 
         property color bgPanelBody: root.tinted("#242424")
@@ -155,59 +205,65 @@ Singleton {
         property color shadow: ColorUtils.transparentize("#161616", 0.62)
         property color ambientShadow: ColorUtils.transparentize("#000000", 0.75)
         // Exact WinUI 3 "Without blur" fallbacks when transparency is off or battery saver is active
-        property color bgPanelFooterBase: root.accentBars ? root.accentBase0 : root.effectiveTransparency
-            ? (root.dark ? darkPalette.bg0 : lightPalette.bg0)
+        property color bgPanelFooterBase: root.accentBars ? root.accentBase0 : root.effectiveTransparency || root.contrast
+            ? root.shades.bg0
             : root.tinted(root.dark ? "#1C1C1C" : "#EEEEEE")
         property color bgPanelFooterBackground: ColorUtils.transparentize(activeColors.bgPanelFooterBase, root.panelBackgroundTransparency)
         property color bgPanelFooter: ColorUtils.transparentize(activeColors.bgPanelFooterBackground, root.panelLayerTransparency)
-        property color bgPanelBodyBase: root.accentBars ? root.accentBase1 : root.effectiveTransparency
-            ? (root.dark ? darkPalette.bgPanelBody : lightPalette.bgPanelBody)
+        property color bgPanelBodyBase: root.accentBars ? root.accentBase1 : root.effectiveTransparency || root.contrast
+            ? root.shades.bgPanelBody
             : root.tinted(root.dark ? "#2C2C2C" : "#F9F9F9")
         property color bgPanelBody: root.effectiveTransparency
             ? ColorUtils.solveOverlayColor(activeColors.bgPanelFooterBackground, activeColors.bgPanelBodyBase, 1 - root.panelLayerTransparency)
             : activeColors.bgPanelBodyBase
-        property color bgPanelSeparator: ColorUtils.solveOverlayColor(activeColors.bgPanelBodyBase, root.dark ? darkPalette.bgPanelSeparator : lightPalette.bgPanelSeparator, 1 - root.panelBackgroundTransparency)
+        property color bgPanelSeparator: ColorUtils.solveOverlayColor(activeColors.bgPanelBodyBase, root.shades.bgPanelSeparator, 1 - root.panelBackgroundTransparency)
 
-        property color bg0Base: root.accentBars ? root.accentBase0 : root.effectiveTransparency
-            ? (root.dark ? darkPalette.bg0 : lightPalette.bg0)
+        property color bg0Base: root.accentBars ? root.accentBase0 : root.effectiveTransparency || root.contrast
+            ? root.shades.bg0
             : root.tinted(root.dark ? "#1C1C1C" : "#EEEEEE")
         property color bg0: ColorUtils.transparentize(activeColors.bg0Base, root.backgroundTransparency)
-        property color bg0Border: root.tinted("#66757575")
-        property color micaBaseFallback: root.tinted(root.dark ? "#202020" : "#F3F3F3")
-        property color micaAltFallback: root.tinted(root.dark ? "#202020" : "#E8E8E8")
+        property color bg0Border: root.contrast ? root.shades.bg2Border : root.tinted("#66757575")
+        property color micaBaseFallback: root.contrast ? root.shades.bg0 : root.tinted(root.dark ? "#202020" : "#F3F3F3")
+        property color micaAltFallback: root.contrast ? root.shades.bg0 : root.tinted(root.dark ? "#202020" : "#E8E8E8")
 
-        property color bg1Base: root.dark ? darkPalette.bg1 : lightPalette.bg1
+        property color bg1Base: root.shades.bg1
         property color bg1: ColorUtils.solveOverlayColor(activeColors.bg0Base, activeColors.bg1Base, 1 - root.contentTransparency)
-        property color bg1Hover: ColorUtils.solveOverlayColor(activeColors.bg0Base, root.dark ? darkPalette.bg1Hover : lightPalette.bg1Hover, 1 - root.contentTransparency)
-        property color bg1Active: ColorUtils.solveOverlayColor(activeColors.bg0Base, root.dark ? darkPalette.bg1Active : lightPalette.bg1Active, 1 - root.contentTransparency)
-        property color bg1Border: ColorUtils.solveOverlayColor(activeColors.bg0Base, root.dark ? darkPalette.bg1Border : lightPalette.bg1Border, 1 - root.contentTransparency)
+        property color bg1Hover: ColorUtils.solveOverlayColor(activeColors.bg0Base, root.shades.bg1Hover, 1 - root.contentTransparency)
+        property color bg1Active: ColorUtils.solveOverlayColor(activeColors.bg0Base, root.shades.bg1Active, 1 - root.contentTransparency)
+        property color bg1Border: ColorUtils.solveOverlayColor(activeColors.bg0Base, root.shades.bg1Border, 1 - root.contentTransparency)
 
-        property color bg2Base: root.dark ? darkPalette.bg2 : lightPalette.bg2
+        property color bg2Base: root.shades.bg2
         property color bg2: ColorUtils.solveOverlayColor(activeColors.bgPanelBodyBase, activeColors.bg2Base, 1 - root.contentTransparency)
-        property color bg2Hover: ColorUtils.solveOverlayColor(activeColors.bgPanelBodyBase, root.dark ? darkPalette.bg2Hover : lightPalette.bg2Hover, 1 - root.contentTransparency)
-        property color bg2Active: ColorUtils.solveOverlayColor(activeColors.bgPanelBodyBase, root.dark ? darkPalette.bg2Active : lightPalette.bg2Active, 1 - root.contentTransparency)
-        property color bg2Border: ColorUtils.solveOverlayColor(activeColors.bgPanelBodyBase, root.dark ? darkPalette.bg2Border : lightPalette.bg2Border, 1 - root.contentTransparency)
+        property color bg2Hover: ColorUtils.solveOverlayColor(activeColors.bgPanelBodyBase, root.shades.bg2Hover, 1 - root.contentTransparency)
+        property color bg2Active: ColorUtils.solveOverlayColor(activeColors.bgPanelBodyBase, root.shades.bg2Active, 1 - root.contentTransparency)
+        property color bg2Border: ColorUtils.solveOverlayColor(activeColors.bgPanelBodyBase, root.shades.bg2Border, 1 - root.contentTransparency)
 
-        property color subfg: root.dark ? darkPalette.subfg : lightPalette.subfg
-        property color fg: root.dark ? darkPalette.fg : lightPalette.fg
-        property color fg1: root.dark ? darkPalette.fg1 : lightPalette.fg1
-        property color inactiveIcon: root.dark ? darkPalette.inactiveIcon : lightPalette.inactiveIcon
-        property color link: root.dark ? darkPalette.link : lightPalette.link
+        property color subfg: root.shades.subfg
+        property color fg: root.shades.fg
+        property color fg1: root.shades.fg1
+        property color inactiveIcon: root.shades.inactiveIcon
+        property color link: root.shades.link
 
-        property color controlBgInactive: root.dark ? darkPalette.controlBgInactive : lightPalette.controlBgInactive
-        property color controlBg: root.dark ? darkPalette.controlBg : lightPalette.controlBg
-        property color controlBgHover: root.dark ? darkPalette.controlBgHover : lightPalette.controlBgHover
-        property color controlFg: root.dark ? darkPalette.controlFg : lightPalette.controlFg
-        property color inputBg: root.dark ? darkPalette.inputBg : lightPalette.inputBg
+        property color controlBgInactive: root.shades.controlBgInactive
+        property color controlBg: root.shades.controlBg
+        property color controlBgHover: root.shades.controlBgHover
+        property color controlFg: root.shades.controlFg
+        property color inputBg: root.shades.inputBg
+        // WinUI: a menu's row under the pointer, pressed, not to be used, and the line between
+        property color rowHover: root.contrast ? root.shades.bg1Hover : root.dark ? "#0FFFFFFF" : "#09000000"
+        property color rowActive: root.contrast ? root.shades.bg1Active : root.dark ? "#0AFFFFFF" : "#06000000"
+        property color disabled: root.contrast ? root.shades.inactiveIcon : root.dark ? "#5DFFFFFF" : "#5C000000"
+        property color line: root.contrast ? root.shades.bg1Border : root.dark ? "#15FFFFFF" : "#0F000000"
         property color danger: "#C42B1C"
         property color dangerActive: "#B62D1F"
         property color warning: "#FF9900"
+        property color success: root.dark ? "#6CCB5F" : "#0F7B0F"
 
         property color accent: root.accentColor
         property color accentHover: ColorUtils.mix(root.accentColor, root.dark ? "#000000" : "#FFFFFF", 0.9) // WinUI: the accent at 90 % and 80 %
         property color accentActive: ColorUtils.mix(root.accentColor, root.dark ? "#000000" : "#FFFFFF", 0.8)
         property color accentText: root.dark ? Qt.lighter(root.accentColor, 1.3) : Qt.darker(root.accentColor, 1.3)
-        property color accentUnfocused: root.dark ? darkPalette.accentUnfocused : lightPalette.accentUnfocused
+        property color accentUnfocused: root.shades.accentUnfocused
         property color accentFg: Tint.textOn(activeColors.accent)
         property color selection: ColorUtils.applyAlpha(root.accentColor, 0.35)
         property color selectionFg: root.dark ? "#FFFFFF" : "#000000"
@@ -219,6 +275,11 @@ Singleton {
         property int medium: 4
         property int large: 8
         property int xLarge: 12
+    }
+
+    // "Text size" of the settings, for a size or a height of a line as Windows has it at 100 %
+    function text(pixels: real): real {
+        return Math.round(pixels * (root.services?.access?.shellText ?? 1));
     }
 
     readonly property var font: QtObject {
@@ -235,10 +296,10 @@ Singleton {
             property int strongest: Font.Bold
         }
         readonly property var pixelSize: QtObject {
-            property real normal: 12
-            property real large: 14
-            property real larger: 15
-            property real xlarger: 17
+            property real normal: root.text(12)
+            property real large: root.text(14)
+            property real larger: root.text(15)
+            property real xlarger: root.text(17)
         }
         readonly property var variableAxes: QtObject {
             property var ui: ({ "wdth": 87.5 })

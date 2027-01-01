@@ -7,6 +7,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
+import qs.services
 import qs.modules.lock
 
 Item {
@@ -167,7 +168,7 @@ Item {
                 }
             }
             PauseAnimation {
-                duration: 180 * Tokens.anim.durations.scale
+                duration: 180 * Saver.motion
             }
             PropertyAction {
                 target: charShape
@@ -253,6 +254,7 @@ Item {
             asynchronous: true
 
             sourceComponent: StyledText {
+                Accessible.ignored: true
                 text: root.buffer[char.index]
             }
 

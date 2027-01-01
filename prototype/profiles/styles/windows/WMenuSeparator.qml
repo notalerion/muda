@@ -15,6 +15,6 @@ MenuSeparator {
     contentItem: Rectangle {
         implicitWidth: 96
         implicitHeight: 1
-        color: Looks.dark ? "#15FFFFFF" : "#0F000000"
+        color: Looks.colors.line
     }
 }

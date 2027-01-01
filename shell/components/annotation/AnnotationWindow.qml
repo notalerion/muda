@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Caelestia.Blobs
 import Caelestia.Components
@@ -9,19 +8,26 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
-import qs.components.controls
 
 FloatingWindow {
     id: root
 
     required property string file
+    property AnnotationLook look: AnnotationLook {}
 
     property color customColour: Colours.palette.outline
     property color customBackgroundColour: Colours.palette.outlineVariant
 
-    property bool picking: submenuContent.picking !== null
-    readonly property bool submenuOpen: document.tool !== AnnotationDocument.Select
-    readonly property real borderTop: toolbar.implicitHeight + toolbar.y * 2
+    readonly property bool tabs: true
+    property bool cropping
+    property bool asking
+    property bool busy
+    readonly property bool drawn: !document.empty || crop.cut
+    readonly property real pixelForPixel: 1 / Math.max(1, root.devicePixelRatio)
+
+    readonly property bool picking: submenu.picking
+    readonly property bool submenuOpen: !cropping && document.tool !== AnnotationDocument.Select
+    readonly property real borderTop: Math.ceil((toolbar.implicitHeight + toolbar.y * 2) / pixelForPixel) * pixelForPixel
 
     readonly property real initialScale: fitScale(screen.width * 0.8, screen.height * 0.8)
     readonly property real minZoom: fitScale(viewport.width, viewport.height)
@@ -48,21 +54,85 @@ FloatingWindow {
     signal copied(path: string)
     signal failed
     signal cancelled
+    signal unreadable
 
     function fitScale(width: real, height: real): real {
         if (loader.implicitWidth <= 0 || loader.implicitHeight <= 0 || width <= 0 || height <= 0)
-            return 1;
-        return Math.min(1, width / loader.implicitWidth, height / loader.implicitHeight);
+            return root.pixelForPixel;
+        return Math.min(root.pixelForPixel, width / loader.implicitWidth, height / loader.implicitHeight);
     }
 
     function clampedOrigin(value: point, zoom: real): point {
-        return Qt.point(clampAxis(value.x, loader.implicitWidth, viewport.width / zoom), clampAxis(value.y, loader.implicitHeight, viewport.height / zoom));
+        return Qt.point(clampAxis(value.x, loader.implicitWidth, viewport.width / zoom, zoom), clampAxis(value.y, loader.implicitHeight, viewport.height / zoom, zoom));
     }
 
-    function clampAxis(value: real, image: real, view: real): real {
-        if (image <= view)
-            return (image - view) / 2;
-        return Math.max(0, Math.min(value, image - view));
+    function snapped(value: real, zoom: real): real {
+        const pixels = zoom / root.pixelForPixel;
+        return Math.round(value * pixels) / pixels;
+    }
+
+    function clampAxis(value: real, image: real, view: real, zoom: real): real {
+        return snapped(image <= view ? (image - view) / 2 : Math.max(0, Math.min(value, image - view)), zoom);
+    }
+
+    function finishDrawing(): void {
+        document.release();
+        annotation.finishText();
+    }
+
+    function finish(send: var): void {
+        if (busy || loader.implicitWidth <= 0)
+            return;
+        finishDrawing();
+        busy = true;
+        send(annotation.composite(crop.area));
+    }
+
+    function save(): void {
+        finish(picture => exporter.save(picture));
+    }
+
+    function copy(): void {
+        finish(picture => exporter.copy(picture));
+    }
+
+    function stumble(): void {
+        busy = false;
+        failed();
+    }
+
+    function mayClose(): bool {
+        finishDrawing();
+        asking = drawn;
+        return !drawn;
+    }
+
+    function leave(): void {
+        if (mayClose())
+            visible = false;
+    }
+
+    function handleControl(key: int): bool {
+        if (key === Qt.Key_0)
+            refit(true);
+        else if (key === Qt.Key_S)
+            save();
+        else if (key === Qt.Key_C && document.selected < 0 && !annotation.editingText)
+            copy();
+        else if (key === Qt.Key_Z && cropping && crop.cut)
+            crop.drop();
+        else
+            return false;
+        return true;
+    }
+
+    function handleEscape(): void {
+        if (picking)
+            submenu.leavePicker();
+        else if (cropping)
+            cropping = false;
+        else
+            leave();
     }
 
     function setTargetView(x: real, y: real, zoom: real): void {
@@ -110,13 +180,20 @@ FloatingWindow {
     implicitWidth: Math.max(loader.implicitWidth * initialScale, toolbar.implicitWidth + contentItem.Tokens.padding.large * 2)
     implicitHeight: loader.implicitHeight * initialScale + borderTop
 
-    color: Colours.tPalette.surface
+    color: look.ground
     surfaceFormat.opaque: false
     title: Tr.tr("Annotate")
 
     onVisibleChanged: {
         if (!visible)
             cancelled();
+    }
+    Connections {
+        target: root.contentItem.Window.window
+
+        function onClosing(close: var): void {
+            close.accepted = root.mayClose();
+        }
     }
     onMinZoomChanged: {
         if (fitted || targetZoom <= minZoom)
@@ -125,18 +202,44 @@ FloatingWindow {
 
     contentItem.focus: true
     contentItem.Keys.onPressed: event => {
-        if (event.key === Qt.Key_0 && event.modifiers & Qt.ControlModifier) {
-            refit(true);
+        if (asking) {
+            if (event.key === Qt.Key_Escape)
+                asking = false;
             return;
         }
 
-        if (annotation.handleKey(event) || event.key !== Qt.Key_Escape)
+        const control = event.modifiers & Qt.ControlModifier;
+        if (control && handleControl(event.key))
             return;
 
-        if (picking)
-            submenuContent.picking = null;
-        else
-            visible = false;
+        if (!control && event.key === Qt.Key_K)
+            cropping = !cropping;
+        else if (cropping && [Qt.Key_Return, Qt.Key_Enter].includes(event.key))
+            cropping = false;
+        else if (annotation.handleKey(event))
+            cropping = cropping && Boolean(control);
+        else if (event.key === Qt.Key_Escape)
+            handleEscape();
+    }
+
+    readonly property Item keysAt: contentItem.Window.activeFocusItem ?? null
+    onKeysAtChanged: Qt.callLater(root.takeKeys)
+
+    function takeKeys(): void {
+        if (!keysAt?.parent)
+            contentItem.forceActiveFocus();
+    }
+
+    onAskingChanged: {
+        if (!asking)
+            contentItem.forceActiveFocus();
+    }
+    onCroppingChanged: {
+        if (cropping) {
+            annotation.finishText();
+            document.deselect();
+            submenu.leavePicker();
+        }
     }
 
     Behavior on logZoom {
@@ -163,41 +266,12 @@ FloatingWindow {
         }
     }
 
-    Behavior on picking {
-        SequentialAnimation {
-            PropertyAction {
-                target: submenuAnim
-                property: "type"
-                value: Anim.DefaultSpatial
-            }
-            PropertyAction {
-                target: submenuBg
-                property: "deformScale"
-                value: 0.00002 * root.contentItem.Config.appearance.deformScale
-            }
-            PropertyAction {}
-            PauseAnimation {
-                duration: Tokens.anim.durations.expressiveDefaultSpatial
-            }
-            PropertyAction {
-                target: submenuBg
-                property: "deformScale"
-                value: 0.00005 * root.contentItem.Config.appearance.deformScale
-            }
-            PropertyAction {
-                target: submenuAnim
-                property: "type"
-                value: Anim.SlowEffects
-            }
-        }
-    }
-
     AnnotationDocument {
         id: document
 
-        font: Tokens.font.body.medium
-        color: Colours.palette.error
-        backgroundColor: Colours.palette.surface
+        font: root.look.letters
+        color: root.look.pen
+        backgroundColor: root.look.behindLetters
         textPadding: TokenConfig.appearance.padding.small
         radius: TokenConfig.appearance.rounding.small
     }
@@ -207,8 +281,8 @@ FloatingWindow {
 
         onSaved: path => root.saved(path)
         onCopied: path => root.copied(path)
-        onSaveFailed: root.failed()
-        onCopyFailed: root.failed()
+        onSaveFailed: root.stumble()
+        onCopyFailed: root.stumble()
     }
 
     Item {
@@ -224,6 +298,10 @@ FloatingWindow {
             anchors.fill: parent
             source: root.file
             sourceRect: Qt.rect(root.origin.x, root.origin.y, width / root.zoom, height / root.zoom)
+            onImageChanged: {
+                if (implicitWidth <= 0)
+                    root.unreadable();
+            }
         }
 
         Annotation {
@@ -231,6 +309,7 @@ FloatingWindow {
 
             anchors.fill: parent
             active: true
+            frame: root.look.strong
             document: document
             base: loader.image
             baseRect: Qt.rect(0, 0, loader.implicitWidth, loader.implicitHeight)
@@ -249,6 +328,17 @@ FloatingWindow {
             ]
         }
 
+        CropArea {
+            id: crop
+
+            anchors.fill: parent
+            enabled: root.cropping
+            picture: Qt.size(loader.implicitWidth, loader.implicitHeight)
+            origin: root.origin
+            zoom: root.zoom
+            frame: root.look.strong
+        }
+
         MouseArea {
             id: panArea
 
@@ -257,7 +347,7 @@ FloatingWindow {
 
             anchors.fill: parent
             acceptedButtons: Qt.MiddleButton
-            cursorShape: pressed ? Qt.ClosedHandCursor : annotation.cursorShape
+            cursorShape: pressed ? Qt.ClosedHandCursor : root.cropping ? Qt.CrossCursor : annotation.cursorShape
 
             onPressed: event => {
                 pressAnchor = Qt.point(root.targetAnchorViewX, root.targetAnchorViewY);
@@ -280,42 +370,24 @@ FloatingWindow {
         MouseArea {
             anchors.fill: parent
             enabled: root.picking
-            onClicked: submenuContent.picking = null
+            onClicked: submenu.leavePicker()
         }
     }
 
-    Item {
+    BlobSheet {
+        id: sheet
+
         anchors.fill: parent
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            blurMax: 15
-            shadowColor: Qt.alpha("black", 0.4)
-        }
-
-        BlobGroup {
-            id: group
-
-            smoothing: root.contentItem.Tokens.rounding.extraLargeIncreased
-            color: Colours.palette.secondaryContainer
-
-            Behavior on color {
-                CAnim {}
-            }
-        }
-
-        BlobInvertedRect {
-            group: group
-            anchors.fill: parent
-            radius: Tokens.rounding.large
-            borderTop: root.borderTop
-            borderBottom: -radius // Don't show bottom radius
-        }
+        smoothing: root.look.soft ? root.contentItem.Tokens.rounding.extraLargeIncreased : 1
+        color: root.look.bar
+        edge.radius: root.look.soft ? Tokens.rounding.large : 0
+        edge.borderTop: root.borderTop
+        edge.borderBottom: -sheet.edge.radius // Don't show bottom radius
 
         BlobRect {
             id: submenuBg
 
-            group: group
+            group: sheet.group
             anchors.horizontalCenter: parent.horizontalCenter
             y: {
                 const h = submenu.fullHeight;
@@ -324,11 +396,11 @@ FloatingWindow {
                 return root.submenuOpen ? root.borderTop : root.borderTop - h - 10;
             }
 
-            radius: root.picking ? Tokens.rounding.extraLarge : Tokens.rounding.extraExtraLarge
+            radius: root.picking && root.look.soft ? Tokens.rounding.extraLarge : root.look.sheetRadius
             implicitWidth: submenu.implicitWidth
             implicitHeight: submenu.fullHeight
 
-            deformScale: 0.00005 * Config.appearance.deformScale
+            deformScale: root.look.soft ? 0.00005 * Config.appearance.deformScale : 0
 
             Behavior on y {
                 Anim {
@@ -355,48 +427,38 @@ FloatingWindow {
 
         anchors.horizontalCenter: parent.horizontalCenter
         y: Tokens.padding.medium
+        enabled: !root.asking
 
         annotation: annotation
-        onSaved: exporter.save(annotation.composite())
-        onCopied: exporter.copy(annotation.composite())
-        onCancelled: root.visible = false
+        look: root.look
+        canCrop: true
+        cropping: root.cropping
+        onCropWanted: on => root.cropping = on
+        onSaved: root.save()
+        onCopied: root.copy()
+        onCancelled: root.leave()
     }
 
-    MouseArea {
+    AnnotationSheet {
         id: submenu
 
-        readonly property Item content: root.picking ? ((picker.item as Item) ?? submenuContent) : submenuContent
-        readonly property real fullHeight: content.implicitHeight + Tokens.padding.small * 2
-        readonly property real visibleTop: root.picking ? submenuBg.y : Math.max(submenuBg.y, root.borderTop)
-        readonly property real pivotY: submenuBg.y - y + submenuBg.height / 2
-
-        x: submenuBg.x
-        y: visibleTop
-
-        clip: true
-        implicitWidth: content.implicitWidth + Tokens.padding.small * 2
-        implicitHeight: submenuBg.height
-        height: Math.max(0, submenuBg.y + submenuBg.height - visibleTop)
-
+        plate: submenuBg
+        settle: submenuAnim
+        document: document
+        look: root.look
+        inLook: true
+        soft: root.look.soft
+        shown: root.submenuOpen
+        cutTop: picking ? submenuBg.y : Math.max(submenuBg.y, root.borderTop)
+        customColour: root.customColour
+        customBackgroundColour: root.customBackgroundColour
+        enabled: root.submenuOpen && !root.asking
         opacity: root.submenuOpen ? 1 : 0
-        hoverEnabled: true
-
-        transform: [
-            Translate {
-                x: -submenu.width / 2
-                y: -submenu.pivotY
-            },
-            Matrix4x4 {
-                matrix: submenuBg.rawDeformMatrix
-            },
-            Translate {
-                x: submenu.width / 2
-                y: submenu.pivotY
-            }
-        ]
-
-        Behavior on implicitWidth {
-            Anim {}
+        onMixed: (colour, background) => {
+            if (background)
+                root.customBackgroundColour = colour;
+            else
+                root.customColour = colour;
         }
 
         Behavior on opacity {
@@ -404,57 +466,13 @@ FloatingWindow {
                 type: Anim.DefaultEffects
             }
         }
+    }
 
-        AnnotationSubmenu {
-            id: submenuContent
-
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: submenuBg.y - submenu.y + Tokens.padding.small
-            document: document
-            customColour: root.customColour
-            customBackgroundColour: root.customBackgroundColour
-            opacity: root.picking || !root.submenuOpen ? 0 : 1
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.DefaultEffects
-                }
-            }
-        }
-
-        Loader {
-            id: picker
-
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: submenuBg.y - submenu.y + Tokens.padding.small
-            active: opacity > 0
-            opacity: root.picking ? 1 : 0
-
-            sourceComponent: ColourPicker {
-                onInteraction: c => {
-                    const swatches = submenuContent.picking;
-                    if (!swatches)
-                        return;
-
-                    swatches.selected(c);
-                    if (swatches.background)
-                        root.customBackgroundColour = c;
-                    else
-                        root.customColour = c;
-                }
-
-                Binding on colour {
-                    when: submenuContent.picking !== null
-                    value: submenuContent.picking?.selectedColour
-                    restoreMode: Binding.RestoreNone
-                }
-            }
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.DefaultEffects
-                }
-            }
-        }
+    LeaveQuestion {
+        anchors.fill: parent
+        visible: root.asking
+        look: root.look
+        onKept: root.asking = false
+        onDiscarded: root.visible = false
     }
 }

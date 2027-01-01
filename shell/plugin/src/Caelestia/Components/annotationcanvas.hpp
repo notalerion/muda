@@ -56,7 +56,7 @@ public:
     [[nodiscard]] QImage newLayer() const;
     [[nodiscard]] bool magnified() const;
 
-    Q_INVOKABLE [[nodiscard]] QImage composite() const;
+    Q_INVOKABLE [[nodiscard]] QImage composite(const QRectF& part = {}) const;
 
     [[nodiscard]] const QImage& layer() const;
     [[nodiscard]] const QImage& previewImage() const;

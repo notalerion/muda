@@ -7,11 +7,9 @@ Security invariants (audited by @review-):
 - What lies on the desktop is read by plugins/muda-core/src/desk.rs, which writes nothing.
 - `XDG_DESKTOP_DIR="$HOME"` or `"$HOME/"` disables the desktop folder (shows
   Recycle Bin only; never exposes `$HOME` as a desktop).
-- Never permanently deletes user files, but for one command: `empty-trash` empties the
-  wastebasket with `gio trash --empty`, and only with the token of the question the user
-  answered: when the wastebasket holds something else by then, it asks again. `trash` only
-  moves to freedesktop Trash (`gio trash`, with a Trash Spec 1.0 fallback into
-  XDG_DATA_HOME/Trash).
+- Never permanently deletes user files. Emptying the wastebasket is the job of plugins/muda-core/src/bins.rs, with the
+  token of the question the user answered. `trash` only moves to freedesktop Trash (`gio trash`, with a Trash Spec 1.0
+  fallback into XDG_DATA_HOME/Trash).
 - `undo` takes back what this helper itself wrote down (last 20 actions). Each file must still be the one we left (inode, kind, size, time of change), a
   taken name is never overwritten, and what we created goes to the wastebasket.
 - Never overwrites existing files on create, rename, or paste: `move` and `first_free` of modules/hooks.py.
@@ -25,6 +23,10 @@ Security invariants (audited by @review-):
 - Never invokes a shell (`shell=False`, argv lists only); launches `.desktop`
   shortcuts only via `gio launch` / `kioclient exec` and ONLY when executable,
   otherwise returns `needsTrust: true` with the raw `Exec=` preview.
+- A copied picture or text becomes a file only when it came whole and nothing marks it as a password; looked at again
+  after reading, for a copy that changed meanwhile.
+- What is dragged out of a program is data: a picture counts only by how its bytes begin, an address only as http or https,
+  a name only after `_clean_name`. Nothing is fetched from the net.
 - The only file of its own is the list for `undo`, in our state folder.
 """
 
@@ -39,46 +41,72 @@ import os
 import re
 import select
 import shutil
+import signal
+import socket
 import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import unicodedata
 import urllib.parse
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO, NamedTuple
 
 ROOT = Path(os.path.realpath(__file__)).parents[3]
 MODULES = Path(os.environ.get("MUDA_MODULES_ROOT") or ROOT / "modules")
 sys.path.insert(0, str(MODULES))
+import appentry  # noqa: E402
 import hooks  # noqa: E402
+from notice import Notice  # noqa: E402
 
 MAX_DESKTOP_FILE_BYTES = 65536
+FORBIDDEN_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029\u202a-\u202e\u2066-\u2069]")
+MOST_COPIED = 64 << 20
+COPIED_WITHIN = 20
+
+
+class Picture(NamedTuple):
+    ending: str
+    begins: tuple[bytes, ...]
+    ends: bytes = b""
+
+
+PICTURES_BEST_FIRST = {
+    "image/png": Picture(".png", (b"\x89PNG\r\n\x1a\n",), b"IEND\xaeB`\x82"),
+    "image/jpeg": Picture(".jpg", (b"\xff\xd8\xff",)),
+    "image/webp": Picture(".webp", (b"RIFF",)),
+    "image/gif": Picture(".gif", (b"GIF8",)),
+    "image/tiff": Picture(".tiff", (b"II*\x00", b"MM\x00*")),
+    "image/bmp": Picture(".bmp", (b"BM",)),
+}
+DRAGGED_PICTURES = (
+    *PICTURES_BEST_FIRST.values(),
+    Picture(".avif", tuple(bytes((0, 0, 0, size)) + b"ftypavif" for size in range(0x14, 0x40, 4))),
+)
+PICTURE_ENDING = re.compile(r"\.(png|jpe?g|webp|gif|avif|bmp|tiff?|svg)$", re.IGNORECASE)
+LONGEST_ADDRESS = 8000
+LONGEST_NAME = 120
+WORDS_BEST_FIRST = ("text/plain;charset=utf-8", "UTF8_STRING", "text/plain")
 ARCHIVE_TMP, COPY_TMP = ".muda-archive-", ".muda-copy-"
 WEB_ADDRESS = re.compile(r"https?://[^\s\x00-\x1f\x7f\"<>\\\\]+")
+MIME = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+_-]*/[A-Za-z0-9][A-Za-z0-9.+_-]*")
 APP_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*\.desktop")
+WEB_TYPES = ("x-scheme-handler/http", "x-scheme-handler/https")
+ASKERS = {"muda-open-or-ask.desktop", "muda-open-link.desktop"}
+LINK = re.compile(r"([a-z][a-z0-9+.-]{0,30}):[\x21-\x7e]{1,8000}")
+IN_ADDRESS = "%:/?#[]@!$&'()*+,;=-._~"
+WEBMAIL = Path(__file__).resolve().parents[2] / "assets/webmail.json"
+IN_ITS_OWN_GROUP = Path(__file__).resolve().parents[2] / "assets/run-app.sh"
 QUIET = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
 ASKED = {**QUIET, "stdout": subprocess.PIPE}
 
 
-def _user_folder(kind: str, usual: str) -> Path | None:
-    """A folder of user-dirs.dirs; None when it is switched off, which there means the home folder itself."""
-    home = os.path.abspath(Path.home())
-    try:
-        text = (hooks.xdg("CONFIG") / "user-dirs.dirs").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        text = ""
-    line = re.search(rf'^\s*XDG_{kind}_DIR="([^"]+)"\s*$', text, re.M)
-    path = re.sub(r"^\$HOME(?=/|$)", lambda _: home, line[1].strip() if line else f"$HOME/{usual}")
-    if not path.startswith("/") or os.path.realpath(path) == os.path.realpath(home):
-        return None
-    return Path(os.path.abspath(path))
-
-
 def resolve_desktop_dir() -> Path | None:
     own = os.environ.get("MUDA_DESKTOP_DIR", "").strip()
-    return Path(os.path.abspath(own)) if own else _user_folder("DESKTOP", "Desktop")
+    return Path(os.path.abspath(own)) if own else hooks.user_folder("DESKTOP", "Desktop")
 
 
 def _desktop() -> Path:
@@ -156,6 +184,11 @@ def _did(verb: str, path: str | Path, to: str | Path = "") -> None:
     DONE["steps"].append([verb, str(path), str(to), _file_id(path)])
 
 
+def _created(path: Path) -> dict[str, str]:
+    _did("trash", path)
+    return _made(path)
+
+
 def _undo_file() -> Path:
     state = os.environ.get("MUDA_DESKTOP_STATE_FILE", "").strip()
     return (Path(os.path.abspath(state)).parent if state else hooks.xdg("STATE") / "muda") / "desktop-undo.json"
@@ -218,15 +251,20 @@ def cmd_undo() -> dict[str, Any]:
     return {"ok": True, "renamed": renamed}
 
 
-def _write_new(name: str, data: bytes) -> dict[str, Any]:
-    def write(free: Path) -> None:
-        with open(free, "xb") as f:
+def _write_new(name: str, data: bytes, folder: Path | None = None) -> dict[str, Any]:
+    goal = (folder or _desktop()) / validate_name(name, allow_backslash=False)
+    part = goal.with_name(f"{COPY_TMP}{os.getpid()}")
+    try:
+        with open(part, "xb") as f:
             f.write(data)
-    return {"ok": True, **_made(hooks.first_free(_desktop() / validate_name(name, allow_backslash=False), write))}
+        hooks.on_disk(part)
+        return {"ok": True, **_created(hooks.first_free(goal, lambda free: hooks.move(part, free)))}
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def cmd_new_folder() -> dict[str, Any]:
-    return {"ok": True, **_made(hooks.first_free(_desktop() / "New folder", os.mkdir, folder=True))}
+    return {"ok": True, **_created(hooks.first_free(_desktop() / "New folder", os.mkdir, folder=True))}
 
 
 def cmd_new_text() -> dict[str, Any]:
@@ -238,7 +276,7 @@ def cmd_new_zip() -> dict[str, Any]:
 
 
 def cmd_new_template(name: str) -> dict[str, Any]:
-    folder = _user_folder("TEMPLATES", "Templates")
+    folder = hooks.user_folder("TEMPLATES", "Templates")
     if folder is None or validate_name(name).startswith("."):
         return {"ok": False, "error": "Template does not exist"}
     fd = os.open(folder / name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
@@ -254,15 +292,27 @@ def _link(source: Path, folder: Path) -> dict[str, str]:
     # The ending stays last, else the link would open as another kind of file
     end = "" if source.is_dir() else hooks.ending(source.name)
     name = f"{source.name.removesuffix(end)} - Shortcut{end}"
-    return _made(hooks.first_free(folder / name, lambda free: os.symlink(source, free), folder=not end))
+    return _created(hooks.first_free(folder / name, lambda free: os.symlink(source, free), folder=not end))
+
+
+def _clean_name(text: str) -> str:
+    """A name from outside as part of a file name; "" when nothing of it is left."""
+    seen = "".join(" " if ch in '/\\:*?"<>|' or unicodedata.category(ch)[0] in "CZ" else ch for ch in text)
+    short = " ".join(seen.split()).lstrip(". ").encode()[:LONGEST_NAME].decode(errors="ignore")
+    return short.rstrip(". ")
+
+
+def _new_web_link(address: str, title: str = "", folder: Path | None = None) -> dict[str, Any]:
+    host = re.sub(r"[^A-Za-z0-9.-]", "", urllib.parse.urlparse(address).hostname or "")
+    name = _clean_name(title) or host or "Web page"
+    data = f"[Desktop Entry]\nType=Link\nName={name}\nURL={address}\nIcon=text-html\n"
+    return _write_new(f"{name}.desktop", data.encode(), folder)
 
 
 def cmd_new_shortcut(target: str) -> dict[str, Any]:
     target = target.strip().strip('"').strip()
     if WEB_ADDRESS.fullmatch(target):
-        name = re.sub(r"[^A-Za-z0-9.-]", "", urllib.parse.urlparse(target).hostname or "") or "Web page"
-        data = f"[Desktop Entry]\nType=Link\nName={name}\nURL={target}\nIcon=text-html\n"
-        return _write_new(f"{name}.desktop", data.encode())
+        return _new_web_link(target)
     path = urllib.parse.unquote(target[7:]) if target.startswith("file:///") else os.path.expanduser(target)
     if "\x00" in path or not path.startswith("/") or not os.path.exists(path):
         return {"ok": False, "error": "The file or web address cannot be found"}
@@ -295,35 +345,20 @@ def cmd_rename(old: str, name: str) -> dict[str, Any]:
     return {"ok": True, "oldId": src.name, **_made(dst)}
 
 
-def _trash_fallback_move(target: Path) -> Path:
-    """Move target into XDG Trash Spec 1.0 directory without permanent deletion."""
-    trash_dir = resolve_trash_dir()
-    files_dir = trash_dir / "files"
-    info_dir = trash_dir / "info"
-    files_dir.mkdir(parents=True, exist_ok=True)
-    info_dir.mkdir(parents=True, exist_ok=True)
+def _trash_by_hand(item: Path) -> Path:
+    """As https://specifications.freedesktop.org/trash-spec/1.0/ says: the note first, which also takes the name."""
+    files, notes = (resolve_trash_dir() / part for part in ("files", "info"))
+    files.mkdir(parents=True, exist_ok=True)
+    notes.mkdir(parents=True, exist_ok=True)
 
-    stem, ext = (target.name, "") if target.is_dir() else os.path.splitext(target.name)
-    for n in range(1, 10000):
-        trash_name = target.name if n == 1 else f"{stem}.{n}{ext}"
-        info_path = info_dir / f"{trash_name}.trashinfo"
-        dest_path = files_dir / trash_name
-        if os.path.lexists(str(dest_path)):
-            continue
-        try:
-            fd = os.open(str(info_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError:
-            continue
-        try:
-            encoded = urllib.parse.quote(str(target), safe="/")
-            stamp = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-            payload = f"[Trash Info]\nPath={encoded}\nDeletionDate={stamp}\n".encode("utf-8")
-            os.write(fd, payload)
-        finally:
-            os.close(fd)
-        shutil.move(str(target), str(dest_path))
-        return dest_path
-    raise RuntimeError("Could not allocate a free Trash entry")
+    def lay(free: Path) -> None:
+        note = notes / f"{free.name}.trashinfo"
+        note.touch(0o600, exist_ok=False)
+        when = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+        note.write_text(f"[Trash Info]\nPath={urllib.parse.quote(os.fsencode(item), safe='/')}\nDeletionDate={when}\n", encoding="utf-8")
+        shutil.move(item, free)
+
+    return hooks.first_free(files / item.name, lay, folder=item.is_dir())
 
 
 def _find_in_trash(folder: Path, was: list[int]) -> Path | None:
@@ -346,22 +381,13 @@ def _find_in_trash(folder: Path, was: list[int]) -> Path | None:
 def _move_to_trash(item: Path) -> Path | None:
     """Returns where it lies now, if that can be found."""
     was = _file_id(item)
-    gio = shutil.which("gio")
-    if gio:
-        try:
-            proc = subprocess.run(
-                [gio, "trash", "--", str(item)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                timeout=10,
-                check=False,
-            )
-            if proc.returncode == 0 and not os.path.lexists(str(item)):
-                return _find_in_trash(item.parent, was)
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return _trash_fallback_move(item)
+    try:
+        hooks.to_bin(item, within=10)
+        if not os.path.lexists(item):
+            return _find_in_trash(item.parent, was)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return _trash_by_hand(item)
 
 
 def cmd_trash(*paths: str) -> dict[str, Any]:
@@ -374,41 +400,6 @@ def cmd_trash(*paths: str) -> dict[str, Any]:
             _did("restore", gone, item)
         trashed.append(item.name)
     return {"ok": True, "trashed": trashed}
-
-
-def _trash_list() -> tuple[int, str] | None:
-    """How many items the wastebaskets of all disks hold, and a token for exactly these."""
-    proc = subprocess.run(["gio", "trash", "--list"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, timeout=20, check=False)
-    if proc.returncode != 0:
-        return None
-    lines = sorted(line for line in proc.stdout.split(b"\n") if line.startswith(b"trash:///"))
-    return len(lines), hashlib.sha256(b"\n".join(lines)).hexdigest()
-
-
-def cmd_trash_info() -> dict[str, Any]:
-    found = _trash_list()
-    if found is None and not Path("/usr/lib/gvfsd-trash").exists():
-        return {"ok": False, "missing": "gvfs", "error": "The Recycle Bin needs the package gvfs. Press here to find it in the Store"}
-    if found is None:
-        return {"ok": False, "error": "The Recycle Bin cannot be read"}
-    if found[0] == 0:
-        return {"ok": False, "error": "The Recycle Bin is empty"}
-    return {"ok": True, "count": found[0], "token": found[1]}
-
-
-def cmd_empty_trash(token: str) -> dict[str, Any]:
-    """The only permanent deletion. TOKEN comes from trash-info: what the question was about."""
-    asked = cmd_trash_info()
-    if not asked["ok"]:
-        return asked
-    if asked["token"] != token:
-        return {**asked, "ok": False, "askAgain": True, "error": "The Recycle Bin has changed"}
-    proc = subprocess.run(["gio", "trash", "--empty"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL, check=False)
-    if proc.returncode != 0:
-        return {"ok": False, "error": "Not everything in the Recycle Bin could be deleted"}
-    return {"ok": True}
 
 
 def _parse_uri_list(text: str) -> list[str]:
@@ -438,12 +429,17 @@ def _clipboard(*what: str) -> bytes | None:
     return proc.stdout if proc.returncode == 0 else None
 
 
+def _clipboard_kinds() -> list[str] | None:
+    kinds = _clipboard("--list-types")
+    return None if kinds is None else kinds.decode(errors="replace").splitlines()
+
+
 def _clipboard_files() -> list[str] | None:
     """Files that were copied. None: no clipboard here. It counts also when it holds no files but, say, a text."""
-    kinds = _clipboard("--list-types")
+    kinds = _clipboard_kinds()
     if kinds is None:
         return None
-    kind = next((k for k in ("text/uri-list", "x-special/gnome-copied-files") if k.encode() in kinds.split()), "")
+    kind = next((k for k in ("text/uri-list", "x-special/gnome-copied-files") if k in kinds), "")
     return _parse_uri_list((_clipboard("--no-newline", "--type", kind) or b"").decode(errors="surrogateescape")) if kind else []
 
 
@@ -451,6 +447,63 @@ def _clipboard_is_cut() -> bool:
     """Files were cut: the mark of KDE or of GNOME file managers."""
     marks = (("application/x-kde-cutselection", b"1"), ("x-special/gnome-copied-files", b"cut\n"))
     return any((_clipboard("--no-newline", "--type", kind) or b"").startswith(start) for kind, start in marks)
+
+
+def _is_secret(kinds: list[str]) -> bool:
+    """The marks of password managers, the same as in modules/shared-input/clip.py"""
+    return any("passwordmanager" in k.lower() or k.lower().split(";")[0] == "sensitive" for k in kinds)
+
+
+def _content_kind(kinds: list[str], files: list[str]) -> str:
+    """The picture, else the words; "" when there is neither or it is a password. The words beside copied files are only their paths."""
+    usable = (*PICTURES_BEST_FIRST, *(() if files else WORDS_BEST_FIRST))
+    return "" if _is_secret(kinds) else next((k for k in usable if k in kinds), "")
+
+
+def _end_with_children(proc: subprocess.Popen[bytes]) -> None:
+    if proc.poll() is None:
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+def _read_copied(kind: str) -> bytes:
+    """Whole, or an error."""
+    whole = bytearray()
+    until = time.monotonic() + COPIED_WITHIN
+    with subprocess.Popen(["wl-paste", "--no-newline", "--type", kind], **ASKED, start_new_session=True) as proc:
+        assert proc.stdout is not None
+        try:
+            while select.select([proc.stdout], [], [], max(0, until - time.monotonic()))[0]:
+                piece = os.read(proc.stdout.fileno(), 1 << 20)
+                if not piece:
+                    break
+                whole += piece
+                if len(whole) > MOST_COPIED:
+                    raise ValueError(f"What was copied is larger than {MOST_COPIED >> 20} MB")
+            else:
+                raise ValueError("The program it was copied from does not answer")
+            if proc.wait(timeout=2):
+                raise ValueError("What was copied cannot be read")
+        finally:
+            _end_with_children(proc)
+    return bytes(whole)
+
+
+def _paste_content(kinds: list[str], files: list[str]) -> dict[str, Any]:
+    if _is_secret(kinds):
+        return {"ok": False, "error": "This copy is marked as a password and is not written into a file"}
+    kind = _content_kind(kinds, files)
+    if not kind:
+        return {"ok": False, "error": "There is nothing to paste here"}
+    data = _read_copied(kind)
+    if set(_clipboard_kinds() or []) != set(kinds):
+        return {"ok": False, "error": "The clipboard has changed, paste again"}
+    if not data.strip():
+        return {"ok": False, "error": "There is nothing to paste here"}
+    picture = PICTURES_BEST_FIRST.get(kind)
+    if picture and not (data.startswith(picture.begins) and picture.ends in data[-64:]):
+        return {"ok": False, "error": "The copied picture did not come whole"}
+    today = datetime.date.today().isoformat()
+    return _write_new(f"Picture {today}{picture.ending}" if picture else f"Text {today}.txt", data)
 
 
 def _set_clipboard(kind: str, data: bytes) -> bool:
@@ -485,7 +538,8 @@ def _offer_files(mode: str, paths: list[str]) -> bool:
 def cmd_check_clipboard() -> dict[str, Any]:
     found = _clipboard_files()
     valid = [p for p in found or [] if _is_pasteable_path(p)]
-    return {"ok": True, "available": found is not None, "hasFiles": bool(valid), "cut": valid if valid and _clipboard_is_cut() else []}
+    return {"ok": True, "available": found is not None, "hasFiles": bool(valid),
+            "hasContent": bool(found is not None and _content_kind(_clipboard_kinds() or [], found)), "cut": valid if valid and _clipboard_is_cut() else []}
 
 
 def _uri(path: str) -> str:
@@ -527,6 +581,15 @@ def _special(directory: str, names: list[str]) -> set[str]:
     return {n for n in names if not _is_pasteable_path(os.path.join(directory, n))}
 
 
+def _trusted_no_more(copied: str, name: str) -> None:
+    """The right to run is our mark for a launcher the user said yes to; one from another disk was never asked about here."""
+    inside = ((os.path.join(at, n), n) for at, _, names in os.walk(copied) for n in names) if os.path.isdir(copied) else [(copied, name)]
+    for path, called in inside:
+        mode = os.lstat(path).st_mode
+        if called.lower().endswith(".desktop") and stat.S_ISREG(mode) and mode & 0o111:
+            os.chmod(path, stat.S_IMODE(mode) & ~0o111)
+
+
 def _copy(src: str, dst: Path) -> None:
     """Whole or not at all: it gets its name when it is complete."""
     if os.path.islink(src):
@@ -542,6 +605,8 @@ def _copy(src: str, dst: Path) -> None:
             shutil.copytree(src, part, symlinks=True, ignore=_special, dirs_exist_ok=True)
         else:
             shutil.copy2(src, part)
+        if os.stat(src).st_dev != os.stat(dst.parent).st_dev:
+            _trusted_no_more(part, os.path.basename(src))
         hooks.move(part, dst)
     finally:
         if is_dir:
@@ -550,22 +615,22 @@ def _copy(src: str, dst: Path) -> None:
             os.unlink(part)
 
 
-def _bring(sources: list[str], action: str, folder: Path) -> dict[str, Any]:
-    """Copy or move files into a real folder: the desktop or one on it."""
-    cut = action == "move"
+def _bring(sources: list[str], cut: list[str], folder: Path) -> dict[str, Any]:
+    """Files into a real folder, the desktop or one on it: those in `cut` move, the others are copied."""
     DONE["op"] = "Move" if cut else "Copy"
     created: list[dict[str, str]] = []
     there = [p for p in sources if "\x00" not in p and os.path.lexists(p) and os.path.basename(p) not in ("", ".", "..")]
     plain = [p for p in there if _is_pasteable_path(p)]
     for src in plain:
         goal = folder / os.path.basename(src)
-        if cut and os.path.realpath(os.path.dirname(src)) == str(folder):
+        moves = src in cut
+        if moves and os.path.realpath(os.path.dirname(src)) == str(folder):
             created.append(_made(goal))
             continue
         is_dir = os.path.isdir(src) and not os.path.islink(src)
         if is_dir and f"{folder}/".startswith(os.path.realpath(src) + os.sep):
             continue  # a folder does not go into itself
-        if cut:
+        if moves:
             try:
                 dst = hooks.first_free(goal, lambda free: hooks.move(src, free), folder=is_dir)
                 _did("rename", dst, src)
@@ -574,9 +639,9 @@ def _bring(sources: list[str], action: str, folder: Path) -> dict[str, Any]:
             except OSError as exc:
                 if exc.errno != errno.EXDEV:
                     raise
-        dst = hooks.first_free(goal, lambda free: _copy(src, free), copy=not cut, folder=is_dir)
+        dst = hooks.first_free(goal, lambda free: _copy(src, free), copy=not moves, folder=is_dir)
         created.append(_made(dst))
-        if cut:
+        if moves:
             # From another disk: the original goes to the wastebasket, never away for good
             gone = _move_to_trash(Path(src))
             if gone:
@@ -584,19 +649,24 @@ def _bring(sources: list[str], action: str, folder: Path) -> dict[str, Any]:
         _did("trash", dst)
     if created:
         return {"ok": True, "created": created}
+    if sources and not there:
+        return {"ok": False, "error": "The file is not there any more"}
     return {"ok": False, "error": "No readable regular files found to paste" if len(plain) == len(there)
             else "Cannot paste special files (pipes, sockets, or devices)"}
 
 
 def cmd_paste(*fallback: str) -> dict[str, Any]:
-    """The clipboard counts; `fallback`, the files copied last here, only where there is none."""
+    """The clipboard counts; `fallback`, the files copied last here, only where there is none.
+    Without files in it a copied picture or text becomes a file."""
     folder = _desktop()
     found = _clipboard_files()
     sources = [os.path.abspath(p) for p in fallback if p] if found is None else found
-    if not sources:
-        return {"ok": False, "error": "Clipboard has no files to paste"}
+    if not any(_is_pasteable_path(p) for p in sources):
+        kinds = _clipboard_kinds() or []
+        if not sources or _content_kind(kinds, sources):
+            return _paste_content(kinds, sources)
     cut = found is not None and _clipboard_is_cut()
-    res = _bring(sources, "move" if cut else "copy", folder)
+    res = _bring(sources, sources if cut else [], folder)
     if res["ok"] and cut and _clipboard_files() == found:
         subprocess.run(["wl-copy", "--clear"], stdin=subprocess.DEVNULL, timeout=2, check=False)
     return res
@@ -617,29 +687,51 @@ def cmd_drop(action: str, folder: str, *sources: str) -> dict[str, Any]:
     """
     if action not in ("move", "copy", "link", "auto"):
         return {"ok": False, "error": "Unknown action"}
-    target = _desktop()
-    if folder:
-        target = _drop_folder(folder)
+    target = _drop_folder(folder) if folder else _desktop()
     paths = [os.path.normpath(p) for s in sources for p in (_parse_uri_list(s) if s.startswith("file:") else [s])]
     paths = [p for p in paths if p.startswith("/") and "\x00" not in p and os.path.lexists(p)]
     if action == "link":
         made = [_link(Path(p), target) for p in paths]
-        for link in made:
-            _did("trash", link["path"])
         return {"ok": True, "created": made} if made else {"ok": False, "error": "No files to link to"}
-    if action != "auto":
-        return _bring(paths, action, target)
     disk = os.stat(target).st_dev
-    near = [p for p in paths if os.lstat(p).st_dev == disk]
-    if len(near) in (0, len(paths)):
-        return _bring(paths, "move" if near else "copy", target)
-    first, second = _bring(near, "move", target), _bring([p for p in paths if p not in near], "copy", target)
-    DONE["op"] = "Move"
-    return {
-        "ok": first["ok"] and second["ok"],
-        "error": first.get("error") or second.get("error") or "",
-        "created": first.get("created", []) + second.get("created", []),
-    }
+    return _bring(paths, [p for p in paths if action == "move" or action == "auto" and os.lstat(p).st_dev == disk], target)
+
+
+def _handed_over(path: str) -> bytes:
+    if not path:
+        return b""
+    try:
+        return Path(path).read_bytes()
+    except OSError:
+        return b""
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
+def cmd_drop_content(folder: str, picture: str) -> dict[str, Any]:
+    """What was dragged out of a program and is no file. `picture`: the file with its bytes, or empty. The rest comes as
+    JSON on stdin: kinds, name, url, title, text."""
+    data = _handed_over(picture)
+    said = json.load(sys.stdin)
+    if _is_secret(said["kinds"]):
+        return {"ok": False, "error": "This is marked as a password and is not written into a file"}
+    target = _drop_folder(folder) if folder else _desktop()
+    today = datetime.date.today().isoformat()
+    url = said["url"]
+    drawn = next((p for p in DRAGGED_PICTURES if data.startswith(p.begins) and p.ends in data[-64:]), None)
+    if drawn:
+        name = _clean_name(PICTURE_ENDING.sub("", said["name"].strip())) or f"Picture {today}"
+        made = _write_new(f"{name}{drawn.ending}", data, target)
+    elif len(url) <= LONGEST_ADDRESS and WEB_ADDRESS.fullmatch(url) and not FORBIDDEN_CONTROL.search(url):
+        made = _new_web_link(url, said["title"], target)
+    elif said["text"].strip():
+        words = said["text"].encode(errors="replace")
+        if len(words) > MOST_COPIED:
+            raise ValueError(f"What was dragged is larger than {MOST_COPIED >> 20} MB")
+        made = _write_new(f"Text {today}.txt", words, target)
+    else:
+        return {"ok": False, "error": "The program did not hand over what was dragged"}
+    return {"ok": True, "created": [made]}
 
 
 def _regular_files(item: Path) -> list[Path]:
@@ -676,7 +768,7 @@ def cmd_compress(kind: str, *paths: str) -> dict[str, Any]:
                 with tarfile.open(fileobj=raw, mode="w") as t:
                     for file, name in names:
                         t.add(file, name, recursive=False)
-        return {"ok": True, **_made(hooks.first_free(first.parent / f"{base}.{kind}", lambda free: hooks.move(tmp, free)))}
+        return {"ok": True, **_created(hooks.first_free(first.parent / f"{base}.{kind}", lambda free: hooks.move(tmp, free)))}
     finally:
         # Only our own unfinished archive; after the rename the name is gone
         if os.path.lexists(tmp):
@@ -692,11 +784,8 @@ def _spawn_detached(argv: list[str], cwd: str | None = None) -> None:
                 env[key] = str(value)
     except (ValueError, AttributeError):
         pass
-    # a group of its own, not that of the shell (as shell/assets/run-app.sh)
-    if shutil.which("systemd-run") and subprocess.run(["systemctl", "--user", "show", "-P", "Version"], capture_output=True).returncode == 0:
-        argv = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice", "--", *argv]
     subprocess.Popen(
-        argv,
+        [str(IN_ITS_OWN_GROUP), *argv],
         cwd=cwd,
         env=env,
         stdin=subprocess.DEVNULL,
@@ -744,142 +833,66 @@ def cmd_open_computer() -> dict[str, Any]:
 
 
 def _launch_desktop_file(target: str) -> dict[str, Any]:
-    if _start(["gio", "launch", target], ["kioclient", "exec", target]):
+    run = MODULES / "graphics" / "run"
+    on_its_card = [str(run), Path(target).stem, "--"] if os.access(run, os.X_OK) else []
+    if any(shutil.which(way[0]) and _start([*on_its_card, *way]) for way in (["gio", "launch", target], ["kioclient", "exec", target])):
         return {"ok": True}
     return {"ok": False, "error": "No desktop launcher (gio or kioclient) is installed"}
 
 
-def _has_forbidden_control_chars(text: str) -> bool:
-    for ch in text:
-        code = ord(ch)
-        if code < 0x20 and ch not in ("\n", "\t"):
-            return True
-        if code == 0x7F:
-            return True
-        if code in (0x0085, 0x2028, 0x2029) or (0x202A <= code <= 0x202E) or (0x2066 <= code <= 0x2069):
-            return True
-    return False
+class Shortcut(NamedTuple):
+    name: str
+    icon: str
+    command: str
+    kind: str
+    url: str
+    folder: str
+    hidden: str
+    digest: str
 
 
-def _inspect_desktop_shortcut(path: Path) -> dict[str, Any]:
-    """Safely inspect a regular .desktop file for Name, Icon, Exec, and SHA-256.
+def _open_shortcut(path: Path) -> BinaryIO:
+    """Never through a link, and a pipe or a device does not make it wait."""
+    if stat.S_ISREG(os.lstat(path).st_mode):
+        file = open(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb")
+        if stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+            return file
+        file.close()
+    raise ValueError("Shortcut is not a regular file")
 
-    - Uses O_NONBLOCK | O_NOFOLLOW + fstat(S_ISREG) so FIFOs/devices never hang.
-    - Rejects files > 64 KB, forbidden control/bidi characters, and multiple Exec lines.
-    - Splits strictly on '\\n' (matching GLib line parsing without Unicode line-break tricks).
-    """
-    result: dict[str, Any] = {
-        "valid": False,
-        "error": "Invalid shortcut file",
-        "displayName": "",
-        "iconName": "",
-        "execLine": "",
-        "type": "",
-        "url": "",
-        "workDir": "",
-        "hidden": "",
-        "sha256": "",
-    }
-    fd = -1
+
+def _read_shortcut(file: BinaryIO) -> Shortcut:
+    """ValueError for one that must not be opened. desk.rs shows the same ones as broken.
+
+    A line ends only at "\\n", as for GLib, which starts it: both must see the same lines."""
+    raw = file.read(MAX_DESKTOP_FILE_BYTES + 1)
+    if len(raw) > MAX_DESKTOP_FILE_BYTES:
+        raise ValueError("Shortcut file exceeds 64 KB limit")
     try:
-        lst = os.lstat(str(path))
-        if not stat.S_ISREG(lst.st_mode):
-            result["error"] = "Shortcut is not a regular file"
-            return result
-        if lst.st_size > MAX_DESKTOP_FILE_BYTES:
-            result["error"] = "Shortcut file exceeds 64 KB limit"
-            return result
-        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(str(path), flags)
-        fst = os.fstat(fd)
-        if not stat.S_ISREG(fst.st_mode):
-            result["error"] = "Shortcut is not a regular file"
-            return result
-        if fst.st_size > MAX_DESKTOP_FILE_BYTES:
-            result["error"] = "Shortcut file exceeds 64 KB limit"
-            return result
-        chunks: list[bytes] = []
-        total = 0
-        while True:
-            chunk = os.read(fd, 8192)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > MAX_DESKTOP_FILE_BYTES:
-                result["error"] = "Shortcut file exceeds 64 KB limit"
-                return result
-            chunks.append(chunk)
-        raw = b"".join(chunks)
-        digest = hashlib.sha256(raw).hexdigest()
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            result["error"] = "Shortcut file is not valid UTF-8"
-            return result
-        if _has_forbidden_control_chars(text):
-            result["error"] = "Shortcut contains forbidden control characters"
-            return result
-
-        display_name = ""
-        icon_name = ""
-        exec_lines: list[str] = []
-        once: dict[str, str] = {}
-        in_entry = False
-        # Split strictly on '\n' only so GLib and our parser see identical lines.
-        for raw_line in text.split("\n"):
-            line = raw_line.strip(" \t")
-            if not line or line.startswith("#"):
-                continue
-            if line.startswith("[") and line.endswith("]"):
-                in_entry = line == "[Desktop Entry]"
-                continue
-            if not in_entry or "=" not in line:
-                continue
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("Shortcut file is not valid UTF-8") from None
+    if FORBIDDEN_CONTROL.search(text):
+        raise ValueError("Shortcut contains forbidden control characters")
+    keys: dict[str, list[str]] = {}
+    inside = False
+    for line in (each.strip(" \t") for each in text.split("\n")):
+        if line.startswith("[") and line.endswith("]"):
+            inside = line == "[Desktop Entry]"
+        elif inside and "=" in line and not line.startswith("#"):
             key, value = line.split("=", 1)
-            key = key.strip(" \t")
-            value = value.strip(" \t")
-            if key == "Name" and not display_name:
-                display_name = value
-            elif key == "Icon" and not icon_name:
-                icon_name = value
-            elif key == "Exec":
-                exec_lines.append(value)
-            elif key in ("Type", "URL", "Path", "DBusActivatable"):
-                if key in once:
-                    result["error"] = f"Refusing shortcut with multiple {key} entries"
-                    return result
-                once[key] = value
-
-        if len(exec_lines) > 1:
-            result["error"] = "Refusing shortcut with multiple Exec entries"
-            return result
-
-        result["valid"] = True
-        result["error"] = ""
-        result["displayName"] = display_name
-        result["iconName"] = icon_name
-        result["execLine"] = exec_lines[0] if exec_lines else ""
-        result["type"] = once.get("Type", "")
-        result["url"] = once.get("URL", "")
-        result["workDir"] = once.get("Path", "")
-        # %c, %k and %i put text into the command that the question cannot show, and a
-        # D-Bus shortcut starts something else than its command
-        codes = re.findall(r"%(.)", result["execLine"])
-        if any(c in "cki" for c in codes):
-            result["hidden"] = "Shortcut adds hidden text to its command (%c, %k or %i)"
-        elif once.get("DBusActivatable", "").lower() in ("true", "1"):
-            result["hidden"] = "Shortcut does not start the command it shows"
-        result["sha256"] = digest
-        return result
-    except OSError as exc:
-        result["error"] = str(exc)
-        return result
-    finally:
-        if fd >= 0:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
+            keys.setdefault(key.strip(" \t"), []).append(value.strip(" \t"))
+    for key in ("Exec", "Type", "URL", "Path", "DBusActivatable"):
+        if len(keys.setdefault(key, [""])) > 1:
+            raise ValueError(f"Refusing shortcut with multiple {key} entries")
+    hidden = ""
+    if {"c", "k", "i"} & set(re.findall(r"%(.)", keys["Exec"][0])):
+        hidden = "Shortcut adds hidden text to its command (%c, %k or %i)"
+    elif keys["DBusActivatable"][0].lower() in ("true", "1"):
+        hidden = "Shortcut does not start the command it shows"
+    name, icon = (next(filter(None, keys.get(key, [])), "") for key in ("Name", "Icon"))
+    return Shortcut(name=name, icon=icon, command=keys["Exec"][0], kind=keys["Type"][0], url=keys["URL"][0],
+                    folder=keys["Path"][0], hidden=hidden, digest=hashlib.sha256(raw).hexdigest())
 
 
 def _installed_app(path: str) -> str:
@@ -908,33 +921,33 @@ def cmd_open(path_str: str, *, as_text: bool = False) -> dict[str, Any]:
     if installed and not as_text:
         return _launch_desktop_file(installed)
     if not as_text and stat.S_ISREG(lst.st_mode) and target.name.endswith(".desktop"):
-        info = _inspect_desktop_shortcut(target)
-        if not info["valid"]:
-            return {"ok": False, "error": str(info["error"] or "Invalid shortcut file")}
-        if info["type"] == "Link":
-            if not WEB_ADDRESS.fullmatch(info["url"]):
+        with _open_shortcut(target) as file:
+            found = _read_shortcut(file)
+        if found.kind == "Link":
+            if not WEB_ADDRESS.fullmatch(found.url):
                 return {"ok": False, "error": "Shortcut does not lead to a web address"}
-            return _open_with_default_app(info["url"])
+            return _open_with_default_app(found.url)
         if lst.st_mode & 0o111:
             return _launch_desktop_file(abs_target)
-        if info["hidden"]:
-            return {"ok": False, "error": str(info["hidden"])}
-        if not info["execLine"]:
+        if found.hidden:
+            return {"ok": False, "error": found.hidden}
+        if not found.command:
             return {"ok": False, "error": "Shortcut has no Exec command"}
         return {
             "ok": False,
             "needsTrust": True,
             "path": abs_target,
             "name": target.name,
-            "displayName": str(info["displayName"] or target.name),
-            "execPreview": str(info["execLine"]),
-            "workDir": str(info["workDir"]),
-            "sha256": str(info["sha256"]),
+            "displayName": found.name or target.name,
+            "execPreview": found.command,
+            "workDir": found.folder,
+            "sha256": found.digest,
             "error": "Shortcut is not marked executable",
         }
 
-    if not as_text and stat.S_ISREG(lst.st_mode) and not app_choices(abs_target)["apps"]:
-        return {"ok": False, "needsApp": True, "path": abs_target, "error": "No application opens this type of file"}
+    choices = app_choices(abs_target) if not as_text and stat.S_ISREG(lst.st_mode) else None
+    if choices and not choices["apps"]:
+        return {"ok": False, "needsApp": True, "path": abs_target, "mime": choices["mime"], "error": "No application opens this type of file"}
     return _open_with_default_app(abs_target)
 
 
@@ -952,33 +965,13 @@ def cmd_trust_and_open(path_str: str, expected_exec: str, expected_sha256: str) 
     if not target.name.endswith(".desktop"):
         return {"ok": False, "error": "Target is not a .desktop shortcut"}
 
-    info = _inspect_desktop_shortcut(target)
-    if not info["valid"]:
-        return {"ok": False, "error": str(info["error"] or "Invalid shortcut file")}
-    if info["hidden"]:
-        return {"ok": False, "error": str(info["hidden"])}
-    if info["execLine"] != expected_exec or info["sha256"] != expected_sha256:
-        return {"ok": False, "error": "Shortcut changed after prompt; launch cancelled"}
-
-    fd = -1
-    try:
-        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(abs_target, flags)
-        fst = os.fstat(fd)
-        if not stat.S_ISREG(fst.st_mode) or fst.st_size > MAX_DESKTOP_FILE_BYTES:
-            return {"ok": False, "error": "Target is not a regular shortcut file"}
-        raw = os.read(fd, MAX_DESKTOP_FILE_BYTES + 1)
-        if len(raw) > MAX_DESKTOP_FILE_BYTES or hashlib.sha256(raw).hexdigest() != expected_sha256:
+    with _open_shortcut(target) as file:
+        found = _read_shortcut(file)
+        if found.hidden:
+            return {"ok": False, "error": found.hidden}
+        if (found.command, found.digest) != (expected_exec, expected_sha256):
             return {"ok": False, "error": "Shortcut changed after prompt; launch cancelled"}
-        os.fchmod(fd, stat.S_IMODE(fst.st_mode) | 0o100)
-    except OSError as exc:
-        return {"ok": False, "error": str(exc)}
-    finally:
-        if fd >= 0:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
+        os.fchmod(file.fileno(), stat.S_IMODE(os.fstat(file.fileno()).st_mode) | 0o100)
     return _launch_desktop_file(abs_target)
 
 
@@ -1032,39 +1025,26 @@ def cmd_share(*paths: str) -> dict[str, Any]:
     return {"ok": False, "error": "Nothing installed to share with"}
 
 
-def _application_dirs() -> list[Path]:
-    dirs = os.environ.get("XDG_DATA_DIRS", "").strip() or "/usr/local/share:/usr/share"
-    return [Path(d) / "applications" for d in [hooks.xdg("DATA"), *dirs.split(":")] if d]
-
-
 def _app_file(app_id: str) -> Path | None:
-    if not APP_ID.fullmatch(app_id):
+    return appentry.file_of(app_id) if APP_ID.fullmatch(app_id) else None
+
+
+def _app_keys(app_id: str) -> dict[str, str] | None:
+    path = _app_file(app_id)
+    keys = appentry.keys_of(path) if path else {}
+    if keys.get("Type") != "Application" or keys.get("Hidden") == "true" or not keys.get("Exec"):
         return None
-    return next((d / app_id for d in _application_dirs() if (d / app_id).is_file()), None)
+    return keys
 
 
 def _app_entry(app_id: str) -> dict[str, str] | None:
-    path = _app_file(app_id)
-    if path is None:
-        return None
-    keys: dict[str, str] = {}
-    try:
-        for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
-            if line.startswith("["):
-                if keys:
-                    break
-                continue
-            key, sep, value = line.partition("=")
-            if sep:
-                keys.setdefault(key.strip(), value.strip())
-    except OSError:
-        return None
-    if keys.get("Type") != "Application" or keys.get("Hidden") == "true" or not keys.get("Exec"):
+    keys = _app_keys(app_id)
+    if keys is None:
         return None
     lang = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").split(".")[0]
     name = keys.get(f"Name[{lang}]") or keys.get(f"Name[{lang.split('_')[0]}]") or keys.get("Name", app_id)
     return {"id": app_id, "name": name, "icon": keys.get("Icon", ""), "listed": keys.get("NoDisplay") != "true",
-            "files": bool(re.search(r"%[fFuU]", keys["Exec"]))}
+            "files": bool(re.search(r"%[fFuU]", keys["Exec"])), "opens": keys.get("MimeType", "").split(";")}
 
 
 def _ini_lists(path: Path, section: str) -> dict[str, list[str]]:
@@ -1082,6 +1062,24 @@ def _ini_lists(path: Path, section: str) -> dict[str, list[str]]:
     return out
 
 
+def _pairs(name: str) -> list[list[str]]:
+    try:
+        lines = Path("/usr/share/mime", name).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [p for p in (line.split() for line in lines) if len(p) == 2]
+
+
+def _other_names(mime: str) -> list[str]:
+    """What a program may call the same type: image/x-psd and image/vnd.adobe.photoshop."""
+    return [other for other, name in _pairs("aliases") if name == mime]
+
+
+def _parents(mime: str) -> list[str]:
+    """What the type is a kind of: a .docx is a zip."""
+    return [parent for kind, parent in _pairs("subclasses") if kind == mime]
+
+
 def _mime_of(path: str) -> str:
     if os.path.isdir(path):
         return "inode/directory"
@@ -1097,42 +1095,274 @@ def _mime_of(path: str) -> str:
 
 
 def app_choices(target: str) -> dict[str, Any]:
-    """Applications for a file, the default one first, and all others that take files."""
-    mime = _mime_of(target)
-    mimes = [mime] + (["text/plain"] if mime.startswith("text/") and mime != "text/plain" else [])
-    lists = [hooks.xdg("CONFIG") / "mimeapps.list"] + [d / "mimeapps.list" for d in _application_dirs()]
+    return {"path": target, **apps_for(_mime_of(target))}
+
+
+def _only_passes_on(entry: dict[str, Any], mime: str) -> bool:
+    """A browser says that it opens mail links, but asks the desktop again: https://searchfox.org/mozilla-central/source/uriloader/exthandler"""
+    return mime.startswith("x-scheme-handler/") and mime not in WEB_TYPES and WEB_TYPES[1] in entry["opens"]
+
+
+def apps_for(mime: str) -> dict[str, Any]:
+    """Applications for a type, the default one first, and all others that take files."""
+    mimes = [mime, *_other_names(mime)] + (["text/plain"] if mime.startswith("text/") and mime != "text/plain" else [])
+    lists = [hooks.xdg("CONFIG") / "mimeapps.list"] + [d / "mimeapps.list" for d in appentry.folders()]
     ids: list[str] = []
     for section in ("Default Applications", "Added Associations"):
         for m in mimes:
             for f in lists:
                 ids += _ini_lists(f, section).get(m, [])
+    chosen = set(ids)
     for m in mimes:
-        for d in _application_dirs():
+        for d in appentry.folders():
             ids += _ini_lists(d / "mimeinfo.cache", "MIME Cache").get(m, [])
     removed = _ini_lists(lists[0], "Removed Associations").get(mime, [])
-    apps = [e for e in (_app_entry(i) for i in dict.fromkeys(ids) if i not in removed) if e]
+    # mimeinfo.cache is written some time after a program is installed: https://man.archlinux.org/man/alpm-hooks.5
+    entries = {i: _app_entry(i) for i in {f.name for d in appentry.folders() if d.is_dir() for f in d.glob("*.desktop")} | set(ids)}
+    entries = {i: e for i, e in entries.items() if e and i not in ASKERS}
+    ids = [i for i in ids if i in chosen or i in entries and not _only_passes_on(entries[i], mime)]
+    ids += sorted(i for i, e in entries.items() if set(mimes) & set(e["opens"]) and not _only_passes_on(e, mime))
+    for entry in entries.values():
+        del entry["opens"]
+    apps = [entries[i] for i in dict.fromkeys(ids) if i in entries and i not in removed]
     # The same program often has several entries; one row per name is enough
     seen: set[str] = set()
     apps = [a for a in apps if not (a["name"] in seen or seen.add(a["name"]))]
     known, names = {a["id"] for a in apps}, {a["name"] for a in apps}
-    every = {f.name for d in _application_dirs() if d.is_dir() for f in d.glob("*.desktop")}
-    others = [e for e in (_app_entry(i) for i in every - known) if e and e["listed"] and e["files"] and e["name"] not in names]
+    others = [e for i, e in entries.items() if i not in known and e["listed"] and e["files"] and e["name"] not in names]
     others.sort(key=lambda e: e["name"].lower())
-    return {"ok": True, "path": target, "mime": mime, "apps": apps[:12], "others": others}
+    return {"ok": True, "mime": mime, "apps": apps[:12], "others": others}
 
 
 def cmd_open_with_list(path: str) -> dict[str, Any]:
     return app_choices(str(_existing_children((path,))[0]))
 
 
+def _known_type(mime: str) -> str:
+    if not MIME.fullmatch(mime):
+        raise ValueError(f"Not a type: {mime}")
+    return mime
+
+
+def cmd_open_with_type(mime: str) -> dict[str, Any]:
+    return apps_for(_known_type(mime))
+
+
+def cmd_open_always(mime: str, app_id: str) -> dict[str, Any]:
+    if _app_file(app_id) is None:
+        return {"ok": False, "error": "Application not found"}
+    subprocess.run(["gio", "mime", _known_type(mime), app_id], **QUIET, timeout=5, check=False)
+    return {"ok": True}
+
+
 def cmd_open_with(path: str, app_id: str, always: str = "") -> dict[str, Any]:
     target = str(_existing_children((path,))[0])
-    app = _app_file(app_id)
-    if app is None or not shutil.which("gio"):
+    if _app_file(app_id) is None:
         return {"ok": False, "error": "Application not found"}
     if always == "always":
         subprocess.run(["gio", "mime", _mime_of(target), app_id], **QUIET, timeout=5, check=False)
-    _spawn_detached(["gio", "launch", str(app), target])
+    return {"ok": True} if _launch(app_id, target) else {"ok": False, "error": "Application not found"}
+
+
+def _file(path: str) -> str:
+    if not os.path.isabs(path) or not os.path.isfile(path):
+        raise ValueError(f"Not a file: {path}")
+    return path
+
+
+def _address(text: str) -> str:
+    """The scheme in small letters, all else percent-encoded where it is not plain ASCII; never a file, never an option."""
+    scheme, _, rest = text.partition(":")
+    link = f"{scheme.lower()}:{urllib.parse.quote(rest, safe=IN_ADDRESS)}"
+    if not LINK.fullmatch(link) or scheme.lower() == "file":
+        raise ValueError("Not a link")
+    return link
+
+
+def _type_of_link(link: str) -> str:
+    return f"x-scheme-handler/{link.partition(':')[0]}"
+
+
+def _launch(app_id: str, path: str) -> bool:
+    app = _app_file(app_id)
+    if app is None or not shutil.which("gio"):
+        return False
+    _spawn_detached(["gio", "launch", str(app), path])
+    return True
+
+
+def cmd_open_fitting(path: str) -> dict[str, Any]:
+    """Any file, not only of the desktop, with the program that opens its type. None: opened is false, nothing happens."""
+    found = app_choices(_file(path))
+    return {"ok": True, "mime": found["mime"], "opened": bool(found["apps"]) and _launch(found["apps"][0]["id"], path)}
+
+
+def cmd_open_fitting_link(text: str) -> dict[str, Any]:
+    link = _address(text)
+    mime = _type_of_link(link)
+    apps = apps_for(mime)["apps"]
+    return {"ok": True, "mime": mime, "opened": bool(apps) and _launch(apps[0]["id"], link)}
+
+
+def _web_mails() -> list[dict[str, str]]:
+    return json.loads(WEBMAIL.read_text(encoding="utf-8"))["mails"]
+
+
+def cmd_web_mails() -> dict[str, Any]:
+    return {"ok": True, "mails": [{"id": m["id"], "name": m["name"], "site": m["site"]} for m in _web_mails()]}
+
+
+def cmd_web_mail(which: str, text: str) -> dict[str, Any]:
+    """What the entries muda-mail-ID.desktop (modules/filetools) run: a new message on the page of this mail."""
+    link = _address(text)
+    mail = next((m for m in _web_mails() if m["id"] == which), None)
+    if mail is None or not link.startswith("mailto:"):
+        raise ValueError("Not a mail in the browser")
+    page = mail["address"]
+    if {"attach", "attachment"} & {key.lower() for key in urllib.parse.parse_qs(link.partition("?")[2])}:
+        return _tell_of_mail(_takes_no_file(mail["name"]))
+    return _open(page.replace("%s", urllib.parse.quote(link, safe="")))
+
+
+def cmd_choose_web_mail(which: str, text: str) -> dict[str, Any]:
+    opened = cmd_web_mail(which, text)
+    return {**cmd_open_always("x-scheme-handler/mailto", f"muda-mail-{which}.desktop"), "opened": opened["ok"]}
+
+
+QUESTION_SHOWN_WITHIN = 3
+
+
+def _ask_shell(question: dict[str, str]) -> str:
+    """The last word of the shell, see asks.qml. A person may take as long as they want, once the question is shown."""
+    word = "no"
+    with socket.socket(socket.AF_UNIX) as link:
+        link.settimeout(QUESTION_SHOWN_WITHIN)
+        link.connect(f"{os.environ['XDG_RUNTIME_DIR']}/muda-asks.sock")
+        link.sendall(json.dumps(question).encode() + b"\n")
+        for line in link.makefile(encoding="utf-8"):
+            link.settimeout(None)
+            if line.strip() != "shown":
+                word = line.strip()
+    return word
+
+
+def cmd_open_or_ask(path: str) -> dict[str, Any]:
+    """What the entry muda-open-or-ask.desktop (modules/filetools) runs: it stands behind all other programs."""
+    said = cmd_open_fitting(path)
+    if said["opened"]:
+        return said
+    try:
+        word, _, app = _ask_shell({"kind": "open", "type": said["mime"], "file": os.path.basename(path), "path": path}).partition(" ")
+    except (OSError, KeyError):
+        above = [a["id"] for parent in _parents(said["mime"]) for a in apps_for(parent)["apps"]]
+        return {"ok": True, "opened": bool(above) and _launch(above[0], path)}
+    return {"ok": True, "opened": word in ("yes", "always") and _launch(f"{app}.desktop", path)}
+
+
+def cmd_open_link_or_ask(text: str) -> dict[str, Any]:
+    """What the entry muda-open-link.desktop (modules/filetools) runs: it stands behind all other programs."""
+    link = _address(text)
+    said = cmd_open_fitting_link(link)
+    if said["opened"]:
+        return said
+    word, _, app = _ask_shell({"kind": "open", "type": said["mime"], "scheme": link.partition(":")[0], "link": link}).partition(" ")
+    return {"ok": True, "opened": word in ("yes", "always") and _launch(f"{app}.desktop", link)}
+
+
+MAIL_LINK = "x-scheme-handler/mailto"
+
+
+def _by_compose(files: list[str]) -> list[str]:
+    """https://searchfox.org/comm-central/source/mail/components/compose/content/MsgComposeCommands.js, GetArgs: a mailto link may bring no file"""
+    return ["-compose", f"attachment='{','.join(map(_uri, files))}'"]
+
+
+def _by_link(files: list[str]) -> list[str]:
+    return ["mailto:?" + "&".join(f"attach={urllib.parse.quote(f, safe='/')}" for f in files)]
+
+
+def _by_attach(files: list[str]) -> list[str]:
+    return ["--attach", *map(_uri, files)]
+
+
+TAKES_FILES = {
+    **dict.fromkeys(("thunderbird", "org.mozilla.Thunderbird", "org.mozilla.thunderbird", "net.thunderbird.Thunderbird", "betterbird", "eu.betterbird.Betterbird"), _by_compose),
+    **dict.fromkeys(("org.gnome.Evolution", "evolution", "org.gnome.Geary"), _by_link),
+    **dict.fromkeys(("org.kde.kmail2", "claws-mail", "org.claws_mail.Claws-Mail"), _by_attach),
+}
+
+
+def _takes_no_file(name: str) -> str:
+    return f"{name} takes no file from outside. Write the letter there and add the file by hand."
+
+
+def _tell_of_mail(error: str) -> dict[str, Any]:
+    Notice("Muda", "Send by mail", "mail-client").send("Send by mail", error)
+    return {"ok": False, "error": error}
+
+
+def _lent(app: str, path: str) -> str:
+    """The file where a program from Flathub may read it: https://docs.flatpak.org/en/latest/flatpak-command-reference.html#flatpak-document-export"""
+    proc = subprocess.run(["flatpak", "document-export", "--transient", "--allow-read", f"--app={app}", os.path.realpath(path)],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10, check=False)
+    place = os.fsdecode(proc.stdout.removesuffix(b"\n"))
+    if proc.returncode or not os.path.isabs(place):
+        raise ValueError(f"{os.path.basename(path)} could not be handed to the mail program.")
+    return place
+
+
+def _for_a_letter(path: str) -> str:
+    name = os.path.basename(path)
+    if os.path.isdir(path):
+        raise ValueError(f"{name} is a folder. Pack it first, then send the archive.")
+    if not os.path.isabs(path) or not os.path.isfile(path) or not os.access(path, os.R_OK):
+        raise ValueError(f"{name} cannot be read.")
+    return path
+
+
+def _mail_program(first: str) -> str | None:
+    apps = apps_for(MAIL_LINK)["apps"]
+    if apps:
+        return apps[0]["id"]
+    try:
+        word, _, app = _ask_shell({"kind": "open", "type": MAIL_LINK, "scheme": "mailto", "app": "org.kde.dolphin", "file": os.path.basename(first)}).partition(" ")
+    except (OSError, KeyError):
+        raise ValueError("No program on this computer writes mail.") from None
+    return f"{app}.desktop" if word in ("yes", "always") else None
+
+
+def _write_letter(paths: tuple[str, ...]) -> None:
+    files = [_for_a_letter(p) for p in paths]
+    if not files:
+        raise ValueError("No file was chosen.")
+    app_id = _mail_program(files[0])
+    if app_id is None:
+        return
+    keys = _app_keys(app_id)
+    if keys is None:
+        raise ValueError("The mail program was not found.")
+    letter = TAKES_FILES.get(app_id.removesuffix(".desktop"))
+    if letter is None:
+        raise ValueError(_takes_no_file(keys.get("Name", app_id)))
+    if "X-Flatpak" in keys:
+        files = [_lent(keys["X-Flatpak"], f) for f in files]
+    _spawn_detached(appentry.start_words(keys) + letter(files))
+
+
+def cmd_mail_now(*paths: str) -> dict[str, Any]:
+    """What the entry "Send by mail" (modules/filetools) runs: a new letter with these files in it, never sent. What does not go is said in a notice."""
+    try:
+        _write_letter(paths)
+    except UnicodeError:
+        return _tell_of_mail("A file name has letters that mail programs cannot read. Rename the file first.")
+    except (ValueError, OSError, subprocess.SubprocessError) as wrong:
+        return _tell_of_mail(str(wrong) if isinstance(wrong, ValueError) else "The mail program did not start.")
+    return {"ok": True}
+
+
+def cmd_mail(*paths: str) -> dict[str, Any]:
+    """From the desktop: the question for a mail program may stand as long as it likes, files.qml does not wait for it."""
+    _spawn_detached([sys.executable, "-B", os.path.realpath(__file__), "mail-now", *map(str, _existing_children(paths))])
     return {"ok": True}
 
 
@@ -1162,12 +1392,9 @@ def main(argv: list[str]) -> int:
 
     # Also after an error half way: what was done can be undone
     try:
-        if res.get("ok") and (cmd.startswith("new-") or cmd in ("link", "paste-links", "compress")):
-            for made in res.get("created", [res]):
-                _did("trash", made["path"])
         if DONE["steps"] and cmd != "undo":
             _change_undo(lambda log: log.append(DONE))
-    except (OSError, KeyError):
+    except OSError:
         pass  # the action itself is done; only its undo is missing
 
     print(json.dumps(res, ensure_ascii=False))

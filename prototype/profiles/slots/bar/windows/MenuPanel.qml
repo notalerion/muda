@@ -98,7 +98,7 @@ ColumnLayout {
             readonly property bool on: row.modelData.enabled !== false
             readonly property bool marked: root.current === row.modelData.key
             readonly property var sub: row.modelData.handle ?? row.modelData.children ?? (root.asked === row.modelData.key ? row.modelData.more ?? null : null)
-            readonly property color ink: row.on ? Looks.colors.fg : (Looks.dark ? "#5DFFFFFF" : "#5C000000")
+            readonly property color ink: row.on ? Looks.colors.fg : Looks.colors.disabled
 
             Layout.fillWidth: true
             Layout.topMargin: row.index === 0 ? 2 : 0
@@ -111,7 +111,7 @@ ColumnLayout {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 height: 1
-                color: Looks.dark ? "#15FFFFFF" : "#0F000000"
+                color: Looks.colors.line
             }
 
             Rectangle {
@@ -121,7 +121,7 @@ ColumnLayout {
                 anchors.rightMargin: 4
                 visible: row.plain && row.on && (row.marked || area.containsMouse)
                 radius: Looks.radius.medium
-                color: area.pressed ? (Looks.dark ? "#0AFFFFFF" : "#06000000") : (Looks.dark ? "#0FFFFFFF" : "#09000000")
+                color: area.pressed ? Looks.colors.rowActive : Looks.colors.rowHover
             }
 
             Item {
@@ -201,8 +201,8 @@ ColumnLayout {
                 onLoaded: {
                     // qmllint disable missing-property
                     subLoader.item.anchorItem = row;
-                    subLoader.item.handle = row.modelData.handle ?? null;
-                    subLoader.item.model = row.modelData.children ?? row.modelData.more ?? [];
+                    subLoader.item.handle = Qt.binding(() => row.modelData.handle ?? null);
+                    subLoader.item.model = Qt.binding(() => row.modelData.children ?? row.modelData.more ?? []);
                     // qmllint enable missing-property
                 }
             }

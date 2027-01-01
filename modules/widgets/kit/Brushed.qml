@@ -18,16 +18,14 @@ Item {
 
         source: Qt.resolvedUrl("fonts/Marcellus-Regular.ttf")
     }
-    ShaderEffect {
+    Drawing {
+        w: root.w
         property real drawing: root.boil
         property color signal: root.signal_
         property vector2d size: Qt.vector2d(300, 74)
 
         anchors.fill: parent
         fragmentShader: Qt.resolvedUrl("shaders/alerion-stroke.frag.qsb")
-        layer.enabled: visible && width > 0 && height > 0
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
     Ink {
         x: root.width * 0.09

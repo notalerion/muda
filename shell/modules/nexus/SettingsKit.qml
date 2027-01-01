@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
 import qs.services
+import qs.utils
 
 QtObject {
     id: root
@@ -25,9 +26,9 @@ QtObject {
     readonly property int firstKitPage: 1000
     readonly property int homePage: Number(root.kit?.table?.homePage ?? -1)
 
-    // A page written once for all styles, in pages/: its table says `shared: "apps/StartupApps.qml"` in place of `file:`
+    // A page written once for all styles, in pages/
     function sharedUrl(idx: int): string {
-        const shared = idx >= root.firstKitPage ? root.kit?.table?.page(idx)?.shared : "";
+        const shared = idx >= root.firstKitPage ? root.kit?.table?.page(idx)?.shared : PageRegistry.pages[idx]?.file;
         return shared ? Qt.resolvedUrl(`pages/${shared}`).toString() : "";
     }
 
@@ -113,6 +114,10 @@ QtObject {
         comp.destroy();
         if (made && "translate" in made)
             made.translate = s => Tr.tr(s);
+        if (made && "registry" in made)
+            made.registry = PageRegistry;
+        if (made && "themeIcon" in made)
+            made.themeIcon = name => Icons.apps.icon(name);
         if (made && "privateFiles" in made)
             made.privateFiles = root.findFiles(made.privatePictures, made.pictureFiles);
 
@@ -148,6 +153,14 @@ QtObject {
         if (root.kit && typeof root.kit.icon === "function")
             return String(root.kit.icon(materialName) ?? "");
         return "";
+    }
+
+    function devicePicture(words: string, other = ""): string {
+        return String(root.kit?.devicePictureOf?.(words, other) ?? "");
+    }
+
+    function pagePicture(name: string): string {
+        return String(root.kit?.navPicture?.(name) ?? "");
     }
 
     function colorValue(prop: string, fallback: color): color {

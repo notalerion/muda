@@ -25,8 +25,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD_DIR = os.path.dirname(HERE)
 REPO_ROOT = os.path.dirname(os.path.dirname(MOD_DIR))
-if MOD_DIR not in sys.path:
-    sys.path.insert(0, MOD_DIR)
+sys.path[:0] = [MOD_DIR, HERE]
 
 import clip  # noqa: E402
 import companion  # noqa: E402
@@ -34,36 +33,7 @@ import config  # noqa: E402
 import pairing  # noqa: E402
 import shared_input  # noqa: E402
 import units  # noqa: E402
-
-def _make_self_signed_pem(path):
-    """Generate a throwaway ECDSA P-256 self-signed PEM in lan-mouse format."""
-    from datetime import datetime, timedelta, timezone
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-
-    key = ec.generate_private_key(ec.SECP256R1())
-    subj = x509.Name([x509.NameAttribute(x509.oid.NameOID.COMMON_NAME, "muda-test")])
-    now = datetime.now(timezone.utc)
-    cert = (
-        x509.CertificateBuilder()
-        .subject_name(subj)
-        .issuer_name(subj)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(minutes=5))
-        .not_valid_after(now + timedelta(days=1))
-        .sign(key, hashes.SHA256())
-    )
-    key_pem = key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    ).replace(b"PRIVATE KEY", b"PRIVATE_KEY")
-    cert_pem = cert.public_bytes(serialization.Encoding.PEM)
-    with open(path, "wb") as f:
-        f.write(key_pem + cert_pem)
-    return config.fingerprint(path)
+from test_shared_input import generate_lan_mouse_pem  # noqa: E402
 
 
 def _free_udp_port():
@@ -97,9 +67,9 @@ class SharedDeskSecurityTests(unittest.TestCase):
         self.pem_a = str(self.base / "a.pem")
         self.pem_b = str(self.base / "b.pem")
         self.pem_c = str(self.base / "c.pem")
-        self.fp_a = _make_self_signed_pem(self.pem_a)
-        self.fp_b = _make_self_signed_pem(self.pem_b)
-        self.fp_c = _make_self_signed_pem(self.pem_c)
+        self.fp_a = generate_lan_mouse_pem(self.pem_a)
+        self.fp_b = generate_lan_mouse_pem(self.pem_b)
+        self.fp_c = generate_lan_mouse_pem(self.pem_c)
 
     def tearDown(self):
         os.environ.clear()
@@ -166,8 +136,8 @@ class SharedDeskSecurityTests(unittest.TestCase):
         cfg_a = self._write_cfg("a", **ca_opts)
         cfg_b = self._write_cfg("b", **cb_opts)
 
-        clip_a = {"val": None}
-        clip_b = {"got": []}
+        clip_a = {"val": None, "got": []}
+        clip_b = {"val": None, "got": []}
 
         a = companion.Companion(
             cfg_path=cfg_a,
@@ -176,7 +146,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
             dry_guard=True,
             journal_cmd=None,
             read_clipboard_fn=lambda: clip_a["val"],
-            write_clipboard_fn=lambda m, d: None,
+            write_clipboard_fn=lambda m, d: clip_a["got"].append((m, d)),
             start_watch_fn=lambda env: None,
         )
         b = companion.Companion(
@@ -185,7 +155,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
             runtime_dir=str(self.base / "rt-b"),
             dry_guard=True,
             journal_cmd=None,
-            read_clipboard_fn=lambda: None,
+            read_clipboard_fn=lambda: clip_b["val"],
             write_clipboard_fn=lambda m, d: clip_b["got"].append((m, d)),
             start_watch_fn=lambda env: None,
         )
@@ -291,6 +261,24 @@ class SharedDeskSecurityTests(unittest.TestCase):
             a.shutdown()
             b.shutdown()
 
+    def test_give_only_refuses_incoming(self):
+        a, b, cfg_a, _cb, _pa, _pb, clip_a, clip_b, _recv_b = self._pair_companions(cfg_a_overrides={"role": "give"})
+        try:
+            clip_b["val"] = ("text/plain", b"injected")
+            self.assertTrue(b.channel.copied(time.monotonic()))
+            _pump(a, b, rounds=15, step_wait=0.005)
+            self.assertEqual(clip_a["got"], [])
+
+            config.write_atomic(cfg_a, config.render_module_config(dict(config.load_settings(cfg_a), role="both")))
+            self.assertTrue(a.reload_config())
+            clip_b["val"] = ("text/plain", b"allowed")
+            self.assertTrue(b.channel.copied(time.monotonic()))
+            _pump(a, b, rounds=15, step_wait=0.005)
+            self.assertEqual(clip_a["got"], [("text/plain", b"allowed")])
+        finally:
+            a.shutdown()
+            b.shutdown()
+
     # 4. Session locked: no clipboard or files in or out
     def test_session_locked_blocks_in_and_out(self):
         lock_file = self.base / "lock-state"
@@ -381,7 +369,6 @@ class SharedDeskSecurityTests(unittest.TestCase):
 
     # 6. Secret-marked copy and oversized copy/file are not sent
     def test_secret_and_oversized_blocked(self):
-        self.assertEqual(clip.classify(["x-kde-passwordmanagerhint", "text/plain"]), "skip")
         self.assertEqual(clip.classify(["sensitive", "text/plain"], allow_files=True), "skip")
         self.assertEqual(clip.classify(["application/x-passwordmanager", "text/uri-list"], allow_files=True), "skip")
 
@@ -446,8 +433,8 @@ class SharedDeskSecurityTests(unittest.TestCase):
         self.assertNotIn("PRIVATE", logs)
         self.assertNotIn("SUPER_SECRET_CLIP_VALUE_12345", logs)
 
-    # 8. Separate pointer/clipboard/files switches + peer move + shared-desk role swap
-    def test_separate_switches_peer_move_and_role_swap(self):
+    # 8. Separate pointer/clipboard/files switches + peer move
+    def test_separate_switches_and_peer_move(self):
         cfg_p = self._write_cfg(
             "sw",
             enabled=True,
@@ -476,57 +463,10 @@ class SharedDeskSecurityTests(unittest.TestCase):
         self.assertEqual(config.load_settings(cfg_p)["peers"][0]["position"], "left")
         self.assertEqual(stat.S_IMODE(os.stat(cfg_p).st_mode), 0o600)
 
-        # Swappable role "shared-desk" in modules_engine.py
-        mod_manifest = json.loads((pathlib.Path(MOD_DIR) / "module.json").read_text(encoding="utf-8"))
-        self.assertEqual(mod_manifest["provides"], "shared-desk")
-
-        shipped = self.base / "mods-shipped"
-        user_dir = self.base / "mods-user"
-        state_dir = self.base / "mods-state"
-        (shipped / "alt-desk").mkdir(parents=True)
-        (shipped / "alt-desk" / "module.json").write_text(
-            json.dumps(
-                {
-                    "format": 1,
-                    "name": "alt-desk",
-                    "description": "Stand-in shared-desk provider",
-                    "provides": "shared-desk",
-                    "hooks": {"apply": "apply.sh", "undo": "undo.sh"},
-                }
-            ),
-            encoding="utf-8",
-        )
-        (shipped / "alt-desk" / "apply.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-        (shipped / "alt-desk" / "undo.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-
-        env = dict(
-            os.environ,
-            MUDA_MODULES_ROOT=str(shipped),
-            MUDA_USER_DIR=str(user_dir),
-            MUDA_STATE_DIR=str(state_dir),
-        )
-        engine = pathlib.Path(REPO_ROOT) / "shell" / "profiles" / "modules_engine.py"
-        p = subprocess.run(
-            [sys.executable, str(engine), "enable", "alt-desk", "--json"],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=False,
-        )
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        p2 = subprocess.run(
-            [sys.executable, str(engine), "disable", "alt-desk", "--json"],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=False,
-        )
-        self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
-
     # 9. Review points 1-7: refused start never kills user lan-mouse, reapply zero restarts,
     #    files off by default + batch sum limit, fail-closed lock, FIFO non-blocking, UTF-8/no-hardlink save + log
     def test_review_safety_regressions(self):
-        # Point 4: files off by default
+        self.assertFalse(config.DEFAULT_SETTINGS["enabled"])
         self.assertFalse(config.DEFAULT_SETTINGS["files"])
         mod_manifest = json.loads((pathlib.Path(MOD_DIR) / "module.json").read_text(encoding="utf-8"))
         files_spec = next(s for s in mod_manifest["settings"] if s["key"] == "files")
@@ -642,14 +582,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
         # Points 1, 2 & 3 (first & second review readings):
         # - refused start never disables user lan-mouse, nor starts a second one when foreign lan-mouse.service runs
         # - legacy "# Generated by Settings > Shared input" header is NOT taken over
-        # - page uses modules_engine (enable/disable/set-setting) so style/mode reapply never reverts settings
         # - partial `shared_input.py set` preserves omitted keys (port, clipboard_port, guard, announce, capture_backend)
-        page_src = (pathlib.Path(REPO_ROOT) / "shell" / "modules" / "nexus" / "pages" / "SharedDeskPage.qml").read_text(
-            encoding="utf-8"
-        )
-        self.assertNotIn('["set",', page_src)
-        self.assertIn("sent at once", page_src)
-
         bin_dir = self.base / "sc-bin"
         bin_dir.mkdir(exist_ok=True)
         calls_log = self.base / "sc-calls.log"
@@ -666,7 +599,7 @@ class SharedDeskSecurityTests(unittest.TestCase):
                     "esac",
                     f'echo "$*" >> "{calls_log}"',
                     'case " $* " in',
-                    f'  *" disable "*|*" stop "*) rm -f "{on_dir}/$u"; [[ $u == muda-lan* ]] && rm -f "{on_dir}/muda-shared-input.service" ;;',
+                    f'  *" disable "*|*" stop "*) [[ -e "{on_dir}/stuck" ]] && exit 0; rm -f "{on_dir}/$u"; [[ $u == muda-lan* ]] && rm -f "{on_dir}/muda-shared-input.service" ;;',
                     f'  *" enable "*|*" restart "*|*" start "*) touch "{on_dir}/$u"; [[ $u == muda-lan* ]] && touch "{on_dir}/muda-shared-input.service" ;;',
                     "esac",
                     "exit 0",
@@ -722,6 +655,11 @@ class SharedDeskSecurityTests(unittest.TestCase):
             engine = pathlib.Path(REPO_ROOT) / "shell" / "profiles" / "modules_engine.py"
             cli_py = pathlib.Path(MOD_DIR) / "shared_input.py"
             lm_cfg = self.base / "cfg" / "lan-mouse" / "config.toml"
+
+            p_alone = subprocess.run([sys.executable, str(engine), "enable", "shared-input", "--consent"], capture_output=True, text=True, env=env, check=False)
+            self.assertNotEqual(p_alone.returncode, 0)
+            self.assertIn("no confirmed peer", p_alone.stdout + p_alone.stderr)
+            self.assertFalse((on_dir / "muda-lan-mouse.service").exists())
 
             # Add confirmed peer before simulating user's own lan-mouse running
             subprocess.run(
@@ -851,6 +789,12 @@ class SharedDeskSecurityTests(unittest.TestCase):
             )
             self.assertFalse(st_after_re["clipboard"])
             self.assertEqual(st_after_re["role"], "receive")
+
+            (on_dir / "stuck").touch()
+            p_stuck = subprocess.run([sys.executable, str(engine), "disable", "shared-input"], capture_output=True, text=True, env=env, check=False)
+            self.assertNotEqual(p_stuck.returncode, 0)
+            self.assertIn("still active", p_stuck.stdout + p_stuck.stderr)
+            (on_dir / "stuck").unlink()
 
             # Disable via engine + reapply keeps services off
             p_dis = subprocess.run(

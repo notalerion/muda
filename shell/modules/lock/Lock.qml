@@ -40,8 +40,16 @@ Scope {
 
     Connections {
         function onLockRequested(): void {
-            lock.locked = true;
-            Qt.callLater(() => SessionManager.locked = lock.locked);
+            const cover = () => {
+                lock.locked = true;
+                Qt.callLater(() => SessionManager.locked = lock.locked);
+            };
+            try {
+                Recording.afterCapture(cover);
+            } catch (error) {
+                console.warn(`lock: ${error}`);
+                cover();
+            }
         }
 
         function onUnlockRequested(): void {

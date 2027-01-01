@@ -19,6 +19,16 @@ ProgressBar {
         id: trackContainer
 
         Rectangle {
+            visible: root.to > 1
+            anchors.verticalCenter: parent.verticalCenter
+            x: (parent.width - width) / root.to
+            width: 2
+            height: 10
+            radius: 1
+            color: Looks.colors.controlBg
+        }
+
+        Rectangle {
             anchors {
                 left: parent.left
                 right: parent.right

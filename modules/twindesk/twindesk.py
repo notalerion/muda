@@ -80,9 +80,21 @@ def read(name, default):
         return default
 
 
+def is_damaged(path):
+    try:
+        json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return False
+    except ValueError:
+        return True
+    return False
+
+
 def write(name, value):
     folder = data_dir()
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if is_damaged(folder / name):
+        shutil.copy2(folder / name, folder / f"{name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
     hooks.write(folder / name, json.dumps(value, indent=2), private=True)
 
 
@@ -206,12 +218,13 @@ def wall():
         if subprocess.run(["systemctl", "is-active", "--quiet", unit], timeout=8).returncode == 0:
             return unit
     try:
-        state = json.loads(WALL.read_text(encoding="utf-8"))["state"]
+        said = json.loads(WALL.read_text(encoding="utf-8"))
+        state = said["state"]
         if not state["firewall"]:
             return ""
         shown = subprocess.run(["nmcli", "-t", "-f", "UUID,TYPE", "connection", "show", "--active"], capture_output=True, text=True, timeout=8)
         here = {u for u, _, kind in (line.partition(":") for line in shown.stdout.splitlines()) if kind in ("802-3-ethernet", "802-11-wireless")}
-        if not state["home"] or not here & set(state["trusted"]):
+        if not state["home"] or not here & set(said.get("here", state["trusted"])):
             return "home"
         return "" if all(lets_in(state[k], port) for k, port in PORTS.items()) else "shut"
     except (OSError, ValueError, KeyError, TypeError):

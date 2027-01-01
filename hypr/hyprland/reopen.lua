@@ -5,9 +5,11 @@
 local files    = require("utils.files")
 local windows  = require("utils.windows")
 local desktops = require("hyprland.desktops")
+local places   = require("hyprland.program_places")
 
 local M = {}
-local waiting, forget, listening = {}, nil, false
+local waiting, listening = {}, false
+local forget = require("utils.countdown")()
 
 local function screen_of(want)
     local all = hl.get_monitors() or {}
@@ -19,12 +21,10 @@ local function screen_of(want)
     return hl.get_active_monitor() or all[1]
 end
 
-local function address(win) return "address:" .. tostring(win.address) end
-
 local function place(win, want)
     local mon = want.mon
     if not mon then return end
-    if want.id then desktops.move_id(address(win), want.id) end
+    if want.id then desktops.move_id("address:" .. win.address, want.id) end
     if want.floating ~= win.floating then
         windows.float(win, want.floating)
     end
@@ -36,7 +36,7 @@ local function place(win, want)
         windows.put(win, windows.rect(screen.x + want.x * fx, screen.y + want.y * fy, want.w * fx, want.h * fy))
     end
     if (want.full or 0) == 1 then
-        hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "set", window = win }))
+        windows.maximize(win)
     end
 end
 
@@ -50,21 +50,26 @@ local function take(win)
     end
     if best then
         local want = table.remove(waiting, best)
+        local a_person_chose = not want.exact and places.decides(win)
+        if a_person_chose then want.id, want.mon = nil, win.monitor end
         local ok, trouble = pcall(place, win, want)
         if not ok then print("[muda reopen] " .. tostring(trouble)) end
+        if want.follow and want.id then desktops.focus_id(want.id, want.mon.name) end
     end
     return best ~= nil
 end
 
---- path: { take, windows }. With take, windows that are open already are put in place at once
+--- path: { take, one, windows }. take: windows that are open already are put in place at once; one: the view goes to it
 function M.expect(path)
     local data = files.read(path)
     if not data.windows then return end
-    waiting = data.windows
+    local exact = data.take == true or data.one == true
+    if not exact then places.signing_in() end
 
     -- Desktop 3 comes back as desktop 3: the ids are given out before the first window is there
     local counts, monitors = {}, {}
-    for _, want in ipairs(waiting) do
+    for _, want in ipairs(data.windows) do
+        want.exact, want.follow = exact, data.one == true
         want.mon = screen_of(want)
         local name = want.mon and want.mon.name
         if name then
@@ -74,9 +79,12 @@ function M.expect(path)
     end
     local ids = {}
     for name, count in pairs(counts) do ids[name] = desktops.reserve(monitors[name], math.min(count, 20)) end
-    for _, want in ipairs(waiting) do
-        want.id = want.mon and ids[want.mon.name][tonumber(want.desktop) or 1]
+    for _, want in ipairs(data.windows) do
+        local number = tonumber(want.desktop) or not data.one and 1
+        want.id = want.mon and number and ids[want.mon.name][number] or nil
     end
+    if not data.one then waiting = {} end
+    for _, want in ipairs(data.windows) do waiting[#waiting + 1] = want end
 
     if data.take then
         for _, win in ipairs(hl.get_windows() or {}) do take(win) end
@@ -87,8 +95,7 @@ function M.expect(path)
             if win and #waiting > 0 then take(win) end
         end)
     end
-    if forget then pcall(function() forget:set_enabled(false) end) end
-    forget = hl.timer(function() waiting = {} end, { timeout = 120000, type = "oneshot" })
+    forget.start(120000, function() waiting = {} end)
 end
 
 return M

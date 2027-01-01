@@ -12,8 +12,10 @@ import json
 import os
 import re
 import sys
-import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import hooks  # noqa: E402
 
 FOLDER = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "muda/notepad"
 NAME = re.compile(r"(\d+)-([a-z0-9]+)")
@@ -58,16 +60,7 @@ def keep(name):
     if path and not lies_open(path):
         forget(name)
         return {"kept": False}
-    fd, aside = tempfile.mkstemp(prefix=".draft-", dir=FOLDER)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(raw)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(aside, place(name))
-    except BaseException:
-        os.unlink(aside)
-        raise
+    hooks.write(place(name), raw, private=True)
     return {"kept": True}
 
 
@@ -106,8 +99,4 @@ def claim(pid):
 
 
 if __name__ == "__main__":
-    try:
-        said = {"ok": True} | {"keep": keep, "forget": forget, "claim": claim}[sys.argv[1]](sys.argv[2])
-    except (OSError, ValueError, KeyError) as e:
-        said = {"ok": False, "error": str(e)}
-    print(json.dumps(said))
+    hooks.serve({"keep": keep, "forget": forget, "claim": claim})

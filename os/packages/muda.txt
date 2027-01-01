@@ -4,7 +4,6 @@ quickshell
 xdg-desktop-portal-hyprland
 xdg-desktop-portal-gtk
 xdg-user-dirs
-hyprsunset
 qt6-wayland
 qt6-multimedia
 qt6-shadertools
@@ -48,6 +47,10 @@ noto-fonts-emoji
 ttf-jetbrains-mono-nerd
 ttf-cascadia-code-nerd
 ttf-material-symbols-variable
+# As wide as Calibri; Cambria; Arial, Times New Roman and Courier New: the rules are in fontconfig (30-metric-aliases.conf)
+ttf-carlito
+ttf-caladea
+ttf-liberation
 # What single modules and pages use: text from pictures, clipboard, emoji keys, bin, backup, file tools, phone, folders with a password
 polkit-kde-agent
 tesseract
@@ -55,12 +58,20 @@ tesseract-data-eng
 tesseract-data-por
 tesseract-data-spa
 cliphist
+wl-clip-persist
 wtype
+xorg-xrandr
+xorg-xrdb
 satty
 cava
 trash-cli
 libsecret
 gvfs
+usbmuxd
+iio-sensor-proxy
+# Whether the Wi-Fi card saves power, which country it is set to
+iw
+kamera
 restic
 rclone
 gocryptfs
@@ -68,6 +79,8 @@ qpdf
 poppler
 mat2
 libvips
+# Photos of an iPhone (.heic)
+libheif
 qrencode
 sshfs
 arch-audit

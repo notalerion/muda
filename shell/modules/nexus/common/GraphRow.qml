@@ -66,6 +66,21 @@ KitRow {
             color: Colours.palette.outlineVariant
         }
 
+        Repeater {
+            model: root.source?.bands ?? []
+
+            Rectangle {
+                required property var modelData
+
+                x: modelData.from * plot.width
+                y: plot.height + 3
+                width: (modelData.to - modelData.from) * plot.width
+                height: 3
+                radius: 1.5
+                color: Colours.palette.tertiary
+            }
+        }
+
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer

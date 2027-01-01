@@ -45,6 +45,8 @@ protected:
     void unregisterFromGroup() override;
 
 private:
+    void setBorder(qreal& border, qreal v, void (BlobInvertedRect::*changed)());
+
     qreal m_borderLeft = 0;
     qreal m_borderRight = 0;
     qreal m_borderTop = 0;

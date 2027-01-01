@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From: plugins/explorer/explorer.cpp, its part of this subject
 #pragma once
+#include "menu.hpp"
 #include "words.hpp"
 #include <KColorScheme>
 #include <KFilePlacesModel>
@@ -229,6 +230,7 @@ private:
                 menu->addAction(QIcon::fromTheme("media-eject"), name("eject"), this, [this, at, eject] {
                     if (at.isValid()) eject ? m_model->requestEject(at) : m_model->requestTeardown(at);
                 });
+            addDeviceActions(menu, m_model, at);
             if (there && url.isLocalFile()) {
                 menu->addSeparator();
                 menu->addAction(QIcon::fromTheme("document-properties"), name("properties"), this, [this, url] {

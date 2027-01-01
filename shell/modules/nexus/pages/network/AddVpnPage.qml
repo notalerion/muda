@@ -9,13 +9,14 @@ import qs.components
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-// Add or change a VPN; which one: nState.editingVpnIndex, -1 for a new one
+// Add or change a VPN; which one: the key in nState.editingVpn, "" for a new one
 PageBase {
     id: root
 
     readonly property var net: SettingsKit.services?.network ?? null
-    readonly property int index: nState.editingVpnIndex
-    readonly property bool editing: root.index >= 0
+    readonly property bool editing: root.nState.editingVpn !== ""
+    readonly property int index: (root.net?.vpns ?? []).findIndex(v => v.key === root.nState.editingVpn)
+    readonly property bool gone: root.editing && root.net !== null && root.index < 0
     readonly property var builtIn: ["wireguard", "tailscale", "netbird", "warp"]
     property string kind: "wireguard"
     readonly property bool own: root.kind === "own"
@@ -26,7 +27,7 @@ PageBase {
     }
 
     function send(): void {
-        if (!root.complete)
+        if (!root.complete || root.gone)
             return;
         const old = root.editing ? root.net.vpns[root.index]?.own : null;
         const name = root.own ? (old && !root.builtIn.includes(old.name) ? old.name : shown.text.trim()) : root.kind;
@@ -46,6 +47,10 @@ PageBase {
 
     title: root.editing ? Tr.tr("Edit VPN provider") : Tr.tr("Add VPN provider")
     isSubPage: true
+    onGoneChanged: {
+        if (root.gone)
+            root.nState.closeSubPage();
+    }
     Component.onCompleted: {
         const old = root.editing ? root.net?.vpns[root.index]?.own : null;
         if (!old)
@@ -119,8 +124,8 @@ PageBase {
                 action: Tr.tr("Delete")
                 question: Tr.tr("Press again")
                 onConfirmed: {
-                    root.net.removeVpn(root.index);
-                    root.nState.closeSubPage();
+                    if (!root.gone)
+                        root.net.removeVpn(root.index);
                 }
             }
         }

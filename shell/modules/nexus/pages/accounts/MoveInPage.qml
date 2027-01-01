@@ -44,7 +44,7 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        Lead {
+        NoteText {
             text: root.service?.sentence ?? ""
         }
 
@@ -79,7 +79,7 @@ PageBase {
             NavRow {
                 icon: "folder"
                 text: Tr.tr("Choose a folder or a file")
-                subtext: Tr.tr("With your things, or saved by Muda on another computer")
+                subtext: Tr.tr("A file of Muda is made on the other computer, on this same page")
                 onClicked: root.service.chooseFolder()
             }
         }
@@ -173,6 +173,7 @@ PageBase {
 
         Group {
             visible: root.phase === "save"
+            enabled: !root.service?.picking
             first: true
 
             ToggleRow {
@@ -309,12 +310,13 @@ PageBase {
         Group {
             visible: root.resting && (root.phase === "done" || Boolean(root.service?.canTakeBack))
 
-            RowButton {
+            ConfirmRow {
                 visible: Boolean(root.service?.canTakeBack)
                 icon: "history"
-                text: Tr.tr("Take it back")
-                subtext: Tr.tr("Setups, wallpaper, pins and shortcuts as before. Files and Wi-Fi stay")
-                onClicked: root.service.takeBack()
+                action: Tr.tr("Take it back")
+                question: Tr.tr("Press again to take it back")
+                subtext: sure ? Tr.tr("The setups that came are removed, with what you changed in them since") : Tr.tr("Setups, wallpaper, pins and shortcuts as before. Files and Wi-Fi stay")
+                onConfirmed: root.service.takeBack()
             }
 
             RowButton {

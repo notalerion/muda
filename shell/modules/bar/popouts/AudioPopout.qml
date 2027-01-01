@@ -22,8 +22,21 @@ Item {
     readonly property var audio: SettingsKit.services?.audio ?? null
     readonly property var eq: SettingsKit.services?.equaliser ?? null
 
-    Component.onCompleted: root.eq?.hold(true)
-    Component.onDestruction: root.eq?.hold(false)
+    readonly property var together: SettingsKit.services?.together ?? null
+
+    readonly property var headset: SettingsKit.services?.headset ?? null
+
+    readonly property var unheard: SettingsKit.services?.unheard ?? null
+
+    Component.onCompleted: {
+        root.eq?.hold(true);
+        root.unheard?.hold(true);
+        root.headset?.look();
+    }
+    Component.onDestruction: {
+        root.eq?.hold(false);
+        root.unheard?.hold(false);
+    }
 
     implicitWidth: Tokens.sizes.bar.audioWidth
     implicitHeight: layout.implicitHeight + Tokens.padding.medium * 2
@@ -45,6 +58,23 @@ Item {
         spacing: Tokens.spacing.medium
 
         StyledText {
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: root.unheard?.text ?? ""
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+        }
+
+        TextButton {
+            Layout.maximumWidth: layout.width
+            visible: text !== ""
+            type: TextButton.Tonal
+            verticalPadding: Tokens.padding.extraSmall
+            text: root.unheard?.press ?? ""
+            onClicked: root.unheard.mend()
+        }
+
+        StyledText {
             text: Tr.trCtx("Output device", "audio output device")
             font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
         }
@@ -60,6 +90,112 @@ Item {
                 checked: modelData.isDefault
                 onClicked: modelData.use()
                 text: modelData.name
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: alsoOn.count > 0
+            spacing: Tokens.spacing.small
+
+            StyledText {
+                text: Tr.tr("Also play on")
+                font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
+            }
+
+            Repeater {
+                id: alsoOn
+
+                model: ScriptModel {
+                    values: root.together?.others ?? []
+                }
+
+                ColumnLayout {
+                    id: also
+
+                    required property var modelData
+                    readonly property bool on: root.together?.isOn(also.modelData?.id ?? "") ?? false
+
+                    Layout.fillWidth: true
+                    spacing: Tokens.spacing.extraSmall
+
+                    RowLayout {
+                        Layout.fillWidth: true
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: also.modelData?.name ?? ""
+                            elide: Text.ElideRight
+                        }
+
+                        StyledSwitch {
+                            checked: also.on
+                            Accessible.name: root.together?.title(also.modelData?.name ?? "") ?? ""
+                            onToggled: root.together.setOn(also.modelData.id, checked)
+                        }
+                    }
+
+                    StyledSlider {
+                        Layout.fillWidth: true
+                        implicitHeight: Tokens.padding.medium * 3
+                        visible: also.on
+                        value: also.modelData?.volume ?? 0
+                        to: Audio.loudest
+                        mark: 1 / Audio.loudest
+                        Accessible.name: also.modelData?.name ?? ""
+                        onInteraction: part => also.modelData.setVolume(part * Audio.loudest)
+                    }
+                }
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: root.together?.error ?? ""
+                color: Colours.palette.error
+                font: Tokens.font.body.small
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: Boolean(root.headset?.worn)
+            spacing: Tokens.spacing.small
+
+            StyledText {
+                Layout.fillWidth: true
+                text: root.headset?.error || (root.headset?.state(root.headset.worn) ?? "")
+                color: Colours.palette.onSurfaceVariant
+                font: Tokens.font.body.small
+                wrapMode: Text.WordWrap
+            }
+
+            TextButton {
+                visible: Boolean(root.headset?.offersOther)
+                type: TextButton.Tonal
+                verticalPadding: Tokens.padding.extraSmall
+                text: Tr.tr("Use the microphone of this computer")
+                onClicked: root.headset.useOther()
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: Tokens.spacing.extraSmall
+
+                Repeater {
+                    model: root.headset?.choices ?? []
+
+                    TextButton {
+                        required property var modelData
+
+                        type: TextButton.Tonal
+                        verticalPadding: Tokens.padding.extraSmall
+                        checked: root.headset?.worn?.choice === modelData.value
+                        text: modelData.text
+                        onClicked: root.headset.choose(root.headset.worn.card, modelData.value)
+                    }
+                }
             }
         }
 
@@ -105,8 +241,10 @@ Item {
                 anchors.right: parent.right
                 implicitHeight: parent.implicitHeight
 
+                to: Audio.loudest
+                mark: 1 / Audio.loudest
                 value: Audio.volume
-                onInteraction: value => Audio.setVolume(value)
+                onInteraction: part => Audio.setVolume(part * Audio.loudest)
             }
         }
 
@@ -180,8 +318,10 @@ Item {
                                 StyledSlider {
                                     anchors.fill: parent
                                     opacity: player.muted ? 0.4 : 1
+                                    to: Audio.loudest
+                                    mark: 1 / Audio.loudest
                                     value: player.modelData?.volume ?? 0
-                                    onInteraction: value => player.modelData.setVolume(value)
+                                    onInteraction: part => player.modelData.setVolume(part * Audio.loudest)
                                 }
                             }
                         }

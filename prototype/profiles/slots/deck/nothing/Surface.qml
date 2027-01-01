@@ -68,7 +68,7 @@ GlyphPanel {
         id: view
 
         readonly property real across: root.screen?.width ?? 1920
-        readonly property real wide: Theme.scaleOf(root.screen)
+        readonly property real wide: Theme.largerOn(root.screen)
         readonly property bool beside: root.barWidth > 0 && (view.across - deck.width * view.wide) / 2 < root.barWidth * view.wide + 12
         readonly property real taken: view.beside ? root.barWidth * view.wide : 0
         readonly property real fit: Math.min(view.wide, (view.across - view.taken - 24) / deck.width)

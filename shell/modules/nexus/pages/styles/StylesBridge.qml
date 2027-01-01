@@ -59,13 +59,6 @@ QtObject {
         return InternalIpc.registry.get("profile") ?? null;
     }
 
-    function resolveShippedRoot(): string {
-        const envRoot = String(Quickshell.env("MUDA_PROFILES_ROOT") || "").trim();
-        if (envRoot !== "")
-            return envRoot.replace(/\/+$/, "");
-        return Quickshell.shellPath("../prototype/profiles").replace(/\/+$/, "");
-    }
-
     function resolveUserProfilesDir(): string {
         const explicitDir = String(Quickshell.env("MUDA_PROFILES_DIR") || "").trim();
         if (explicitDir !== "")

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Question in the middle of the window, over a dimmed background. ask({ title, body, prompt,
 // answers: [[text, action], ...] }): the first answer is the blue one and Enter, unless `enter`
-// names another; the last one is Escape.
+// names another; Tab and the arrows go to the others; the last one is Escape.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -11,17 +11,24 @@ Rectangle {
 
     property var ui: null
     property var asked: null
+    property int at: 0
     property alias input: field.text
     readonly property int corner: ui?.corner ?? 8
 
     function ask(what: var): void {
         root.asked = what;
+        root.at = what.enter ?? 0;
         field.text = what.value ?? "";
         box.forceActiveFocus();
         if (what.prompt) {
             field.forceActiveFocus();
             field.selectAll();
         }
+    }
+
+    function move(by: int): void {
+        const count = root.asked?.answers.length ?? 1;
+        root.at = (root.at + by + count) % count;
     }
 
     function answer(index: int): void {
@@ -51,8 +58,12 @@ Rectangle {
         color: root.ui.menu
         border.color: root.ui.stroke
         Keys.onEscapePressed: root.answer(root.asked.answers.length - 1)
-        Keys.onReturnPressed: root.answer(root.asked.enter ?? 0)
-        Keys.onEnterPressed: root.answer(root.asked.enter ?? 0)
+        Keys.onReturnPressed: root.answer(root.at)
+        Keys.onEnterPressed: root.answer(root.at)
+        Keys.onTabPressed: root.move(1)
+        Keys.onRightPressed: root.move(1)
+        Keys.onBacktabPressed: root.move(-1)
+        Keys.onLeftPressed: root.move(-1)
 
         Column {
             id: words
@@ -136,7 +147,8 @@ Rectangle {
                         height: 32
                         radius: root.corner / 2
                         color: first ? root.ui.accentColor : root.ui.control
-                        border.color: first ? color : root.ui.stroke
+                        border.width: index === root.at && root.asked.answers.length > 1 ? 2 : 1
+                        border.color: index === root.at && root.asked.answers.length > 1 ? root.ui.text : first ? color : root.ui.stroke
                         opacity: answerMouse.pressed ? 0.8 : answerMouse.containsMouse ? 0.9 : 1
 
                         Words {

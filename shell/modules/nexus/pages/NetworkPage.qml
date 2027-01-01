@@ -13,7 +13,10 @@ PageBase {
     id: root
 
     readonly property var net: SettingsKit.services?.network ?? null
+    readonly property var use: SettingsKit.services?.dataUse ?? null
+    readonly property var spot: SettingsKit.services?.hotspot ?? null
     readonly property var cables: (root.net?.cards ?? []).filter(c => c.kind === "ethernet")
+    readonly property bool cards: Boolean(SettingsKit.kit?.foldingGroups)
     readonly property int limit: GlobalConfig.nexus.maxNetworksShown
     readonly property int amount: root.net?.networks.length ?? 0
     property string importAnswer: ""
@@ -45,10 +48,19 @@ PageBase {
         return [v.busy ? Tr.tr("One moment...") : v.connected ? Tr.trCtx("Connected", "vpn state") : Tr.tr("Not connected"), v.connected ? v.own?.interface ?? "" : "", v.ping >= 0 ? Tr.tr("%1 ms").arg(v.ping) : ""].filter(Boolean).join("  ·  ");
     }
 
+    component Airplane: ToggleRow {
+        icon.name: "airplane"
+        text: Tr.tr("Airplane mode")
+        subtext: Tr.tr("Turns Wi-Fi and Bluetooth off")
+        checked: Boolean(root.net?.airplane)
+        onToggled: root.net.setAirplane(checked)
+    }
+
     title: Tr.tr("Network")
     Component.onCompleted: {
         root.net?.clearError();
         root.net?.watch(true);
+        root.use?.look();
     }
     Component.onDestruction: root.net?.watch(false)
 
@@ -83,23 +95,29 @@ PageBase {
             first: true
 
             InfoRow {
+                head: true
+                dim: !root.net?.connected
+                picture: SettingsKit.devicePicture(root.net?.link === "ethernet" ? "ethernet" : "router") || SettingsKit.pagePicture("network")
                 icon: !root.net?.connected ? "signal_wifi_off" : root.net.type === "ethernet" ? "lan" : "signal_wifi_4_bar"
                 label: !root.net?.connected ? Tr.tr("Not connected") : root.net.type === "ethernet" ? Tr.tr("Cable") : root.net.ssid
                 subtext: root.net?.connected ? root.net.internetText : root.net?.wifiProblemText ?? ""
-                actions: root.net?.portal ? [{ text: Tr.tr("Open sign-in page"), off: root.net.portalOpen, run: () => root.net.openPortal() }] : []
+                actions: root.net?.canSignIn ? [{ text: Tr.tr("Open sign-in page"), off: root.net.portalOpen, run: () => root.net.openPortal() }] : []
             }
 
-            ToggleRow {
-                text: Tr.tr("Airplane mode")
-                subtext: Tr.tr("Turns Wi-Fi and Bluetooth off")
-                checked: Boolean(root.net?.airplane)
-                onToggled: root.net.setAirplane(checked)
+            NoteText {
+                text: !root.net?.canSignIn ? "" : root.net.portal ? Tr.tr("This network wants a sign-in on its page before the internet works.") : Tr.tr("Security lets nothing out, so a sign-in page of this network cannot show itself.")
+            }
+
+            Airplane {
+                visible: !root.cards
             }
         }
 
         Group {
             visible: root.cables.length > 0
             title: Tr.tr("Ethernet")
+            icon: "ethernet"
+            value: root.cables.some(c => c.connected) ? Tr.trCtx("Connected", "ethernet link state") : Tr.trCtx("Not connected", "ethernet link state")
 
             Repeater {
                 model: root.cables.length
@@ -125,6 +143,8 @@ PageBase {
 
         Group {
             title: Tr.tr("Wi-Fi")
+            icon: "wifi"
+            value: root.net?.wifiProblemText || (root.net?.link === "wifi" ? root.net.ssid : "")
 
             ToggleRow {
                 enabled: !["service", "adapter", "switch"].includes(root.net?.wifiProblem ?? "")
@@ -159,10 +179,20 @@ PageBase {
                 disabled: !root.net?.wifiEnabled
                 onClicked: root.nState.openSubPage("network/AddNetworkPage.qml")
             }
+
+            NavRow {
+                visible: Boolean(root.spot?.available)
+                icon: "wifi_tethering"
+                text: Tr.tr("Mobile hotspot")
+                subtext: root.spot?.error || (root.spot?.on ? Tr.tr("On") : Tr.tr("Share your internet connection"))
+                onClicked: root.nState.openSubPage("network/HotspotPage.qml")
+            }
         }
 
         Group {
             title: Tr.tr("VPN")
+            icon: "vpn"
+            value: (root.net?.vpns ?? []).find(v => v.connected)?.name ?? ""
 
             Repeater {
                 model: root.net?.vpns.length ?? 0
@@ -182,10 +212,10 @@ PageBase {
                             text: Tr.tr("Edit"),
                             off: vpn.v.busy,
                             run: () => {
-                                root.nState.editingVpnIndex = vpn.v.index;
+                                root.nState.editingVpn = vpn.v.key;
                                 root.nState.openSubPage("network/AddVpnPage.qml");
                             }
-                        } : root.removal(`vpn ${vpn.v.name}`, Boolean(vpn.v.busy), () => root.net.removeVpn(vpn.v.index)),
+                        } : root.removal(`vpn ${vpn.v.key}`, Boolean(vpn.v.busy), () => root.net.removeVpn(vpn.v.index)),
                         { text: !vpn.v.selected ? Tr.tr("Use this one") : vpn.v.connected ? Tr.tr("Disconnect") : Tr.tr("Connect"), off: vpn.v.busy, run: () => root.net.toggleVpn(vpn.v.index) }
                     ]
                 }
@@ -202,7 +232,7 @@ PageBase {
                 icon: "add"
                 text: Tr.tr("Add provider")
                 onClicked: {
-                    root.nState.editingVpnIndex = -1;
+                    root.nState.editingVpn = "";
                     root.nState.openSubPage("network/AddVpnPage.qml");
                 }
             }
@@ -211,6 +241,8 @@ PageBase {
         Group {
             visible: Boolean(root.net?.hasModem) || (root.net?.dialUps.length ?? 0) > 0 || root.cables.length > 0
             title: Tr.tr("Mobile and PPPoE")
+            icon: "phone"
+            value: (root.net?.dialUps ?? []).find(d => d.active)?.name ?? ""
 
             Repeater {
                 model: root.net?.dialUps ?? []
@@ -234,6 +266,50 @@ PageBase {
                 icon: "add"
                 text: Tr.tr("Add a connection")
                 onClicked: root.nState.openSubPage("network/DialUpPage.qml")
+            }
+        }
+
+        Group {
+            visible: root.cards
+            first: true
+
+            Airplane {}
+        }
+
+        Group {
+            title: Tr.tr("Data usage")
+            icon: "speed"
+            value: root.cards ? root.use?.networks[0]?.text ?? "" : ""
+
+            ChoiceRow {
+                label: Tr.tr("What came and went")
+                choices: root.use?.spans ?? []
+                value: root.use?.span ?? null
+                onPicked: value => root.use.span = value
+            }
+
+            Repeater {
+                model: root.use?.networks ?? []
+
+                InfoRow {
+                    required property var modelData
+
+                    icon: modelData.sign
+                    label: modelData.name
+                    subtext: modelData.detail
+                    value: modelData.text
+                }
+            }
+
+            NoteText {
+                text: root.use?.note ?? ""
+            }
+
+            ConfirmRow {
+                visible: root.use?.empty === false
+                action: Tr.tr("Clear data usage")
+                question: Tr.tr("Press again to clear it")
+                onConfirmed: root.use.clear()
             }
         }
     }

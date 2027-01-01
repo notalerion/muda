@@ -8,6 +8,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.SystemTray
 import Quickshell.Wayland
+import qs.pieces
 import qs.utils
 
 Scope {
@@ -16,6 +17,9 @@ Scope {
     property bool installed: false
     // Where our own profile saves
     property string folder: ""
+    property string usualFolder: ""
+    // The folder cannot be used, it saves in the usual one
+    signal savesInstead
 
     // "off", "starting", "on", "silent" (it did not answer), "password" (refused),
     // "disabled" (its remote control is switched off, which only the user can change)
@@ -29,7 +33,6 @@ Scope {
     readonly property bool camera: root.connected && Boolean(root.now.camera)
     readonly property string scene: root.now.scene ?? ""
     readonly property var scenes: root.connected ? root.now.scenes ?? [] : []
-    readonly property string profile: root.now.profile ?? ""
     readonly property var profiles: root.connected ? root.now.profiles ?? [] : []
     // "made", "there", "busy" or "failed" after setup()
     property string setupResult: ""
@@ -52,7 +55,7 @@ Scope {
         if (!root.installed)
             return;
         root.failed = "";
-        const line = JSON.stringify({ "do": what, name: name, folder: root.folder });
+        const line = JSON.stringify({ "do": what, name: name, folder: root.folder, usual: root.usualFolder });
         if (link.running && root.connected) {
             link.write(line + "\n");
             return;
@@ -95,14 +98,13 @@ Scope {
         }
         stdout: SplitParser {
             onRead: text => {
-                let said;
-                try {
-                    said = JSON.parse(text);
-                } catch (e) {
+                const said = Json.read(text, null, "obs");
+                if (!said)
                     return;
-                }
                 if (said.setup) {
                     root.setupResult = said.setup;
+                } else if (said.instead) {
+                    root.savesInstead();
                 } else if (said.failed) {
                     root.failed = said.failed;
                 } else if (said.state === "start") {

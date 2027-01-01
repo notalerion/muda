@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Disks and partitions through UDisks2. It mounts, unmounts and names; it never formats, deletes or resizes.
+"""Disks and partitions through UDisks2. It mounts, unmounts and names; format.py formats what can be taken out.
 
-  disks.py state                 JSON: { ok, tools, disks: [{ id, name, kind, bus, size, device, table, parts }] }
-  disks.py mount DEVICE          { ok, path }
-  disks.py unmount DEVICE
-  disks.py label DEVICE NAME
-  disks.py start DEVICE yes|no   a line for it in /etc/fstab, written by UDisks2, or that line removed
+  disks.py state                 JSON: { ok, tools, disks: [{ id, name, kind, bus, size, device, table, refused, health, fault, drive, parts }] }
+  disks.py mount KEY             { ok, path }
+  disks.py unmount KEY
+  disks.py label KEY NAME
+  disks.py start KEY yes|no      a line for it in /etc/fstab, written by UDisks2, or that line removed
 
-parts: [{ device, free, size, label, fs, uuid, mounts, avail, locked, swap, system, ends, names, longest, start, startOurs }]
-free: a gap without a partition. system: the running system is on it, so it can neither be unmounted nor named here.
-start: it is in fstab. startOurs: by us (option x-muda); only such a line is ever removed.
+parts: [{ device, key, free, size, label, fs, uuid, mounts, avail, locked, swap, system, ends, names, longest, start, startOurs, disk }]
+key: this volume and no other that gets the same device later. free: a gap without a partition. system: the running system is on it, so it can neither be unmounted nor named here.
+refused: why it cannot be formatted, empty when it can. start: it is in fstab. startOurs: by us (option x-muda); only such a line is ever removed.
+health: what the disk says of itself, as UDisks2 read it: good failing readonly spare hot warns, unknown when it says nothing.
+fault: the files on it are in danger. drive: its name for UDisks2, the same after every start.
+MUDA_UDISKS: a file with an answer of GetManagedObjects (busctl --json=short), for `state` alone.
 polkit asks for the password when one is needed.
 """
 
@@ -27,17 +30,29 @@ SYSTEM = re.compile(r"/|/(home|nix|opt|root|srv|tmp)|/(boot|efi|usr|var)(/.*)?")
 # File systems that take a name, and how many bytes of it
 NAMES = {"ext2": 16, "ext3": 16, "ext4": 16, "btrfs": 255, "xfs": 12, "vfat": 11, "exfat": 15, "ntfs": 32, "f2fs": 255}
 OURS = "x-muda"
+OF_USER = ("/run/media/", "/media/")
 TOOLS = ["partitionmanager", "gnome-disks", "gparted"]
 GAP = 8 << 20
+# https://storaged.org/doc/udisks2-api/latest/gdbus-org.freedesktop.UDisks2.NVMe.Controller.html, the worst first
+WARNINGS = {"degraded": "failing", "readonly": "readonly", "spare": "spare", "temperature": "hot"}
+FAULTS = ("failing", "readonly", "spare")
+
+
+def ask(path, interface, method, *args, patience="300"):
+    return subprocess.Popen(["busctl", "--json=short", "--system", f"--timeout={patience}", "--", "call", U, path,
+                             interface if "." in interface else f"{U}.{interface}", method, *args],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""})
+
+
+def answer(asked):
+    said, wrong = asked.communicate()
+    if asked.returncode:
+        raise OSError(wrong.strip().removeprefix("Call failed: ") or "UDisks2 does not answer")
+    return json.loads(said)["data"] if said.strip() else None
 
 
 def bus(path, interface, method, *args):
-    done = subprocess.run(["busctl", "--json=short", "--system", "--timeout=300", "--", "call", U, path,
-                           interface if "." in interface else f"{U}.{interface}", method, *args],
-                          capture_output=True, text=True, env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""})
-    if done.returncode:
-        raise OSError(done.stderr.strip().removeprefix("Call failed: ") or "UDisks2 does not answer")
-    return json.loads(done.stdout)["data"] if done.stdout.strip() else None
+    return answer(ask(path, interface, method, *args))
 
 
 def text(value):
@@ -45,10 +60,36 @@ def text(value):
     return os.fsdecode(bytes(value)).rstrip("\0") if isinstance(value, list) else str(value or "")
 
 
-def objects():
-    found = bus(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0]
+def plain(found):
     return {path: {name.removeprefix(U + "."): {k: v["data"] for k, v in props.items()} for name, props in parts.items()}
             for path, parts in found.items()}
+
+
+def objects(patience="300"):
+    return plain(answer(ask(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", patience=patience))[0])
+
+
+def seen(patience="300"):
+    """For looking only: what is made up must never lead to a change of a disk."""
+    made_up = os.environ.get("MUDA_UDISKS")
+    if not made_up:
+        return objects(patience)
+    with open(made_up, encoding="utf-8") as file:
+        return plain(json.load(file)["data"][0])
+
+
+def health(drive):
+    ata, nvme = drive.get("Drive.Ata", {}), drive.get("NVMe.Controller", {})
+    if ata.get("SmartUpdated"):
+        return "failing" if ata["SmartFailing"] else "good"
+    if nvme.get("SmartUpdated"):
+        said = nvme["SmartCriticalWarning"]
+        return next((word for sign, word in WARNINGS.items() if sign in said), "warns" if said else "good")
+    return "unknown"
+
+
+def called(drive):
+    return " ".join(f"{drive.get('Vendor', '')} {drive.get('Model', '')}".split())
 
 
 def fstab(block):
@@ -105,51 +146,130 @@ def parts_of(every, disk):
     return out + ([gap(rest)] if rest > GAP else [])
 
 
+def family(every, disk):
+    """The disk and all that lies on it: its partitions, what is opened from them, and the partitions of that."""
+    found, fresh = set(), {disk}
+    while fresh:
+        found |= fresh
+        fresh = {path for path, o in every.items() if o.get("Partition", {}).get("Table") in found
+                 or o.get("Block", {}).get("CryptoBackingDevice") in found} - found
+    return found
+
+
+def names_in(folder):
+    try:
+        return set(os.listdir(folder))
+    except FileNotFoundError:
+        return set()
+
+
+def joined(devices):
+    """LVM, RAID, an opened encryption and Ventoy hold a device; btrfs over several devices tells it elsewhere."""
+    if any(names_in(f"/sys/class/block/{device}/holders") for device in devices):
+        return True
+    pools = [names_in(f"/sys/fs/btrfs/{pool}/devices") for pool in names_in("/sys/fs/btrfs")]
+    return any(len(pool) > 1 and pool & devices for pool in pools)
+
+
+def soldered_memory(device):
+    try:
+        with open(f"/sys/class/block/{device}/device/type", encoding="ascii") as kind:
+            return kind.read().strip() != "SD"
+    except OSError:
+        return True
+
+
+def built_in(drive, block, device):
+    if drive.get("ConnectionBus") == "sdio":
+        return soldered_memory(device)
+    return block["HintSystem"] or not (drive.get("Removable") or drive.get("ConnectionBus") == "usb")
+
+
+def refused(every, disk):
+    """Why this disk must not be formatted, empty when it may."""
+    top = every[disk]
+    block, drive = top["Block"], every.get(top["Block"]["Drive"], {}).get("Drive")
+    device = os.path.basename(text(block["Device"]))
+    if not drive or "Partition" in top or built_in(drive, block, device):
+        return "It is built into this computer"
+    if drive.get("Optical") or "optical" in " ".join(drive.get("MediaCompatibility", [])):
+        return "A disc cannot be formatted"
+    if not block["Size"]:
+        return "There is nothing in it"
+    if block["ReadOnly"]:
+        return "It is protected against writing"
+    parts = [every[path] for path in family(every, disk)]
+    if any(o["Block"].get("Configuration") for o in parts):
+        return "The system opens it at every start"
+    if any(o.get("Swapspace", {}).get("Active") for o in parts):
+        return "The system uses it as memory"
+    if any(not text(m).startswith(OF_USER) for o in parts for m in o.get("Filesystem", {}).get("MountPoints", [])):
+        return "The system uses it"
+    if any(o["Block"]["CryptoBackingDevice"] != "/" for o in parts):
+        return "It is encrypted and open. Eject it, put it in again and leave it locked"
+    pooled = os.path.exists("/sys/module/zfs") and any(o["Block"]["IdType"] == "zfs_member" for o in parts)
+    raided = any(o["Block"].get("MDRaidMember", "/") != "/" for o in parts)
+    if pooled or raided or joined({os.path.basename(text(o["Block"]["Device"])) for o in parts}):
+        return "It is part of a joined volume that is in use"
+    return ""
+
+
+def times_plugged_in(device):
+    try:
+        with open(f"/sys/class/block/{device}/diskseq", encoding="ascii") as count:
+            return count.read().strip()
+    except OSError:
+        return ""
+
+
 def gap(size):
-    return {"device": "", "free": True, "size": size, "label": "", "fs": "", "mounts": [], "avail": -1}
+    return {"device": "", "key": "", "free": True, "size": size, "label": "", "fs": "", "mounts": [], "avail": -1}
 
 
 def state(every=None):
-    every, disks = objects() if every is None else every, []
+    every, disks = seen() if every is None else every, []
     for path, o in every.items():
         block = o.get("Block")
         if not block or "Partition" in o or block["Drive"] == "/" or not block["Size"]:
             continue
-        drive = every.get(block["Drive"], {}).get("Drive", {})
-        name = " ".join(f"{drive.get('Vendor', '')} {drive.get('Model', '')}".split())
+        whole = every.get(block["Drive"], {})
+        drive, says = whole.get("Drive", {}), health(whole)
+        seq = times_plugged_in(os.path.basename(text(block["Device"])))
         kind = "cd" if drive.get("Optical") or drive.get("MediaRemovable") and "optical" in " ".join(drive.get("MediaCompatibility", [])) else \
             "removable" if drive.get("Removable") or drive.get("ConnectionBus") in ("usb", "sdio") else "disk"
-        disks.append({"id": path, "name": name, "kind": kind, "bus": drive.get("ConnectionBus", ""), "size": block["Size"],
-                      "device": text(block["PreferredDevice"]), "table": o.get("PartitionTable", {}).get("Type", ""), "parts": parts_of(every, path)})
+        disks.append({"id": path, "name": called(drive), "kind": kind, "bus": drive.get("ConnectionBus", ""), "size": block["Size"],
+                      "device": text(block["PreferredDevice"]), "table": o.get("PartitionTable", {}).get("Type", ""),
+                      "refused": refused(every, path), "health": says, "fault": says in FAULTS, "drive": drive.get("Id", ""),
+                      "parts": [{**part, "disk": path, "key": "|".join([part["device"], seq, part.get("uuid", ""), str(part["size"])]) if part["device"] else ""} for part in parts_of(every, path)]})
     disks.sort(key=lambda d: (d["kind"] == "cd", d["kind"] != "disk", d["device"]))
     return {"ok": True, "tools": [t for t in TOOLS if shutil.which(t)], "disks": disks}
 
 
-def find(device):
+def find(key):
     """The part that the list shows, and the object behind it: nothing else is ever touched."""
     every = objects()
-    part = next((p for d in state(every)["disks"] for p in d["parts"] if device and p["device"] == device), None)
-    hit = next(((p, o) for p, o in every.items() if device and text(o.get("Block", {}).get("PreferredDevice")) == device), None)
+    part = next((p for d in state(every)["disks"] for p in d["parts"] if key and p["key"] == key), None)
+    hit = next(((p, o) for p, o in every.items() if part and text(o.get("Block", {}).get("PreferredDevice")) == part["device"]), None)
     if not part or not hit:
         raise OSError("This volume is not there any more")
     return part, hit[0], hit[1], every
 
 
-def mount(device):
-    _, path, _, _ = find(device)
+def mount(key):
+    _, path, _, _ = find(key)
     return {"ok": True, "path": bus(path, "Filesystem", "Mount", "a{sv}", "0")[0]}
 
 
-def unmount(device):
-    part, path, _, _ = find(device)
+def unmount(key):
+    part, path, _, _ = find(key)
     if part["system"]:
         raise OSError("The running system is on this volume")
     bus(path, "Filesystem", "Unmount", "a{sv}", "0")
     return {"ok": True}
 
 
-def label(device, name):
-    part, path, _, _ = find(device)
+def label(key, name):
+    part, path, _, _ = find(key)
     if not part["names"]:
         raise OSError("This volume cannot be renamed here")
     if len(name.encode()) > part["longest"] or re.search(r"[\0-\x1f/\\]", name):
@@ -180,8 +300,8 @@ def in_use(folder):
         return True
 
 
-def start(device, yes):
-    part, path, block, every = find(device)
+def start(key, yes):
+    part, path, block, every = find(key)
     lines = fstab(block)
     if yes != "yes":
         for line in lines:

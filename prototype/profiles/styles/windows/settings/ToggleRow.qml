@@ -1,116 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import qs.pieces
 import QtQuick.Layouts
 import ".." as Style
 import "pages"
 
-Rectangle {
+FluentRow {
     id: root
 
-    property var control: null
-    property var kit: null
-    property var tokens: ({})
     property var strings: ({})
-    property bool drawCard: false
     property bool interactive: false
     property string iconName: ""
 
-    readonly property color cardBg: root.kit.cardColor
-    readonly property color cardHover: root.kit.cardHover
-    readonly property color rowHover: root.kit.rowHover
-    readonly property color cardBorder: root.kit.cardBorderColor
-    readonly property color fgColor: root.kit.fg
-    readonly property color subfgColor: root.kit.subfg
-    readonly property color accentColor: root.kit.accent
-    readonly property color accentFg: root.kit.accentFg
-    readonly property color offBg: root.kit.switchOffBg
-    readonly property color offBorder: root.kit.switchOffBorder
-    readonly property color offKnob: root.kit.switchOffKnob
-    readonly property string fontFamily: root.kit.fontFamily
-
     readonly property bool isChecked: Boolean(root.control?.checked ?? false)
-    readonly property bool rowEnabled: root.control ? Boolean(root.control.enabled) : true
-    readonly property bool hovered: root.interactive ? rowMouse.containsMouse : Boolean(root.control?.hovered ?? false)
-    readonly property string titleText: String(root.control?.text ?? "")
-    readonly property string subText: String(root.control?.subtext ?? "")
-    readonly property string picture: String(root.control?.picture ?? "")
 
-    color: root.drawCard
-        ? (root.hovered ? root.cardHover : root.cardBg)
-        : (root.hovered ? root.rowHover : "transparent")
-    radius: root.kit.cardRadius
-    border.width: root.drawCard ? root.kit.cardBorderWidth : 0
-    border.color: root.drawCard ? root.cardBorder : "transparent"
-
-    implicitWidth: 360
-    implicitHeight: Math.max(68, contentRow.implicitHeight + 24)
-
-    RowLayout {
-        id: contentRow
-
-        anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
-        anchors.topMargin: 12
-        anchors.bottomMargin: 12
-        spacing: 20
-        opacity: root.rowEnabled ? 1.0 : 0.45
-
-        Image {
-            visible: root.picture !== ""
-            source: root.picture
-            sourceSize: Qt.size(64, 64)
-            asynchronous: root.picture.startsWith("file:") // image://icon/ only in the main thread: QIcon
-            fillMode: Image.PreserveAspectFit
-            Layout.preferredWidth: 32
-            Layout.preferredHeight: 32
-            Layout.rightMargin: -4
-            Layout.alignment: Qt.AlignVCenter
-        }
-
-        SettingsIcon {
-            visible: root.iconName !== ""
-            name: root.iconName
-            size: 20
-            Layout.leftMargin: 2
-            color: root.fgColor
-            Layout.alignment: Qt.AlignVCenter
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-
-            Text {
-                Layout.fillWidth: true
-                text: root.titleText
-                color: root.fgColor
-                font.family: root.fontFamily
-                font.pixelSize: 14
-                elide: Text.ElideRight
-            }
-
-            Text {
-                Layout.fillWidth: true
-                visible: root.subText !== ""
-                text: root.subText
-                color: root.subfgColor
-                font.family: root.fontFamily
-                font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-        }
-
+    heading: String(root.control?.text ?? "")
+    sign: root.iconName || root.signOf(root.control?.icon?.name)
+    off: root.control ? !root.control.enabled : false
+    hovered: root.interactive ? rowMouse.containsMouse : Boolean(root.control?.hovered ?? false)
+    place: [
         Text {
             text: root.isChecked ? String(root.strings?.on ?? "") : String(root.strings?.off ?? "")
             visible: text !== ""
             color: root.fgColor
             font.family: root.fontFamily
-            font.pixelSize: 14
+            font.pixelSize: Style.Looks.text(14)
             Layout.rightMargin: -8
             Layout.alignment: Qt.AlignVCenter
-        }
-
+        },
         // Fluent 2 pill switch (40x20)
         Rectangle {
             id: pill
@@ -119,9 +38,9 @@ Rectangle {
             implicitHeight: 20
             radius: 10
             Layout.alignment: Qt.AlignVCenter
-            color: root.isChecked ? root.accentColor : root.offBg
+            color: root.isChecked ? root.kit.accent : root.kit.switchOffBg
             border.width: root.isChecked ? 0 : 1
-            border.color: root.offBorder
+            border.color: root.kit.switchOffBorder
 
             Behavior on color {
                 ColorAnimation {
@@ -135,7 +54,7 @@ Rectangle {
                 radius: 6
                 anchors.verticalCenter: parent.verticalCenter
                 x: root.isChecked ? (pill.width - width - 4) : 4
-                color: root.isChecked ? root.accentFg : root.offKnob
+                color: root.isChecked ? root.kit.accentFg : root.kit.switchOffKnob
 
                 Behavior on x {
                     NumberAnimation {
@@ -145,7 +64,7 @@ Rectangle {
                 }
             }
         }
-    }
+    ]
 
     // Inside a row of the shell, which has the keyboard itself
     Rectangle {
@@ -153,16 +72,16 @@ Rectangle {
         visible: root.control?.visualFocus ?? false
         color: "transparent"
         radius: root.radius
-        border.width: 2
+        border.width: root.kit.ringWidth
         border.color: root.fgColor
     }
 
-    Tap {
+    TapArea {
         id: rowMouse
 
         anchors.fill: parent
         visible: root.interactive
-        enabled: root.interactive && root.rowEnabled
+        enabled: root.interactive && !root.off
         onClicked: {
             if (!root.control)
                 return;

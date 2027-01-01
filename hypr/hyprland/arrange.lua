@@ -8,21 +8,11 @@ local M = {}
 local STEP = 32 -- how far each window of a cascade is from the one before
 local before = {} -- { address, floating, rect } from before the last call
 
-local function by_address(address)
-    return hl.get_window("address:" .. address)
-end
-
 local function windows_on(mon)
     local ws = mon.active_workspace
-    local out = {}
-    for _, win in ipairs(hl.get_windows() or {}) do
-        if win.mapped ~= false and not win.pinned and win.workspace and ws and win.workspace.id == ws.id then
-            out[#out + 1] = win
-        end
-    end
-    -- The one used last comes first
-    table.sort(out, function(a, b) return (a.focus_history_id or 0) < (b.focus_history_id or 0) end)
-    return out
+    return windows.last_used_first(function(win)
+        return not win.pinned and win.workspace and ws and win.workspace.id == ws.id
+    end)
 end
 
 local function start(name)
@@ -36,7 +26,7 @@ local function start(name)
         if windows.fullscreen(win) ~= 0 then
             snap.restore(win)
         end
-        local now = by_address(win.address) or win
+        local now = windows.find(win.address) or win
         before[#before + 1] = {
             address = now.address, floating = now.floating, rect = windows.rect_of(now),
         }
@@ -59,7 +49,7 @@ function M.cascade(name)
     for i = #wins, 1, -1 do
         local n = (#wins - i) % fit
         windows.put(wins[i], windows.rect(area.x + n * STEP, area.y + n * STEP, w, h))
-        hl.dispatch(hl.dsp.focus({ window = wins[i] }))
+        windows.focus(wins[i])
         windows.lay(wins[i], "top")
     end
 end
@@ -94,7 +84,7 @@ function M.stacked(name) grid(name, false) end
 
 function M.undo()
     for _, old in ipairs(before) do
-        local win = by_address(old.address)
+        local win = windows.find(old.address)
         if win and old.floating then
             windows.put(win, old.rect)
         elseif win then

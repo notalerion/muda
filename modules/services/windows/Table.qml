@@ -194,6 +194,7 @@ Item {
                             height: 16
                             sourceSize: Qt.size(32, 32)
                             mipmap: true
+                            asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                             source: box.what.picture ?? ""
                         }
 

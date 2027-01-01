@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import M3Shapes
 import Caelestia.Config
@@ -12,6 +11,7 @@ import qs.components.controls
 import qs.components.effects
 import qs.pieces
 import qs.services
+import qs.modules.nexus
 
 CustomMouseArea {
     id: root
@@ -44,6 +44,43 @@ CustomMouseArea {
         now: Time.date
         locale: Tr.locale
         shift: root.shown
+    }
+
+    Planned {
+        id: planned
+
+        calendar: dayPage.calendar
+        from: month.days[0].key
+        to: month.days[41].key
+        live: root.screenState.dashboard
+    }
+
+    OtherPlaces {
+        id: places
+
+        services: SettingsKit.services
+        now: Time.date
+        live: root.screenState.dashboard
+    }
+
+    DayPage {
+        id: dayPage
+
+        z: 1
+        anchors.fill: parent
+        anchors.margins: Tokens.padding.large
+        services: SettingsKit.services
+        live: root.screenState.dashboard
+        onShownChanged: {
+            root.screenState.dashboardTyping = dayPage.shown;
+            if (dayPage.shown)
+                root.screenState.dashboardKeysWanted();
+        }
+    }
+
+    Component.onDestruction: {
+        if (dayPage.shown)
+            root.screenState.dashboardTyping = false;
     }
 
     Anim {
@@ -96,6 +133,8 @@ CustomMouseArea {
     ColumnLayout {
         id: inner
 
+        opacity: dayPage.shown ? 0 : 1
+        enabled: !dayPage.shown
         anchors.fill: parent
         anchors.margins: Tokens.padding.large
         spacing: Tokens.spacing.extraSmall
@@ -160,19 +199,24 @@ CustomMouseArea {
             }
         }
 
-        DayOfWeekRow {
-            id: daysRow
-
+        RowLayout {
             Layout.fillWidth: true
-            locale: Tr.locale
+            uniformCellSizes: true
+            spacing: grid.spacing
 
-            delegate: StyledText {
-                required property var model
+            Repeater {
+                model: 7
 
-                horizontalAlignment: Text.AlignHCenter
-                text: model.shortName.slice(0, 3) // some languages write the whole word
-                font: Tokens.font.body.builders.small.weight(Font.Medium).build()
-                color: (model.day === 0 || model.day === 6) ? Colours.palette.tertiary : Colours.palette.onSurface
+                StyledText {
+                    required property int index
+                    readonly property int day: (month.first + index) % 7
+
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: Tr.locale.standaloneDayName(day, Locale.ShortFormat).slice(0, 3) // some languages write the whole word
+                    font: Tokens.font.body.builders.small.weight(Font.Medium).build()
+                    color: (day === 0 || day === 6) ? Colours.palette.tertiary : Colours.palette.onSurface
+                }
             }
         }
 
@@ -206,6 +250,23 @@ CustomMouseArea {
                         width: (grid.width - 6 * grid.spacing) / 7
                         implicitWidth: implicitHeight
                         implicitHeight: text.implicitHeight + Tokens.padding.small
+
+                        StateLayer {
+                            radius: height / 2
+                            tab: dayItem.at.now
+                            disabled: !dayPage.can
+                            onClicked: dayPage.show(dayItem.at.key)
+                        }
+
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            visible: planned.marked.has(dayItem.at.key)
+                            width: 4
+                            height: 4
+                            radius: 2
+                            color: Colours.palette.primary
+                        }
 
                         StyledText {
                             id: text
@@ -254,6 +315,43 @@ CustomMouseArea {
                     source: grid
                     sourceColor: Colours.palette.onSurface
                     colorizationColor: Colours.palette.onPrimary
+                }
+            }
+        }
+
+        Repeater {
+            model: places.zones
+
+            RowLayout {
+                id: place
+
+                required property string modelData
+                readonly property var there: places.at(place.modelData)
+
+                Layout.fillWidth: true
+                Layout.leftMargin: Tokens.padding.small
+                Layout.rightMargin: Tokens.padding.small
+                spacing: Tokens.spacing.small
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: place.there.name
+                    elide: Text.ElideRight
+                    color: Colours.palette.onSurfaceVariant
+                    font: Tokens.font.body.small
+                }
+
+                StyledText {
+                    visible: text !== ""
+                    text: place.there.day
+                    color: Colours.palette.tertiary
+                    font: Tokens.font.body.small
+                }
+
+                StyledText {
+                    text: place.there.time
+                    color: Colours.palette.onSurface
+                    font: Tokens.font.body.builders.small.weight(Font.Medium).build()
                 }
             }
         }

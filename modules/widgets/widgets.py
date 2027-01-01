@@ -3,9 +3,8 @@
 """Answers the questions of the widgets. Standard library only; runs when a widget asks, never by itself.
 
   widgets.py list SHIPPED USER          every widget found; one of the user wins over a shipped one of the same name
-  widgets.py pictures FOLDER COUNT      newest pictures of a folder ("screenshots": where screenshots go)
+  widgets.py pictures FOLDER COUNT      newest pictures of a folder
   widgets.py feed ADDRESS               RSS or Atom
-  widgets.py ics PLACE FROM TO          events of a calendar file or address between two days (YYYY-MM-DD)
   widgets.py zones NAMES                "Tokyo, New York": minutes from UTC now
   widgets.py football LEAGUE            matches of the week from openligadb.de
   widgets.py github USER                a year of contributions; "" is whoever is signed in to gh
@@ -32,43 +31,16 @@ if __name__ == "__main__" and sys.argv[1:] and sys.argv[1] in local.WAYS:
 import json
 import os
 import re
-import urllib.parse
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 
-LIMIT = 5 * 1024 * 1024
+from web import Problem, fetch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
+
 HOME = Path.home()
 SIZES = ("small", "medium", "large")
-
-
-class Problem(Exception):
-    pass
-
-
-# --- Network ---
-
-def web(address):
-    if urllib.parse.urlsplit(address).scheme not in ("http", "https"):
-        raise Problem("Only web addresses can be read")
-    return address
-
-
-def fetch(address):
-    import urllib.request  # here and not above, like html, xml and zoneinfo: `list` runs at every start
-
-    class WebOnly(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, headers, newurl):
-            return super().redirect_request(req, fp, code, msg, headers, web(newurl))
-
-    ask = urllib.request.Request(web(address), headers={"User-Agent": "muda-widgets/1"})
-    try:
-        with urllib.request.build_opener(WebOnly).open(ask, timeout=12) as answer:
-            data = answer.read(LIMIT + 1)
-    except (OSError, ValueError) as e:
-        raise Problem(f"No answer from {urllib.parse.urlsplit(address).hostname}") from e
-    if len(data) > LIMIT:
-        raise Problem("The answer is too large")
-    return data
 
 
 # --- Widgets ---
@@ -107,31 +79,18 @@ def widgets(shipped, own):
     return {"widgets": sorted(found.values(), key=lambda w: w["name"]), "icons": drawn}
 
 
-def user_dir(name, fallback):
+def pictures(folder, count):
+    place = Path(folder.removeprefix("file://")).expanduser() if folder else hooks.user_folder("PICTURES", "Pictures") or HOME / "Pictures"
+    out = []
     try:
-        text = (Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "user-dirs.dirs").read_text()
-        said = re.search(rf'^XDG_{name}_DIR="(.+)"', text, re.M)
-        if said:
-            return Path(said[1].replace("$HOME", str(HOME)))
+        with os.scandir(place) as entries:
+            for e in entries:
+                if not e.name.startswith(".") and e.name.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".jxl")) and e.is_file():
+                    out.append((e.stat().st_mtime, e.path))
     except OSError:
         pass
-    return HOME / fallback
-
-
-def pictures(folder, count):
-    base = user_dir("PICTURES", "Pictures")
-    places = [base / "Screenshots"] if folder == "screenshots" else [Path(folder.removeprefix("file://")).expanduser() if folder else base]
-    out = []
-    for place in places:
-        try:
-            with os.scandir(place) as entries:
-                for e in entries:
-                    if not e.name.startswith(".") and e.name.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".jxl")) and e.is_file():
-                        out.append((e.stat().st_mtime, e.path))
-        except OSError:
-            continue
     out.sort(reverse=True)
-    return {"pictures": [{"path": p, "time": int(t * 1000)} for t, p in out[:int(count)]], "folder": str(places[0])}
+    return {"pictures": [{"path": p, "time": int(t * 1000)} for t, p in out[:int(count)]], "folder": str(place)}
 
 
 # --- News ---
@@ -185,118 +144,6 @@ def feed(address):
     return {"title": words(text(top, "title"), 80), "items": items}
 
 
-# --- Calendar ---
-
-DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
-
-
-def when(value, params):
-    if len(value) == 8:
-        return datetime.strptime(value, "%Y%m%d"), True
-    at = datetime.strptime(value.rstrip("Z"), "%Y%m%dT%H%M%S")
-    zone = timezone.utc if value.endswith("Z") else None
-    if zone is None and params.get("TZID"):
-        from zoneinfo import ZoneInfo
-        try:
-            zone = ZoneInfo(params["TZID"].strip('"'))
-        except (KeyError, ValueError, OSError):
-            pass # a name of its own: read it as local time
-    return (at.replace(tzinfo=zone).astimezone().replace(tzinfo=None) if zone else at), False
-
-
-def repeats(start, rule, last):
-    """Every start of a repeated event up to `last`."""
-    r = dict(p.split("=", 1) for p in rule.split(";") if "=" in p)
-    every, left = max(1, int(r.get("INTERVAL", 1))), int(r.get("COUNT", 100000))
-    if "UNTIL" in r:
-        until, whole = when(r["UNTIL"], {})
-        last = min(last, until + timedelta(days=1 if whole else 0))
-    kind, step = r.get("FREQ", ""), 0
-    days = [DAYS.index(d[-2:]) for d in r.get("BYDAY", "").split(",") if d[-2:] in DAYS]
-    while left > 0 and step < 20000:
-        if kind == "DAILY":
-            batch = [start + timedelta(days=step * every)]
-        elif kind == "WEEKLY":
-            monday = start - timedelta(days=start.weekday()) + timedelta(weeks=step * every)
-            batch = [monday + timedelta(days=d) for d in sorted(days or [start.weekday()])]
-        elif kind in ("MONTHLY", "YEARLY"):
-            month = start.month - 1 + step * every * (12 if kind == "YEARLY" else 1)
-            year, month = start.year + month // 12, month % 12 + 1
-            nth = re.fullmatch(r"(-?\d)([A-Z]{2})", r.get("BYDAY", ""))
-            try:
-                if nth and nth[2] in DAYS:
-                    first = start.replace(year=year, month=month, day=1)
-                    all_ = [d for d in (first + timedelta(days=i) for i in range(31)) if d.month == month and d.weekday() == DAYS.index(nth[2])]
-                    n = int(nth[1])
-                    batch = [all_[n - 1 if n > 0 else n]]
-                else:
-                    batch = [start.replace(year=year, month=month)]
-            except (ValueError, IndexError):
-                batch = [] # no 31st this month
-        else:
-            batch = [start] if step == 0 else [last + timedelta(days=1)]
-        for at in batch:
-            if at < start:
-                continue
-            if at > last or left <= 0:
-                return
-            left -= 1
-            yield at
-        step += 1
-
-
-def ics(place, first, last):
-    if re.match(r"(https?|webcal)://", place):
-        raw = fetch(re.sub(r"^webcal:", "https:", place))
-    else:
-        try:
-            with open(Path(place.removeprefix("file://")).expanduser(), "rb") as f:
-                raw = f.read(LIMIT)
-        except OSError as e:
-            raise Problem("This calendar cannot be read") from e
-    lines = re.sub(r"\r?\n[ \t]", "", raw.decode("utf-8", "replace")).splitlines()
-    if not lines or not lines[0].lstrip("\ufeff").startswith("BEGIN:VCALENDAR"):
-        raise Problem("This is not a calendar")
-    begin, end = datetime.fromisoformat(first), datetime.fromisoformat(last) + timedelta(days=1)
-    out, event, inner = [], None, 0
-    for line in lines:
-        if line == "BEGIN:VEVENT":
-            event, inner = {"skip": set()}, 0
-        elif event is None:
-            continue
-        elif line.startswith("BEGIN:"):
-            inner += 1 # an alarm of the event has a description of its own
-        elif line == "END:VEVENT":
-            if "start" in event and not event.get("gone"):
-                start, whole = event["start"]
-                for at in repeats(start, event["rule"], end) if event.get("rule") else [start]:
-                    if begin <= at < end and at not in event["skip"]:
-                        out.append({"date": at.strftime("%Y-%m-%d"), "time": "" if whole else at.strftime("%H:%M"), "title": event.get("title", "")})
-            event = None
-            if len(out) > 1000:
-                break
-        elif line.startswith("END:"):
-            inner -= 1
-        elif inner == 0 and ":" in line:
-            head, value = line.split(":", 1)
-            name, *more = head.split(";")
-            params = dict(p.split("=", 1) for p in more if "=" in p)
-            try:
-                if name == "DTSTART":
-                    event["start"] = when(value, params)
-                elif name == "SUMMARY":
-                    event["title"] = re.sub(r"\\(.)", lambda m: " " if m[1] in "nN" else m[1], value)[:200]
-                elif name == "RRULE":
-                    event["rule"] = value
-                elif name == "EXDATE":
-                    event["skip"] |= {when(v, params)[0] for v in value.split(",")}
-                elif name == "STATUS":
-                    event["gone"] = value == "CANCELLED"
-            except ValueError:
-                continue
-    return {"events": sorted(out, key=lambda e: (e["date"], e["time"]))}
-
-
 # --- Clocks and matches ---
 
 def zones(names):
@@ -332,7 +179,7 @@ def football(league):
 
 
 def main(args):
-    ways = {"list": (widgets, 2), "pictures": (pictures, 2), "feed": (feed, 1), "ics": (ics, 3), "zones": (zones, 1), "football": (football, 1)}
+    ways = {"list": (widgets, 2), "pictures": (pictures, 2), "feed": (feed, 1), "zones": (zones, 1), "football": (football, 1)}
     what, count = ways.get(args[0] if args else "", (None, 0))
     if not what or len(args) != count + 1:
         sys.exit(__doc__)

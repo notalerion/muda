@@ -12,6 +12,7 @@ InnerRow {
     property int to: 100
     property int value: 0
     property string unit: ""
+    property real mark: 1
 
     signal picked(value: int)
 
@@ -26,6 +27,7 @@ InnerRow {
             readonly property string icon: ""
             readonly property string label: ""
             readonly property real value: (root.value - root.from) / (root.to - root.from)
+            readonly property real mark: root.mark
             readonly property string valueLabel: root.value + root.unit
 
             function moved(v: real): void {

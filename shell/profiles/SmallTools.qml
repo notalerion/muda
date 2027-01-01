@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The panels behind keys (clipboard, emoji, layouts, shortcuts, magnifier, project). A style brings its own as slots; without
+// The panels behind keys (clipboard, emoji, layouts, shortcuts, magnifier, project, cast), and the choice of what a program may see (share). A style brings its own as slots; without
 // one the simple panel of the nothing style comes with Caelestia's font and colours, only while it is open.
 // Also the requests of these keys that are not a panel.
 pragma ComponentBehavior: Bound
@@ -7,7 +7,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Caelestia.Config
-import Caelestia.Scheme
 import qs.modules.launcher.services as LauncherServices
 import qs.services
 
@@ -19,7 +18,7 @@ Scope {
     // Whether the style in use has this slot
     required property var provides
 
-    readonly property var slots: ["emoji", "layouts", "shortcuts", "magnifier", "project"]
+    readonly property var slots: ["emoji", "layouts", "shortcuts", "magnifier", "project", "cast"]
     property var panel: null
     property string panelSlot: ""
 
@@ -76,6 +75,14 @@ Scope {
     }
 
     Connections {
+        target: root.services.cast
+
+        function onAsked(): void {
+            root.show("cast", "open");
+        }
+    }
+
+    Connections {
         target: root.services.clipboard
 
         function onAsked(screenName: string, place: var): void {
@@ -87,6 +94,48 @@ Scope {
         }
     }
 
+    function askShare(): void {
+        root.show("share", "open");
+        if (!root.shows("share"))
+            root.services.share.giveUp();
+    }
+
+    Connections {
+        target: root.services.share
+
+        function onAsked(): void {
+            root.askShare();
+        }
+        function onEnded(): void {
+            root.show("share", "close");
+        }
+        function onMarkingChanged(): void {
+            if (root.services.share.marking)
+                root.show("share", "close");
+            else if (root.services.share.open)
+                root.askShare();
+        }
+    }
+
+    Connections {
+        target: root.bus
+
+        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
+            if (slot === "share" && !isOpen)
+                root.services.share.dismissed();
+        }
+    }
+
+    LazyLoader {
+        active: root.services.share.marking
+
+        MarkPart {
+            hint: root.services.i18n.tr("Drag over the part to share")
+            onMarked: (screenName, area) => root.services.share.marked(screenName, area)
+            onCancelled: root.services.share.marking = false
+        }
+    }
+
     function build(slot: string, name: string): bool {
         const screen = Quickshell.screens.find(s => s.name === name);
         if (root.panel && root.panelSlot === slot && root.panel.screen === screen)
@@ -94,10 +143,7 @@ Scope {
         if (!screen)
             return false;
         root.drop();
-        const dir = Quickshell.env("MUDA_PROFILES_ROOT") || Quickshell.shellPath("../prototype/profiles");
-        const part = Qt.createComponent(`file://${dir}/slots/${slot}/nothing/${["emoji", "clipboard"].includes(slot) ? "Plain" : "Surface"}.qml`);
-        const c = Colours.palette;
-        const mode = Colours.mode === ColoursImpl.Light ? "light" : "dark";
+        const part = Qt.createComponent(`${PlainLook.parts}/${slot}/nothing/${["emoji", "clipboard"].includes(slot) ? "Plain" : "Surface"}.qml`);
         root.panel = part.createObject(root, {
             screen: screen,
             committed: true,
@@ -109,23 +155,15 @@ Scope {
                 shortcuts: root.services.shortcuts,
                 magnifier: root.services.magnifier,
                 displays: root.services.displays,
+                cast: root.services.cast,
                 wm: root.services.wm,
+                share: root.services.share,
+                apps: root.services.apps,
                 i18n: root.services.i18n,
                 session: root.services.session,
-                profile: { mode: mode }
+                profile: { mode: PlainLook.tokens.mode }
             },
-            tokens: {
-                plain: true,
-                fontFamily: Tokens.font.body.small.family,
-                mode: mode,
-                bg: String(c.surface),
-                surface: String(c.surfaceContainer),
-                raised: String(c.surfaceContainerHigh),
-                fg: String(c.onSurface),
-                muted: String(c.onSurfaceVariant),
-                accent: String(c.primary),
-                border: String(c.surfaceContainerHighest)
-            }
+            tokens: PlainLook.tokens
         });
         if (!root.panel) {
             console.warn(`Panel ${slot}: ${part.errorString()}`);
@@ -139,6 +177,8 @@ Scope {
 
     function drop(): void {
         const old = root.panel;
+        if (root.panelSlot === "share")
+            root.services.share.dismissed();
         root.panel = null;
         root.panelSlot = "";
         ownBus.openByScreen = ({});
@@ -149,6 +189,8 @@ Scope {
         id: ownBus
 
         onSlotOpenChanged: (slot, screenName, isOpen) => {
+            if (!isOpen && slot === "share")
+                root.services.share.dismissed();
             if (!isOpen && slot === root.panelSlot)
                 Qt.callLater(() => {
                     if (root.panel && !root.panel.open)
@@ -171,12 +213,16 @@ Scope {
                 root.show("layouts", "open");
             } else if (topic === "event" && text === "project.next") {
                 root.project();
+            } else if (topic === "event" && text === "clipboard.words") {
+                root.services.clipboard.pasteWords("");
             } else if (topic === "files") {
                 root.services.session.execApp("explorer");
             } else if (topic === "settings") {
                 root.services.session.openSettings(text);
             } else if (topic === "magnifier") {
                 root.magnify(...text.split(">>").map(Number));
+            } else if (topic === "magnifierbegins") {
+                root.services.magnifier.begin(...text.split(">>"));
             }
         }
     }

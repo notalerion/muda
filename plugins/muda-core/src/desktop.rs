@@ -1,65 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! .desktop files, read as strictly as Python's configparser does it: one with a broken line does not count.
+//! Files of parts and keys, as .desktop files and mimeapps.list are.
 
+use crate::util;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// The keys of [Desktop Entry]. None: no such part, or a line that is none
-pub fn entry(text: &str, delimiters: &[char], comments: &[char]) -> Option<HashMap<String, String>> {
-    let text = if text.contains('\r') { text.replace("\r\n", "\n").replace('\r', "\n") } else { text.to_owned() };
-    let mut found: Option<HashMap<String, String>> = None;
-    let (mut any, mut inside) = (false, false);
-    let mut last: Option<String> = None; // the key that a deeper line goes on with
-    let mut depth = 0;
-    for line in text.lines() {
-        let value = line.trim();
-        if value.is_empty() || value.starts_with(comments) {
-            // An empty line is part of a long value
-            if value.is_empty() && inside {
-                if let Some(old) = last.as_ref().and_then(|k| found.as_mut()?.get_mut(k)) {
-                    old.push('\n');
-                }
-            }
-            continue;
+/// The keys of one part. Of two lines with the same key the last counts, as for GLib
+pub fn section(text: &str, name: &str) -> HashMap<String, String> {
+    let mut inside = false;
+    let mut out = HashMap::new();
+    for line in text.lines().map(str::trim) {
+        if let Some(head) = line.strip_prefix('[') {
+            inside = head.strip_suffix(']') == Some(name);
+        } else if let Some((key, value)) = line.split_once('=').filter(|_| inside && !line.starts_with('#')) {
+            out.insert(key.trim_end().to_owned(), value.trim_start().to_owned());
         }
-        let deep = line.chars().take_while(|c| c.is_whitespace()).count();
-        if any && last.is_some() && deep > depth {
-            if inside {
-                if let Some(old) = last.as_ref().and_then(|k| found.as_mut()?.get_mut(k)) {
-                    old.push('\n');
-                    old.push_str(value);
-                }
-            }
-            continue;
-        }
-        depth = deep;
-        if let Some(name) = value.strip_prefix('[').and_then(|v| v.rfind(']').map(|end| &v[..end])).filter(|n| !n.is_empty()) {
-            any = true;
-            inside = name == "Desktop Entry";
-            if inside && found.is_none() {
-                found = Some(HashMap::new());
-            }
-            last = None;
-            continue;
-        }
-        if !any {
-            return None;
-        }
-        let at = value.find(delimiters).filter(|&at| at > 0)?;
-        let key = value[..at].trim_end();
-        if key.is_empty() {
-            return None;
-        }
-        if inside {
-            found.as_mut()?.insert(key.to_owned(), value[at + 1..].trim().to_owned());
-        }
-        last = Some(key.to_owned());
     }
-    let mut found = found?;
-    for value in found.values_mut() {
-        value.truncate(value.trim_end().len());
-    }
-    Some(found)
+    out
+}
+
+pub fn entry(file: &Path) -> Option<HashMap<String, String>> {
+    Some(section(&util::read(file), "Desktop Entry")).filter(|keys| !keys.is_empty())
 }
 
 /// All .desktop files under a folder, sorted; links to folders are not followed

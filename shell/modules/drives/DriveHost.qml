@@ -31,68 +31,51 @@ Scope {
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
-            Rectangle {
+            function send(): void {
+                const typed = field.text;
+                field.clear();
+                root.service.unlock(typed, root.service.asked);
+            }
+
+            LookCard {
                 id: card
 
                 width: parent.width
-                height: column.height + 48
-                radius: Look.windows ? 8 : 24
-                color: Look.bg
-                border.width: 1
-                border.color: Look.fieldLine
+                padTop: 24
+                spacing: 16
+                title: root.service?.asked?.name ?? ""
+                about: Tr.tr("This drive is encrypted. Type its password to open it.")
                 Keys.onEscapePressed: root.service.dismiss()
 
-                Column {
-                    id: column
+                LookField {
+                    id: field
 
-                    x: 24
-                    y: 24
-                    width: parent.width - 48
-                    spacing: 16
+                    width: parent.width
+                    secret: true
+                    icon: "lock"
+                    hint: Tr.tr("Password")
+                    enabled: !root.service?.unlocking
+                    onAccepted: window.send()
+                    Component.onCompleted: field.input.forceActiveFocus()
+                }
+                LookText {
+                    width: parent.width
+                    visible: text !== ""
+                    text: root.service?.unlocking ? Tr.tr("Opening it...") : root.service?.refused ?? ""
+                }
+                Row {
+                    anchors.right: parent.right
+                    spacing: 8
 
-                    LookText {
-                        width: parent.width
-                        text: root.service?.asked?.name ?? ""
-                        textFormat: Text.PlainText
-                        font.family: Look.titleFont
-                        font.pixelSize: Look.nothing ? 26 : 20
-                        font.weight: Look.nothing ? Font.Black : Font.DemiBold
+                    LookButton {
+                        text: Tr.tr("Cancel")
+                        onClicked: root.service.dismiss()
                     }
-                    LookText {
-                        width: parent.width
-                        soft: true
-                        text: Tr.tr("This drive is encrypted. Type its password to open it.")
-                    }
-                    LookField {
-                        id: field
-
-                        width: parent.width
-                        secret: true
-                        icon: "lock"
-                        hint: Tr.tr("Password")
-                        enabled: !root.service?.unlocking
-                        onAccepted: root.service.unlock(field.text)
-                        Component.onCompleted: field.input.forceActiveFocus()
-                    }
-                    LookText {
-                        width: parent.width
-                        visible: text !== ""
-                        text: root.service?.unlocking ? Tr.tr("Opening it...") : root.service?.refused ?? ""
-                    }
-                    Row {
-                        anchors.right: parent.right
-                        spacing: 8
-
-                        LookButton {
-                            text: Tr.tr("Cancel")
-                            onClicked: root.service.dismiss()
-                        }
-                        LookButton {
-                            primary: true
-                            text: Tr.tr("Open")
-                            enabled: field.text !== "" && !root.service?.unlocking
-                            onClicked: root.service.unlock(field.text)
-                        }
+                    LookButton {
+                        primary: true
+                        text: Tr.tr("Open")
+                        enabled: field.text !== "" && !root.service?.unlocking
+                        onClicked: window.send()
                     }
                 }
             }
@@ -100,10 +83,14 @@ Scope {
             Connections {
                 target: root.service
 
+                function onAskedChanged(): void {
+                    field.clear();
+                }
+
                 function onRefusedChanged(): void {
                     if (root.service.refused === "")
                         return;
-                    field.text = "";
+                    field.clear();
                     field.input.forceActiveFocus();
                 }
             }

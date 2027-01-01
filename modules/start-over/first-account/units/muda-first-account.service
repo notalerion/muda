@@ -1,0 +1,38 @@
+# From: https://github.com/cage-kiosk/cage/wiki/Starting-Cage-on-boot-with-systemd
+[Unit]
+Description=Asks who uses this computer, before the first sign-in
+ConditionPathExists=/var/lib/muda/first-account.json
+ConditionPathExists=!/var/lib/muda/give-away.json
+Requires=muda-first-account.socket
+After=muda-first-account.socket muda-start-over.service systemd-user-sessions.service systemd-logind.service plymouth-quit-wait.service getty@tty1.service dbus.socket
+Conflicts=getty@tty1.service
+OnFailure=muda-first-account-text.service
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=notify
+NotifyAccess=all
+User=muda-setup
+PAMName=login
+RuntimeDirectory=muda-setup
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/muda-setup
+# Ready is when the page is there, not the compositor: https://wiki.hypr.land/Configuring/Environment-variables/
+Environment=XDG_SESSION_TYPE=wayland HYPRLAND_NO_SD_NOTIFY=1
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+ExecStartPre=-+/usr/bin/chvt 1
+ExecStart=/usr/bin/Hyprland --config /usr/local/lib/muda/first-account/hyprland.lua
+Restart=always
+RestartMode=direct
+RestartSec=1
+TimeoutStartSec=60
+TimeoutStopSec=10

@@ -11,6 +11,7 @@ RowLayout {
 
     property alias text: label.text
     property alias checked: toggle.checked
+    property alias disabled: toggle.disabled
 
     signal toggled(on: bool)
 

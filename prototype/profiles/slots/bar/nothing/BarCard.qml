@@ -69,6 +69,7 @@ PopupWindow {
     Stage {
         id: stage
 
+        grows: true
         screen: root.bar.screen
 
         Loader {

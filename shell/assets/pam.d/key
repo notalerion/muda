@@ -1,0 +1,3 @@
+#%PAM-1.0
+
+auth    required    pam_u2f.so  authfile=/etc/muda/security-keys/%u expand origin=pam://muda appid=pam://muda userpresence=1 cue

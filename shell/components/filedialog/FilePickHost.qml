@@ -5,6 +5,13 @@ import Quickshell
 import qs.services
 
 Scope {
+    id: root
+
+    function show(): void {
+        if (FilePick.asked)
+            dialog.open();
+    }
+
     FileDialog {
         id: dialog
 
@@ -19,8 +26,9 @@ Scope {
         target: FilePick
 
         function onAskedChanged(): void {
-            if (FilePick.asked)
-                dialog.open();
+            // Who asks while a window is open gets a fresh one, with nothing chosen for somebody else
+            dialog.activeAsync = false;
+            Qt.callLater(root.show);
         }
     }
 }

@@ -153,11 +153,6 @@ PageBase {
         }
 
         // Section 1: Available styles (with live mini-previews & broken reasons)
-        SectionHeader {
-            first: bridge.statusMessage === ""
-            text: Tr.tr("Styles")
-        }
-
         Repeater {
             id: stylesRepeater
 

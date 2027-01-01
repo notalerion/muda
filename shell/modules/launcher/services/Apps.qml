@@ -11,18 +11,17 @@ import qs.utils
 Singleton {
     id: root
 
-    function launch(entry: DesktopEntry): void {
-        if (!Limits.allowed(entry.id))
-            return;
+    function launch(entry: DesktopEntry, another = false, how = ""): void {
         appDb.incrementFrequency(entry.id);
+        NewPrograms.opened(entry.id);
 
         // Dolphin opens one way everywhere: so it has the look of the style, and follows it
         if (entry.id === "org.kde.dolphin")
-            Quickshell.execDetached([`${Paths.modules}/files/open`]);
+            Starting.run(entry.id, entry.name, { command: [`${Paths.modules}/files/open`, "--dolphin"], another: another });
         else if (entry.runInTerminal)
-            AppRun.role("terminal", ["-e", `${Quickshell.shellDir}/assets/wrap_term_launch.sh`, ...entry.command]);
+            AppRun.role("terminal", ["-e", `${Quickshell.shellDir}/assets/wrap_term_launch.sh`, ...Cards.wrap(entry.id, entry.command, how)]);
         else
-            AppRun.start(entry.command, entry.workingDirectory);
+            Starting.run(entry.id, entry.name, { command: AppRun.apart(Cards.wrap(entry.id, entry.command, how)), directory: entry.workingDirectory, environment: AppRun.environment, another: another });
     }
 
     readonly property list<QtObject> list: appDb.apps
@@ -46,6 +45,6 @@ Singleton {
 
         path: `${Paths.state}/apps.sqlite`
         favouriteApps: GlobalConfig.launcher.favouriteApps
-        entries: Programs.list.filter(a => !Strings.testRegexList(GlobalConfig.launcher.hiddenApps, a.id) && Limits.allowed(a.id) && !ForeignApps.has(a.id))
+        entries: Programs.list.filter(a => !Strings.testRegexList(GlobalConfig.launcher.hiddenApps, a.id) && !ForeignApps.has(a.id))
     }
 }

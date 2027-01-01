@@ -9,6 +9,7 @@ Item {
     id: root
 
     property var w
+    readonly property var engine: root.w.engine.alarms
     readonly property var one: root.w.store.list?.[0] ?? ({ id: "one", label: "", length: 300, left: 300, end: 0 })
     readonly property bool running: root.one.end > 0
     property real now: Date.now()
@@ -38,6 +39,27 @@ Item {
             root.now = Date.now();
             interval = Math.max(0, root.one.end - root.now) % 1000 + 20;
         }
+    }
+
+    Component.onCompleted: {
+        if (!root.w.trial)
+            root.engine.askOnce();
+    }
+
+    readonly property int outputs: root.w.live && !root.w.trial ? root.w.engine.services?.audio?.sinks.length ?? 0 : -1
+
+    onOutputsChanged: {
+        if (root.outputs >= 0)
+            root.engine.askWhetherHeard();
+    }
+
+    component Limits: Txt {
+        visible: text !== ""
+        width: root.width
+        horizontalAlignment: Text.AlignHCenter
+        sub: true
+        font.pixelSize: 10
+        text: !root.engine.heard ? root.w.tr("No sound output: it is only shown") : !root.engine.wakes ? root.w.tr("Rings only while the computer is on") : ""
     }
 
     component Keys: Row {
@@ -80,6 +102,9 @@ Item {
         Keys {
             anchors.horizontalCenter: parent.horizontalCenter
         }
+        Limits {
+            anchors.horizontalCenter: parent.horizontalCenter
+        }
     }
 
     Column {
@@ -89,7 +114,7 @@ Item {
 
         Ring {
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 148
+            width: root.engine.wakes && root.engine.heard ? 148 : 124
             value: root.rest / root.one.length
 
             Num {
@@ -117,6 +142,9 @@ Item {
                     onClicked: root.length(modelData * 60)
                 }
             }
+        }
+        Limits {
+            anchors.horizontalCenter: parent.horizontalCenter
         }
     }
 }

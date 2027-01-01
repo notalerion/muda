@@ -11,7 +11,10 @@ Singleton {
     id: root
 
     readonly property list<MprisPlayer> list: Mpris.players.values
-    readonly property MprisPlayer active: props.manualActive ?? list.find(p => getIdentity(p) === GlobalConfig.services.defaultPlayer) ?? list[0] ?? null
+    readonly property var ranked: [...turns.instances].sort(byTurn)
+    readonly property var holder: ranked.find(t => t.modelData === manualActive) ?? ranked[0] ?? null
+    readonly property var beginner: holder?.playing || holder?.steady ? null : ranked.find(t => t.playing && !t.steady && (t.here || !holder.here)) ?? null
+    readonly property MprisPlayer active: (beginner ?? holder)?.modelData ?? null
     property alias manualActive: props.manualActive
 
     // Dedup key for progressive metadata (e.g. mpv-mpris/yt-dlp player fills title then artist later).
@@ -24,11 +27,29 @@ Singleton {
         return alias?.to ?? player.identity;
     }
 
+    function isHere(player: MprisPlayer): bool {
+        return !player?.dbusName.includes("kdeconnect");
+    }
+
+    function byTurn(a: var, b: var): int {
+        const preferred = t => getIdentity(t.modelData) === GlobalConfig.services.defaultPlayer;
+        return b.here - a.here || b.steady - a.steady || b.since - a.since || preferred(b) - preferred(a) || list.indexOf(a.modelData) - list.indexOf(b.modelData);
+    }
+
+    function dropChoiceFor(player: MprisPlayer): void {
+        if (player !== manualActive && (isHere(player) || !isHere(manualActive)))
+            manualActive = null;
+    }
+
     function getArtUrl(player: MprisPlayer): string {
         if (!player)
             return "";
-        if (player.trackArtUrl)
-            return player.trackArtUrl;
+        const own = String(player.trackArtUrl ?? "");
+        const mayAsk = Internet.may("covers");
+        if (own !== "")
+            return mayAsk || !/^https?:/.test(own) ? own : "";
+        if (!mayAsk)
+            return "";
 
         const url = player.metadata["xesam:url"] ?? "";
         if (url.startsWith("https://www.youtube.com/watch")) {
@@ -74,6 +95,75 @@ Singleton {
     function tell(what: string): void {
         if (active?.[allowedBy[what]])
             active[what]();
+    }
+
+    readonly property var heardHere: list.filter(p => p.isPlaying && isHere(p))
+
+    readonly property alias oneAtATime: onePlays
+
+    // Silence is wanted: nothing goes on by itself afterwards
+    function hush(): void {
+        onePlays.forget();
+        heardHere.filter(p => p.canPause).forEach(p => p.pause());
+    }
+
+    readonly property int shortStop: 2000
+    property int lastTurn: 0
+
+    function justStarted(): bool {
+        return sinceStart.elapsedMs() < root.shortStop + 1000;
+    }
+
+    component Turn: Scope {
+        id: turn
+
+        required property MprisPlayer modelData
+        readonly property bool here: root.isHere(modelData)
+        readonly property bool playing: modelData?.isPlaying ?? false
+        property bool steady: false
+        property int since: 0
+
+        onPlayingChanged: onePlays.turned(turn)
+
+        Timer {
+            interval: root.shortStop
+            running: turn.playing !== turn.steady
+            onTriggered: {
+                const found = root.justStarted();
+                turn.since = found ? 0 : ++root.lastTurn;
+                turn.steady = turn.playing;
+                if (!turn.steady)
+                    onePlays.stopped(turn);
+                if (!turn.steady || found)
+                    return;
+                root.dropChoiceFor(turn.modelData);
+                onePlays.began(turn);
+            }
+        }
+    }
+
+    Variants {
+        id: turns
+
+        model: root.list
+
+        Turn {}
+    }
+
+    ElapsedTimer {
+        id: sinceStart
+    }
+
+    HeadphonesOut {
+        playing: root.heardHere.length > 0
+        onLeft: root.hush()
+    }
+
+    OnePlays {
+        id: onePlays
+
+        everyTurn: turns.instances
+        isEarly: root.justStarted
     }
 
     onActiveChanged: lastNowPlayingKey = ""

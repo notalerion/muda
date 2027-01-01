@@ -19,6 +19,14 @@ function M.config(name)
     return (set("XDG_CONFIG_HOME") or home(".config")) .. "/" .. name
 end
 
+function M.data(name)
+    return (set("XDG_DATA_HOME") or home(".local/share")) .. "/" .. name
+end
+
+function M.cache(name)
+    return (set("XDG_CACHE_HOME") or home(".cache")) .. "/" .. name
+end
+
 function M.state(name)
     return (MUDA_STATE_HOME or set("XDG_STATE_HOME") or home(".local/state")) .. "/" .. name
 end
@@ -34,6 +42,11 @@ function M.session(name)
     end
     return instance and runtime .. "/hypr/" .. instance .. "/" .. name or runtime .. "/" .. name
 end
+
+M.release = set("MUDA_RELEASE")
+
+M.modules = os.getenv("MUDA_MODULES_ROOT")
+    or (debug.getinfo(1, "S").source:match("^@(.+)/utils/[^/]+$") or ".") .. "/../modules"
 
 function M.exists(path)
     local file = io.open(path)
@@ -66,15 +79,15 @@ function M.read(path)
     return decoded(path) or last_good(path)
 end
 
-local function shell_quoted(text)
+function M.quoted(text)
     return "'" .. text:gsub("'", "'\\''") .. "'"
 end
 
-function M.write(path, data)
-    local text, part = json.encode(data), path .. ".tmp"
+function M.put(path, text)
+    local part = path .. ".tmp"
     local file = io.open(part, "w")
     if not file then
-        os.execute("mkdir -p " .. shell_quoted(path:match("^(.+)/") or "."))
+        os.execute("mkdir -p " .. M.quoted(path:match("^(.+)/") or "."))
         file = io.open(part, "w")
     end
     if not file then
@@ -82,6 +95,10 @@ function M.write(path, data)
     end
     local written = file:write(text)
     return file:close() and written and os.rename(part, path) or false
+end
+
+function M.write(path, data)
+    return M.put(path, json.encode(data))
 end
 
 return M

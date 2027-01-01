@@ -15,22 +15,23 @@ Column {
         chosen: app.net === "cable"
     }
     Repeater {
-        model: app.net === "list" ? app.networks : []
+        model: app.net === "list" ? app.networks.length : 0
 
         Choice {
             id: one
 
-            required property var modelData
+            required property int index
+            readonly property var network: app.networks[one.index] ?? ({ name: "", secured: false, text: "" })
             readonly property string status: chosen ? app.joining : ""
 
-            title: modelData.name
-            text: T.tr(({ connecting: "Connecting…", wrong: "Wrong password. Type it again", failed: "It did not connect. Try again, or choose another", portal: "Connected. This network wants you to sign in on a page first", online: "Connected" })[status] ?? modelData.text)
-            chosen: app.wifi === modelData.name
+            title: network.name
+            text: T.tr(({ connecting: "Connecting…", wrong: "Wrong password. Type it again", failed: "It did not connect. Try again, or choose another", portal: "Connected. This network wants you to sign in on a page first", online: "Connected" })[status] ?? network.text)
+            chosen: app.wifi === network.name
             mark: status === "wrong" || status === "failed" ? "!" : status === "connecting" ? "…" : "✓"
-            onPicked: app.wifi = modelData.name
+            onPicked: app.wifi = network.name
 
             Column {
-                visible: one.chosen && (one.modelData.secured && one.status !== "online" || one.status === "portal")
+                visible: one.chosen && (one.network.secured && one.status !== "online" || one.status === "portal")
                 y: 10
                 width: parent.width
                     spacing: 8
@@ -39,7 +40,7 @@ Column {
                     id: secret
 
                     onVisibleChanged: if (visible) Qt.callLater(secret.input.forceActiveFocus)
-                    visible: one.modelData.secured
+                    visible: one.network.secured
                     label: T.tr("Password")
                     hint: T.tr("Keyboard: %1", app.keyboardName)
                     secret: true

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Opens the store, or brings the open one to the front.
 #   open [WHAT]    home, search:WORDS, library, downloads, mine, the id of a program,
-#                   or remove:ENTRY, which asks before it removes the program of that entry of the menu
+#                   remove:ENTRY, which asks before it removes the program of that entry of the menu,
+#                   or copy:SOURCE:ID:KEY, the same for one of two copies: the one from system, flathub, aur or other
 set -euo pipefail
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 . "$here/../twins/kit/launch.sh"

@@ -34,6 +34,7 @@ PanelWindow {
     Stage {
         id: stage
 
+        grows: true
         screen: root.screen
 
         Rectangle {

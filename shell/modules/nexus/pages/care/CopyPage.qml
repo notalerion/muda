@@ -34,13 +34,15 @@ PageBase {
         }
 
         NoteText {
+            id: pageNote
+
             bad: true
             text: root.care?.error ?? ""
         }
 
         Group {
-            first: true
-            title: root.shown ? root.shown.path : Tr.tr("Copies, newest first")
+            first: pageNote.text === ""
+            title: root.shown ? `${root.care.shownTime}  ·  ${root.shown.path}` : Tr.tr("Copies, newest first")
 
             RowButton {
                 visible: root.shown !== null

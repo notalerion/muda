@@ -21,7 +21,7 @@ After the Microsoft Store of Windows 11 24H2 (capture: Thurrott, Windows 11 Fiel
 each icon, the open one filled in the accent colour without its word; a row of large pictures, the open one wide and the next two narrow, a click slides them over
 (333 ms, ease out); cards 92 px high with the button at the lower right; page of a program with a column at the left that stays while the rest scrolls.
 Without a picture the large card is painted from the icon, out of focus.
-Keys: just type, or Ctrl+F or Ctrl+E, to search; Enter goes to the results, arrows between them; Alt+Left or Escape back; F5 looks for new lists.
+Keys: just type, or Ctrl+F or Ctrl+E, to search; Enter goes to the results, arrows between them; Alt+Left, Escape, Backspace outside a field or the side button of the mouse back; F5 looks for new lists.
 
 `windows/icons`: microsoft/fluentui-system-icons, MIT (`LICENSE-MIT.txt`); `store.svg` is "Shopping bags" of microsoft/fluentui-emoji, MIT.
 With the owner's own Segoe Fluent Icons, `open` takes that font instead; it is never in git.

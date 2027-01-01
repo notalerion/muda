@@ -20,6 +20,9 @@ Scope {
     readonly property var near: root.services?.near ?? null
     readonly property var notifications: root.services?.notifications ?? null
     readonly property var profile: root.services?.profile ?? null
+    readonly property var rotation: root.services?.rotation ?? null
+    readonly property var inputs: root.services?.inputs ?? null
+    readonly property var roomLight: root.services?.roomLight ?? null
 
     readonly property bool wifiThere: !["service", "adapter"].includes(root.net?.wifiProblem ?? "")
     readonly property bool bluetoothThere: Boolean(root.bt?.available)
@@ -38,8 +41,9 @@ Scope {
             security: { there: Boolean(root.security?.mode), on: !["none", "open"].includes(root.security?.level ?? "none"), press: null },
             accessibility: { there: true, on: Boolean(root.system?.magnifier || root.system?.colorFilter), press: null },
             project: { there: (root.system?.displays?.length ?? 0) > 1, on: (root.system?.displayMode ?? "extend") !== "extend", press: null },
+            cast: { there: root.services?.cast !== undefined, on: Boolean(root.services?.cast?.sending), press: () => root.openCast() },
             energySaver: { there: Boolean(root.power?.hasSaver), on: Boolean(root.power?.hasSaver && root.power.saver), press: () => root.power.setSaver(!root.power.saver) },
-            powerProfile: { there: Boolean(root.power?.hasProfiles), on: root.power?.profile !== "balanced", press: () => root.power.setProfile(({ "power-saver": "balanced", performance: "power-saver" })[root.power.profile] ?? "performance") },
+            powerProfile: { there: Boolean(root.power?.hasProfiles), on: root.power?.profile !== "balanced", press: () => root.power.setProfile(({ "power-saver": "balanced", performance: "power-saver" })[root.power.profile] ?? (root.power.hasPerformanceProfile ? "performance" : "power-saver")) },
             idleInhibitor: { there: true, on: Boolean(root.system?.idleInhibit), press: () => root.system.toggleIdleInhibit() },
             nightLight: { there: Boolean(root.system?.hasNightLight), on: Boolean(root.system?.nightLight), press: () => root.system.setNightLight(!root.system.nightLight) },
             gameMode: { there: true, on: Boolean(root.system?.gameMode), press: () => root.system.toggleGameMode() },
@@ -47,6 +51,9 @@ Scope {
             notifications: { there: true, on: Boolean(root.notifications?.dnd), press: () => root.notifications.toggleDnd() },
             audio: { there: true, on: !root.audio?.muted, press: () => root.audio.toggleMute() },
             mic: { there: true, on: !root.audio?.micMuted, press: () => root.audio.toggleMicMute() },
+            rotation: { there: Boolean(root.rotation?.there), on: Boolean(root.rotation?.held), press: () => root.rotation.setHeld(!root.rotation.held) },
+            touchScreen: { there: Boolean(root.inputs?.touchThere && !root.inputs.touchNeeded), on: Boolean(root.inputs?.touchOn), press: () => root.inputs.setTouch(!root.inputs.touchOn) },
+            roomLight: { there: Boolean(root.roomLight?.there), on: Boolean(root.roomLight?.on), press: () => root.roomLight.setOn(!root.roomLight.on) },
             record: { there: String(root.capture?.recorder ?? "") !== "", on: root.recording, press: () => root.record(false) },
             screenSnip: { there: true, on: false, press: () => root.withoutPanel(() => root.capture.screenshot("region")) },
             colorPicker: { there: true, on: false, press: () => root.withoutPanel(() => root.capture.colorPicker()) }
@@ -68,6 +75,11 @@ Scope {
         }
         root.leaving();
         root.capture.recordSoon(region);
+    }
+
+    function openCast(): void {
+        root.leaving();
+        root.services.cast.asked();
     }
 
     property var afterwards: null

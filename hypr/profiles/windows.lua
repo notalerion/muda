@@ -50,7 +50,7 @@ return {
             move_cursor   = "left_ptr",
         },
         own_frame = {
-            { class = "^muda-(services|store|calculator|notepad|properties|system|disk-management)$" },
+            { class = "^muda-(services|store|calculator|notepad|properties|system|disk-management|format|photos)$" },
             { tag = "muda-own-frame" }, -- modules/terminal/kitty/windows_tabs.py
         },
     },
@@ -93,7 +93,7 @@ return {
         {
             rule = {
                 name         = "muda-profile-windows-acrylic",
-                match        = { namespace = "^(muda-(proto-)?((osd|notifications-popup|quickSettings|notifications|altTab|clipboard|shortcuts|emoji|layouts|project|magnifier)-windows|desktop-menu)|muda-fallback-notifs)$" },
+                match        = { namespace = "^(muda-(proto-)?((osd|notifications-popup|quickSettings|notifications|altTab|clipboard|shortcuts|emoji|layouts|project|share|magnifier)-windows|desktop-menu)|muda-fallback-notifs)$" },
                 blur         = true,
                 blur_popups  = true,
                 xray         = false,
@@ -106,9 +106,6 @@ return {
         debug = {
             damage_tracking = 2,
             vfr             = true,
-        },
-        render = {
-            direct_scanout = 1,
         },
         -- The pointer stays where the hand left it, and a window is in use when it is clicked, not when
         -- the pointer passes over it; the wheel still turns what lies under the pointer

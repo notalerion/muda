@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# From: modules/twindesk/build
+# Builds the engine of GNOME Network Displays (GPL-3.0), without its window, from the one commit in source.json.
+#
+#   modules/cast/build            build, unless that commit is there already; prints its folder
+#   modules/cast/build --there    prints the folder, or fails when it is not built
+#   modules/cast/build --remove   delete everything this script made
+#
+# Contacts gitlab.gnome.org, only while it runs. The compiling runs without network and without the home directory.
+set -euo pipefail
+here=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)
+base=${MUDA_CAST_BUILD:-${XDG_DATA_HOME:-$HOME/.local/share}/muda/cast} # not in the release: an update would lose it
+die() { echo "$*" >&2; exit 1; }
+want() { python3 -IBc 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$here/source.json" "$1"; }
+
+commit=$(want commit)
+[[ $commit =~ ^[0-9a-f]{40}$ ]] || die "source.json: the commit is not a full one"
+out=$base/$commit
+stamp=$(cat "$here/source.json" "$here/build" "$here"/patches/*.patch | sha256sum | cut -d' ' -f1)
+there() { [[ $(cat "$out/muda-stamp" 2>/dev/null) == "$stamp" ]] && ! ldd "$out"/gnome-network-displays-{daemon,stream} | grep -q 'not found'; }
+
+case ${1:-} in
+    '') if there; then echo "$out"; exit; fi ;;
+    --there) there || exit 1; echo "$out"; exit ;;
+    --remove)
+        [[ -e $base ]] || exit 0
+        [[ -e $base/lock ]] || die "$base was not made by this script; nothing deleted"
+        rm -rf -- "$base"; exit ;;
+    *) sed -n '6,8s/^# *//p' "$0" >&2; exit 2 ;;
+esac
+for tool in git gcc meson ninja bwrap strip; do
+    command -v "$tool" >/dev/null || die "$tool is missing"
+done
+
+mkdir -p "$base"
+exec 9>"$base/lock"
+flock 9
+work=$(mktemp -d "$base/work.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+git init -q "$work/src"
+timeout 600 git -C "$work/src" fetch -q --depth 1 "$(want repository)" "$commit"
+git -C "$work/src" -c advice.detachedHead=false checkout -q FETCH_HEAD
+[[ $(git -C "$work/src" rev-parse HEAD) == "$commit" ]] || die "got another commit"
+for patch in "$here"/patches/*.patch; do
+    git -C "$work/src" apply "$patch" || die "does not apply: ${patch##*/}"
+done
+
+caged() {
+    bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+        --symlink usr/lib /lib64 --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --bind "$work" "$work" \
+        --clearenv --setenv PATH /usr/bin --setenv HOME /tmp --setenv LC_ALL C.UTF-8 "$@"
+}
+{
+    caged meson setup --prefix=/usr --buildtype=release -Dbuild_app=false -Dfirewalld_zone=false "$work/made" "$work/src" &&
+        caged ninja -C "$work/made" src/gnome-network-displays-daemon src/gnome-network-displays-stream
+} >"$base/build.log" 2>&1 || { tail -n 15 "$base/build.log" >&2; die "It could not be built."; }
+
+mkdir "$work/app"
+cp "$work"/made/src/gnome-network-displays-{daemon,stream} "$work/src/COPYING" "$work/app/"
+strip "$work"/app/gnome-network-displays-{daemon,stream}
+echo "$stamp" >"$work/app/muda-stamp"
+rm -rf -- "$out"
+mv "$work/app" "$out"
+for old in "$base"/????????????????????????????????????????; do
+    [[ $old == "$out" ]] || rm -rf -- "$old"
+done
+echo "$out"

@@ -37,16 +37,18 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         NoteText {
+            id: pageNote
+
             text: root.hw?.error ?? ""
             bad: true
         }
 
         Group {
-            first: true
-            title: Tr.tr("Fans")
+            first: pageNote.text === ""
 
             ChoiceRow {
                 visible: (root.hw?.fans.modes.length ?? 0) > 0
+                icon: "speed"
                 label: Tr.tr("Mode")
                 subtext: root.hw?.fans.own ? Tr.tr("Fans and power together") : Tr.tr("The power mode of the system; the fans follow it")
                 choices: root.hw?.fanChoices ?? []
@@ -76,6 +78,7 @@ PageBase {
 
             ChoiceRow {
                 visible: root.curves
+                icon: "speed"
                 label: Tr.tr("Curve in the mode %1").arg(root.hw?.modeName ?? "")
                 subtext: Tr.tr("Automatic again as soon as the desktop ends")
                 choices: [{ text: Tr.tr("Automatic"), value: "automatic" }, { text: Tr.tr("Cooler"), value: "cooler" }, { text: Tr.tr("My own"), value: "own" }]
@@ -93,22 +96,23 @@ PageBase {
 
             ConnectedRect {
                 visible: root.drawn
+                useKitChrome: !SettingsKit.kit?.bareCards
                 width: parent?.width ?? 0
                 implicitHeight: 230 + Tokens.padding.large * 2
 
                 FanCurve {
                     anchors.fill: parent
                     anchors.margins: Tokens.padding.large
-                    anchors.leftMargin: SettingsKit.active ? 0 : Tokens.padding.large
+                    anchors.leftMargin: SettingsKit.kit?.bareCards ? 0 : Tokens.padding.large
                     anchors.rightMargin: anchors.leftMargin
                     hardware: root.hw
                     points: root.curves ? root.hw.curve(root.mode, root.shownFan) : []
                     ink: SettingsKit.colorValue("fg", Colours.palette.onSurface)
                     soft: SettingsKit.colorValue("subfg", Colours.palette.outline)
                     grid: Qt.alpha(soft, 0.25)
-                    accent: SettingsKit.colorValue("fg", Colours.palette.primary)
+                    accent: SettingsKit.colorValue("markColor", SettingsKit.colorValue("accent", Colours.palette.primary))
                     back: SettingsKit.colorValue("bg", Colours.palette.surfaceContainer)
-                    font: SettingsKit.active ? Qt.font({ family: SettingsKit.kit.monoFont, pixelSize: 11 }) : Tokens.font.label.small
+                    font: SettingsKit.active ? Qt.font({ family: SettingsKit.kit.monoFont ?? SettingsKit.kit.fontFamily, pixelSize: 11 }) : Tokens.font.label.small
                     onMoved: points => root.hw.setCurve(root.mode, root.shownFan, points)
                 }
             }

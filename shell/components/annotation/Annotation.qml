@@ -18,6 +18,7 @@ Item {
     property alias baseRect: canvas.baseRect
     property alias zoom: canvas.zoom
     property bool active
+    property color frame: Colours.palette.primary
 
     property point hoverPos
     property int hoverIndex: -1
@@ -94,8 +95,12 @@ Item {
         return Boolean(entry);
     }
 
-    function composite(): var {
-        return canvas.composite();
+    function finishText(): void {
+        textEditor.commit();
+    }
+
+    function composite(pictureArea = Qt.rect(0, 0, 0, 0)): var {
+        return canvas.composite(pictureArea);
     }
 
     function padded(b: rect): rect {
@@ -312,7 +317,7 @@ Item {
         }
 
         ShapePath {
-            strokeColor: Colours.palette.primary
+            strokeColor: root.frame
             strokeWidth: 2
             strokeStyle: ShapePath.DashLine
             fillColor: "transparent"

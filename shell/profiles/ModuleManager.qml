@@ -52,7 +52,7 @@ Scope {
     }
 
     function startPlain(): void {
-        change(["startup", "--json"], Object.assign(root.worn(), { styles: [] }));
+        change(["startup", "--json"], root.worn());
     }
 
     Timer {

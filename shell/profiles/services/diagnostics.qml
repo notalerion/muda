@@ -9,6 +9,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
+import qs.pieces
 import qs.utils
 import "consent.js" as Consent
 
@@ -17,11 +18,9 @@ Scope {
 
     property var clock: null
     property string style: ""
-    // Only the real shell writes things down
-    property bool collects: false
     property var firstStart: null
     readonly property bool locked: SessionManager.locked
-    property var occupied: () => false
+    property bool occupied: false
 
     readonly property string folder: `${Paths.modules}/diagnostics`
     // False when the module is not there
@@ -85,7 +84,7 @@ Scope {
     property int waitingAlone: 0
     property bool telling: false
     property bool offered: false
-    readonly property bool mustTell: root.collects && root.available && root.on && !root.toldAlone && root.firstStart?.read === true && root.firstStart.stored.wanted !== true && !root.firstStart.open
+    readonly property bool mustTell: root.available && root.on && !root.toldAlone && root.firstStart?.read === true && root.firstStart.stored.wanted !== true && !root.firstStart.open
 
     property bool aloneWriting: false
     property var aloneWanted: null
@@ -182,11 +181,8 @@ Scope {
 
     Timer {
         interval: 30000
-        repeat: true
-        running: root.mustTell && !root.offered && !root.locked
+        running: root.mustTell && !root.offered && !root.locked && !root.occupied
         onTriggered: {
-            if (root.occupied())
-                return;
             root.offered = true;
             root.aloneKnown = false;
             root.loadAlone();
@@ -210,7 +206,7 @@ Scope {
     }
 
     function showReport(): void {
-        Quickshell.execDetached([`${root.folder}/../files/open`, root.file]);
+        Paths.openFolder(root.file);
     }
 
     // --- The last things done in the shell, so that an error leads to its cause ---
@@ -247,7 +243,7 @@ Scope {
             root.opened = root.opened.filter(p => p !== called);
         root.trail = [...root.trail.slice(-59), { t: Date.now() / 1000, did: `${what} ${called}`, style: root.style, open: root.opened }];
         trailFile.setText(JSON.stringify(root.trail));
-        if ((what === "opened" || what === "closed") && !lateness.running) {
+        if (["opened", "closed", "cleared"].includes(what) && !lateness.running) {
             lateness.step = root.trail[root.trail.length - 1].t;
             lateness.began = Date.now();
             lateness.start();
@@ -275,11 +271,7 @@ Scope {
             root.did("changed the style to", root.style);
     }
     Component.onCompleted: {
-        if (!root.collects)
-            return;
-        try {
-            root.trail = JSON.parse(trailFile.text());
-        } catch (e) {}
+        root.trail = Json.read(trailFile.text(), root.trail, "trail");
         root.begun = true;
         root.did("started", "the shell");
     }
@@ -302,10 +294,10 @@ Scope {
     property bool canSend: false
 
     readonly property var kinds: [
-        { id: "broken", name: Tr.tr("Does not work") },
-        { id: "looks", name: Tr.tr("Looks wrong") },
-        { id: "slow", name: Tr.tr("Slow") },
-        { id: "idea", name: Tr.tr("Idea") }
+        { id: "broken", said: "does not work", name: Tr.tr("Does not work") },
+        { id: "looks", said: "looks wrong", name: Tr.tr("Looks wrong") },
+        { id: "slow", said: "slow", name: Tr.tr("Slow") },
+        { id: "idea", said: "idea", name: Tr.tr("Idea") }
     ]
 
     function ask(): void {
@@ -359,7 +351,7 @@ Scope {
     }
 
     function kindName(kind: string): string {
-        return ({ "does not work": Tr.tr("Does not work"), "looks wrong": Tr.tr("Looks wrong"), slow: Tr.tr("Slow"), idea: Tr.tr("Idea") })[kind] ?? kind;
+        return root.kinds.find(k => k.said === kind)?.name ?? kind;
     }
 
     function reportState(report: var): string {
@@ -386,25 +378,18 @@ Scope {
     // --- Words ---
 
     function title(error: var): string {
-        if (error.k === "crash")
-            return Tr.tr("%1 crashed").arg(error.what);
-        if (error.k === "safe")
-            return Tr.tr("Started in safe mode %1").arg(error.what);
-        if (error.k === "gpu")
-            return Tr.tr("Graphics card: %1").arg(error.what);
-        if (error.k === "module")
-            return Tr.tr("Module %1 does not work").arg(error.what);
-        if (error.k === "update")
-            return Tr.tr("The update stopped at %1").arg(error.what);
-        if (error.k === "unit")
-            return Tr.tr("The service %1 failed").arg(error.what);
-        if (error.k === "config")
-            return Tr.tr("Hyprland configuration: %1").arg(error.what);
-        if (error.k === "programs")
-            return Tr.tr("Programs of the first start could not be installed");
-        if (error.k === "slow")
-            return Tr.tr("The desktop was slow for long");
-        return error.what;
+        const said = ({
+                crash: Tr.tr("%1 crashed"),
+                safe: Tr.tr("Started in safe mode %1"),
+                gpu: Tr.tr("Graphics card: %1"),
+                module: Tr.tr("Module %1 does not work"),
+                update: Tr.tr("The update stopped at %1"),
+                unit: Tr.tr("The service %1 failed"),
+                config: Tr.tr("Hyprland configuration: %1"),
+                programs: Tr.tr("Programs of the first start could not be installed"),
+                slow: Tr.tr("The desktop was slow for long")
+            })[error.k] ?? "%1";
+        return said.replace("%1", () => error.what);
     }
 
     function when(seconds: real): string {
@@ -488,14 +473,14 @@ Scope {
     }
 
     FileView {
-        path: `${String(Quickshell.env("MUDA_USER_DIR") || "") || `${String(Quickshell.env("XDG_CONFIG_HOME") || "") || `${Quickshell.env("HOME")}/.config`}/muda`}/diagnostics.json`
+        path: `${Paths.own}/diagnostics.json`
         printErrors: false
         onLoaded: {
-            try {
-                const kept = JSON.parse(text());
-                root.on = kept.on !== false;
-                root.toldAlone = kept.told === true && (kept.send === false || kept.heard >= root.sentence);
-            } catch (e) {}
+            const kept = Json.read(text(), null, "diagnostics.json");
+            if (!kept)
+                return;
+            root.on = kept.on !== false;
+            root.toldAlone = kept.told === true && (kept.send === false || kept.heard >= root.sentence);
         }
         onLoadFailed: root.toldAlone = false
     }
@@ -504,7 +489,7 @@ Scope {
     Timer {
         property bool first: true
 
-        running: root.collects && root.on && root.available
+        running: root.on && root.available
         repeat: true
         interval: first ? 60000 : 300000
         onTriggered: {

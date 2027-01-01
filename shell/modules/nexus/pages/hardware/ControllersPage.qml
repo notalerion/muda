@@ -18,6 +18,8 @@ PageBase {
     readonly property var pads: test.pads
     readonly property var pad: test.pad
     readonly property string mono: SettingsKit.kit?.monoFont ?? ""
+    readonly property string plain: SettingsKit.kit?.fontFamily ?? ""
+    readonly property bool bare: Boolean(SettingsKit.kit?.bareCards)
 
     function facts(pad: var): string {
         const charge = pad.battery < 0 ? "" : pad.charging ? Tr.tr("%1% (charging)").arg(pad.battery) : Tr.tr("Battery: %1%").arg(pad.battery);
@@ -69,25 +71,32 @@ PageBase {
                 text: Tr.tr("Move the sticks and press the buttons: each one lights up here.")
             }
 
+            NoteText {
+                text: `${Tr.tr("Vibration")}: ${root.pad?.rumble ? Tr.tr("First the strong motor, then the weak one") : Tr.tr("This controller has none, or its driver does not offer it")}`
+            }
+
             ConnectedRect {
+                useKitChrome: !root.bare
                 width: parent?.width ?? 0
                 implicitHeight: test.implicitHeight + Tokens.padding.extraLarge * 2
 
                 PadTest {
                     id: test
 
-                    x: SettingsKit.active ? 0 : Tokens.padding.extraLarge
+                    x: root.bare ? 0 : Tokens.padding.extraLarge
                     y: Tokens.padding.extraLarge
                     services: SettingsKit.services
                     tr: text => Tr.tr(text)
-                    nameFont: root.mono === "" ? Tokens.font.label.small : Qt.font({ family: root.mono, pixelSize: 12, letterSpacing: 1.68, capitalization: Font.AllUppercase })
-                    keyFont: root.mono === "" ? Tokens.font.body.small : test.nameFont
+                    nameFont: root.mono === "" ? root.plain === "" ? Tokens.font.label.small : Qt.font({ family: root.plain, pixelSize: 12 }) : Qt.font({ family: root.mono, pixelSize: 12, letterSpacing: 1.68, capitalization: Font.AllUppercase })
+                    keyFont: root.mono === "" ? root.plain === "" ? Tokens.font.body.small : Qt.font({ family: root.plain, pixelSize: 14 }) : test.nameFont
                     fg: SettingsKit.colorValue("fg", Colours.palette.onSecondaryContainer)
                     soft: SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant)
                     accent: SettingsKit.colorValue("accent", Colours.palette.primary)
-                    lit: SettingsKit.colorValue("fg", Colours.palette.primary)
-                    litInk: SettingsKit.colorValue("ink", Colours.palette.onPrimary)
-                    face: SettingsKit.colorValue("tile", Colours.palette.secondaryContainer)
+                    lit: SettingsKit.colorValue("markColor", Colours.palette.primary)
+                    litInk: SettingsKit.colorValue("markInk", Colours.palette.onPrimary)
+                    face: SettingsKit.colorValue("tile", SettingsKit.colorValue("inputBg", Colours.palette.secondaryContainer))
+                    line: root.bare ? "transparent" : SettingsKit.colorValue("switchOffBorder", "transparent")
+                    keyRadius: SettingsKit.active && !root.bare ? 4 : 16
                     gauge: LevelBar {
                         implicitWidth: 220
                         implicitHeight: 24

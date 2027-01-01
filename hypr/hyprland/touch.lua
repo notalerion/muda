@@ -25,9 +25,7 @@ local FLICK_WAY = 40   -- and no touch by accident
 local PRESS = 100      -- the desktop is shown
 local FIRST, NEXT = 80, 150 -- one program further
 
-local root = debug.getinfo(1, "S").source:match("^@(.+)/hypr/hyprland/[^/]+$")
-
-local function shell(text) hl.dispatch(hl.dsp.event("muda-shell>>" .. text)) end
+local shell = require("utils.events").tell
 
 local extra = require("utils.functions").toggle("specialws")
 local own = {
@@ -50,7 +48,7 @@ local own = {
 --- id: one of those above, or of modules/device-keys/actions.json
 function M.run(id)
     if own[id] then return own[id]() end
-    for _, action in ipairs(files.read((root or "") .. "/modules/device-keys/actions.json").actions or {}) do
+    for _, action in ipairs(files.read(files.modules .. "/device-keys/actions.json").actions or {}) do
         if action.id == id then
             if action.event then return shell(action.event) end
             local keys = action.key or vars[action.variable]

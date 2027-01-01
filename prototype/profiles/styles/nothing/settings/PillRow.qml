@@ -92,6 +92,6 @@ Item {
         wrapMode: Text.Wrap
         color: root.noteBad ? root.danger : root.grey
         font.family: root.sans
-        font.pixelSize: 13
+        font.pixelSize: root.kit.text(13)
     }
 }

@@ -45,6 +45,7 @@ PageBase {
             first: true
 
             ToggleRow {
+                icon.name: "bluetooth"
                 text: Tr.tr("Bluetooth")
                 subtext: root.bt?.problemText || Tr.tr("Others see this computer as %1").arg(root.bt?.ownName ?? "")
                 disabled: !root.bt?.available || root.bt.busy
@@ -56,6 +57,8 @@ PageBase {
         NoteText {
             bad: true
             text: root.bt?.error ?? ""
+            action: root.bt?.errorAgain ? Tr.tr("Try again") : ""
+            onActed: root.bt.tryAgain()
         }
 
         Group {
@@ -65,11 +68,7 @@ PageBase {
             InfoRow {
                 icon: "bluetooth_searching"
                 label: root.pairing?.name ?? ""
-                subtext: ({
-                        confirm: root.pairing?.code ? Tr.tr("Does the device show the same code?") : Tr.tr("Allow this device to connect?"),
-                        type: Tr.tr("Type this code on the device, then press Enter there."),
-                        enter: Tr.tr("Enter the code that the device shows.")
-                    })[root.pairing?.step ?? ""] ?? Tr.tr("Connecting...")
+                subtext: root.bt?.pairingText ?? ""
                 actions: [
                     ...(root.pairing?.step === "confirm" ? [{ text: Tr.tr("Yes"), run: () => root.bt.answerPairing(true) }] : []),
                     { text: root.pairing?.step === "confirm" ? Tr.tr("No") : Tr.tr("Cancel"), run: () => root.bt.answerPairing(false) }
@@ -118,6 +117,7 @@ PageBase {
                     readonly property var device: modelData
 
                     icon: Icons.getBluetoothIcon(device.icon ?? "")
+                    picture: SettingsKit.devicePicture(`${device.icon ?? ""} ${device.name ?? ""}`)
                     label: device.name || Tr.tr("Unknown device")
                     subtext: root.state(device)
                     value: device.battery >= 0 ? Strings.percentOne(device.battery) : ""
@@ -156,6 +156,7 @@ PageBase {
                     readonly property var device: modelData
 
                     icon: Icons.getBluetoothIcon(device.icon ?? "")
+                    picture: SettingsKit.devicePicture(`${device.icon ?? ""} ${device.name ?? ""}`)
                     label: device.name ?? ""
                     subtext: device.pairing ? Tr.tr("Pairing...") : ""
                     actions: [{ text: Tr.tr("Pair"), off: root.pairing !== null, run: () => root.bt.pair(device.id) }]
@@ -168,12 +169,14 @@ PageBase {
             title: Tr.tr("Nearby devices may")
 
             ToggleRow {
+                icon.name: "eye"
                 text: Tr.tr("Find this computer")
                 checked: root.bt?.adapter?.discoverable ?? false
                 onToggled: root.bt.adapter.discoverable = checked
             }
 
             ToggleRow {
+                icon.name: "link"
                 text: Tr.tr("Pair with this computer")
                 checked: root.bt?.adapter?.pairable ?? false
                 onToggled: root.bt.adapter.pairable = checked

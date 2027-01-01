@@ -26,6 +26,7 @@ Item {
     property real openWidth: Math.min(rootParent.width * 0.8, Tokens.sizes.nexus.maxDialogWidth)
     property real openHeight: Math.min(rootParent.height * 0.8, Tokens.sizes.nexus.maxDialogHeight)
     property bool open
+    readonly property alias touched: root.open
 
     signal accepted
     signal cancelled

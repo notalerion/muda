@@ -1,5 +1,6 @@
 #include "sessionmanager.hpp"
 
+#include <qdbusargument.h>
 #include <qdbusconnection.h>
 #include <qdbuserror.h>
 #include <qdbusmessage.h>
@@ -8,7 +9,16 @@
 #include <qdbusreply.h>
 #include <qloggingcategory.h>
 #include <qprocess.h>
+#include <qsocketnotifier.h>
+#include <qset.h>
 #include <qtimer.h>
+
+#include <cstdint>
+#include <ctime>
+#include <limits>
+#include <pwd.h>
+#include <sys/timerfd.h>
+#include <unistd.h>
 
 #include "core/toaster.hpp"
 #include "util/i18n.hpp"
@@ -31,6 +41,31 @@ constexpr auto k_loginService = "org.freedesktop.login1"_L1;
 constexpr auto k_loginPath = "/org/freedesktop/login1"_L1;
 constexpr auto k_loginIface = "org.freedesktop.login1.Manager"_L1;
 constexpr auto k_sessionIface = "org.freedesktop.login1.Session"_L1;
+constexpr int k_lookTimeout = 1000;
+constexpr int k_untilPasswordTyped = std::numeric_limits<int>::max();
+constexpr auto k_timeService = "org.freedesktop.timedate1"_L1;
+constexpr auto k_timePath = "/org/freedesktop/timedate1"_L1;
+constexpr auto k_propertiesIface = "org.freedesktop.DBus.Properties"_L1;
+
+// Never runs out; read() fails with ECANCELED once the clock is set: https://man7.org/linux/man-pages/man2/timerfd_create.2.html
+bool armForClockChange(int fd) {
+    itimerspec never{};
+    never.it_value.tv_sec = std::numeric_limits<time_t>::max();
+    return timerfd_settime(fd, TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET, &never, nullptr) == 0;
+}
+
+QString calledName(uint uid, const QString& loginName) {
+    const passwd* const entry = getpwuid(uid);
+    const auto fullName = entry ? QString::fromUtf8(entry->pw_gecos).section(u',', 0, 0).trimmed() : QString();
+    return fullName.isEmpty() ? loginName : fullName;
+}
+
+bool isClosing(const QDBusConnection& bus, const QString& sessionPath) {
+    auto msg = QDBusMessage::createMethodCall(k_loginService, sessionPath, k_propertiesIface, u"Get"_s);
+    msg.setArguments({ QString(k_sessionIface), u"State"_s });
+    const QDBusReply<QDBusVariant> state = bus.call(msg, QDBus::Block, k_lookTimeout);
+    return state.isValid() && state.value().variant().toString() == u"closing";
+}
 
 } // namespace
 
@@ -42,6 +77,7 @@ SessionManager::SessionManager(QObject* parent)
     QObject::connect(this, &SessionManager::unlockRequested, this, [this] {
         setLocked(false);
     });
+    watchClock();
 
     auto bus = getSystemBus();
     if (!bus)
@@ -51,6 +87,11 @@ SessionManager::SessionManager(QObject* parent)
         k_loginService, k_loginPath, k_loginIface, u"PrepareForSleep"_s, this, SLOT(handlePrepareForSleep(bool)));
     if (!ok)
         qCWarning(lcSessionManager) << "Failed to connect to PrepareForSleep signal:" << bus->lastError().message();
+
+    ok = bus->connect(
+        k_timeService, k_timePath, k_propertiesIface, u"PropertiesChanged"_s, this, SIGNAL(clockChanged()));
+    if (!ok)
+        qCWarning(lcSessionManager) << "Failed to watch the time zone:" << bus->lastError().message();
 
     auto sessionMsg = QDBusMessage::createMethodCall(k_loginService, k_loginPath, k_loginIface, u"GetSession"_s);
     sessionMsg.setArguments({ u"auto"_s });
@@ -68,6 +109,28 @@ SessionManager::SessionManager(QObject* parent)
     ok = bus->connect(k_loginService, m_sessionPath, k_sessionIface, u"Unlock"_s, this, SLOT(handleUnlockRequested()));
     if (!ok)
         qCWarning(lcSessionManager) << "Failed to connect to Unlock signal:" << bus->lastError().message();
+}
+
+void SessionManager::watchClock() {
+    const int fd = timerfd_create(CLOCK_REALTIME, TFD_NONBLOCK | TFD_CLOEXEC);
+    if (fd < 0 || !armForClockChange(fd)) {
+        qCWarning(lcSessionManager) << "Changes of the clock are not noticed";
+        if (fd >= 0)
+            close(fd);
+        return;
+    }
+
+    auto* const notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+    connect(notifier, &QSocketNotifier::activated, this, [this, fd, notifier] {
+        std::uint64_t expirations = 0;
+        [[maybe_unused]] const auto got = read(fd, &expirations, sizeof(expirations));
+        if (!armForClockChange(fd))
+            notifier->setEnabled(false);
+        emit clockChanged();
+    });
+    connect(this, &QObject::destroyed, [fd] {
+        close(fd);
+    });
 }
 
 bool SessionManager::locked() const {
@@ -159,11 +222,45 @@ void SessionManager::hibernate(bool interactive) {
 }
 
 void SessionManager::poweroff() {
-    callManager(u"PowerOff"_s);
+    callEnd(u"PowerOff"_s);
 }
 
 void SessionManager::reboot() {
-    callManager(u"Reboot"_s);
+    callEnd(u"Reboot"_s);
+}
+
+QStringList SessionManager::othersSignedIn() {
+    const auto bus = getSystemBus();
+    if (!bus)
+        return {};
+
+    const auto reply = bus->call(
+        QDBusMessage::createMethodCall(k_loginService, k_loginPath, k_loginIface, u"ListSessionsEx"_s), QDBus::Block, k_lookTimeout);
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.signature() != u"a(sussussbto)") {
+        qCWarning(lcSessionManager) << "Failed to list the sessions:" << reply.errorMessage();
+        return {};
+    }
+
+    QStringList names;
+    QSet<uint> seen{ getuid() };
+    const auto sessions = reply.arguments().constFirst().value<QDBusArgument>();
+    sessions.beginArray();
+    while (!sessions.atEnd()) {
+        QString id, user, seat, kind, tty;
+        uint uid = 0, leader = 0;
+        bool idle = false;
+        qulonglong idleSince = 0;
+        QDBusObjectPath path;
+        sessions.beginStructure();
+        sessions >> id >> uid >> user >> seat >> leader >> kind >> tty >> idle >> idleSince >> path;
+        sessions.endStructure();
+        if (seen.contains(uid) || !kind.startsWith(u"user") || isClosing(*bus, path.path()))
+            continue;
+        seen.insert(uid);
+        names.append(calledName(uid, user));
+    }
+    sessions.endArray();
+    return names;
 }
 
 std::optional<QDBusConnection> SessionManager::getSystemBus() {
@@ -193,7 +290,7 @@ bool SessionManager::queryHibernateAvailable() {
     return false;
 }
 
-void SessionManager::call(const QString& path, const QString& iface, const QString& method, const QVariantList& args) {
+void SessionManager::call(const QString& path, const QString& iface, const QString& method, const QVariantList& args, int timeout) {
     auto bus = getSystemBus();
     if (!bus)
         return;
@@ -201,13 +298,15 @@ void SessionManager::call(const QString& path, const QString& iface, const QStri
     auto msg = QDBusMessage::createMethodCall(k_loginService, path, iface, method);
     msg.setArguments(args);
 
-    const auto* watcher = new QDBusPendingCallWatcher(bus->asyncCall(msg), this);
+    const auto* watcher = new QDBusPendingCallWatcher(bus->asyncCall(msg, timeout), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, method](QDBusPendingCallWatcher* self) {
         const QDBusPendingReply<> reply = *self;
         if (reply.isError()) {
             qCWarning(lcSessionManager) << "Call to" << method << "failed:" << reply.error().message();
             if (method.contains(u"Suspend"_s) || method == u"Hibernate")
                 emit sleepRefused();
+            if (method == u"PowerOff" || method == u"Reboot")
+                emit endRefused();
         }
         self->deleteLater();
     });
@@ -216,6 +315,10 @@ void SessionManager::call(const QString& path, const QString& iface, const QStri
 
 void SessionManager::callManager(const QString& method, bool interactive) {
     call(k_loginPath, k_loginIface, method, { interactive });
+}
+
+void SessionManager::callEnd(const QString& method) {
+    call(k_loginPath, k_loginIface, method, { true }, k_untilPasswordTyped);
 }
 
 void SessionManager::callSession(const QString& method) {

@@ -2,6 +2,8 @@
 
 #include "appearanceconfig.hpp"
 
+#include <utility>
+
 namespace caelestia::shell::config {
 
 namespace {
@@ -187,7 +189,13 @@ FontTokens::FontTokens(QObject* parent)
     , m_body(new FontStyle(this))
     , m_label(new FontStyle(this))
     , m_mono(new FontStyle(this))
-    , m_icon(new IconFontStyle(this)) {}
+    , m_icon(new IconFontStyle(this)) {
+    s_all.append(this);
+}
+
+FontTokens::~FontTokens() {
+    s_all.removeOne(this);
+}
 
 FontStyle* FontTokens::headline() const {
     return m_headline;
@@ -257,13 +265,20 @@ void FontTokens::bindFont(AppearanceFont* font) {
 }
 
 void FontTokens::rebuildScale() {
-    const qreal s = m_font ? m_font->scale() : 1;
-    m_headline->setScale(s);
-    m_title->setScale(s);
-    m_body->setScale(s);
-    m_label->setScale(s);
-    m_mono->setScale(s);
-    m_icon->setScale(s);
+    const qreal icons = m_font ? m_font->scale() : 1;
+    const qreal text = icons * s_textScale;
+    m_headline->setScale(text);
+    m_title->setScale(text);
+    m_body->setScale(text);
+    m_label->setScale(text);
+    m_mono->setScale(text);
+    m_icon->setScale(icons);
+}
+
+void FontTokens::setTextScale(qreal scale) {
+    s_textScale = scale;
+    for (auto* const tokens : std::as_const(s_all))
+        tokens->rebuildScale();
 }
 
 void FontTokens::rebuildClock() {

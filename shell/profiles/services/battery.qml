@@ -5,14 +5,16 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.I18n
+import qs.services
 import qs.utils
 
 Scope {
     id: root
 
-    property bool hasBattery: false
-    property bool pluggedIn: false
-    property int percent: 100
+    readonly property bool hasBattery: Power.hasBattery
+    readonly property bool pluggedIn: !Power.onBattery
+    readonly property int percent: Power.realPercent
 
     // "upower", the name of a device (modules/devices), "missing" (a program is needed) or "" (this battery cannot)
     property string way: ""
@@ -20,6 +22,19 @@ Scope {
     property int limit: 100
     property var choices: []
     property string error: ""
+    // Google calls a battery below 80 % "Reduced": https://support.google.com/pixelphone/answer/15738128
+    readonly property int wornBelow: 80
+    // Below 70 % Microsoft offers a new one for its laptops: https://support.microsoft.com/en-us/surface/battery/how-to-check-your-surface-battery-capacity
+    readonly property int changeBelow: 70
+    // [{ held, cycles }] of battery.py
+    property var measured: []
+    // One line for each battery whose numbers can be true: { title, meaning, cycles }
+    readonly property var ages: root.measured.map((b, i) => ({
+                title: root.ageTitle(b.held, root.measured.length > 1 ? i + 1 : 0),
+                meaning: root.meaningOf(b.held),
+                cycles: b.cycles > 0 ? Tr.tr("%1 full charges").arg(b.cycles) : "",
+                known: b.held > 0 || b.cycles > 0
+            })).filter(b => b.known)
     // What the user chose; -1 nothing yet
     readonly property int wanted: Number.isInteger(kept.values.limit) && kept.values.limit >= 0 && kept.values.limit <= 100 ? kept.values.limit : -1
     // Charging to 100 % this time
@@ -31,6 +46,18 @@ Scope {
     readonly property bool resting: root.limited && root.limit > 0 && root.pluggedIn && root.percent >= root.limit - 1
 
     readonly property bool loaded: kept.settled
+
+    function ageTitle(held: int, number: int): string {
+        if (held <= 0)
+            return number > 0 ? Tr.tr("Battery %1").arg(number) : Tr.tr("Battery");
+        return number > 0 ? Tr.tr("Battery %1 holds %2% of what it held when new").arg(number).arg(held) : Tr.tr("Holds %1% of what it held when new").arg(held);
+    }
+
+    function meaningOf(held: int): string {
+        if (held <= 0)
+            return "";
+        return held >= root.wornBelow ? Tr.tr("Good") : held >= root.changeBelow ? Tr.tr("Worn: a charge lasts shorter than when it was new") : Tr.tr("Very worn: with a new battery it runs clearly longer");
+    }
 
     function refresh(): void {
         if (root.hasBattery)
@@ -79,6 +106,8 @@ Scope {
     function run(args: var, failed = null): void {
         helper.call(args, said => {
             root.error = said.error;
+            if (said.batteries)
+                root.measured = said.batteries;
             if (said.choices) {
                 root.way = said.way;
                 root.limit = said.limit;

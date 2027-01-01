@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Startup apps: the autostart folders every desktop uses.
 
-use crate::util;
+use crate::{desktop, util};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
@@ -17,6 +17,13 @@ pub struct App {
     command: String,
     own: bool,
     on: bool,
+    cost: String,
+}
+
+fn newest_costs() -> HashMap<String, String> {
+    let kept: serde_json::Value = serde_json::from_str(&util::read(util::state_home().join("muda/care/starts.json"))).unwrap_or_default();
+    let starts = kept["starts"].as_array().into_iter().flatten();
+    starts.filter_map(|s| s["programs"].as_object()).flatten().filter_map(|(id, cost)| Some((id.clone(), cost.as_str()?.to_owned()))).collect()
 }
 
 fn folders() -> (PathBuf, Vec<PathBuf>) {
@@ -24,18 +31,6 @@ fn folders() -> (PathBuf, Vec<PathBuf>) {
         util::xdg("XDG_CONFIG_HOME", ".config").join("autostart"),
         util::folders("XDG_CONFIG_DIRS", "/etc/xdg").iter().map(|p| p.join("autostart")).collect(),
     )
-}
-
-/// The first value of each key counts
-fn add_keys(text: &str, keys: &mut HashMap<String, String>) {
-    let mut inside = false;
-    for line in text.lines() {
-        if line.starts_with('[') {
-            inside = line.trim() == "[Desktop Entry]";
-        } else if let Some((key, value)) = line.split_once('=').filter(|_| inside && !line.starts_with('#')) {
-            keys.entry(key.trim().to_owned()).or_insert_with(|| value.trim().to_owned());
-        }
-    }
 }
 
 pub fn list() -> Vec<App> {
@@ -49,18 +44,19 @@ pub fn list() -> Vec<App> {
             if !name.ends_with(".desktop") {
                 continue;
             }
-            let text = util::read(&path);
+            let said = desktop::entry(&path).unwrap_or_default();
             // The user's file wins; ours holds only the switch, so take the texts from the original
             if let Some((_, keys, own)) = found.iter_mut().find(|(n, ..)| *n == name) {
-                add_keys(&text, keys);
+                for (key, value) in said {
+                    keys.entry(key).or_insert(value);
+                }
                 *own = false;
             } else {
-                let mut keys = HashMap::new();
-                add_keys(&text, &mut keys);
-                found.push((name, keys, i == 0));
+                found.push((name, said, i == 0));
             }
         }
     }
+    let mut costs = newest_costs();
     let mut out: Vec<App> = found
         .into_iter()
         .filter_map(|(id, keys, own)| {
@@ -81,6 +77,7 @@ pub fn list() -> Vec<App> {
                 command: text("Exec"),
                 own,
                 on,
+                cost: costs.remove(&id).unwrap_or_default(),
                 id,
             })
         })

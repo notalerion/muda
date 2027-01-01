@@ -18,7 +18,7 @@ WPanelPageColumn {
 
     signal leave
 
-    readonly property var signs: ({ lock: "lock-closed", suspend: "weather-moon", logout: "arrow-exit", poweroff: "power", reboot: "arrow-counterclockwise" })
+    readonly property var signs: ({ lock: "lock-closed", suspend: "weather-moon", screenOff: "desktop", logout: "arrow-exit", poweroff: "power", reboot: "arrow-counterclockwise", rebootInto: "arrow-sync" })
 
     function deeds(ids: var): var {
         return root.services.session.offers(ids).map(o => ({ text: o.text, sign: root.signs[o.id], leaves: true, run: o.run }));
@@ -220,7 +220,7 @@ WPanelPageColumn {
 
                 up: true
                 fromRight: true
-                rows: () => root.deeds(["lock", "suspend", "logout", "poweroff", "reboot"])
+                rows: () => root.deeds(["lock", "suspend", "screenOff", "logout", "poweroff", "reboot"])
                 onLeave: root.leave()
             }
         }

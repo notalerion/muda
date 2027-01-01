@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Services
+import qs.pieces
 import qs.utils
 
 Scope {
@@ -15,7 +16,7 @@ Scope {
 
     required property var firstStart
     readonly property bool locked: SessionManager.locked
-    property var occupied: () => false
+    property bool occupied: false
     // { page: name => ..., program: role => ..., report: () => ... }: what the buttons may open
     property var ways: ({})
 
@@ -57,14 +58,6 @@ Scope {
         kept.change({ seen: root.release.number });
     }
 
-    function parsed(text: string): var {
-        try {
-            return JSON.parse(text);
-        } catch (e) {
-            return null;
-        }
-    }
-
     function skipOnFreshComputer(): void {
         if (root.unseen && root.freshComputer)
             root.remember();
@@ -74,18 +67,14 @@ Scope {
 
     Timer {
         interval: 15000
-        repeat: true
-        running: root.unseen && !root.freshComputer && !root.locked
-        onTriggered: {
-            if (!root.occupied())
-                root.comeByItself();
-        }
+        running: root.unseen && !root.freshComputer && !root.locked && !root.occupied
+        onTriggered: root.comeByItself()
     }
 
     FileView {
         path: Quickshell.shellPath("assets/whats-new.json")
         printErrors: false
-        onLoaded: root.release = root.parsed(text())
+        onLoaded: root.release = Json.read(text(), null, "whats-new.json")
     }
 
     Kept {

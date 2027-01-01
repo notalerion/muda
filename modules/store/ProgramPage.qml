@@ -9,7 +9,7 @@ FocusScope {
     required property Flickable scroller
     readonly property var app: model.app
     readonly property string ident: app?.id ?? ""
-    readonly property var shots: app?.pictures ?? []
+    readonly property var shots: (app?.pictures ?? []).map(p => Object.assign({ key: `${root.ident}/${p.index}` }, p))
     property int large: -1
     property bool whole: false
     property bool others: false

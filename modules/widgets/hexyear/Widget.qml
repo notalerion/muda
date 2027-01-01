@@ -62,16 +62,10 @@ Item {
     }
     Connections {
         function onSettingsChanged(): void {
-            again.restart();
+            root.load();
         }
 
         target: root.w
-    }
-    Timer {
-        id: again
-
-        interval: 900
-        onTriggered: root.load()
     }
     // The drum passes the comb, a week each beat, as fast as the tune (local.py)
     Timer {

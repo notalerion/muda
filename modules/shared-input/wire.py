@@ -27,6 +27,7 @@ CHUNK = 1100
 WINDOW = 128
 RTO = 0.35
 STALL = 20.0
+SENDER_GAVE_UP = 2 * STALL
 PING_EVERY = 20.0
 DEAD_AFTER = 70.0
 PROBE, M1, M2, M3, DATA = 1, 2, 3, 4, 0x10
@@ -163,6 +164,7 @@ class Session:
         self.tick(now)
 
     def tick(self, now):
+        self.inc = {mid: st for mid, st in self.inc.items() if now - st["heard"] <= SENDER_GAVE_UP}
         o = self.out
         if o is not None:
             if now - self.last_progress > STALL:
@@ -230,6 +232,7 @@ class Session:
             st = self.inc[mid] = {"total": total, "chunks": {}, "cum": 0}
         if st["total"] != total:
             return
+        st["heard"] = now
         chunks = st["chunks"]
         chunks.setdefault(idx, payload)
         cum = st["cum"]

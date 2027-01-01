@@ -46,9 +46,10 @@ PageBase {
             bad: root.bad
             actions: [
                 { when: root.running && !root.updates.showing, text: Tr.tr("Show progress"), run: () => root.updates.showing = true },
-                { when: (root.updates?.count ?? 0) > 0 && !root.running && root.level !== "restart", main: true, off: !root.updates?.canInstall, text: Tr.tr("Update everything"), run: () => root.updates.install() },
+                { when: (root.updates?.count ?? 0) > 0 && !root.running && root.level !== "restart", main: true, off: !root.updates?.canInstall, text: root.updates?.anywayText || Tr.tr("Update everything"), run: () => root.updates.install() },
                 { when: root.level === "restart", main: true, text: Tr.tr("Restart now"), run: () => root.updates.restartNow() },
                 { when: Boolean(root.updates?.needsRootCopy), main: true, text: Tr.tr("Set up"), run: () => AppRun.rootCopy() },
+                { when: Boolean(root.updates?.wantsRoom), main: true, text: Tr.tr("Make room"), run: () => root.updates.makeRoom() },
                 { when: root.stuck, text: Tr.tr("Ways back"), run: () => root.nState.openSubPage("updates/WaysBackPage.qml") },
                 { when: root.stuck, text: Tr.tr("Close"), run: () => root.updates.dismiss() },
                 { when: root.looking && !root.running, text: Tr.tr("Stop"), run: () => root.updates.stopLooking() },
@@ -59,6 +60,30 @@ PageBase {
         NoteText {
             bad: true
             text: [root.updates?.error ?? "", root.updates?.found.errors?.system ? root.updates.explain(root.updates.found.errors.system, "") : "", root.updates?.found.trouble ?? "", ...(root.updates?.leftovers ?? [])].filter(Boolean).join("\n")
+        }
+
+        NoteText {
+            bad: true
+            text: root.updates?.stillOld?.trouble ?? ""
+        }
+
+        Group {
+            visible: (root.updates?.stillOld?.programs.length ?? 0) > 0
+            title: Tr.tr("Still running in their old version")
+
+            Repeater {
+                model: root.updates?.stillOld?.programs ?? []
+
+                InfoRow {
+                    id: oldOne
+
+                    required property var modelData
+
+                    icon: "apps"
+                    label: oldOne.modelData.name
+                    actions: [{ text: root.updates.stillOld.buttonText(oldOne.modelData.pid), run: () => root.updates.stillOld.press(oldOne.modelData) }]
+                }
+            }
         }
 
         Group {
@@ -177,6 +202,7 @@ PageBase {
 
             ToggleRow {
                 enabled: Boolean(root.updates?.muda.release)
+                icon.name: "download"
                 text: Tr.tr("Install new versions of Muda by itself")
                 subtext: Tr.tr("Built and checked in the background, used after the next sign in. The one before stays")
                 checked: Boolean(root.updates?.settings.autoMuda)
@@ -196,6 +222,7 @@ PageBase {
             title: Tr.tr("When")
 
             ChoiceRow {
+                icon: "update"
                 label: Tr.tr("Look for updates")
                 subtext: Tr.tr("Nothing of the system is installed without you")
                 choices: root.updates?.everyChoices ?? []
@@ -204,6 +231,7 @@ PageBase {
             }
 
             ToggleRow {
+                icon.name: "schedule"
                 text: Tr.tr("Hours in which it waits")
                 subtext: Tr.tr("No looking, no notices, no building")
                 checked: Boolean(root.updates?.settings.quiet)
@@ -226,11 +254,16 @@ PageBase {
                 onPicked: value => root.updates.set("quietTo", value)
             }
 
-            ToggleRow {
-                text: Tr.tr("Pause for a week")
+            ChoiceRow {
+                icon: "pause"
+                label: Tr.tr("Pause updates")
                 subtext: root.updates?.paused ? Tr.tr("Until %1").arg(root.updates.dayText(root.updates.settings.pausedUntil)) : ""
-                checked: Boolean(root.updates?.paused)
-                onToggled: root.updates.pause(checked ? 7 : 0)
+                choices: root.updates?.paused ? [{ text: Tr.tr("Resume updates"), value: 0 }, { text: Tr.tr("Paused"), value: 1 }] : [{ text: Tr.tr("Not paused"), value: 0 }, { text: Tr.tr("Pause for 1 week"), value: 7 }, { text: Tr.tr("Pause for 2 weeks"), value: 14 }]
+                value: root.updates?.paused ? 1 : 0
+                onPicked: value => {
+                    if (value !== 1)
+                        root.updates.pause(value);
+                }
             }
         }
 
@@ -239,6 +272,7 @@ PageBase {
 
             ToggleRow {
                 enabled: Boolean(root.updates?.tools.aur)
+                icon.name: "apps"
                 text: Tr.tr("Programs from the AUR")
                 subtext: root.updates?.tools.aur ? Tr.tr("With %1. Built from what other users wrote; nobody checks it").arg(root.updates.tools.aur) : Tr.tr("Needs paru or yay")
                 checked: Boolean(root.updates?.tools.aur && root.updates.settings.aur)
@@ -247,6 +281,7 @@ PageBase {
 
             ToggleRow {
                 enabled: Boolean(root.updates?.tools.flatpak)
+                icon.name: "apps"
                 text: Tr.tr("Flatpak programs")
                 checked: Boolean(root.updates?.tools.flatpak && root.updates.settings.flatpak)
                 onToggled: root.updates.set("flatpak", checked)

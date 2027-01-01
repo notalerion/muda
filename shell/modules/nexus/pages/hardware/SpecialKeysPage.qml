@@ -51,17 +51,20 @@ PageBase {
         }
 
         NoteText {
+            id: pageNote
+
             bad: true
             text: root.dk?.error ?? ""
         }
 
         Group {
-            first: true
+            first: pageNote.text === ""
             visible: root.key === null
             title: Tr.tr("Keyboard")
 
             ChoiceRow {
                 visible: (root.dk?.boards.length ?? 0) > 0
+                icon: "keyboard"
                 label: Tr.tr("Keys of")
                 choices: root.dk?.places ?? []
                 value: root.board
@@ -83,6 +86,7 @@ PageBase {
 
             ToggleRow {
                 visible: root.board === "all"
+                icon.name: "keyboard"
                 text: Tr.tr("Ready-made jobs")
                 subtext: Tr.tr("What the maker's keys do when you chose nothing")
                 checked: root.dk?.presets ?? true

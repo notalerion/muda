@@ -16,9 +16,15 @@ StyledRect {
     required property var props
     required property ScreenState screenState
     readonly property var capture: SettingsKit.services?.capture ?? null
-    readonly property bool recording: Boolean(root.capture?.recording)
+    readonly property bool recording: Boolean(root.capture?.recording) || (root.capture?.counting ?? 0) > 0
     readonly property bool paused: Boolean(root.capture?.paused)
     readonly property real nonAnimHeight: btnLayout.implicitHeight + (micLayout.visible ? micLayout.implicitHeight + layout.spacing : 0) + listOrControls.implicitHeight + layout.spacing + layout.anchors.margins * 2
+
+    function record(region: bool, sound: bool): void {
+        root.capture.set("sound", sound);
+        root.screenState.utilities = false;
+        root.capture.recordSoon(region);
+    }
 
     implicitHeight: layout.implicitHeight + layout.anchors.margins * 2
 
@@ -90,25 +96,25 @@ StyledRect {
                         icon: "fullscreen"
                         text: Tr.tr("Record fullscreen")
                         activeText: Tr.trCtx("Fullscreen", "recording mode")
-                        onClicked: root.capture?.record(false, false)
+                        onClicked: root.record(false, false)
                     },
                     MenuItem {
                         icon: "screenshot_region"
                         text: Tr.tr("Record region")
                         activeText: Tr.trCtx("Region", "recording mode")
-                        onClicked: root.capture?.record(true, false)
+                        onClicked: root.record(true, false)
                     },
                     MenuItem {
                         icon: "select_to_speak"
                         text: Tr.tr("Record fullscreen with sound")
                         activeText: Tr.trCtx("Fullscreen", "recording mode")
-                        onClicked: root.capture?.record(false, true)
+                        onClicked: root.record(false, true)
                     },
                     MenuItem {
                         icon: "volume_up"
                         text: Tr.tr("Record region with sound")
                         activeText: Tr.trCtx("Region", "recording mode")
-                        onClicked: root.capture?.record(true, true)
+                        onClicked: root.record(true, true)
                     }
                 ]
             }
@@ -200,6 +206,7 @@ StyledRect {
         RecordingList {
             props: root.props
             screenState: root.screenState
+            folder: root.capture?.folder ?? ""
         }
     }
 

@@ -20,6 +20,7 @@ ALLOWED_RAW_TEXT_MIMES = ("UTF8_STRING", "STRING", "TEXT")
 FILE_MIME = "application/x-muda-file-v1"
 DEFAULT_FILE_MAX_BYTES = 25 * 1024 * 1024
 MAX_FILES_PER_COPY = 20
+SAME_COPY_SECONDS = 3.0
 
 
 def _loginctl_session_props(sid):
@@ -356,3 +357,28 @@ class Echo:
     def was_set(self, h):
         self.last_set = h
         self.last_sent = h
+
+
+def files_mark(paths):
+    """Tells one copy of files from another: changed files copied again are another one."""
+    marks = []
+    for path in paths:
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        marks.append((path, st.st_size, st.st_mtime_ns))
+    return tuple(marks)
+
+
+class FilesEcho:
+    """One copy of files is announced twice where wl-clip-persist runs: by the program, then by the keeper."""
+
+    def __init__(self):
+        self.mark = None
+        self.until = 0.0
+
+    def is_new(self, mark, now):
+        new = mark != self.mark or now >= self.until
+        self.mark, self.until = mark, now + SAME_COPY_SECONDS
+        return new

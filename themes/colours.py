@@ -39,6 +39,9 @@ GTK_GREYS_ON_DARK_AND_LIGHT = {
 }
 
 
+STRONG: Sequence[RGB] = ((0, 0, 0), (38, 38, 38), (230, 230, 230), (255, 255, 255))
+
+
 def of_hex(colour: str) -> RGB:
     return tuple(bytes.fromhex(colour.removeprefix("#")))
 
@@ -136,6 +139,24 @@ def accented(scheme: Scheme, accent: str, dark: bool) -> Scheme:
     return {section: {key: new(section).get(key, was) for key, was in keys.items()} for section, keys in scheme.items()}
 
 
+def strong(scheme: Scheme, dark: bool) -> Scheme:
+    """High contrast: black and white with one step between (as shell/services/HighContrast.qml)"""
+    ground, raised, dim, text = STRONG if dark else [tuple(255 - part for part in step) for step in STRONG]
+
+    def value(section: str, key: str, was: str) -> str:
+        if section == "WM":
+            return as_kde(ground if key.endswith("Background") else text if key.endswith("Foreground") else of_kde(was)) if re.fullmatch(r"\d+,\d+,\d+", was) else was
+        if not section.startswith("Colors:") or section == "Colors:Selection":
+            return was
+        if key.startswith("Background"):
+            return as_kde(raised if key == "BackgroundAlternate" or section == "Colors:Button" else ground)
+        if key in ("ForegroundNormal", "ForegroundInactive"):
+            return as_kde(text if key == "ForegroundNormal" else dim)
+        return as_kde(readable(of_kde(was), (ground, raised))) if key.startswith(("Foreground", "Decoration")) else was
+
+    return {section: {key: value(section, key, was) for key, was in keys.items()} for section, keys in scheme.items()}
+
+
 def with_readable_text(scheme: Scheme) -> Scheme:
     """Links, visited links and grey text, readable where programs put them"""
     out = {section: dict(keys) for section, keys in scheme.items()}
@@ -216,6 +237,11 @@ def gtk_accent(accent: str, dark: bool, gtk4: bool) -> str:
         + f"switch:checked, check:checked, radio:checked, button.suggested-action, selection, {trough}"
         + f" {{ background-color: {accent}; color: {text}; }}\n"
     )
+
+
+def strong_terminal(dark: bool) -> str:
+    ground, *_, text = map(as_hex, STRONG if dark else reversed(STRONG))
+    return f"background {ground}\nforeground {text}\ncursor {text}\n"
 
 
 def terminal(theme: str, accent: str, amount: int) -> str | None:

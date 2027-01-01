@@ -136,6 +136,9 @@ Column {
             anchors.centerIn: parent
             width: Math.min(implicitWidth, root.size)
             text: root.label
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
             elide: Text.ElideRight
             color: root.activeFocus ? root.kit.ink : root.kit.subfg
         }

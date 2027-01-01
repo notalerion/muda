@@ -1,10 +1,9 @@
 #pragma once
 
 #include <qfont.h>
-#include <qlist.h>
 #include <qobject.h>
 #include <qqmlintegration.h>
-#include <qquickitem.h>
+#include <qurl.h>
 #include <qvariant.h>
 
 namespace caelestia::shell {
@@ -32,11 +31,6 @@ public:
     // Flattens markdown to a single line of rich text
     Q_INVOKABLE static QString elideMarkdown(const QString& markdown, const QFont& font, qreal width);
 
-    Q_INVOKABLE void saveItem(
-        QQuickItem* target, const QUrl& path, const QJSValue& onSaved = {}, const QJSValue& onFailed = {});
-    Q_INVOKABLE void saveItem(QQuickItem* target, const QUrl& path, const QRect& rect, const QJSValue& onSaved = {},
-        const QJSValue& onFailed = {});
-
     Q_INVOKABLE static bool copyFile(const QUrl& source, const QUrl& target, bool overwrite = true);
     Q_INVOKABLE static bool deleteFile(const QUrl& path);
     Q_INVOKABLE static QString toLocalFile(const QUrl& url);
@@ -44,10 +38,6 @@ public:
     Q_INVOKABLE static qreal clamp(qreal value, qreal min, qreal max);
 
     Q_INVOKABLE static QString enumToString(QObject* target, const QString& property, const QVariant& value = {});
-
-    Q_INVOKABLE static QQuickItem* findChild(QQuickItem* root, const QString& name);
-    Q_INVOKABLE static QList<QQuickItem*> findChildren(QQuickItem* root, const QString& name);
-    Q_INVOKABLE static QList<QQuickItem*> findChildrenMatching(QQuickItem* root, const QString& pattern);
 
     [[nodiscard]] static QString version();
     [[nodiscard]] static QString cliVersion();

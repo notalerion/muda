@@ -5,6 +5,7 @@ import QtQuick
 import Caelestia.I18n
 import qs.modules.firststart
 import qs.modules.look
+import qs.pieces
 
 Item {
     id: page
@@ -33,7 +34,11 @@ Item {
     LookList {
         anchors.fill: parent
         anchors.topMargin: state.height + 12
-        model: page.net.networks
+        currentIndex: -1
+        model: KeyedRows {
+            objectProp: "ssid"
+            rows: page.net.networks
+        }
 
         delegate: LookRow {
             id: near
@@ -77,7 +82,7 @@ Item {
                 text: Tr.tr("Connect")
                 onClicked: {
                     page.net.connect(near.modelData.ssid, word.text, true);
-                    word.text = "";
+                    word.clear();
                     page.asked = "";
                 }
             }

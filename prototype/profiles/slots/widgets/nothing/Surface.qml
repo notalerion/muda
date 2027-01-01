@@ -6,6 +6,7 @@ GlyphPanel {
     id: root
 
     slot: "widgets"
+    staysBesideNewWindow: true
     overBar: false
 
     GlyphTheme {

@@ -1,8 +1,16 @@
 #include "notifpopups.hpp"
 
+#include <algorithm>
+
 #include "config/rootnodes.hpp"
 
 namespace caelestia::shell::models {
+
+namespace {
+
+constexpr qsizetype k_mostStandingPrograms = 3;
+
+} // namespace
 
 NotifPopups::NotifPopups(QObject* parent)
     : QObject(parent)
@@ -49,6 +57,14 @@ void NotifPopups::setFullscreen(bool fullscreen) {
 
     m_fullscreen = fullscreen;
     emit fullscreenChanged();
+
+    const auto* const cfg = config::ConfigSingleton::instance()->notifs();
+    if (!m_fullscreen || !cfg->expire())
+        return;
+    for (auto it = m_popups.cbegin(); it != m_popups.cend(); ++it) {
+        if (it.key()->stands())
+            it->timer->start(cfg->fullscreenExpireTimeout());
+    }
 }
 
 QQmlListProperty<NotifGroup> NotifPopups::groups() {
@@ -77,10 +93,13 @@ void NotifPopups::dismiss(NotifData* notif) {
         m_store->closePopup(notif);
 }
 
-void NotifPopups::offer(NotifData* notif) {
+void NotifPopups::offer(NotifData* notif, bool overFullscreen) {
     const auto* const cfg = config::ConfigSingleton::instance()->notifs();
-    if (m_fullscreen && cfg->fullscreen() == config::NotifsFullscreen::Off)
+    if (m_fullscreen && !overFullscreen && cfg->fullscreen() == config::NotifsFullscreen::Off)
         return;
+
+    if (notif->stands())
+        makeRoomFor(notif);
 
     auto* const timer = new QTimer(this);
     timer->setSingleShot(true);
@@ -95,8 +114,29 @@ void NotifPopups::offer(NotifData* notif) {
     if (!cfg->expire())
         return;
 
-    const auto useFullscreenTimeout = m_fullscreen && !notif->hasCustomTimeout();
-    timer->start(useFullscreenTimeout ? cfg->fullscreenExpireTimeout() : notif->expireTimeout());
+    const auto useFullscreenTimeout = m_fullscreen && (notif->stands() || !notif->hasCustomTimeout());
+    if (useFullscreenTimeout)
+        timer->start(cfg->fullscreenExpireTimeout());
+    else if (!notif->stands())
+        timer->start(notif->expireTimeout());
+}
+
+void NotifPopups::makeRoomFor(NotifData* notif) {
+    QList<NotifData*> standing;
+    for (auto it = m_popups.cbegin(); it != m_popups.cend(); ++it) {
+        if (it.key()->stands())
+            standing << it.key();
+    }
+
+    const auto others = std::ranges::partition(standing, [notif](const NotifData* n) {
+        return n->appName() == notif->appName();
+    });
+    const auto excess = std::ranges::ssize(others) - (k_mostStandingPrograms - 1);
+    std::ranges::sort(others, {}, &NotifData::createdAt);
+    const auto end = others.begin() + std::max<qsizetype>(0, excess);
+    const QList<NotifData*> leaving(standing.begin(), end);
+    for (auto* const n : leaving)
+        close(n);
 }
 
 void NotifPopups::close(NotifData* notif) {

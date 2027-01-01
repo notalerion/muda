@@ -31,17 +31,6 @@ Item {
     }
 
     Rectangle {
-        visible: !root.whole
-        x: root.area.x - 2
-        y: root.area.y - 2
-        width: root.area.width + 4
-        height: root.area.height + 4
-        color: "transparent"
-        border.width: 2
-        border.color: root.counts ? "#ffffff" : Looks.colors.danger
-    }
-
-    Rectangle {
         id: disc
 
         visible: root.counts
@@ -117,7 +106,7 @@ Item {
                 Layout.leftMargin: 6
                 Layout.rightMargin: 6
                 horizontalAlignment: Text.AlignHCenter
-                font.pixelSize: 14
+                font.pixelSize: Looks.text(14)
                 font.features: ({ "tnum": 1 })
                 text: root.counts ? root.tr("The recording begins") : root.capture.recordTime
                 color: root.capture.paused ? Looks.colors.subfg : Looks.colors.fg

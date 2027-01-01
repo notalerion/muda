@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Shapes
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
@@ -99,6 +100,36 @@ Pile {
         }
     }
 
+    WatchSigns {
+        id: watched
+
+        services: root.services
+    }
+
+    component Watched: Sign {
+        id: one
+
+        required property var modelData
+        readonly property var pictures: ({
+                camera: "\u{F0567}", microphone: "\u{F036C}", talks: "\u{F036C}", unheard: "\u{F036D}",
+                awake: "\u{F0176}", sleep: "\u{F0904}", off: "\u{F0425}", focus: "\u{F051B}", break: "\u{F03E4}",
+                pointer: "\u{F01C0}", screen: "\u{F030C}"
+            })
+
+        visible: one.modelData.on
+        slot: one.modelData.slot
+        press: one.modelData.press ?? (() => root.bar.toggle(one.slot))
+        altPress: one.modelData.page === "" ? null : () => root.services.session.openSettings(one.modelData.page)
+        tip: one.modelData.tip
+        lit: !one.modelData.idle
+
+        Pile {
+            spacing: 4
+            Icon { text: one.pictures[one.modelData.picture]; color: one.modelData.picture === "talks" ? root.colours.danger : one.ink }
+            SignText { visible: text !== ""; text: one.modelData.label }
+        }
+    }
+
     component SignText: Lb {
         color: root.colours.fg
         px: 10
@@ -132,35 +163,7 @@ Pile {
             }
         }
     }
-    Sign {
-        id: awake
-
-        visible: Boolean(root.services.power.awake)
-        press: () => root.services.power.keepAwake(-1)
-        altPress: () => root.services.session.openSettings("power")
-        tip: [root.bar.tr("Stays awake"), root.services.power.awakeLeft].filter(Boolean).join(" · ")
-        lit: true
-
-        Pile {
-            spacing: 4
-            Icon { text: "\u{F0176}"; color: awake.ink }
-            SignText { visible: text !== ""; text: root.services.power.awakeLeft }
-        }
-    }
-    Sign {
-        id: focusing
-
-        visible: Boolean(root.services.notifications.focusText)
-        slot: "notifications"
-        tip: root.bar.tr(root.services.notifications.onBreak ? "Break" : "Focus session")
-        lit: true
-
-        Pile {
-            spacing: 4
-            Icon { text: root.services.notifications.onBreak ? "\u{F03E4}" : "\u{F051B}"; color: focusing.ink }
-            SignText { text: root.services.notifications.focusText }
-        }
-    }
+    Repeater { model: [...watched.uses, ...watched.goesOn]; Watched {} }
     Sign {
         id: eject
 
@@ -170,6 +173,7 @@ Pile {
             return [].concat(...eject.devices.drives.map((d, i) => [
                 ...(i > 0 ? [{ type: "separator" }] : []),
                 ...d.volumes.map(v => ({ text: `${root.bar.tr("Open %1").arg(eject.devices.title(v, d))}  ${eject.devices.size(v)}`, action: () => eject.devices.open(v.device) })),
+                ...[eject.devices.limitText(d)].filter(t => t !== "").map(t => ({ text: t })),
                 { text: eject.devices.ejecting === d.id ? root.bar.tr("Do not take it out yet") : root.bar.tr("Eject %1").arg(d.name), action: () => eject.devices.eject(d.id) }
             ]));
         }
@@ -198,6 +202,7 @@ Pile {
         opacity: clipboard.past.paused ? 0.5 : 1
         tip: root.bar.tr(clipboard.past.paused ? "Clipboard history (paused)" : "Clipboard history")
     }
+    Repeater { model: watched.keys; Watched {} }
     Sign {
         id: layout
 
@@ -208,7 +213,27 @@ Pile {
         menu: "language"
         tip: layout.layouts.active?.name ?? root.bar.tr("Keyboard layout")
 
-        SignText { text: layout.layouts.active?.mark ?? ""; color: layout.ink }
+        Item {
+            width: widest.width
+            height: mark.height
+
+            Column {
+                id: widest
+
+                opacity: 0
+
+                Repeater {
+                    model: layout.layouts.list
+
+                    SignText {
+                        required property var modelData
+
+                        text: modelData.mark
+                    }
+                }
+            }
+            SignText { id: mark; anchors.horizontalCenter: parent.horizontalCenter; text: layout.layouts.active?.mark ?? ""; color: layout.ink }
+        }
     }
     Sign {
         id: network
@@ -280,7 +305,7 @@ Pile {
         Icon {
             text: sound.audio.muted ? "\u{F075F}" : "\u{F057E}"
             color: root.colours.fg
-            Notch { anchors.margins: -10; onNotch: d => sound.audio.setVolume(sound.audio.volume + d * 0.05) }
+            Notch { anchors.margins: -10; onNotch: d => sound.audio.stepVolume(d * 0.05) }
             TapHandler { acceptedButtons: Qt.MiddleButton; onTapped: sound.audio.toggleMute() }
         }
     }
@@ -295,7 +320,7 @@ Pile {
         menu: "bell"
         glyph: notes.list.dnd ? "\u{F009B}" : "\u{F009A}"
         lit: notes.count > 0
-        tip: notes.list.dnd ? `${notes.said} · ${root.bar.tr("Do not disturb")}` : notes.said
+        tip: notes.list.dnd ? `${notes.said} · ${notes.list.quietText}` : notes.said
     }
     Sign {
         visible: root.power.hasBattery

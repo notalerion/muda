@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../.."
 import "../schemes.js" as Schemes
 
@@ -18,15 +19,6 @@ Column {
     readonly property var colors: root.kit.accentColors ?? []
 
     spacing: 18
-
-    // The slider shows each step at once and writes when it rests
-    property int wanted: 0
-    Timer {
-        id: settle
-
-        interval: 500
-        onTriggered: root.service.setTint(root.wanted)
-    }
 
     function tr(text: string): string {
         return root.kit ? root.kit.tr(text) : text;
@@ -152,7 +144,7 @@ Column {
                             radius: 19
                             color: dot.modelData
                         }
-                        Tap {
+                        TapArea {
                             id: area
 
                             anchors.fill: parent
@@ -176,11 +168,7 @@ Column {
             icon: "palette"
             title: root.tr("Tint")
             level: (root.service?.tint ?? 0) / 100
-            onMoved: v => {
-                root.wanted = Math.round(v * 100);
-                root.service.previewTint(root.wanted);
-                settle.restart();
-            }
+            onMoved: v => root.service.previewTint(v * 100)
         }
         Entry {
             id: hex

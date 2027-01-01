@@ -53,11 +53,7 @@ QtObject {
     property string previewFolder: systemList.text() ? `${root.systemFolder}/previews` : ""
 
     function wallpapersOf(file: FileView): var {
-        try {
-            return JSON.parse(file.text() || "{}").wallpapers ?? [];
-        } catch (e) {
-            return [];
-        }
+        return Json.read(file.text(), {}, file.path).wallpapers ?? [];
     }
 
     readonly property FileView _offeredList: FileView {
@@ -83,6 +79,12 @@ QtObject {
         if (root.previewFolder === "")
             Qt.callLater(root.askPreviews);
         return root.previewFolder !== "" ? `${root.previewFolder}/${one.preview}` : "";
+    }
+
+    readonly property bool online: Shell.Nmcli.isConnected && ["full", "unknown"].includes(Shell.Nmcli.connectivity)
+    onOnlineChanged: {
+        if (root.online && previewer.asked && root.previewFolder === "")
+            previewer.running = true;
     }
 
     function askPreviews(): void {
@@ -320,20 +322,6 @@ QtObject {
             onRead: line => root.stills = Object.assign({}, root.stills, { [line]: `${root.stillFolder}/${Qt.md5(line)}.jpg` })
         }
         onExited: root.makeStills()
-    }
-
-    function fitOf(screenName: string, path: string): var {
-        return Shell.WallpaperFit.read(screenName, path) ?? root.autoFit(screenName, path);
-    }
-
-    // What is shown while nobody has chosen; null: the middle
-    function autoFit(screenName: string, path: string): var {
-        return Shell.WallpaperFit.auto(screenName, path);
-    }
-
-    // null: as while nobody has chosen
-    function setFit(screenName: string, path: string, fit: var): void {
-        Shell.WallpaperFit.put(screenName, path, fit);
     }
 
     signal pickerAsked

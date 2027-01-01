@@ -42,22 +42,26 @@ Item {
         }).map(([name, icon]) => [`${Paths.location(StandardPaths.HomeLocation)}/${name}`, icon])
     ].map(([path, icon]) => ({ [path]: icon })))
 
+    function themed(name: string, usual: string): string {
+        return Quickshell.iconPath(name, true) || Quickshell.iconPath(usual, true);
+    }
+
     function getSource(file: FileSystemEntry): string {
         if (!file.isDir) {
             if (MediaUtils.isSupported(file.path))
                 return file.path;
-            return Quickshell.iconPath(file.mimeType.replace("/", "-"), "application-x-zerosize");
+            return themed(file.mimeType.replace("/", "-"), "application-x-zerosize");
         }
 
         if (locToIcon[file.path])
-            return Quickshell.iconPath("folder-" + locToIcon[file.path], "inode-directory");
+            return themed("folder-" + locToIcon[file.path], "inode-directory");
 
         if (file.name === ".git")
-            return Quickshell.iconPath("folder-git", "inode-directory");
+            return themed("folder-git", "inode-directory");
         if (file.name === ".github")
-            return Quickshell.iconPath("folder-github", "inode-directory");
+            return themed("folder-github", "inode-directory");
 
-        return Quickshell.iconPath("inode-directory");
+        return themed("inode-directory", "folder");
     }
 
     function navBy(delta: int): void {
@@ -321,7 +325,23 @@ Item {
             fillMode: VisualSource.PreserveAspectFit
             opacity: !ready ? 0 : item.modelData?.name.startsWith(".") ? 0.5 : 1
 
-            Component.onCompleted: source = root.getSource(item.modelData)
+            Component.onCompleted: {
+                source = root.getSource(item.modelData);
+                drawn.active = source === "";
+            }
+        }
+
+        Loader {
+            id: drawn
+
+            anchors.centerIn: icon
+            active: false
+
+            sourceComponent: MaterialIcon {
+                text: item.modelData?.isDir ? "folder" : "draft"
+                color: Colours.palette.onSurfaceVariant
+                fontStyle: Tokens.font.icon.extraLarge
+            }
         }
 
         StyledText {

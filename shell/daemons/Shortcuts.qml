@@ -18,6 +18,8 @@ Scope {
         return w?.fullscreen > 1 && w.class === "org.quickshell" && t.workspace === Hypr.focusedMonitor?.activeWorkspace;
     })
 
+    readonly property bool startOverFullscreen: SettingsKit.active && Boolean(SettingsKit.tokens?.startOverFullscreen)
+
     readonly property var pressed: ({
             nexus: () => WindowFactory.open(),
             session: () => root.toggle("session"),
@@ -32,8 +34,12 @@ Scope {
             mediaStop: () => Players.active?.stop()
         })
 
+    function opens(drawer: string): bool {
+        return !root.hasFullscreen || drawer === "launcher" && root.startOverFullscreen;
+    }
+
     function toggleAll(drawers: var): void {
-        const screenState = root.hasFullscreen ? null : ShellState.forActive();
+        const screenState = drawers.every(root.opens) ? ShellState.forActive() : null;
         if (!screenState)
             return;
         const open = !drawers.some(drawer => screenState[drawer]);
@@ -64,13 +70,23 @@ Scope {
     CustomShortcut {
         // qmllint enable unresolved-type
         name: "launcher"
+        onReleased: {
+            if (ShellState.forActive()?.launcher || !SettingsKit.services?.games?.superIsStill)
+                root.toggle("launcher");
+        }
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "launcherMeant"
         onReleased: root.toggle("launcher")
     }
 
     InternalIpc.Handler {
         function toggle(drawer: string): void {
             if (list().split("\n").includes(drawer)) {
-                if (root.hasFullscreen && ["launcher", "session", "dashboard"].includes(drawer))
+                if (["launcher", "session", "dashboard"].includes(drawer) && !root.opens(drawer))
                     return;
                 const screenState = ShellState.forActive();
                 if (!screenState)
@@ -163,6 +179,16 @@ Scope {
         // Another one for this screen alone
         function setOn(screen: string, path: string): void {
             Wallpapers.setWallpaperForScreen(screen, path);
+        }
+
+        function folder(): string {
+            return LibConfig.wallpapersDir;
+        }
+
+        function wearEverywhere(path: string): string {
+            const wallpaper = SettingsKit.services?.wallpaper;
+            wallpaper?.wearEverywhere(path);
+            return wallpaper ? path : "";
         }
 
         target: "wallpaper"

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// New: looked at PlaceholderComp of PageCompRegistry.qml (a page that comes some day) and at NoteText.qml, which draws this
+// New: looked at PagePlaceholder.qml (a page that comes some day) and at NoteText.qml, which draws this
 import QtQuick.Layouts
 import Caelestia.I18n
 import qs.modules.nexus

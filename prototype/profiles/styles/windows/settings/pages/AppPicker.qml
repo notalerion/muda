@@ -2,6 +2,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
+import "../.." as Style
 
 // "Select a default app for .txt files"
 Dialog {
@@ -80,10 +82,10 @@ Dialog {
                         anchors.verticalCenter: parent.verticalCenter
                         page: root.page
                         soft: true
-                        font.pixelSize: 12
+                        font.pixelSize: Style.Looks.text(12)
                         text: row.modelData === root.type?.app ? root.page.tr("Default") : ""
                     }
-                    Tap {
+                    TapArea {
                         id: over
 
                         anchors.fill: parent

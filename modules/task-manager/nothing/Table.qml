@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import Quickshell
+import "../kit" as Kit
 
 Item {
     id: root
@@ -43,13 +44,13 @@ Item {
             border.width: current ? 1 : 0
             border.color: root.ui.text
 
-            Image {
+            Kit.ProgramPicture {
+                grey: true
                 x: 14
                 anchors.verticalCenter: parent.verticalCenter
                 width: 22
                 height: 22
                 sourceSize: Qt.size(44, 44)
-                mipmap: true
                 asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                 source: row.item.icon
             }

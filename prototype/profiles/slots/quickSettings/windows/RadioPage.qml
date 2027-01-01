@@ -50,6 +50,14 @@ ControlPage {
     StyledListView {
         id: list
 
+        property Item openRow: null
+
+        function closeOthers(row: Item): void {
+            if (openRow && openRow !== row)
+                openRow.expanded = false;
+            openRow = row;
+        }
+
         Layout.fillHeight: true
         Layout.fillWidth: true
         clip: true

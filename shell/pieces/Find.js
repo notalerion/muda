@@ -6,6 +6,7 @@
 // Not \\p{L}: Qt's engine takes it and finds nothing (asked with qml6)
 const BETWEEN_WORDS = /[\s!-\/:-@\[-`{-~\u00a0-\u00bf\u2000-\u206f\u3000-\u303f]+/g;
 const FORGIVEN_FROM = 5;
+const LETTERS_LEFT = 3;
 
 function plain(text) {
     const low = String(text ?? "").toLowerCase();
@@ -35,8 +36,17 @@ function beginsButForOneLetter(word, typed) {
     return i === typed.length || wrong || missing || tooMany || swapped;
 }
 
+function withoutRepeats(word) {
+    return word.replace(/(.)\1+/g, "$1");
+}
+
+function beginsButForRepeats(word, typed) {
+    const once = withoutRepeats(typed);
+    return once.length >= LETTERS_LEFT && withoutRepeats(word).startsWith(once);
+}
+
 function forgives(text, word) {
-    return word.length >= FORGIVEN_FROM && !/\d/.test(word) && text.split(BETWEEN_WORDS).some(w => beginsButForOneLetter(w, word));
+    return word.length >= FORGIVEN_FROM && !/\d/.test(word) && text.split(BETWEEN_WORDS).some(w => beginsButForOneLetter(w, word) || beginsButForRepeats(w, word));
 }
 
 function having(list, typed, textOf, fits) {
@@ -49,7 +59,7 @@ function having(list, typed, textOf, fits) {
     return exact.length > 0 ? exact : kept((text, w) => fits(text, w) || forgives(text, w));
 }
 
-// The entries that have every typed word, in the order of the list. Only when there is none: those with one typing error in a word
+// The entries that have every typed word, in the order of the list. Only when there is none: those with one typing error in a word, or with letters repeated
 function find(list, typed, textOf) {
     return having(list, typed, textOf, holds);
 }
@@ -64,8 +74,11 @@ function findBest(list, typed, namesOf, textOf) {
     const whole = wordsOf(typed).join(" ");
     if (whole === "")
         return Array.from(list ?? []);
-    const rankOf = name => name === whole ? 0 : name.startsWith(whole) ? 1 : name.includes(whole) ? 2 : 3;
-    const best = e => Math.min(...[].concat(namesOf(e)).map(name => rankOf(plain(name))));
+    const wholeOnce = withoutRepeats(whole);
+    const rankOf = (name, wanted) => name === wanted ? 0 : name.startsWith(wanted) ? 1 : name.includes(wanted) ? 2 : 3;
+    const oneLetterOff = name => whole.length >= FORGIVEN_FROM && beginsButForOneLetter(name, whole);
+    const nearest = name => rankOf(name, whole) < 3 ? rankOf(name, whole) : 3 + Math.min(rankOf(withoutRepeats(name), wholeOnce), oneLetterOff(name) ? 1 : 3);
+    const best = e => Math.min(...[].concat(namesOf(e)).map(name => nearest(plain(name))));
     return find(list, typed, textOf ?? namesOf).map(e => ({ e, rank: best(e) })).sort((a, b) => a.rank - b.rank).map(r => r.e);
 }
 

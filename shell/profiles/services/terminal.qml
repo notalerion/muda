@@ -2,6 +2,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
+import Quickshell.Io
+import Caelestia.I18n
 
 // The settings of the terminal module, for the settings page of any style
 QtObject {
@@ -28,5 +31,24 @@ QtObject {
         root.modules?.setSetting("terminal", key, value, "");
     }
 
+    // For modules/terminal/kitty/command_end.py
+    readonly property string words: JSON.stringify({
+        terminal: Tr.tr("Terminal"),
+        done: Tr.tr("Finished after %1"),
+        failed: Tr.tr("Failed after %1 (code %2)")
+    })
+    readonly property FileView wordsFile: FileView {
+        path: `${Quickshell.env("XDG_RUNTIME_DIR")}/muda-terminal-words.json`
+        preload: false
+        printErrors: false
+    }
+
+    function writeWords(): void {
+        if (root.wordsFile?.path)
+            root.wordsFile.setText(root.words);
+    }
+
+    onWordsChanged: root.writeWords()
+    Component.onCompleted: root.writeWords()
     onEntryChanged: root.waiting = ({})
 }

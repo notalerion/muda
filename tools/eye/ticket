@@ -16,7 +16,7 @@ def missing(path):
     except OSError:
         return ["the file itself"]
     said = {k: " ".join(re.findall(rf"^{k}:(.*)$", text, re.M)) for k in ("Original", "Use")}
-    pages = {p for p in re.findall(r"docs/goals/[\w-]+\.md", text) if not p.endswith(("README.md", "version-2.md", "BASE.md", path))}
+    pages = {p for p in re.findall(r"docs/goals/[\w-]+\.md", text) if not p.endswith(("README.md", "version-2.md", "BASE.md", "/queue.md", "/walk.md", "/next.md", path))}
     for p in pages:
         if os.path.isfile(f"{ROOT}/{p}"):
             text += "\n" + open(f"{ROOT}/{p}", encoding="utf-8").read()

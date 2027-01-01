@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Services.Mpris
 import Caelestia.Components
 import Caelestia.Config
@@ -9,6 +10,7 @@ import qs.components
 import qs.components.controls
 import qs.pieces
 import qs.services
+import qs.utils
 
 ColumnLayout {
     id: root
@@ -17,12 +19,9 @@ ColumnLayout {
 
     spacing: Tokens.spacing.extraSmall
 
-    Timer {
-        running: root.visible && (Players.active?.isPlaying ?? false)
-        interval: GlobalConfig.dashboard.mediaUpdateInterval
-        triggeredOnStart: true
-        repeat: true
-        onTriggered: Players.active?.positionChanged()
+    SongBeat {
+        song: Players.active
+        seen: root.visible
     }
 
     StyledText {
@@ -180,5 +179,48 @@ ColumnLayout {
             }
             implicitWidth: Math.round(implicitHeight * 0.9)
         }
+    }
+
+    IconTextButton {
+        id: stopButton
+
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: Tokens.spacing.small
+        visible: StopAfter.offered
+        type: TextButton.Text
+        icon: StopAfter.on ? "timer_off" : "timer"
+        text: StopAfter.status
+        isRound: true
+        onClicked: {
+            if (StopAfter.on) {
+                StopAfter.cancel();
+                return;
+            }
+            stopTimes.model = StopAfter.choices();
+            stopMenu.active = null;
+            stopMenu.expanded = true;
+        }
+    }
+
+    Variants {
+        id: stopTimes
+
+        MenuItem {
+            required property var modelData
+
+            text: modelData.text
+            icon: modelData.value === "piece" ? "music_note" : "timer"
+            onClicked: StopAfter.choose(modelData.value)
+        }
+    }
+
+    Menu {
+        id: stopMenu
+
+        attachTo: stopButton
+        attachSideY: Menu.Top
+        thisSideY: Menu.Bottom
+        items: stopTimes.instances
+        active: null
     }
 }

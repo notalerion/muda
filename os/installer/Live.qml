@@ -207,6 +207,19 @@ Item {
             Quickshell.execDetached(["hyprctl", "eval", `hl.config({ input = { kb_layout = "${layout}", kb_variant = "${variant ?? ""}" } })`]);
     }
 
+    Tool {
+        id: board
+
+        program: ["hyprctl"]
+    }
+    Connections {
+        target: T
+
+        function onCapsAsked(): void {
+            board.start(["-j", "devices"], "", told => T.caps = told.keyboards?.find(k => k.main)?.capsLock ?? false);
+        }
+    }
+
     // The network
     readonly property bool cable: Networking.devices.values.some(d => d.type === DeviceType.Wired && d.connected)
     // Those of offices and universities want more than a password: Settings can do that later

@@ -81,6 +81,30 @@ fn walk(work: &Mutex<Work>, more: &Condvar, skip: &HashSet<PathBuf>, asked: usiz
     }
 }
 
+/// Bytes of each path
+pub fn of(paths: &[PathBuf], skip: &HashSet<PathBuf>) -> Vec<u64> {
+    let infos: Vec<_> = paths.iter().map(|p| p.symlink_metadata().ok()).collect();
+    let mut bytes: Vec<u64> = infos.iter().map(|i| i.as_ref().map_or(0, |i| i.blocks() * 512)).collect();
+    let first = infos.iter().enumerate().filter_map(|(of, i)| Some((of, i.as_ref().filter(|i| i.is_dir())?.dev())));
+    let folders = first.map(|(of, disk)| Folder { path: paths[of].clone(), of, disk }).collect();
+
+    let (work, more) = (Mutex::new(Work { folders, busy: 0 }), Condvar::new());
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let mut shared: HashMap<(u64, u64), (usize, u64)> = HashMap::new();
+    std::thread::scope(|scope| {
+        let all: Vec<_> = (0..threads).map(|_| scope.spawn(|| walk(&work, &more, skip, paths.len()))).collect();
+        for found in all.into_iter().filter_map(|t| t.join().ok()) {
+            bytes.iter_mut().zip(found.bytes).for_each(|(all, own)| *all += own);
+            for (file, (of, size)) in found.shared {
+                let first = shared.entry(file).or_insert((of, size));
+                first.0 = first.0.min(of);
+            }
+        }
+    });
+    shared.into_values().for_each(|(of, size)| bytes[of] += size);
+    bytes
+}
+
 pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
     let (mut skip, mut paths, mut args) = (HashSet::new(), Vec::new(), args);
     while let Some(arg) = args.next() {
@@ -93,29 +117,11 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
             }
         }
     }
-    let infos: Vec<_> = paths.iter().map(|p| p.symlink_metadata().ok()).collect();
-    let mut bytes: Vec<u64> = infos.iter().map(|i| i.as_ref().map_or(0, |i| i.blocks() * 512)).collect();
-    let first = infos.iter().enumerate().filter_map(|(of, i)| Some((of, i.as_ref().filter(|i| i.is_dir())?.dev())));
-    let folders = first.map(|(of, disk)| Folder { path: paths[of].clone(), of, disk }).collect();
-
-    let (work, more) = (Mutex::new(Work { folders, busy: 0 }), Condvar::new());
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
-    let mut shared: HashMap<(u64, u64), (usize, u64)> = HashMap::new();
-    std::thread::scope(|scope| {
-        let all: Vec<_> = (0..threads).map(|_| scope.spawn(|| walk(&work, &more, &skip, paths.len()))).collect();
-        for found in all.into_iter().filter_map(|t| t.join().ok()) {
-            bytes.iter_mut().zip(found.bytes).for_each(|(all, own)| *all += own);
-            for (file, (of, size)) in found.shared {
-                let first = shared.entry(file).or_insert((of, size));
-                first.0 = first.0.min(of);
-            }
-        }
-    });
-    shared.into_values().for_each(|(of, size)| bytes[of] += size);
+    let bytes = of(&paths, &skip);
 
     let mut out = Vec::new();
-    for ((path, info), size) in paths.iter().zip(&infos).zip(bytes) {
-        if info.is_some() {
+    for (path, size) in paths.iter().zip(bytes) {
+        if path.symlink_metadata().is_ok() {
             out.extend(format!("{size}\t").bytes());
             out.extend(path.as_os_str().as_bytes());
             out.push(b'\n');

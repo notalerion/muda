@@ -12,10 +12,10 @@ Card {
     property string wornAtFirst: ""
     readonly property var pictures: {
         const all = (root.wall?.entries ?? []).filter(e => e.isImage !== false);
-        const worn = e => e.path === root.wornAtFirst;
-        const here = e => !worn(e) && !e.offered;
-        const away = e => !worn(e) && e.offered;
-        return [...all.filter(worn), ...all.filter(here), ...all.filter(away)].slice(0, 6);
+        const others = all.filter(e => e.path !== root.wornAtFirst);
+        const worn = root.wornAtFirst === "" ? [] : [all.find(e => e.path === root.wornAtFirst) ?? { path: root.wornAtFirst, name: "" }];
+        const away = others.filter(e => e.offered && root.wall.thumbOf(e.path) !== "");
+        return [...worn, ...others.filter(e => !e.offered), ...away].slice(0, 6);
     }
     readonly property int columns: root.width < 460 ? 3 : (root.width < 700 ? 3 : 6)
 
@@ -40,7 +40,7 @@ Card {
             width: parent.width
             columns: root.columns
             spacing: 8
-            visible: root.pictures.length > 0
+            visible: root.pictures.length > 1
 
             Repeater {
                 model: root.pictures

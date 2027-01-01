@@ -72,7 +72,7 @@ ShellRoot {
                         door.connected = false;
                         if (line === "open")
                             Qt.quit();
-                        secret.value = "";
+                        secret.clear();
                         secret.input.forceActiveFocus();
                     }
                 }

@@ -24,11 +24,13 @@ Item {
         { id: "rectangle", text: root.tr("Rectangle") },
         { id: "window", text: root.tr("Window") },
         { id: "full-screen", text: root.tr("Full screen") },
-        { id: "freeform", text: root.tr("Freeform"), stillOnly: true }
+        { id: "freeform", text: root.tr("Freeform"), stillOnly: true },
+        { id: "long", text: root.tr("Long picture"), stillOnly: true }
     ]
 
     signal started
     signal colourAsked
+    signal waitAsked(seconds: int)
     signal closed
     signal menuClosed
 
@@ -228,6 +230,65 @@ Item {
                 }
             }
 
+            WToolbarButton {
+                id: later
+
+                visible: !root.video
+                implicitWidth: laterSigns.implicitWidth + 20
+                leftPadding: 10
+                rightPadding: 10
+                onClicked: seconds.visible = !seconds.visible
+
+                contentItem: Row {
+                    id: laterSigns
+
+                    spacing: 6
+
+                    FluentIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: "timer"
+                        color: Looks.colors.fg
+                        implicitSize: 16
+                    }
+                    FluentIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        genuine: true
+                        icon: "chevron-down"
+                        color: Looks.colors.fg
+                        implicitSize: 10
+                    }
+                }
+
+                WMenu {
+                    id: seconds
+
+                    downDirection: true
+                    x: -seconds.margins
+                    y: later.height + 4
+                    color: Looks.colors.bg1Base
+                    onClosed: root.menuClosed()
+
+                    Instantiator {
+                        model: root.capture.secondsToWait
+                        onObjectAdded: (index, item) => seconds.insertItem(index, item)
+                        onObjectRemoved: (index, item) => seconds.removeItem(item)
+
+                        delegate: WMenuItem {
+                            required property int modelData
+
+                            icon.name: "timer"
+                            text: root.tr("Snip in %1 seconds").arg(modelData)
+                            onTriggered: root.waitAsked(modelData)
+                        }
+                    }
+                }
+
+                WToolTip {
+                    extraVisibleCondition: later.hovered && !seconds.visible
+                    text: root.tr("Delay snip")
+                }
+            }
+
             WToolbarIconButton {
                 visible: !root.video
                 icon.name: "image-edit"
@@ -260,7 +321,7 @@ Item {
                         }
                         WText {
                             anchors.verticalCenter: parent.verticalCenter
-                            font.pixelSize: 14
+                            font.pixelSize: Looks.text(14)
                             color: start.fgColor
                             text: root.tr("Start")
                         }

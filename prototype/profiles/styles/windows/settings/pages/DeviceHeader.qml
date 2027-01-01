@@ -2,7 +2,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import ".."
+import "../.." as Style
 
 // Top of Home and System: this computer at the left, network and updates at the right
 Item {
@@ -54,7 +56,7 @@ Item {
             page: root.page
             width: parent.width
             text: root.page.sys?.device || root.page.sys?.osName || ""
-            font.pixelSize: 13
+            font.pixelSize: Style.Looks.text(13)
         }
 
         Link {
@@ -96,7 +98,7 @@ Item {
                 color: root.page.kit.fg
                 selectionColor: root.page.kit.accent
                 font.family: root.page.kit.fontFamily
-                font.pixelSize: 14
+                font.pixelSize: Style.Looks.text(14)
                 onAccepted: save.clicked()
                 Keys.onEscapePressed: root.editing = false
 
@@ -219,11 +221,11 @@ Item {
                 visible: text !== ""
                 text: status.sub
                 soft: true
-                font.pixelSize: 12
+                font.pixelSize: Style.Looks.text(12)
             }
         }
 
-        Tap {
+        TapArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
             onClicked: status.opened()

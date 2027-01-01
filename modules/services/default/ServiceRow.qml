@@ -23,7 +23,7 @@ Entry {
     Component.onCompleted: service = now
 
     title: service?.name ?? ""
-    under: !service ? "" : trouble ? service.state === "looping" ? model.tr("Started again %1 times").arg(service.restarts) : service.since ? model.tr("Stopped working %1 ago").arg(model.since(service.since)) : model.tr("Stopped working") : service.about || service.unit.replace(/\.service$/, "")
+    under: !service ? "" : trouble ? service.state === "looping" ? (service.restarts === 1 ? model.tr("Started again once") : model.tr("Started again %1 times").arg(service.restarts)) : service.since ? model.tr("Stopped working %1 ago").arg(model.since(service.since)) : model.tr("Stopped working") : service.about || service.unit.replace(/\.service$/, "")
     Accessible.name: service ? `${title}, ${model.stateText(service)}. ${under}` : ""
 
     front: Rectangle {
@@ -144,7 +144,9 @@ Entry {
             }
 
             Repeater {
-                model: details.s.ports
+                model: ScriptModel {
+                    values: details.s.ports
+                }
 
                 Press {
                     required property string modelData
@@ -161,34 +163,11 @@ Entry {
             }
         }
 
-        Flow {
+        Deeds {
             width: details.width - 40
-            spacing: 8
-
-            Repeater {
-                model: ScriptModel {
-                    values: root.model.buttons(root.ident)
-                }
-
-                Press {
-                    required property string modelData
-                    readonly property var deed: root.model.deed(root.ident, modelData)
-                    readonly property bool wordless: ["pin", "folder"].includes(modelData)
-
-                    look: root.look
-                    enabled: !deed.off
-                    filled: ["start", "stop", "web"].includes(modelData)
-                    tonal: !filled
-                    chosen: deed.on
-                    icon: ({ start: "play_arrow", stop: "stop", restart: "restart_alt", log: "article", clear: "done", boot: deed.on ? "check" : "power_settings_new", pin: "star", folder: "folder_open" })[modelData]
-                    iconFill: modelData === "pin" && deed.on ? 1 : 0
-                    Accessible.checkable: modelData === "boot"
-                    Accessible.checked: deed.on
-                    text: wordless ? "" : deed.text
-                    says: deed.says
-                    onClicked: deed.run()
-                }
-            }
+            model: root.model
+            look: root.look
+            ident: root.ident
         }
     }
 }

@@ -4,18 +4,20 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.Scheme
 import Caelestia.Services
+import qs.services
 import qs.utils
 
 Scope {
     id: root
 
     required property var services
-    property var palette: null
+    readonly property var palette: Colours.palette
     readonly property bool locked: SessionManager.locked
     // Energy saver: the ones on the desktop stand still; glances: and are drawn once a minute
-    property bool still: false
-    property bool glances: false
+    readonly property bool still: Saver.on
+    readonly property bool glances: !Reserve.on
 
     readonly property string folder: `file://${Paths.modules}/widgets`
     readonly property var engine: loader.item

@@ -9,6 +9,7 @@ import Caelestia.Scheme
 import qs.modules.look
 import qs.modules.nexus
 import qs.modules.nexus.pages.styles
+import qs.pieces
 import qs.services
 import qs.utils
 
@@ -22,9 +23,8 @@ Item {
     readonly property var every: [
         { id: "language", title: Tr.tr("Choose your language"), sub: Tr.tr("For menus and messages. Dates and numbers stay as they are; Settings changes them."), there: root.all.timelang.localeService },
         { id: "keyboard", title: Tr.tr("Is this the right keyboard layout?"), sub: Tr.tr("Try it in the box, or add another one."), there: true },
-        { id: "network", title: Tr.tr("Let's connect you to a network"), sub: Tr.tr("With a cable there is nothing to do."), there: root.all.network.running },
+        { id: "network", asksPassword: true, title: Tr.tr("Let's connect you to a network"), sub: Tr.tr("With a cable there is nothing to do."), there: root.all.network.running },
         { id: "you", title: Tr.tr("Who is using this PC?"), sub: Tr.tr("Your name and picture on the sign-in screen and in Start."), there: root.all.accounts.state !== "missing" },
-        { id: "bring", title: Tr.tr("Bring your things from another computer or disk"), sub: Tr.tr("Files and wallpaper. It can also be done later, in Settings, Accounts."), there: false },
         { id: "style", title: Tr.tr("Choose your style"), sub: Tr.tr("It changes at once, so look around."), there: true },
         { id: "colour", title: Tr.tr("Pick your colors"), sub: Tr.tr("Dark or light, one color for what matters, and a wallpaper."), there: true },
         { id: "screens", title: Tr.tr("Set up your screens"), sub: Tr.tr("The size of everything, and which screen is the main one."), there: root.all.displays.list.length > 0 },
@@ -48,6 +48,10 @@ Item {
     function next(): void {
         body.item?.leave?.();
         root.go(1);
+    }
+    function keepAndGoBack(): void {
+        root.forceActiveFocus();
+        root.go(-1);
     }
     function go(by: int): void {
         const next = root.steps[root.number + by];
@@ -106,6 +110,12 @@ Item {
 
     StylesBridge {
         id: bridge
+    }
+
+    WayBack {
+        can: root.number > 0
+        form: root.step.asksPassword ? body.item as Item : null
+        onBack: root.keepAndGoBack()
     }
 
     // Your desktop, and how far we are
@@ -246,7 +256,7 @@ Item {
                 visible: root.number > 0
                 text: Tr.tr("Back")
                 plain: true
-                onClicked: root.go(-1)
+                onClicked: root.keepAndGoBack()
             }
             Row {
                 anchors.right: parent.right

@@ -1,96 +1,79 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
+import qs.pieces
+import ".." as Style
+import "pages"
 
-Item {
+FluentRow {
     id: root
 
-    property var control: null
-    property var kit: null
-    property var tokens: ({})
+    readonly property bool head: Boolean(root.control?.head)
 
-    readonly property color fgColor: root.kit.fg
-    readonly property color subfgColor: root.kit.subfg
-    readonly property string fontFamily: root.kit.fontFamily
-
-    readonly property string labelText: String(root.control?.label ?? "")
-    readonly property string subText: String(root.control?.subtext ?? "")
-    readonly property string valueText: String(root.control?.value ?? "")
-    readonly property bool hasCustomLeading: Boolean(root.control?.hasCustomLeading ?? false)
-    readonly property string iconKey: {
-        const raw = String(root.control?.icon ?? "");
-        if (raw === "")
-            return "";
-        if (root.kit && typeof root.kit.icon === "function")
-            return String(root.kit.icon(raw));
-        return raw;
-    }
-
-    implicitWidth: 360
-    implicitHeight: Math.max(68, contentRow.implicitHeight + 24)
-
-    RowLayout {
-        id: contentRow
-
-        anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
-        anchors.topMargin: 12
-        anchors.bottomMargin: 12
-        spacing: 20
-
-        Loader {
-            visible: root.hasCustomLeading
-            active: root.hasCustomLeading
-            sourceComponent: root.control?.leadingComponent ?? null
-            Layout.alignment: Qt.AlignVCenter
-        }
-
-        SettingsIcon {
-            visible: !root.hasCustomLeading && root.iconKey !== ""
-            name: root.iconKey
-            size: 20
-            Layout.leftMargin: 2
-            color: root.fgColor
-            Layout.alignment: Qt.AlignVCenter
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-
-            Text {
-                Layout.fillWidth: true
-                text: root.labelText
-                textFormat: Text.PlainText
-                color: root.fgColor
-                font.family: root.fontFamily
-                font.pixelSize: 14
-                elide: Text.ElideRight
-            }
-
-            Text {
-                Layout.fillWidth: true
-                visible: root.subText !== ""
-                text: root.subText
-                textFormat: Text.PlainText
-                color: root.subfgColor
-                font.family: root.fontFamily
-                font.pixelSize: 12
-                elide: Text.ElideRight
-            }
-        }
-
+    implicitHeight: root.head ? 104 : root.usualHeight
+    titleSize: root.head ? 20 : 14
+    titleWeight: root.head ? Font.DemiBold : Font.Normal
+    leading: root.head && root.control.picture !== "" ? large : root.control?.hasCustomLeading ? root.control.leadingComponent : null
+    place: [
         Text {
             Layout.maximumWidth: Math.round(root.width * 0.48)
             horizontalAlignment: Text.AlignRight
-            text: root.valueText
+            text: String(root.control?.value ?? "")
             textFormat: Text.PlainText
             visible: text !== ""
             color: root.subfgColor
             font.family: root.fontFamily
-            font.pixelSize: 14
+            font.pixelSize: Style.Looks.text(14)
             elide: Text.ElideRight
+        },
+        Repeater {
+            model: KeyedRows {
+                objectProp: "text"
+                rows: root.control?.actions ?? []
+            }
+
+            PushButton {
+                required property var modelData
+
+                Layout.leftMargin: -12
+                page: root
+                primary: Boolean(modelData.main)
+                enabled: !modelData.off
+                text: modelData.text
+                onClicked: modelData.run()
+            }
         }
+    ]
+
+    Component {
+        id: large
+
+        Item {
+            implicitWidth: 64
+            implicitHeight: 64
+
+            Image {
+                anchors.fill: parent
+                source: root.control.picture
+                sourceSize: Qt.size(128, 128)
+                asynchronous: root.control.picture.startsWith("file:")
+                fillMode: Image.PreserveAspectFit
+                opacity: root.control.dim ? 0.4 : 1
+            }
+        }
+    }
+
+    LevelBar {
+        x: 58
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 6
+        width: root.width - 130
+        height: thick
+        visible: Number(root.control?.level ?? -1) >= 0
+        thick: 3
+        kit: root.kit
+        control: root.control
     }
 }

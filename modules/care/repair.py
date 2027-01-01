@@ -3,6 +3,7 @@
 """Something is wrong: looks for the cause step by step and repairs what is safe.
 
   repair.py look AREA         a line for each step as it is known: { id, state, detail, fix }, then { ok, done }
+                              act instead of fix: a press that repairs nothing (care.qml, press)
   repair.py fix AREA ID...    repairs these, a line each: { did, ok, detail }, then { ok, done }
 
 AREA: sound network bluetooth printer screen updates slow
@@ -20,26 +21,32 @@ import os
 import re
 import shutil
 import socket
-import subprocess
 import sys
 import time
 import urllib.parse
 from pathlib import Path
 
-ENV = {**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""}
+import drops
+import heat
+import line
+import start
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks
+from metered import metered
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "disk-management"))
+try:
+    import disks
+except ImportError:
+    disks = None
+
 LOCK = "/var/lib/pacman/db.lck"
 SOUND = ("pipewire.service", "pipewire-pulse.service", "wireplumber.service")
 
 
 def run(*args, wait=8):
-    """(status, out, err); 127 when the program is not there."""
-    try:
-        done = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=wait, env=ENV, stdin=subprocess.DEVNULL)
-        return done.returncode, done.stdout.strip(), done.stderr.strip()
-    except FileNotFoundError:
-        return 127, "", f"{args[0]} is not installed"
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return 1, "", str(error)
+    return hooks.ran(*args, within=wait)
 
 
 def out(*args, **more):
@@ -116,33 +123,56 @@ def real(sinks):
     return [s for s in sinks if s["name"] != "auto_null" and s.get("properties", {}).get("node.virtual") != "true"]
 
 
+def elsewhere(streams, sinks, chosen):
+    """["Program: output"] of those that play now and not on the chosen one; our own filters stand before an output."""
+    outputs = {s["index"]: s for s in sinks}
+    names = {s["name"]: s.get("description", s["name"]) for s in sinks}
+    found = set()
+    for i in streams:
+        output = re.sub(r"^muda-(eq|both)\.", "", outputs.get(i["sink"], {}).get("name", ""))
+        ours = i["properties"].get("node.name", "").startswith("muda-")
+        if output in names and output != chosen and not i.get("corked") and not ours:
+            found.add(f"{i['properties'].get('application.name', '?')}: {names[output]}")
+    return sorted(found)
+
+
+def look_unheard(sinks):
+    """What keeps a sound that plays from being heard: the same as shell/profiles/services/unheard.qml"""
+    chosen = out("pactl", "get-default-sink")
+    now = next((s for s in sinks if s["name"] == chosen), None)
+    other = next((s for s in real(sinks) if s["name"] != chosen and plugged(s) and s.get("ports")), None)
+    streams = data("pactl", "-f", "json", "list", "sink-inputs")
+    silent = [i for i in streams if i["mute"] or loud(i) < 0.01]
+    step("programs", not silent, ", ".join(sorted({i["properties"].get("application.name", "?") for i in silent})), "programs")
+    if now:
+        name = now.get("description", chosen)
+        step("muted", not now["mute"], name, "muted")
+        step("quiet", loud(now) >= 0.05, f"{round(loud(now) * 100)} %", "quiet")
+        away = elsewhere(streams, sinks, chosen)
+        step("elsewhere", not away, ", ".join(away), note=True)
+        step("plugged", plugged(now), other["description"] if other and not plugged(now) else name, "plugged" if other else "")
+    else:
+        step("plugged", False, other["description"] if other else "", "plugged" if other else "")
+
+
 def look_sound():
     cards = Path("/proc/asound/cards")
     if not step("card", "no soundcards" not in cards.read_text() if cards.exists() else False):
         return
-    if any(exists(u, True) for u in SOUND):
-        stopped = [u.removesuffix(".service") for u in SOUND if exists(u, True) and not active(u, True)]
-        if not step("server", not stopped, ", ".join(stopped), "server"):
-            return
-    if not shutil.which("pactl"):
+    here = [u for u in SOUND if exists(u, True)]
+    stopped = [u.removesuffix(".service") for u in here if not active(u, True)]
+    able = shutil.which("pactl")
+    # pactl would start a server that stands still, through its socket
+    sinks = data("pactl", "-f", "json", "list", "sinks") if able and not {"pipewire", "pipewire-pulse"} & set(stopped) else []
+    if real(sinks):
+        look_unheard(sinks)
+    if here and not step("server", not stopped, ", ".join(stopped), "server"):
+        return
+    if not able:
         step("tool", False, "libpulse", note=True)
         return
-    sinks = data("pactl", "-f", "json", "list", "sinks")
     if not step("output", bool(real(sinks)), "", "server"):
         return
-    chosen = out("pactl", "get-default-sink")
-    now = next((s for s in sinks if s["name"] == chosen), None)
-    other = next((s for s in real(sinks) if s["name"] != chosen and plugged(s) and s.get("ports")), None)
-    if now:
-        name = now.get("description", chosen)
-        step("plugged", plugged(now), other["description"] if other and not plugged(now) else name, "plugged" if other else "")
-        step("muted", not now["mute"], name, "muted")
-        step("quiet", loud(now) >= 0.05, f"{round(loud(now) * 100)} %", "quiet")
-    else:
-        step("plugged", False, other["description"] if other else "", "plugged" if other else "")
-    silent = [i for i in data("pactl", "-f", "json", "list", "sink-inputs") if i["mute"] or loud(i) < 0.01]
-    names = sorted({i["properties"].get("application.name", "?") for i in silent})
-    step("programs", not silent, ", ".join(names), "programs")
     source = next((s for s in data("pactl", "-f", "json", "list", "sources") if s["name"] == out("pactl", "get-default-source")), None)
     if source and not source["name"].endswith(".monitor"):
         step("microphone", not source["mute"], source.get("description", ""), "microphone", note=True)
@@ -208,6 +238,7 @@ def look_network():
     # A known network that only needs to be taken again, or the user has to choose one
     if not step("connected", bool(online), ", ".join(c[3] for c in online), "connected" if any(c[2] == "disconnected" for c in found) else ""):
         return
+    look_drops(online)
     route = re.search(r"default via (\S+) dev (\S+)", out("ip", "route")) or re.search(r"default via (\S+) dev (\S+)", out("ip", "-6", "route"))
     if not step("address", route is not None, "", "again"):
         return
@@ -226,9 +257,39 @@ def look_network():
     clock = out("timedatectl", "show", "-p", "NTPSynchronized", "--value")
     if clock:
         step("clock", clock == "yes" or out("timedatectl", "show", "-p", "NTP", "--value") == "yes", "", "clock", note=True)
+    look_speed(online)
+
+
+def wifi_in_use(found):
+    return next((c[0] for c in found if c[1] == "wifi" and c[2].startswith("connected")), "")
+
+
+def look_drops(online):
+    device = wifi_in_use(online)
+    uuid = line.profile(out, device) if device else ""
+    if uuid:
+        say(**drops.seen(out, device, uuid, next((n["signal"] for n in line.networks(out, device) if n["active"]), None)))
+
+
+def look_speed(online):
+    for device, kind, _state, _name in online:
+        router = re.search(r"default via (\S+)", out("ip", "route", "show", "default", "dev", device) or out("ip", "-6", "route", "show", "default", "dev", device))
+        if router:
+            for told in line.seen(out, device, kind, router[1], metered()):
+                say(**told)
+            return
 
 
 def fix_network(what):
+    if what == "band":
+        return line.join_faster(run, out, wifi_in_use(cards()))
+    if what == "awake":
+        uuid = line.profile(out, wifi_in_use(cards()))
+        return drops.keep_awake(run, out, uuid) if uuid else (1, "", "")
+    if what == "measure" and metered():
+        return 1, "", "counts"
+    if what in ("measure", "measure-anyway"):
+        return line.measure()
     if what == "service":
         done = run("systemctl", "restart", "NetworkManager.service", wait=60)
         time.sleep(4)
@@ -453,6 +514,7 @@ def memory():
 
 
 def look_slow():
+    hot = heat.begin()
     before = ticks()
     time.sleep(2)
     per = os.sysconf("SC_CLK_TCK") * 2
@@ -460,6 +522,11 @@ def look_slow():
     for pid, (name, used) in ticks().items():
         if pid in before and pid != os.getpid():
             busy[name] = busy.get(name, 0) + (used - before[pid][1]) / per * 100
+    warm = [t for t in (number(f"{z}/temp", 0) // 1000 for z in glob.glob("/sys/class/thermal/thermal_zone*")) if 0 < t < 150]
+    mode = out("powerprofilesctl", "get")
+    held = heat.held_back(hot)
+    if held:
+        say(**held)
     name, most = max(busy.items(), key=lambda b: b[1], default=("", 0))
     step("processor", most < 80, f"{name}: {round(most)} %" if name else "", note=most < 80 * (os.cpu_count() or 1) / 2 and most < 150)
     mem = memory()
@@ -480,14 +547,14 @@ def look_slow():
     step("swap", mem["SwapTotal"] > 0 or mem["MemTotal"] > 30 << 30, note=True)
     disk = shutil.disk_usage(Path.home())
     step("disk", disk.free > min(disk.total * 0.05, 10 << 30), f"{disk.free / (1 << 30):.1f} GB")
-    if shutil.which("powerprofilesctl"):
-        mode = out("powerprofilesctl", "get")
-        if mode:
-            step("saving", mode != "power-saver", "", "saving")
-    warm = [t for t in (number(f"{z}/temp", 0) // 1000 for z in glob.glob("/sys/class/thermal/thermal_zone*")) if 0 < t < 150]
+    if mode:
+        step("saving", mode != "power-saver", "", "saving")
     if warm:
         step("heat", max(warm) < 92, f"{max(warm)} °C")
     health()
+    began = start.last()
+    if began:
+        say(id="start", state="bad" if began["slow"] else "good", detail=f"{began['took']} s", **{key: began[key] for key in ("fix", "took", "before", "part", "who", "name")})
     if exists("fstrim.timer") and any(number(f) == 0 for f in glob.glob("/sys/block/[sn][dv]*/queue/rotational")):
         step("trim", active("fstrim.timer"), "", "trim", note=True)
     failed = [line.split()[0] for line in out("systemctl", "--failed", "--no-legend", "--plain").splitlines() if line]
@@ -496,25 +563,20 @@ def look_slow():
 
 
 def health():
-    """UDisks2 has read the state of each disk already."""
-    answer = data("busctl", "--json=short", "--system", "--timeout=5", "call", "org.freedesktop.UDisks2", "/org/freedesktop/UDisks2",
-                  "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
-    if not answer:
+    if disks is None:
         return
-    ill = []
-    seen = False
-    for parts in answer["data"][0].values():
-        name = parts.get("org.freedesktop.UDisks2.Drive", {}).get("Model", {}).get("data", "?")
-        ata = parts.get("org.freedesktop.UDisks2.Drive.Ata", {})
-        nvme = parts.get("org.freedesktop.UDisks2.NVMe.Controller", {})
-        seen |= bool(ata or nvme)
-        if ata.get("SmartFailing", {}).get("data") or nvme.get("SmartCriticalWarning", {}).get("data"):
-            ill.append(name)
-    if seen:
+    try:
+        told = [d for d in disks.state(disks.seen("5"))["disks"] if d["health"] != "unknown"]
+    except (OSError, ValueError, KeyError):
+        return
+    ill = list(dict.fromkeys(d["name"] or d["device"] for d in told if d["fault"]))
+    if told:
         step("health", not ill, ", ".join(ill))
 
 
 def fix_slow(what):
+    if what == "waiting":
+        return run("systemctl", "disable", "NetworkManager-wait-online.service", wait=90)
     if what == "saving":
         return run("powerprofilesctl", "set", "balanced")
     return run("systemctl", "enable", "--now", "fstrim.timer", wait=90)

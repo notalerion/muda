@@ -121,6 +121,7 @@ class Channel:
         self.sock = self.bound = self.engine = self.watch = None
         self.skip_first = True
         self.echo = clip.Echo()
+        self.files_echo = clip.FilesEcho()
         self.probing = waits.Again(config.PROBE_INITIAL, config.PROBE_MAX)
         self.again = waits.Again(config.PROBE_INITIAL, config.PROBE_MAX)
         self.error = None
@@ -321,6 +322,8 @@ class Channel:
         mime, data = got
         if mime == "text/uri-list":
             files = clip.batch(clip.parse_file_uris(data), config.file_max(self.cfg)) if self.cfg["files"] else []
+            if not self.files_echo.is_new(clip.files_mark(files), now):
+                return False
             return any([self.send_file(path, now) for path in files])
         if not self.cfg["clipboard"] or not 0 < len(data) <= config.clipboard_max(self.cfg):
             return False

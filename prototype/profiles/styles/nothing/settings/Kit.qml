@@ -2,6 +2,7 @@
 // Nothing/Glyph Settings kit palette, typography, metrics, and icon aliases.
 import QtQuick
 import ".."
+import "../glyph" as Glyph
 import "pages"
 import qs.pieces
 
@@ -9,6 +10,7 @@ QtObject {
     id: root
 
     property var tokens: ({})
+    property var registry: null
     property string modeOverride: ""
 
     // Pages only this style has
@@ -53,7 +55,7 @@ QtObject {
     readonly property color cardPressed: root.own("border", root.tinted(root.dark ? "#222222" : "#e6e6e6"))
     readonly property color cardBorderColor: root.own("border", root.tinted(root.dark ? "#262626" : "#d4d4d4"))
     readonly property color windowBorder: root.own("border", root.tinted(root.dark ? "#2a2a2a" : "#c8c8c8"))
-    readonly property color dividerColor: root.own("raised", root.tinted(root.dark ? "#1f1f1f" : "#d8d8d8"))
+    readonly property color dividerColor: root.own(root.tokens?.contrast ? "border" : "raised", root.tinted(root.dark ? "#1f1f1f" : "#d8d8d8"))
 
     readonly property color fg: root.own("fg", root.dark ? "#f2f2f2" : "#0b0b0b")
     readonly property color ink: root.own("bg", root.dark ? "#000000" : "#ffffff")
@@ -67,14 +69,10 @@ QtObject {
 
     readonly property color inputBg: root.own("surface", root.tinted(root.dark ? "#0a0a0a" : "#ffffff"))
     readonly property color inputBorder: root.own("border", root.tinted(root.dark ? "#2a2a2a" : "#cfcfcf"))
-    readonly property color inputFocusBorder: root.own("fg", root.dark ? "#f2f2f2" : "#0b0b0b")
 
     readonly property color trackBg: root.own("border", root.tinted(root.dark ? "#262626" : "#d4d4d4"))
     readonly property color trackFill: root.own("fg", root.dark ? "#f2f2f2" : "#0b0b0b")
     readonly property color thumbOuter: root.own("fg", root.dark ? "#f2f2f2" : "#0b0b0b")
-    readonly property color thumbInner: root.own("bg", root.dark ? "#000000" : "#ffffff")
-    readonly property color switchOnBg: root.own("fg", root.dark ? "#f2f2f2" : "#0b0b0b")
-    readonly property color switchOnKnob: root.own("bg", root.dark ? "#000000" : "#ffffff")
     readonly property color switchOffBg: root.own("surface", root.tinted(root.dark ? "#0e0e0e" : "#e9e9e9"))
     readonly property color switchOffBorder: root.own("muted", root.dark ? "#5c5c5c" : "#848484")
     readonly property color switchOffKnob: root.own("muted", root.dark ? "#8c8c8c" : "#5c5c5c")
@@ -86,6 +84,10 @@ QtObject {
     readonly property string dotFont: GlyphFontStore.dot
     readonly property string fontFamily: GlyphFontStore.ui
     readonly property string monoFont: GlyphFontStore.mono
+
+    function text(pixels: real): real {
+        return Math.round(pixels * (Glyph.Theme.services?.access?.shellText ?? 1));
+    }
 
     readonly property bool wholeScreen: true
     readonly property color markColor: root.fg
@@ -102,10 +104,11 @@ QtObject {
     readonly property int navWidth: 268
     readonly property int maxContentWidth: 900
     readonly property int sectionSpacing: 28
+    readonly property int noteBelow: 16
     readonly property int notePadding: 0
     readonly property int rowSpacing: 0
 
-    readonly property var barClock: ["seconds", "hours12"]
+    readonly property var barClock: ["seconds"]
 
     readonly property var controls: ({
         WindowFrame: Qt.resolvedUrl("WindowFrame.qml"),
@@ -174,7 +177,7 @@ QtObject {
             computer: "computer",
             videocam: "videocam",
             notifications_active: "notifications_active",
-            open_in_new: "open",
+            open_in_new: "open_in_new",
             upload_file: "upload",
             add: "plus",
             add_circle: "add_circle",
@@ -184,7 +187,13 @@ QtObject {
             bluetooth: "bluetooth",
             bluetooth_searching: "bluetooth",
             bookmark: "bookmark",
+            home: "home",
+            school: "home",
+            work: "home",
+            location_on: "location_on",
+            logout: "logout",
             sports_esports: "games",
+            stadia_controller: "games",
             photo_camera: "camera",
             screen_share: "monitor",
             text_fields: "font",
@@ -218,6 +227,7 @@ QtObject {
             headphones: "speaker",
             info: "info",
             key: "key",
+            security_key: "key",
             keyboard: "keyboard",
             lan: "lan",
             lightbulb: "lightbulb",

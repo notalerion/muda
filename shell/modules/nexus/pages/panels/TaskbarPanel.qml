@@ -60,28 +60,28 @@ PageBase {
             icon: "workspaces"
             text: Tr.tr("Workspaces")
             subtext: Tr.tr("Indicators, window icons")
-            onClicked: root.nState.openSubPage(7)
+            onClicked: root.nState.openSubPage("panels/taskbar/BarWorkspaces.qml")
         }
 
         NavRow {
             icon: "web_asset"
             text: Tr.tr("Active window")
             subtext: Tr.tr("Title display, popout")
-            onClicked: root.nState.openSubPage(8)
+            onClicked: root.nState.openSubPage("panels/taskbar/BarActiveWindow.qml")
         }
 
         NavRow {
             icon: "widgets"
             text: Tr.tr("Tray")
             subtext: Tr.tr("System tray icons")
-            onClicked: root.nState.openSubPage(9)
+            onClicked: root.nState.openSubPage("panels/taskbar/BarTray.qml")
         }
 
         NavRow {
             icon: "signal_cellular_alt"
             text: Tr.tr("Status icons")
             subtext: Tr.tr("Visible indicators")
-            onClicked: root.nState.openSubPage(10)
+            onClicked: root.nState.openSubPage("panels/taskbar/BarStatusIcons.qml")
         }
 
         NavRow {
@@ -89,7 +89,7 @@ PageBase {
             icon: "schedule"
             text: Tr.tr("Clock")
             subtext: Tr.tr("Date, icon, background")
-            onClicked: root.nState.openSubPage(11)
+            onClicked: root.nState.openSubPage("panels/taskbar/BarClock.qml")
         }
 
         ToggleRow {

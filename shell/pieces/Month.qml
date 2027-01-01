@@ -8,7 +8,7 @@ QtObject {
 
     property date now: new Date()
     property var locale: Qt.locale()
-    property int first: root.locale.firstDayOfWeek % 7
+    property int first: Qt.locale().firstDayOfWeek % 7
     property int shift: 0
 
     // why: text, so that all below is worked out once a day and not with every minute of the clock

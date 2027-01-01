@@ -17,6 +17,7 @@ MouseArea {
 
     signal swiped
     signal dismissed
+    signal tapped
     signal requestExpand(expand: bool)
 
     hoverEnabled: true
@@ -58,6 +59,10 @@ MouseArea {
             if (Math.abs(diffY) > Config.notifs.expandThreshold)
                 requestExpand(diffY > 0);
         }
+    }
+    onClicked: event => {
+        if (GlobalConfig.notifs.actionOnClick && event.button === Qt.LeftButton && !dragged)
+            tapped();
     }
     onReleased: {
         const flung = Date.now() - lastMoveTime < 100 && Math.sign(velocity) === Math.sign(x) && Math.abs(velocity) > Config.notifs.clearVelocity;

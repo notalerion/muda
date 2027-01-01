@@ -56,6 +56,11 @@ Scope {
         root.run("paste", key);
     }
 
+    // Only its words, without colour and size; "" is the newest copy. Then the clipboard is again what it was
+    function pasteWords(key: string): void {
+        Quickshell.execDetached([Paths.core, "clipboard", "words", ...(key === "" ? [] : [key])]);
+    }
+
     function copy(key: string): void {
         root.run("copy", key);
     }
@@ -111,42 +116,32 @@ Scope {
         name: "clipboard"
     }
 
-    component Watcher: Process {
+    component Watcher: Companion {
         id: watcher
 
         required property string type
 
-        running: root.loaded && root.enabled && !root.paused && root.available
-        // Ends with the shell, also when that crashes
+        wanted: root.loaded && root.enabled && !root.paused && root.available
         command: ["sh", "-c", 'for t in cliphist wl-paste setpriv; do command -v $t >/dev/null || exit 127; done; umask 077; mkdir -p "$1"; exec setpriv --pdeathsig TERM wl-paste --type "$2" --watch cliphist -db-path "$1/history.db" -max-items 50 store', "sh", root.runtime, watcher.type]
-        onExited: code => { // qmllint disable signal-handler-parameters
-            if (code === 127)
+        onMissingChanged: {
+            if (watcher.missing)
                 root.available = false;
-            else if (root.enabled && !root.paused)
-                again.start();
         }
     }
 
     Watcher {
-        id: texts
-
         type: "text"
     }
 
     Watcher {
-        id: pictures
-
         type: "image"
     }
 
-    // The binding of `running` is gone once a process ended by itself
-    Timer {
-        id: again
+    Companion {
+        // Inkscape crashes when it is asked for all its kinds: https://github.com/Linus789/wl-clip-persist#troubleshooting
+        readonly property string notKept: "x-kde-passwordManager|image/x-inkscape-svg"
+        readonly property int mostBytes: 16 * 1024 * 1024
 
-        interval: 5000
-        onTriggered: {
-            for (const w of [texts, pictures])
-                w.running = Qt.binding(() => root.loaded && root.enabled && !root.paused && root.available);
-        }
+        command: ["sh", "-c", 'for t in wl-clip-persist setpriv; do command -v $t >/dev/null || exit 127; done; exec setpriv --pdeathsig TERM wl-clip-persist --clipboard regular --ignore-event-on-error --selection-size-limit "$1" --all-mime-type-regex "$2"', "sh", String(mostBytes), `(?i)^(?!${notKept}).+`]
     }
 }

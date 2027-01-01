@@ -200,7 +200,7 @@ FocusScope {
                         icon: ({ start: "play_arrow", stop: "stop", restart: "refresh" })[modelData.verb]
                         text: main.wide ? modelData.word : ""
                         says: modelData.word
-                        enabled: modelData.can
+                        enabled: main.monitor.canService(modelData.verb)
                         onClicked: main.monitor.service(modelData.verb)
                     }
                 }

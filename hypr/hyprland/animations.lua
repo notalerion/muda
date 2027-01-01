@@ -1,18 +1,9 @@
 local files = require("utils.files")
 
-local function deep_copy(val, seen)
-    if type(val) ~= "table" then
-        return val
-    end
-    seen = seen or {}
-    if seen[val] then
-        return seen[val]
-    end
+local function deep_copy(val)
+    if type(val) ~= "table" then return val end
     local out = {}
-    seen[val] = out
-    for k, v in pairs(val) do
-        out[deep_copy(k, seen)] = deep_copy(v, seen)
-    end
+    for k, v in pairs(val) do out[k] = deep_copy(v) end
     return out
 end
 
@@ -45,28 +36,14 @@ local default_animations = {
 -- Base curves and animations (defaults plus any user overrides from hypr-user.lua)
 -- recorded during config load so profile undo restores user overrides intact.
 local recorded_curves = {}
-local curve_order     = {}
 local recorded_anims  = {}
-local anim_order      = {}
 
 local function record_curve(name, spec)
-    if type(name) ~= "string" or type(spec) ~= "table" then
-        return
-    end
-    if recorded_curves[name] == nil then
-        curve_order[#curve_order + 1] = name
-    end
-    recorded_curves[name] = deep_copy(spec)
+    if type(name) == "string" and type(spec) == "table" then recorded_curves[name] = deep_copy(spec) end
 end
 
 local function record_animation(spec)
-    if type(spec) ~= "table" or type(spec.leaf) ~= "string" then
-        return
-    end
-    if recorded_anims[spec.leaf] == nil then
-        anim_order[#anim_order + 1] = spec.leaf
-    end
-    recorded_anims[spec.leaf] = deep_copy(spec)
+    if type(spec) == "table" and type(spec.leaf) == "string" then recorded_anims[spec.leaf] = deep_copy(spec) end
 end
 
 local factor  = 1
@@ -97,34 +74,23 @@ local function take_pace()
     end
 end
 
-local function apply_defaults()
-    hl.config({
-        animations = {
-            enabled = moving,
-        },
-    })
-
-    for _, c in ipairs(default_curves) do
-        record_curve(c.name, c.spec)
-        hl.curve(c.name, c.spec)
-    end
-
-    for _, a in ipairs(default_animations) do
-        record_animation(a)
-        play(a)
-    end
+take_pace()
+hl.config({ animations = { enabled = moving } })
+for _, c in ipairs(default_curves) do
+    record_curve(c.name, c.spec)
+    hl.curve(c.name, c.spec)
+end
+for _, spec in ipairs(default_animations) do
+    record_animation(spec)
+    play(spec)
 end
 
 -- What only a style sets goes back to what Hyprland takes it from: the tree of https://wiki.hypr.land/Configuring/Animations/
 local FROM = { fadeIn = "fade" }
 
 local function restore_base()
-    for _, name in ipairs(curve_order) do
-        hl.curve(name, deep_copy(recorded_curves[name]))
-    end
-    for _, leaf in ipairs(anim_order) do
-        play(deep_copy(recorded_anims[leaf]))
-    end
+    for name, spec in pairs(recorded_curves) do hl.curve(name, deep_copy(spec)) end
+    for _, spec in pairs(recorded_anims) do play(spec) end
     for leaf, parent in pairs(FROM) do
         if playing[leaf] and not recorded_anims[leaf] then
             local spec = deep_copy(recorded_anims[parent])
@@ -157,15 +123,9 @@ local function wrap_hl(real_hl)
     })
 end
 
-take_pace()
-apply_defaults()
-
 return {
-    apply_defaults   = apply_defaults,
-    restore_base     = restore_base,
-    play             = play,
-    take_pace        = take_pace,
-    record_curve     = record_curve,
-    record_animation = record_animation,
-    wrap_hl          = wrap_hl,
+    restore_base = restore_base,
+    play         = play,
+    take_pace    = take_pace,
+    wrap_hl      = wrap_hl,
 }

@@ -56,7 +56,7 @@ return {
             bar_text_weight  = "normal",
         },
         own_frame = {
-            { class = "^muda-(properties|system|calculator|notepad)$" },
+            { class = "^muda-(properties|system|format|photos|calculator|notepad)$" },
         },
     },
 
@@ -64,9 +64,6 @@ return {
         debug = {
             damage_tracking = 2,
             vfr             = true,
-        },
-        render = {
-            direct_scanout = 1,
         },
         general = {
             border_size             = 1,

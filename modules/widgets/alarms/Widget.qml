@@ -11,20 +11,27 @@ Item {
     property var w
     readonly property var list: root.w.store.list ?? []
     readonly property var engine: root.w.engine.alarms
-    // The one that is changed: { id, time, label, days }
+    // The one that is changed: { id, time, label, days, silent }
     property var edited: null
+    readonly property int outputs: root.edited ? root.w.engine.services?.audio?.sinks.length ?? 0 : -1
+
+    onOutputsChanged: {
+        if (root.outputs >= 0)
+            root.engine.askWhetherHeard();
+    }
 
     function save(): void {
         const e = root.edited;
-        const alarm = { id: e.id || Date.now().toString(36), time: e.time, label: words.text.trim(), days: e.days, on: true, snooze: 0 };
+        const alarm = { id: e.id || Date.now().toString(36), time: e.time, label: words.text.trim(), days: e.days, silent: e.silent ?? false, on: true, snooze: 0 };
         root.w.save({ list: [...root.list.filter(a => a.id !== e.id), alarm].sort((a, b) => a.time.localeCompare(b.time)) });
         root.edited = null;
     }
 
     function edit(alarm: var): void {
         const next = new Date(Date.now() + 3600000);
-        root.edited = alarm ?? { id: "", time: `${String(next.getHours()).padStart(2, "0")}:00`, label: "", days: [] };
+        root.edited = alarm ?? { id: "", time: `${String(next.getHours()).padStart(2, "0")}:00`, label: "", days: [], silent: false };
         words.text = root.edited.label;
+        root.engine.askOnce();
     }
 
     function turn(hours: int, minutes: int): void {
@@ -114,7 +121,7 @@ Item {
                     width: parent.width
                     sub: true
                     font.pixelSize: 11
-                    text: [root.daysText(line.modelData), root.w.live && line.modelData.on ? root.until(line.modelData) : ""].filter(Boolean).join(", ")
+                    text: [root.daysText(line.modelData), line.modelData.silent ? root.w.tr("Silent") : "", root.w.live && line.modelData.on ? root.until(line.modelData) : ""].filter(Boolean).join(", ")
                 }
             }
 
@@ -242,6 +249,29 @@ Item {
                 width: parent.width
                 hint: root.w.tr("Name")
                 onAccepted: root.save()
+            }
+
+            Btn {
+                icon: root.edited?.silent ? "volume_off" : "volume_up"
+                text: root.edited?.silent ? root.w.tr("Silent") : root.w.tr("With sound")
+                onClicked: root.edited = Object.assign({}, root.edited, { silent: !root.edited.silent })
+            }
+
+            Txt {
+                visible: !root.edited?.silent && !(root.engine.heard && root.engine.aloud)
+                width: parent.width
+                sub: true
+                font.pixelSize: 11
+                wrapMode: Text.Wrap
+                text: root.engine.heard ? root.w.tr("No loudspeaker: it rings only in the headphones") : root.w.tr("No sound output: it is only shown")
+            }
+
+            Txt {
+                visible: !root.engine.wakes
+                width: parent.width
+                sub: true
+                font.pixelSize: 11
+                text: root.w.tr("Rings only while the computer is on")
             }
 
             Row {

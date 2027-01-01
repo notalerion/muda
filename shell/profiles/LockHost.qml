@@ -7,8 +7,10 @@ import Quickshell.Services.Pam
 import Quickshell.Wayland
 import Caelestia.I18n
 import Caelestia.Services
+import qs.components
 import qs.components.misc
 import qs.modules.lock
+import qs.modules.look
 import qs.services
 
 // Engine-owned lock host used when a profile is active.
@@ -34,6 +36,7 @@ Scope {
 
     readonly property bool pamBusy: authBusy || pam.passwd.active
     readonly property string pamError: authError
+    readonly property bool keyAsks: pam.keyAsks
 
     FileView {
         id: lockStateFile
@@ -90,14 +93,26 @@ Scope {
             lastError = String(reason);
     }
 
+    function discard(part) {
+        try {
+            if (part?.visible !== undefined)
+                part.visible = false;
+        } catch (e) {}
+        part?.destroy();
+    }
+
+    function useBuiltin(reason) {
+        usingBuiltinFallback = true;
+        activeImpl = "builtin";
+        lastError = String(reason);
+    }
+
     function applyPart(comp, implName, tokens, loadError) {
         partComponent = null;
         partTokens = tokens || ({});
 
         if (!comp || (loadError && loadError !== "")) {
-            usingBuiltinFallback = true;
-            activeImpl = "builtin";
-            lastError = String(loadError || "lock part missing; using built-in fallback");
+            useBuiltin(loadError || "lock part missing; using built-in fallback");
             return;
         }
 
@@ -110,17 +125,9 @@ Scope {
             committed: false
         });
         const valid = Boolean(probe && (probe instanceof Item) && probe.surfaceReady === true);
-        if (probe) {
-            try {
-                if (probe.visible !== undefined)
-                    probe.visible = false;
-            } catch (e) {}
-            probe.destroy();
-        }
+        discard(probe);
         if (!valid) {
-            usingBuiltinFallback = true;
-            activeImpl = "builtin";
-            lastError = `lock/${implName} is not a ready Item; using built-in fallback`;
+            useBuiltin(`lock/${implName} is not a ready Item; using built-in fallback`);
             return;
         }
 
@@ -178,6 +185,7 @@ Scope {
                 id: surfaceRoot
 
                 anchors.fill: parent
+                anchors.bottomMargin: ScreenKeys.heightOn(surface.screen?.name ?? "")
 
                 Shortcut {
                     sequences: ["Ctrl+Shift+Escape", "Ctrl+Alt+F12"]
@@ -210,13 +218,7 @@ Scope {
                             committed: true
                         });
                         if (!created || !(created instanceof Item) || created.surfaceReady !== true) {
-                            if (created) {
-                                try {
-                                    if (created.visible !== undefined)
-                                        created.visible = false;
-                                } catch (e) {}
-                                created.destroy();
-                            }
+                            root.discard(created);
                             root.triggerBuiltinFallback(`lock/${root.activeImpl} failed on lock surface; using built-in fallback`);
                             return;
                         }
@@ -274,7 +276,7 @@ Scope {
 
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: Time.format("HH:mm")
+                            text: root.services?.clock?.time(Time.date) ?? Time.format("HH:mm")
                             color: "#cad3f5"
                             font {
                                 pixelSize: 44
@@ -310,6 +312,24 @@ Scope {
                         }
 
                         Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            visible: root.keyAsks
+                            text: Tr.tr("Touch your security key")
+                            color: "#cad3f5"
+                            font.pixelSize: 12
+                        }
+
+                        Text {
+                            width: parent.width
+                            visible: text !== ""
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            text: LaptopKeys.wayBack
+                            color: "#cad3f5"
+                            font.pixelSize: 12
+                        }
+
+                        Text {
                             visible: root.pamError.length > 0
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
@@ -319,6 +339,20 @@ Scope {
                             font.pixelSize: 12
                         }
                     }
+                }
+
+                Loader {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 24
+                    active: Leaving.asksFirst
+                    sourceComponent: LeaveCard {
+                        takesKeys: false
+                    }
+                }
+
+                FlashSheet {
+                    anchors.fill: parent
                 }
             }
         }
@@ -373,8 +407,16 @@ Scope {
         target: SessionManager
 
         function onLockRequested(): void {
-            sessionLock.locked = true;
-            Qt.callLater(() => SessionManager.locked = sessionLock.locked);
+            const cover = () => {
+                sessionLock.locked = true;
+                Qt.callLater(() => SessionManager.locked = sessionLock.locked);
+            };
+            try {
+                Recording.afterCapture(cover);
+            } catch (error) {
+                console.warn(`lock: ${error}`);
+                cover();
+            }
         }
 
         function onUnlockRequested(): void {

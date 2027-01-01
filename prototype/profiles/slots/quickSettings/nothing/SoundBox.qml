@@ -15,8 +15,35 @@ Box {
     readonly property var sinks: root.audio.sinks
     readonly property var players: root.audio.players
 
-    Component.onCompleted: root.eq?.hold(true)
-    Component.onDestruction: root.eq?.hold(false)
+    readonly property var together: root.services.together ?? null
+
+    readonly property var headset: root.services.headset ?? null
+
+    readonly property var unheard: root.services.unheard ?? null
+
+    Component.onCompleted: {
+        root.eq?.hold(true);
+        root.unheard?.hold(true);
+        root.headset?.look();
+    }
+    Component.onDestruction: {
+        root.eq?.hold(false);
+        root.unheard?.hold(false);
+    }
+
+    Lb {
+        x: 4
+        width: parent.width - 8
+        visible: text !== ""
+        wrapMode: Text.WordWrap
+        text: root.unheard?.text ?? ""
+    }
+
+    Wide {
+        visible: text !== ""
+        text: root.unheard?.press ?? ""
+        onTapped: root.unheard.mend()
+    }
 
     Lb {
         x: 4
@@ -36,6 +63,79 @@ Box {
             text: modelData.name
             onTapped: modelData.use()
         }
+    }
+
+    Lb {
+        x: 4
+        topPadding: 6
+        visible: (root.together?.others ?? []).length > 0
+        text: root.tr("also play on")
+    }
+
+    Repeater {
+        model: KeyedRows {
+            objectProp: "id"
+            rows: root.together?.others ?? []
+        }
+
+        Column {
+            id: also
+
+            required property var modelData
+            readonly property bool on: root.together.isOn(modelData.id)
+
+            width: parent?.width ?? 0
+            spacing: 6
+
+            Line {
+                on: also.on
+                text: also.modelData.name
+                note: also.on ? root.tr("on") : root.tr("off")
+                onTapped: root.together.setOn(also.modelData.id, !also.on)
+            }
+
+            Slider {
+                visible: also.on
+                height: 44
+                color: Theme.surf("quick")
+                icon: also.modelData.muted ? "\u{F075F}" : "\u{F057E}"
+                value: also.modelData.muted ? 0 : also.modelData.volume
+                to: root.services.audio.loudest
+                sign: true
+                onMoved: v => also.modelData.setVolume(v)
+                onSignTapped: also.modelData.toggleMute()
+            }
+        }
+    }
+
+    Lb {
+        x: 4
+        width: parent.width - 8
+        visible: text !== ""
+        wrapMode: Text.WordWrap
+        text: root.together?.error ?? ""
+    }
+
+    Lb {
+        x: 4
+        width: parent.width - 8
+        visible: Boolean(root.headset?.worn)
+        wrapMode: Text.WordWrap
+        text: root.headset?.error || (root.headset?.state(root.headset.worn) ?? "")
+    }
+
+    Wide {
+        visible: Boolean(root.headset?.offersOther)
+        text: root.tr("use the microphone of this computer")
+        onTapped: root.headset.useOther()
+    }
+
+    Choice {
+        visible: Boolean(root.headset?.worn)
+        label: root.tr("headset")
+        opts: [root.tr("by itself"), root.tr("best sound"), root.tr("calls")]
+        cur: root.headset?.choices.findIndex(c => c.value === root.headset.worn?.choice) ?? -1
+        onPicked: i => root.headset.choose(root.headset.worn.card, root.headset.choices[i].value)
     }
 
     Lb {
@@ -112,6 +212,7 @@ Box {
                         color: Theme.surf("quick")
                         icon: app.modelData.muted ? "\u{F075F}" : "\u{F057E}"
                         value: app.modelData.muted ? 0 : app.modelData.volume
+                        to: root.services.audio.loudest
                         sign: true
                         onMoved: v => app.modelData.setVolume(v)
                         onSignTapped: app.modelData.toggleMute()

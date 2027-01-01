@@ -8,7 +8,6 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.components.annotation
-import qs.components.controls
 
 Item {
     id: root
@@ -17,15 +16,17 @@ Item {
     required property ShellScreen screen
     required property real contentOpacity
     property alias session: capture.session
+    property var stills: []
+
+    signal chosen(region: rect)
 
     property bool hideToolbar
     property real toolbarOpacity: showToolbar ? 1 : 0
     property real submenuOpacity: showToolbar && cState.annotating && annotation.document.tool !== AnnotationDocument.Select ? 1 : 0
 
     property bool toolbarBottom
-    readonly property real submenuHeight: submenuContent.implicitHeight + Tokens.padding.small * 2
     readonly property bool topOccluded: occluded(screen.y, screen.y + toolbar.implicitHeight)
-    readonly property bool bottomOccluded: occluded(screen.y + height - toolbar.implicitHeight, screen.y + height - toolbar.implicitHeight - submenuHeight)
+    readonly property bool bottomOccluded: occluded(screen.y + height - toolbar.implicitHeight, screen.y + height - toolbar.implicitHeight - submenu.restHeight)
     readonly property bool wantsToolbarBottom: topOccluded === bottomOccluded ? topOccluded && toolbarBottom : topOccluded
 
     readonly property bool regionOnScreen: {
@@ -38,7 +39,7 @@ Item {
 
     readonly property bool showToolbar: cState.open && !hideToolbar && regionOnScreen
     property bool moveModifier
-    property bool picking: submenuContent.picking !== null
+    readonly property bool picking: submenu.picking
 
     readonly property real toolbarY: {
         const open = showToolbar && !cState.selection.selecting;
@@ -61,7 +62,20 @@ Item {
             return true;
         if (annotation.document.tool === AnnotationDocument.Select)
             return false;
-        return overlaps(submenuContent.implicitWidth + Tokens.padding.small * 2, submenuY, submenuHeight);
+        return overlaps(submenu.restWidth, submenuY, submenu.restHeight);
+    }
+
+    property bool sent: false
+    readonly property bool taking: root.cState.open
+    onTakingChanged: root.sent = false
+
+    function finish(send: var): void {
+        if (root.sent || !root.taking)
+            return;
+        root.sent = true;
+        capture.session.document.release();
+        annotation.finishText();
+        send(root.cState.region);
     }
 
     focus: true
@@ -71,7 +85,7 @@ Item {
         if (annotation.handleKey(event) || event.key !== Qt.Key_Escape)
             return;
         if (picking)
-            submenuContent.picking = null;
+            submenu.leavePicker();
         else
             cState.cancelled();
     }
@@ -93,35 +107,6 @@ Item {
     Behavior on submenuOpacity {
         Anim {
             type: Anim.DefaultEffects
-        }
-    }
-
-    Behavior on picking {
-        SequentialAnimation {
-            PropertyAction {
-                target: submenuAnim
-                property: "type"
-                value: Anim.DefaultSpatial
-            }
-            PropertyAction {
-                target: submenuBg
-                property: "deformScale"
-                value: 0.00002 * root.Config.appearance.deformScale
-            }
-            PropertyAction {}
-            PauseAnimation {
-                duration: Tokens.anim.durations.expressiveDefaultSpatial
-            }
-            PropertyAction {
-                target: submenuBg
-                property: "deformScale"
-                value: 0.00005 * root.Config.appearance.deformScale
-            }
-            PropertyAction {
-                target: submenuAnim
-                property: "type"
-                value: toolbarAnim.type
-            }
         }
     }
 
@@ -169,6 +154,15 @@ Item {
         opacity: root.contentOpacity
     }
 
+    Image {
+        readonly property string file: root.stills.find(s => s.name === root.screen.name)?.file ?? ""
+
+        anchors.fill: parent
+        opacity: root.contentOpacity
+        cache: false
+        source: file !== "" ? `file://${file}` : ""
+    }
+
     Annotation {
         id: annotation
 
@@ -198,6 +192,8 @@ Item {
         onSelected: region => {
             if (root.cState.annotate)
                 root.cState.annotating = true;
+            else if (root.stills.length > 0 || root.cState.selection.scrolls)
+                root.chosen(region);
             else
                 capture.session.save(region);
         }
@@ -207,7 +203,7 @@ Item {
         anchors.fill: parent
         visible: root.picking
         enabled: root.picking
-        onClicked: submenuContent.picking = null
+        onClicked: submenu.leavePicker()
     }
 
     BlobSheet {
@@ -322,96 +318,24 @@ Item {
         }
     }
 
-    MouseArea {
+    AnnotationSheet {
         id: submenu
 
-        readonly property Item content: root.picking ? (picker.item ?? submenuContent) : submenuContent
-        readonly property real fullHeight: content.implicitHeight + Tokens.padding.small * 2
         readonly property real toolbarEdge: root.toolbarBottom ? toolbarBg.y : toolbarBg.y + toolbarBg.height
-        readonly property real visibleTop: root.toolbarBottom || root.picking ? submenuBg.y : Math.max(submenuBg.y, toolbarEdge)
-        readonly property real visibleBottom: root.toolbarBottom && !root.picking ? Math.min(submenuBg.y + submenuBg.height, toolbarEdge) : submenuBg.y + submenuBg.height
-        readonly property real pivotY: submenuBg.y - y + submenuBg.height / 2
 
-        x: submenuBg.x
-        y: visibleTop
-
-        clip: true
-        implicitWidth: content.implicitWidth + Tokens.padding.small * 2
-        implicitHeight: submenuBg.height
-        height: Math.max(0, visibleBottom - visibleTop)
-
+        plate: submenuBg
+        settle: submenuAnim
+        document: annotation.document
+        cutTop: root.toolbarBottom || picking ? submenuBg.y : Math.max(submenuBg.y, toolbarEdge)
+        cutBottom: root.toolbarBottom && !picking ? Math.min(submenuBg.y + submenuBg.height, toolbarEdge) : submenuBg.y + submenuBg.height
+        customColour: root.cState.customColour
+        customBackgroundColour: root.cState.customBackgroundColour
         opacity: root.contentOpacity * root.submenuOpacity
-        hoverEnabled: true
-
-        transform: [
-            Translate {
-                x: -submenu.width / 2
-                y: -submenu.pivotY
-            },
-            Matrix4x4 {
-                matrix: submenuBg.rawDeformMatrix
-            },
-            Translate {
-                x: submenu.width / 2
-                y: submenu.pivotY
-            }
-        ]
-
-        Behavior on implicitWidth {
-            Anim {}
-        }
-
-        AnnotationSubmenu {
-            id: submenuContent
-
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: submenuBg.y - submenu.y + Tokens.padding.small
-            document: annotation.document
-            customColour: root.cState.customColour
-            customBackgroundColour: root.cState.customBackgroundColour
-            opacity: root.picking ? 0 : 1
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.DefaultEffects
-                }
-            }
-        }
-
-        Loader {
-            id: picker
-
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: submenuBg.y - submenu.y + Tokens.padding.small
-            active: opacity > 0
-            opacity: root.picking ? 1 : 0
-
-            sourceComponent: ColourPicker {
-                anchors.centerIn: parent
-                onInteraction: c => {
-                    const swatches = submenuContent.picking;
-                    if (!swatches)
-                        return;
-
-                    swatches.selected(c);
-                    if (swatches.background)
-                        root.cState.customBackgroundColour = c;
-                    else
-                        root.cState.customColour = c;
-                }
-
-                Binding on colour {
-                    when: submenuContent.picking !== null
-                    value: submenuContent.picking?.selectedColour
-                    restoreMode: Binding.RestoreNone
-                }
-            }
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.DefaultEffects
-                }
-            }
+        onMixed: (colour, background) => {
+            if (background)
+                root.cState.customBackgroundColour = colour;
+            else
+                root.cState.customColour = colour;
         }
     }
 
@@ -428,8 +352,8 @@ Item {
 
         AnnotationToolbar {
             annotation: annotation
-            onSaved: capture.session.save(root.cState.region)
-            onCopied: capture.session.copy(root.cState.region)
+            onSaved: root.finish(region => capture.session.save(region))
+            onCopied: root.finish(region => capture.session.copy(region))
             onCancelled: root.cState.cancelled()
         }
     }

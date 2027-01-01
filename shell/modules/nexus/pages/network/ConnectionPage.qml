@@ -217,6 +217,12 @@ PageBase {
                     value: String(root.facts[modelData.key] ?? "")
                 }
             }
+
+            RowButton {
+                icon: "content_copy"
+                text: Tr.tr("Copy")
+                onClicked: SettingsData.copy([["IP", root.facts.ip], [Tr.tr("Gateway"), root.facts.gateway], ["DNS", root.facts.dns], ["IPv6", root.facts.ipv6], [Tr.tr("MAC address"), root.facts.mac]].filter(f => f[1]).map(f => f.join("\t")).join("\n"))
+            }
         }
 
         Group {
@@ -224,6 +230,7 @@ PageBase {
             title: Tr.tr("Behaviour")
 
             ToggleRow {
+                icon.name: "wifi"
                 text: Tr.tr("Connect automatically")
                 checked: Boolean(root.cable ? root.card?.autoconnect : root.saved?.autoconnect)
                 onToggled: root.net.setProfileAutoconnect(root.uuid, checked)
@@ -232,6 +239,7 @@ PageBase {
             ToggleRow {
                 readonly property string choice: String((root.cable ? root.card?.meteredChoice : root.saved?.metered) ?? "unknown")
 
+                icon.name: "speed"
                 text: Tr.tr("Metered")
                 subtext: Tr.tr("Apps use less data")
                 checked: choice === "yes" || choice === "unknown" && Boolean(root.card?.metered)
@@ -240,6 +248,7 @@ PageBase {
 
             ToggleRow {
                 visible: root.profile !== null
+                icon.name: "bookmark"
                 text: Tr.tr("Use this network first")
                 subtext: Tr.tr("When there are two at once")
                 checked: Boolean(root.profile?.first)
@@ -248,6 +257,7 @@ PageBase {
 
             ToggleRow {
                 visible: Boolean(root.profile?.wifi)
+                icon.name: "eye"
                 text: Tr.tr("Hidden network")
                 subtext: Tr.tr("It does not show its name")
                 checked: Boolean(root.profile?.hidden)
@@ -291,6 +301,7 @@ PageBase {
             title: Tr.tr("Compatibility")
 
             ChoiceRow {
+                icon: "wifi"
                 label: Tr.tr("Compatibility")
                 subtext: Tr.tr("For this network only")
                 choices: [["automatic", Tr.tr("Automatic")], ["old", Tr.tr("Old equipment")], ["custom", Tr.tr("Custom")]].map(c => ({ text: c[1], value: c[0] }))
@@ -325,6 +336,7 @@ PageBase {
 
             ChoiceRow {
                 visible: Boolean(root.profile?.wifi) && (root.custom || root.profile.compatibility === "custom")
+                icon: "signal"
                 label: Tr.tr("Band")
                 choices: [["", Tr.tr("Automatic")], ["2.4", "2.4 GHz"], ["5", "5 GHz"], ["6", "6 GHz"]].map(c => ({ text: c[1], value: c[0] }))
                 value: root.profile?.band ?? ""
@@ -332,6 +344,7 @@ PageBase {
             }
 
             ChoiceRow {
+                icon: "shield"
                 label: Tr.tr("Address of the card")
                 subtext: Tr.tr("Some networks refuse a random one")
                 fallbackText: Tr.tr("Custom")
@@ -341,6 +354,7 @@ PageBase {
             }
 
             ToggleRow {
+                icon.name: "globe"
                 text: Tr.tr("Automatic proxy")
                 checked: root.profile?.proxy === "auto"
                 onToggled: root.set({ proxy: checked ? "auto" : "none", proxyUrl: script.text.trim() })
@@ -362,6 +376,7 @@ PageBase {
             title: Tr.tr("IPv4")
 
             ChoiceRow {
+                icon: "globe"
                 label: Tr.tr("IP assignment")
                 choices: [{ text: Tr.tr("Automatic (DHCP)"), value: "auto" }, { text: Tr.tr("Automatic, DNS only"), value: "auto-dns" }, { text: Tr.trCtx("Manual", "ip configuration method"), value: "manual" }]
                 value: root.method

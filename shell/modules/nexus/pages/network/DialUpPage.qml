@@ -30,6 +30,7 @@ PageBase {
             return;
         const data = {
             type: root.kind,
+            name: called.text.trim(),
             card: root.mobile ? "" : root.cable?.id ?? "",
             apn: apn.text.trim(),
             user: user.text.trim(),
@@ -65,6 +66,13 @@ PageBase {
                 choices: [{ text: Tr.tr("Mobile network"), value: "gsm" }, { text: "PPPoE", value: "pppoe" }]
                 value: root.kind
                 onPicked: value => root.kind = value
+            }
+
+            TextFieldRow {
+                id: called
+
+                label: Tr.tr("Connection name")
+                onAccepted: root.mobile ? apn.takeKeys() : user.takeKeys()
             }
 
             TextFieldRow {

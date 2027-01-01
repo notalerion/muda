@@ -2,6 +2,8 @@
 // What the user chose for the taskbar (Settings > Personalization > Taskbar), for every style.
 import QtQuick
 import Quickshell
+import Caelestia.Services
+import qs.services
 import qs.utils
 import "buttons.js" as Buttons
 
@@ -74,7 +76,7 @@ QtObject {
 
             seconds: false,
             weekday: false,
-            hours12: false,
+            hours12: "region",
             clockLines: "two",
             dateForm: "short",
             secondZone: ""
@@ -109,6 +111,7 @@ QtObject {
             startPicture: ["windows", "dots", "apps", "file"],
             startAll: ["category", "grid", "list"],
             clockLines: ["two", "one"],
+            hours12: ["region", true, false],
             dateForm: ["short", "long", "iso", "none"],
             look: ["same", "normal", "clear", "tint", "blur", "acrylic", "opaque"]
         })
@@ -136,12 +139,14 @@ QtObject {
 
     // From Services.qml
     property var clock: null
+    property var zoneNames: ({})
     property var wm: null
     property var wallpaper: null
     property var apps: null
     property var multitasking: null
     property var notifications: null
     property var files: null
+    property var sound: null
 
     // The service that knows the main screen (displays.qml). The tray and all apps are there
     property var displays: null
@@ -169,6 +174,8 @@ QtObject {
 
     function fits(key: string, value: var): bool {
         const usual = root.defaults[key];
+        if (key === "hours12")
+            return root.choices.hours12.includes(value);
         if (usual === undefined || typeof value !== typeof usual || Array.isArray(value) !== Array.isArray(usual))
             return false;
         const kind = key.split(".")[0];
@@ -278,7 +285,7 @@ QtObject {
             || w.workspaceId === (root.wm?.activeWorkspaceFor?.(w.monitor) ?? w.workspaceId);
     }
 
-    // --- The buttons of the programs: { key, group, appId, name, icon, names, label, pinned, windows, active, minimized } ---
+    // --- The buttons of the programs: { key, group, appId, name, icon, names, label, pinned, windows, active, minimized, starting } ---
 
     // Asked once for each window class, until a name or a picture changes
     readonly property var known: {
@@ -315,6 +322,10 @@ QtObject {
         return list;
     }
 
+    function startingOn(screenName: string, everywhere: bool): var {
+        return Starting.shown.filter(s => everywhere || s.screen === screenName).map(s => s.id);
+    }
+
     // With one taskbar there is nothing to divide
     readonly property string spread: Quickshell.screens.length > 1 && root.get("allScreens") ? root.get("appsOn") : "all"
 
@@ -322,7 +333,7 @@ QtObject {
     function buttonsOn(screenName: string, main: bool): var {
         const all = root.spread === "all";
         const windows = (root.wm?.toplevels ?? []).filter(t => (all || main && (root.spread === "main" || !t.monitor) || t.monitor === screenName) && root.isListed(t));
-        return root.asBefore(`${screenName}/programs`, Buttons.groups(windows, all || main ? root.apps.pinnedBar : [], root.order, root.programOf));
+        return root.asBefore(`${screenName}/programs`, Buttons.groups(windows, all || main ? root.apps.pinnedBar : [], root.order, root.programOf, root.startingOn(screenName, all || main)));
     }
 
     // The same with one button for each window, and its title
@@ -332,7 +343,7 @@ QtObject {
 
     // Only the programs that run on this screen, in the order they came
     function programsOn(screenName: string): var {
-        return root.asBefore(`${screenName}/running`, Buttons.groups((root.wm?.toplevels ?? []).filter(t => t.monitor === screenName && root.isListed(t)), [], [], root.programOf));
+        return root.asBefore(`${screenName}/running`, Buttons.groups((root.wm?.toplevels ?? []).filter(t => t.monitor === screenName && root.isListed(t)), [], [], root.programOf, root.startingOn(screenName, false)));
     }
 
     // Programs that only another screen shows keep their place
@@ -352,14 +363,14 @@ QtObject {
         if (!another && button.windows.length === 1)
             root.wm.pressWindow(button.windows[0].address);
         else
-            root.apps.launch(button.appId);
+            root.apps.launch(button.appId, another);
         return true;
     }
 
     function middlePress(button: var): void {
         const what = root.get("middleClick");
         if (what === "new")
-            root.apps.launch(button.appId);
+            root.apps.launch(button.appId, true);
         else if (what === "close" && button.windows.length === 1)
             root.wm.closeWindow(button.windows[0].address);
     }
@@ -368,8 +379,45 @@ QtObject {
         button.windows.forEach(w => root.wm.closeWindow(w.address));
     }
 
+    // What the programs say themselves, by the key of their button
+    readonly property LauncherEntries heard: Copies.programs
+    readonly property var told: {
+        const _ = root.apps?.identityRevision;
+        return Object.entries(root.heard.entries).reduce((all, [id, said]) => {
+            const program = root.apps?.desktopId(id).toLowerCase() ?? "";
+            return program === "" ? all : Object.assign(all, { [program]: said });
+        }, {});
+    }
+
+    // 0 to 1, or -1: it is at nothing
+    function howFar(button: var): real {
+        return root.told[button.group]?.progress ?? -1;
+    }
+
+    function hasFailed(button: var): bool {
+        return root.howFar(button) >= 0 && root.told[button.group].urgent;
+    }
+
+    // One of its windows came while one typed in another, and got no keys
+    function waitsFor(button: var): bool {
+        return button?.windows.some(w => w.waits) ?? false;
+    }
+
+    // "": it plays nothing, or nobody can tell; "on", "muted": the same mute as in the mixer
+    function soundOf(button: var): string {
+        return root.sound?.stateOf(button?.windows ?? []) ?? "";
+    }
+
+    function toggleSound(button: var): void {
+        root.sound?.toggle(button?.windows ?? []);
+    }
+
+    // Its own number before that of its notices: it knows what was read elsewhere
     function unreadOf(button: var): int {
-        return root.get("badges") ? root.notifications?.countFor(button.names) ?? 0 : 0;
+        if (!root.get("badges") || Notifs.quiet)
+            return 0;
+        const own = root.told[button.group]?.count ?? -1;
+        return own >= 0 ? own : root.notifications?.countFor(button.names) ?? 0;
     }
 
     // What this program opened last: [{ text, picture, run }]
@@ -418,7 +466,7 @@ QtObject {
             if (root.get(`look.${s}`) !== "same" && holds[s]())
                 state = s;
         }
-        return root.lookOf(state);
+        return Object.assign(root.lookOf(state), HighContrast.on ? { look: "normal" } : {});
     }
 
     function lookOf(state: string): var {
@@ -542,7 +590,7 @@ QtObject {
 
     // Minutes from UTC of the second clock. Asked again every hour by the clock that shows it: summer time
     property int zoneOffset: 0
-    readonly property string zoneName: root.get("secondZone").split("/").pop().replace(/_/g, " ")
+    readonly property string zoneName: root.zoneNames[root.get("secondZone")] || root.get("secondZone").split("/").pop().replace(/_/g, " ")
 
     function zoneDate(date: date): date {
         return new Date(date.getTime() + (root.zoneOffset + date.getTimezoneOffset()) * 60000);

@@ -15,10 +15,11 @@ Scope {
     // Names of sets, the first that has a sound gives it; freedesktop comes last by itself
     property var sets: []
     // The folder with the sets of Muda
-    property string folder: ""
+    readonly property string folder: Quickshell.shellPath("assets/sounds")
     property bool hasOutput: false
     // Do not disturb, a full screen program, a microphone in use
-    property var quiet: () => false
+    property var quiet: event => false
+    property var microphoneInUse: () => false
 
     // The user's choices, kept in sounds.json
     readonly property bool on: kept.values.on
@@ -43,7 +44,6 @@ Scope {
     property var files: ({})
     property string next: ""
     property string last: ""
-    readonly property bool loaded: kept.settled
     property bool loginWaits: false
 
     function rank(event: string): int {
@@ -59,10 +59,11 @@ Scope {
         kept.change({ off: [...root.off.filter(e => e !== id), ...(on ? [] : [id])] });
     }
 
-    function play(event: string): void {
-        if (!root.on || root.off.includes(event) || !root.hasOutput || root.quiet())
+    function play(event: string, throughQuiet = false): void {
+        const silent = throughQuiet ? root.microphoneInUse() : root.quiet(event);
+        if (!root.on || root.off.includes(event) || !root.hasOutput || silent)
             return;
-        if (one.running && root.rank(event) >= root.rank(root.last))
+        if (one.elapsedMs() < 1500 && root.rank(event) >= root.rank(root.last))
             return;
         root.last = event;
         root.next = event;
@@ -107,27 +108,29 @@ Scope {
         onTriggered: root.start()
     }
 
-    Timer {
+    ElapsedTimer {
         id: one
-
-        interval: 1500
     }
 
     Timer {
-        interval: 1500
+        id: signIn
+
+        property bool asked: false
+
+        interval: signIn.asked ? 10000 : 1500
         running: kept.settled
-        onTriggered: helper.call(["first"], said => {
-            root.loginWaits = Boolean(said.first);
-            root.signedIn();
-            giveUp.start();
-        }, null)
-    }
-
-    Timer {
-        id: giveUp
-
-        interval: 10000
-        onTriggered: root.loginWaits = false
+        onTriggered: {
+            if (signIn.asked) {
+                root.loginWaits = false;
+                return;
+            }
+            helper.call(["first"], said => {
+                root.loginWaits = Boolean(said.first);
+                root.signedIn();
+                signIn.asked = true;
+                signIn.start();
+            }, null);
+        }
     }
 
     HelperProcess {

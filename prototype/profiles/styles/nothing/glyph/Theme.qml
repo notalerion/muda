@@ -28,9 +28,9 @@ Singleton {
     readonly property color ink: root.own.ink
     readonly property color accent: root.own.accent
     readonly property color red: root.own.danger
-    readonly property color nothingRed: root.services?.accent?.shipped || root.accent
     readonly property color glow: root.light ? Qt.rgba(0, 0, 0, 0.3) : Qt.rgba(1, 1, 1, 0.6)
-    readonly property color scrim: root.fade(root.bg, root.light ? 0.8 : 0.74)
+    readonly property bool contrast: root.tokens?.contrast === true
+    readonly property color scrim: root.contrast ? root.bg : root.fade(root.bg, root.light ? 0.8 : 0.74)
 
     readonly property string dot: GlyphFontStore.dot
     readonly property string ui: GlyphFontStore.ui
@@ -39,6 +39,10 @@ Singleton {
 
     function scaleOf(screen: var): real {
         return screen ? Math.min(Math.max(screen.width, screen.height) / 1920, Math.min(screen.width, screen.height) / 1080) : 1;
+    }
+    // The whole drawing grows with "Text size" of the settings, so no letter gets too large for its box
+    function largerOn(screen: var): real {
+        return root.scaleOf(screen) * (root.services?.access?.shellText ?? 1);
     }
     readonly property real s: root.scaleOf(Quickshell.screens[0])
 
@@ -90,7 +94,7 @@ Singleton {
         return root.s2;
     }
     function rim(part: string): color {
-        return root.s2;
+        return root.contrast ? root.s3 : root.s2;
     }
     function lum(c: color): real {
         const f = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);

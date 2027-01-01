@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "kind": "muda-programs",
+  "programs": [
+    { "source": "system", "id": "skanpage", "name": "Skanpage" },
+    { "source": "system", "id": "sane-airscan", "name": "sane-airscan" },
+    { "source": "system", "id": "ipp-usb", "name": "ipp-usb" }
+  ]
+}

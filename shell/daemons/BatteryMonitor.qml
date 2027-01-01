@@ -18,7 +18,7 @@ Scope {
         // One notice at 10 %, the same in every style; what comes at 20 is only the energy saver
         if (level > 10 || critical)
             return;
-        notices.tell(Tr.tr("Battery is low"), (Reserve.enabled ? Tr.tr("%1% left. After that there is backup power for a few minutes.") : Tr.tr("%1% left.")).arg(Reserve.percent), "battery-low");
+        notices.tell(Tr.tr("Battery is low"), (Reserve.enabled ? Tr.tr("%1% left. After that there is backup power for a few minutes.") : Tr.tr("%1% left.")).arg(Math.max(1, Math.round(Reserve.charge))), "battery-low", { about: "battery", options: ["-u", "critical"] });
     }
 
     Notices {
@@ -27,11 +27,13 @@ Scope {
         app: Tr.tr("Power")
     }
 
+    DeviceBatteries {}
+
     function handleBatteryWarnings(): void {
         // As shown: the backup power (Reserve.qml) says itself when it begins, and switches off at the end
         const p = Reserve.charge;
 
-        if (!UPower.onBattery) {
+        if (!Charge.falling) {
             root.lastPercentage = p;
             return;
         }
@@ -65,15 +67,24 @@ Scope {
             if (UPower.onBattery) {
                 if (GlobalConfig.utilities.toasts.chargingChanged)
                     Toaster.toast(Tr.tr("Charger unplugged"), Tr.tr("Battery is discharging"), "power_off");
-                root.handleBatteryWarnings();
             } else {
                 if (GlobalConfig.utilities.toasts.chargingChanged)
                     Toaster.toast(Tr.tr("Charger plugged in"), Tr.tr("Battery is charging"), "power");
                 root.lastPercentage = 100;
+                notices.takeBack("battery");
             }
         }
 
         target: UPower
+    }
+
+    Connections {
+        function onFallingChanged(): void {
+            if (Charge.falling)
+                root.handleBatteryWarnings();
+        }
+
+        target: Charge
     }
 
     Connections {
@@ -87,6 +98,10 @@ Scope {
     }
 
     Connections {
+        function onBegun(): void {
+            notices.takeBack("battery");
+        }
+
         function onChargeChanged(): void {
             if (!UPower.displayDevice.ready)
                 return;

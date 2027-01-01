@@ -18,7 +18,6 @@ public:
     [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder size(int pointSize);
     [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder weight(QFont::Weight weight);
     [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder italic(bool on = true);
-    [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder stretch(int stretch);
     [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder letterSpacing(qreal spacing, bool absolute = true);
     [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder capitalisation(QFont::Capitalization cap);
     [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder vaxis(const QString& tag, float value);

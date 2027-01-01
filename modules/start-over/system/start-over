@@ -1,0 +1,685 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: snapper rollback, muda-update back and Timeshift go back with the accounts of then; none keeps today's people and disks
+"""A clean system that keeps the people of this computer and their files. Asked for through pkexec, runs as root.
+
+  start-over plan    what goes, what stays, or why it cannot be done here
+  start-over copies  the old systems that starting over and going back have left, with their size
+  start-over drop NAME   deletes one of them, for good
+  start-over give    reads { "disk": password } from stdin; as keep, but without accounts: the first start empties the computer
+                     and a page asks the next owner for a name (../first-account)
+  start-over keep    makes the new system from the point "As new" of the installation, puts it in place, restarts
+
+The power may go at any moment: until the two systems change names in one step the old one starts untouched, after it
+the new one does, and `first-start` (beside this file) ends what is left. How far it is: /run/muda-start-over/status.json
+"""
+
+import contextlib
+import fcntl
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import secrets
+import shutil
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+STATUS, JOB = Path("/run/muda-start-over/status.json"), Path("var/lib/muda/start-over.json")
+PROGRAM, UNIT = Path("usr/local/lib/muda/start-over-first"), "muda-start-over.service"
+BASE = "As new"  # restore_point in os/installer/muda-install
+PEOPLE = range(1000, 60000)
+LEAST_BATTERY, LEAST_FREE = 50, 5 * 10**9
+CURRENT = Path("/usr/lib/muda/current")
+NETWORKS = Path("etc/NetworkManager/system-connections")
+SYSTEM_PLACES = {"/", "/boot", "/efi", "/boot/efi", "/home", "[SWAP]"}
+NO_FILES = {"EFI System", "Microsoft reserved", "BIOS boot"}
+UNLOCK = Path("/etc/tmpfiles.d/muda-start-over.conf")  # after a power cut the next start takes our lock away, and this file
+GIVE_KEY = Path("/run/muda-start-over/give-away.key")
+OUR_PLACES = {"/home", "/.snapshots", "/var/log", "/var/cache", "/swap", "/data/machines"}  # assemble() in os/installer/muda-install
+OF_FIRST_OWNER = ("etc/NetworkManager/system-connections", "var/lib/NetworkManager", "var/lib/bluetooth", "var/lib/AccountsService", "var/lib/sddm",
+                  "var/lib/muda/[!f]*", "var/lib/muda/finished.json", "var/lib/systemd/random-seed", "var/lib/dbus/machine-id", "etc/cryptsetup-keys.d", "etc/ssh/ssh_host_*",
+                  "etc/systemd/system/muda-data*", "etc/systemd/system/sockets.target.wants/muda-data.socket", "usr/local/share/applications/muda-data.desktop",
+                  "usr/local/lib/muda/open-disks", "etc/muda/security-keys", "root/.*")
+AUTOLOGIN = Path("etc/sddm.conf.d/zz-muda-autologin.conf")
+
+sys.dont_write_bytecode = True
+
+
+def part(name, file):
+    loader = importlib.machinery.SourceFileLoader(name, str(file))
+    found = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(found)
+    return found
+
+
+update = part("muda_update", HERE.parents[1] / "updates/system/muda-update")
+give_away = part("give_away", HERE.parent / "first-account/give-away")
+first_account = part("first_account", HERE.parent / "first-account/first-account")
+update.STATUS, update.LOG = STATUS, Path("/var/log/muda-start-over.log")
+tell, must, run, Problem = update.tell, update.must, update.run, update.Problem
+
+
+# --- Pure: lines in, lines out ---
+
+def rows(text):
+    return [line.split(":") for line in text.splitlines() if line.strip()]
+
+
+def joined(found):
+    return "".join(":".join(row) + "\n" for row in found)
+
+
+def people(passwd):
+    return {row[0]: row for row in rows(passwd) if len(row) == 7 and row[2].isdigit() and int(row[2]) in PEOPLE and row[5].startswith("/home/")}
+
+
+def administrators(group, shadow, found):
+    """Who of them can sign in with a password and become root"""
+    wheel = next((r for r in rows(group) if r[0] == "wheel"), ["", "", "", ""])
+    able = {r[0] for r in rows(shadow) if r[1] and r[1][0] not in "!*"}
+    return {name for name, row in found.items() if name in able and (name in wheel[3].split(",") or row[3] == wheel[2])}
+
+
+def with_shells(passwd, names, runs, usual):
+    """A shell that the clean system does not have would let nobody in: then the one of the first day"""
+    return joined([[*r[:6], r[6] if r[0] not in names or runs(r[6]) else usual] for r in rows(passwd)])
+
+
+def with_people(theirs, ours, names, gone):
+    """passwd, shadow, subuid, subgid: the people of today in place of those of then"""
+    return joined([r for r in rows(theirs) if r[0] not in gone | names] + [r for r in rows(ours) if r[0] in names])
+
+
+def with_groups(theirs, ours, names, gone):
+    """group, gshadow: own groups of the people come along, in the others today's members replace those of then"""
+    now = {r[0]: r for r in rows(ours)}
+    own = [now[n] for n in sorted(names) if n in now]
+    kept = []
+    for row in rows(theirs):
+        if row[0] in gone | names:
+            continue
+        stay = [m for m in row[-1].split(",") if m and m not in gone | names]
+        come = [m for m in now.get(row[0], [""])[-1].split(",") if m in names]
+        kept.append([*row[:-1], ",".join(stay + come)])
+    return joined(kept + own)
+
+
+def with_disks(theirs, ours, key):
+    """fstab (key 1), crypttab (key 0): the lines of today; one that the first day did not know must never stop the start"""
+    options = 3
+    def entries(text):
+        cells = [f for line in text.splitlines() if (f := line.split("#")[0].split()) and len(f) > 1]
+        return {f[0] if f[key] == "none" else f[key]: f for f in cells}
+    then, now = entries(theirs), entries(ours)
+    out = []
+    for name, cells in now.items():
+        if name not in then:
+            cells = cells + ["none"] * (options + 1 - len(cells))
+            given = [o for o in cells[options].split(",") if o not in ("", "none", "fail", "nofail")]
+            cells[options] = ",".join([*given, "nofail"])
+        out.append(" ".join(cells) + "\n")
+    return "".join(out)
+
+
+def lines_of(text):
+    return [cells for line in text.splitlines() if len(cells := line.split("#")[0].split()) > 1]
+
+
+def own_mounts(fstab):
+    """Lines of the system itself and of what lies in its own file system; other disks do not go along"""
+    lines = lines_of(fstab)
+    source = next((f[0] for f in lines if f[1] == "/"), None)
+    return [f for f in lines if f[0] in (source, "/swap/swapfile", "/dev/mapper/muda-swap") or f[1] in ("/boot", "/efi", "/boot/efi")]
+
+
+def own_places(mounts, main):
+    """{ place: subvolume } of what is emptied, and the places in the file system of / that are not as the installer makes them"""
+    source = next((f[0] for f in mounts if f[1] == "/"), None)
+    found, others = {}, []
+    for f in mounts:
+        if f[0] != source or f[1] == "/":
+            continue
+        m = re.search(r"(?:^|,)subvol=/?([^,/]+)(?:,|$)", f[3]) if len(f) > 3 else None
+        if f[1] in OUR_PLACES and m and m[1] != main and m[1] not in found.values():
+            found[f[1]] = m[1]
+        else:
+            others.append(f[1])
+    return found, others
+
+
+def strangers(volumes, main, places):
+    """Subvolumes that nobody of us made: perhaps another system"""
+    known = {main, *places.values()}
+    return [v for v in volumes if not is_copy(v.split("/")[0], main) and not any(v == k or v.startswith(f"{k}/") for k in known)]
+
+
+def start_words(cmdline):
+    """What tells the kernel where the system is"""
+    return {w for w in cmdline.split() if re.match(r"(root|rootflags|rd\.luks\.[a-z]+|cryptdevice)=", w)}
+
+
+def all_in(device):
+    return [device, *(one for child in device.get("children") or [] for one in all_in(child))]
+
+
+def untouched(devices, windows):
+    """Disks and parts that are not of this system, by name. windows: numbers of the EFI partitions that start one"""
+    # A btrfs over two disks shows its places at one of them only; both have its number
+    system = {one["uuid"] for disk in devices for one in all_in(disk) if one["uuid"] and {*(one.get("mountpoints") or [])} & SYSTEM_PLACES}
+
+    def ours(device):
+        return any({*(one.get("mountpoints") or [])} & SYSTEM_PLACES or one["uuid"] in system for one in all_in(device))
+
+    found = []
+    for disk in devices:
+        if disk["type"] != "disk" or not disk["size"] or disk["kname"].startswith("zram") or "[SWAP]" in (disk.get("mountpoints") or []):
+            continue
+        parts = disk.get("children") or []
+        others = [p for p in parts if not ours(p) and p["parttypename"] not in NO_FILES]
+        here = ours(disk)
+        if here and not others:
+            continue
+        found.append({"name": (disk["model"] or disk["kname"]).strip(), "size": disk["size"], "here": here, "windows": any(p["uuid"] in windows for p in parts),
+                      "parts": [{"name": p["label"] or p["partlabel"] or p["kname"], "kind": p["fstype"] or "", "size": p["size"]} for p in others]})
+    return found
+
+
+# --- What this computer allows ---
+
+def power():
+    """Enough to end this: a cable, or half a battery. A computer without a battery has a cable"""
+    batteries, cable = [], False
+    for supply in Path("/sys/class/power_supply").glob("*"):
+        def value(name):
+            try:
+                return (supply / name).read_text().strip()
+            except OSError:
+                return ""
+        if value("scope") == "Device":
+            continue
+        if value("type") == "Battery":
+            batteries.append(int(value("capacity") or 0))
+        elif value("online") == "1":
+            cable = True
+    return cable or not batteries or max(batteries) >= LEAST_BATTERY
+
+
+def base():
+    """The oldest point with the name the installer gave it"""
+    if update.kind() != "snapper":
+        raise Problem("nopoints")
+    found = [int(p["id"]) for p in update.points()["points"] if p["text"] == BASE]
+    source = Path(f"/.snapshots/{min(found, default=0)}/snapshot")
+    if not found or not (source / "etc/passwd").is_file() or not update.kernels(source):
+        raise Problem("nobase")
+    return source
+
+
+def checked():
+    """The point to start from and the kernels to make of it; refused before anything is written"""
+    source, main = base(), update.main_subvolume()
+    if update.started_point():
+        raise Problem("inpoint")
+    if "/home" not in update.mounts():  # also a subvolume inside the system's own: it would stay behind with the old one
+        raise Problem("home")
+    if "/.snapshots" not in update.mounts():
+        raise Problem("layout")
+    if not administrators(Path("/etc/group").read_text(), Path("/etc/shadow").read_text(), staying()):
+        raise Problem("noadmin")
+    cmdline = Path("/proc/cmdline").read_text()
+    if not main or ".." in main.split("/") or "subvolid=" in cmdline or not re.search(r"rootflags=\S*?subvol=", cmdline):
+        raise Problem("layout")
+    if not start_words(cmdline) <= set(re.split(r'[\s"]+', (source / "etc/default/grub").read_text())):
+        raise Problem("layout")  # it was moved to another disk or locked since
+    if shutil.disk_usage("/").free < LEAST_FREE:
+        raise Problem("room")
+    if update.LOCK.exists() or update.CUT.exists():
+        raise Problem("busy")
+    wanted = update.old_kernels(source) if update.kernel_outside() and update.kernels(source) != update.kernels("/") else {}
+    return source, main, wanted
+
+
+def locked_part(device):
+    """The locked part of a disk that / lies in, "" without a lock"""
+    found = []
+
+    def walk(entries):
+        for one in entries:
+            if one["fstype"] == "crypto_LUKS":
+                found.append(f"/dev/disk/by-uuid/{one['uuid']}")
+            walk(one.get("children") or [])
+
+    walk(json.loads(must("layout", "lsblk", "--json", "--inverse", "--output", "NAME,FSTYPE,UUID", device))["blockdevices"])
+    if len(found) > 1 or any(run("cryptsetup", "isLuks", "--type", "luks2", part)[0] for part in found):
+        raise Problem("layout")
+    return next(iter(found), "")
+
+
+def checked_to_give():
+    """As checked, and everything of the people here lies in the one file system that is emptied"""
+    source, main, wanted = checked()
+    mounts = own_mounts(with_disks((source / "etc/fstab").read_text(), Path("/etc/fstab").read_text(), 1))
+    (places, others), now = own_places(mounts, main), update.mounts()
+    if others:
+        raise Problem("strangers", ", ".join(others))
+    device = now["/"][2]
+    if must("layout", "btrfs", "filesystem", "show", "/").count("devid") != 1:
+        raise Problem("layout")
+    if not {"/home", "/.snapshots", "/var/log", "/var/cache"} <= places.keys() or any(place not in now or now[place][2] != device or now[place][0] != f"/{volume}" for place, volume in places.items()):
+        raise Problem("homedisk")
+    volumes = [line.split(" path ", 1)[1] for line in must("layout", "btrfs", "subvolume", "list", "/").splitlines() if " path " in line]
+    if found := strangers(volumes, main, places):
+        raise Problem("strangers", ", ".join(found[:5]))
+    return source, main, wanted, mounts, places, locked_part(device)
+
+
+def can_be_given():
+    try:
+        return {"ok": True, "locked": bool(checked_to_give()[-1]), "free": shutil.disk_usage("/").free}
+    except Problem as e:
+        return {"ok": False, "error": e.word, "detail": e.detail}
+
+
+def limits():
+    """What Settings, Accounts keeps for root: the guest"""
+    try:
+        return json.loads(Path("/etc/muda/accounts.json").read_text())
+    except FileNotFoundError:
+        return {}
+
+
+def staying():
+    """Not the guest: without the rules around it, it would be an account anybody can enter"""
+    guest = "guest" if limits().get("guest") else ""
+    return {name: row for name, row in people(Path("/etc/passwd").read_text()).items() if name != guest and Path(row[5]).is_dir() and not Path(row[5]).is_symlink()}
+
+
+def left_out():
+    """Accounts of people that do not come along: a home elsewhere, a link, a number of another kind"""
+    now = staying()
+    return sorted(r[0] for r in rows(Path("/etc/passwd").read_text()) if r[2].isdigit() and int(r[2]) >= PEOPLE.start and r[0] not in {*now, "nobody", "guest"})
+
+
+def volumes(place, name):
+    """Subvolumes right inside the one called name, which is seen at place"""
+    found = [line.split(" path ", 1)[1] for line in must("layout", "btrfs", "subvolume", "list", "-o", str(place)).splitlines() if " path " in line]
+    return sorted(place / path[len(name) + 1:] for path in found if path.startswith(f"{name}/"))
+
+
+def inside():
+    """They stay in the old system. Empty ones are made by systemd itself"""
+    return [str(v) for v in volumes(Path("/"), update.main_subvolume()) if v.is_dir() and any(v.iterdir())]
+
+
+def networks(root):
+    return {p.stem for p in (root / NETWORKS).glob("*")}
+
+
+def chosen_programs(root):
+    """Packages somebody asked for, not what came along with them"""
+    out = must("programs", "pacman", "--root", str(root), "--dbpath", str(Path(root) / "var/lib/pacman"), "-Qqe")
+    return set(out.split())
+
+
+def other_disks():
+    devices = json.loads(must("disks", "lsblk", "--json", "--bytes", "--output", "NAME,KNAME,TYPE,SIZE,MODEL,LABEL,PARTLABEL,UUID,FSTYPE,PARTTYPENAME,MOUNTPOINTS"))["blockdevices"]
+    try:
+        windows = {line.split()[0] for line in Path("/etc/default/muda-windows").read_text().splitlines() if line.strip()}
+    except FileNotFoundError:
+        windows = set()
+    return untouched(devices, windows)
+
+
+def size(path):
+    code, out, _ = run("du", "-sxB1", str(path), wait=60)
+    return int(out.split()[0]) if out and out.split()[0].isdigit() else None
+
+
+def plan():
+    source, _, _ = checked()
+    said = {"date": time.strftime("%Y-%m-%d", time.localtime((source.parent / "info.xml").stat().st_mtime)), "power": power(), "programs": sorted(chosen_programs("/") - chosen_programs(source)), "people": [], "limits": sorted(limits().get("limits") or {}), "guest": bool(limits().get("guest"))}
+    for name, row in sorted(staying().items()):
+        settings = [{"name": p.name, "size": size(p)} for p in sorted(Path(row[5]).glob(".*")) if not p.is_symlink()]
+        said["people"].append({"name": name, "full": row[4].split(",")[0], "settings": settings})
+    said |= {"left": left_out(), "inside": inside(), "networks": sorted(networks(Path("/")) - networks(source)), "untouched": other_disks(), "give": can_be_given()}
+    said["systems"] = [{"name": p.name, "size": size(p)} for p in (Path("/var/lib/docker"), Path("/var/lib/libvirt"), Path("/var/lib/postgres"), Path("/var/lib/flatpak")) if p.is_dir()]
+    return said
+
+
+# --- The new system ---
+
+def put(root, path, content, mode):
+    """Whole or not at all, and never readable for others in between: passwords and keys come this way"""
+    place = root / path
+    place.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    ready = place.with_name(f".{place.name}.new")
+    ready.unlink(missing_ok=True)
+    with open(ready, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as f:
+        f.write(content if isinstance(content, bytes) else content.encode())
+        os.fchmod(f.fileno(), mode)
+        os.fsync(f.fileno())
+    ready.replace(place)
+
+
+def bring_people(new):
+    now = staying()
+    then = people((new / "etc/passwd").read_text())
+    names, gone = set(now), set(then) - set(now)
+
+    def runs(shell):
+        return shell.startswith("/") and os.access(new / shell[1:], os.X_OK) and (new / shell[1:]).is_file()
+
+    usual = next((row[6] for row in then.values() if runs(row[6])), "/bin/bash")
+    for file, merge in (("passwd", with_people), ("shadow", with_people), ("subuid", with_people), ("subgid", with_people), ("group", with_groups), ("gshadow", with_groups)):
+        place, ours = new / "etc" / file, Path("/etc") / file
+        if place.is_file() and ours.is_file():
+            put(new, f"etc/{file}", merge(place.read_text(), ours.read_text(), names, gone), place.stat().st_mode & 0o777)
+    put(new, "etc/passwd", with_shells((new / "etc/passwd").read_text(), names, runs, usual), 0o644)
+    today = Path("/") / AUTOLOGIN
+    if today.is_file():
+        put(new, AUTOLOGIN, today.read_bytes(), 0o644)
+    else:
+        (new / AUTOLOGIN).unlink(missing_ok=True)
+    for name in names:  # picture and language at the sign-in
+        for kept, mode in ((f"var/lib/AccountsService/users/{name}", 0o600), (f"var/lib/AccountsService/icons/{name}", 0o644)):
+            if (Path("/") / kept).is_file():
+                put(new, kept, (Path("/") / kept).read_bytes(), mode)
+    return {name: {"home": row[5], "uid": int(row[2]), "gid": int(row[3])} for name, row in now.items()}
+
+
+def bring_disks(new):
+    for file, key, mode in (("fstab", 1, 0o644), ("crypttab", 0, 0o600)):
+        ours, theirs = Path("/etc") / file, new / "etc" / file
+        if ours.is_file():
+            put(new, f"etc/{file}", with_disks(theirs.read_text() if theirs.is_file() else "", ours.read_text(), key), mode)
+    for key in Path("/etc/cryptsetup-keys.d").glob("*.key"):
+        put(new, key.relative_to("/"), key.read_bytes(), 0o400)
+
+
+def bring_keyboard(new):
+    """All passwords of today are typed with it, that of the disk too: it goes into the start files"""
+    for file in ("etc/vconsole.conf", "etc/X11/xorg.conf.d/00-keyboard.conf"):
+        if (Path("/") / file).is_file():
+            put(new, file, (Path("/") / file).read_bytes(), 0o644)
+
+
+def bring_first_start(new, job):
+    put(new, PROGRAM, (HERE / "first-start").read_bytes(), 0o755)
+    put(new, f"etc/systemd/system/{UNIT}", (HERE / UNIT).read_bytes(), 0o644)
+    wants = new / "etc/systemd/system/multi-user.target.wants"
+    wants.mkdir(exist_ok=True)
+    if not os.path.lexists(wants / UNIT):
+        (wants / UNIT).symlink_to(f"/etc/systemd/system/{UNIT}")
+    put(new, JOB, json.dumps(job), 0o600)
+
+
+def for_the_same_people(new, main, stamp):
+    bring_disks(new)
+    job = {"folder": f"Settings before {stamp}", "people": bring_people(new)}
+    bring_first_start(new, job)
+
+
+def without_people(new):
+    """Takes the first owner out of the copy; gives the groups that account had"""
+    gone = set(people((new / "etc/passwd").read_text()))
+    groups = {row[0] for row in rows((new / "etc/group").read_text()) if gone & set(row[-1].split(","))}
+    for file, merge in (("passwd", with_people), ("shadow", with_people), ("subuid", with_people), ("subgid", with_people), ("group", with_groups), ("gshadow", with_groups)):
+        place = new / "etc" / file
+        for one in (place, place.with_name(f"{file}-")):  # and the copy that useradd keeps
+            if one.is_file():
+                put(new, one.relative_to(new), merge(one.read_text(), "", set(), gone), one.stat().st_mode & 0o777)
+    for pattern in OF_FIRST_OWNER:
+        for found in new.glob(pattern):
+            shutil.rmtree(found) if found.is_dir() and not found.is_symlink() else found.unlink()
+    (new / AUTOLOGIN).unlink(missing_ok=True)
+    pam = new / "etc/pam.d/sddm"
+    if pam.is_file():
+        put(new, "etc/pam.d/sddm", "".join(line for line in pam.read_text().splitlines(True) if "open-disks" not in line), 0o644)
+    put(new, "etc/machine-id", "", 0o444)
+    put(new, "etc/hostname", "muda\n", 0o644)
+    put(new, "etc/hosts", "127.0.0.1 localhost\n::1 localhost\n127.0.1.1 muda\n", 0o644)
+    return groups
+
+
+def for_somebody_else(new, main, stamp):
+    _, _, _, mounts, places, disk = checked_to_give()
+    groups = without_people(new)
+    put(new, "etc/fstab", "".join(" ".join(f) + "\n" for f in mounts), 0o644)
+    crypttab = new / "etc/crypttab"
+    if crypttab.is_file():
+        put(new, "etc/crypttab", "".join(" ".join(f) + "\n" for f in lines_of(crypttab.read_text()) if f[1] == "/swap/swapfile"), 0o600)
+    mark = secrets.token_hex(32)
+    put(new.parent, give_away.MARK, mark, 0o600)
+    first_account.place(new, HERE.parents[2] / "os/installer/ui", groups, disk, mark)
+    if disk:
+        put(new, give_away.KEY.relative_to("/"), GIVE_KEY.read_bytes(), 0o400)
+        if give_away.slot_of(disk, GIVE_KEY.read_bytes()) is None:
+            raise Problem("lock")
+    old = [p.name for p in new.parent.iterdir() if is_copy(p.name, main)]  # new itself too: after the swap its name is that of the old system
+    put(new, give_away.JOB.relative_to("/"), json.dumps({"main": main, "copies": old, "places": places, "disk": disk, "mark": mark}), 0o600)
+
+
+def new_system(fill):
+    if not power():
+        raise Problem("power")
+    source, main, wanted = checked()
+    device, top, stamp = update.mounts()["/"][2], update.RUN / "top", time.strftime("%Y-%m-%d %H.%M")
+    top.mkdir(exist_ok=True)
+    swapped = False
+    put(Path("/"), UNLOCK.relative_to("/"), f"r! {update.LOCK}\nr! {UNLOCK}\n", 0o644)
+    os.sync()
+    try:
+        update.LOCK.touch(exist_ok=False)  # no package may change from here on: after the swap /boot belongs to the new system
+    except FileExistsError:  # pacman was faster: its lock is not ours to take away
+        UNLOCK.unlink(missing_ok=True)
+        raise Problem("busy") from None
+    try:
+        must("start", "mount", "-t", "btrfs", "-o", "subvolid=5", device, str(top))
+        now, new = top / main, top / f"{main}-before-{time.strftime('%Y%m%d-%H%M%S')}"
+        if not now.is_dir() or now.stat().st_ino != 256:
+            raise Problem("layout")
+        tell(step="system")
+        must("system", "btrfs", "subvolume", "snapshot", str(source), str(new))
+        made = []
+        try:
+            (new / "var/lib/pacman/db.lck").unlink(missing_ok=True)
+            bring_keyboard(new)
+            fill(new, main, stamp)
+            tell(step="kernels")
+            made = update.make_kernels(device, str(new.relative_to(top)), new, wanted) if wanted else []
+            if made:
+                update.prepare_end(new, wanted, made)
+            os.sync()
+            tell(step="swap")
+            update.swap(new, now)
+            swapped = True
+            GIVE_KEY.unlink(missing_ok=True)  # the new system needs it from here on
+        except BaseException:
+            for file, _ in made:
+                file.unlink(missing_ok=True)
+            run("btrfs", "subvolume", "delete", str(new))
+            raise
+        os.sync()
+        if made:
+            run("bash", str(now / "etc/muda-back/end"), str(now))  # cut off or failed, its unit does it at the next start
+        tell(kept=new.name)
+    finally:
+        if not swapped:
+            update.LOCK.unlink(missing_ok=True)
+            UNLOCK.unlink(missing_ok=True)
+        run("umount", str(top))
+
+
+# --- What is left of the old ones ---
+
+def is_copy(name, main):
+    return bool(main) and re.fullmatch(re.escape(main) + r"-before-\d{8}-\d{6}", name) is not None
+
+
+@contextlib.contextmanager
+def all_systems():
+    """The top of the file system, while nobody else changes systems"""
+    with update.lock_file() as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Problem("busy") from None
+        top = update.RUN / "top"
+        top.mkdir(exist_ok=True)
+        must("layout", "mount", "-t", "btrfs", "-o", "subvolid=5", update.mounts()["/"][2], str(top))
+        try:
+            yield top
+        finally:
+            run("umount", str(top))
+
+
+def in_use(copy):
+    """Before the restart the old one still runs. Asked by its name and by its number, which stays when names change"""
+    number = copy.stat().st_dev
+    for place, (inside, kind, _) in update.mounts().items():
+        if kind != "btrfs":
+            continue
+        if inside == f"/{copy.name}" or inside.startswith(f"/{copy.name}/"):
+            return True
+        with contextlib.suppress(FileNotFoundError):
+            if os.stat(place).st_dev == number:
+                return True
+    return False
+
+
+def alone(path):
+    """What becomes free without it: most of it is shared with the restore points and the system of now"""
+    lines = run("btrfs", "filesystem", "du", "-s", "--raw", str(path), wait=120)[1].splitlines()
+    cells = lines[-1].split() if len(lines) > 1 else []
+    return int(cells[1]) if len(cells) > 1 and cells[1].isdigit() else None
+
+
+def copies():
+    main = update.main_subvolume()
+    if not main or "/" in main or update.mounts()["/"][1] != "btrfs":
+        return {"copies": []}
+    with all_systems() as top:
+        return {"copies": [{"name": p.name, "size": alone(p)} for p in sorted(top.iterdir()) if is_copy(p.name, main) and not in_use(p)]}
+
+
+def drop(name):
+    main = update.main_subvolume()
+    if "/" in main or not is_copy(name, main):
+        raise Problem("nocopy")
+    with all_systems() as top:
+        copy = top / name
+        if copy.is_symlink() or not copy.is_dir() or copy.stat().st_ino != 256:
+            raise Problem("nocopy")
+        if in_use(copy):
+            raise Problem("inuse")
+        full = []
+        for volume in volumes(copy, name):
+            try:
+                volume.rmdir()  # only goes when it is empty
+            except OSError:
+                full.append("/" + str(volume.relative_to(copy)))
+        if full:
+            raise Problem("inner", ", ".join(full))
+        must("drop", "btrfs", "subvolume", "delete", "--commit-after", str(copy))
+    return {}
+
+
+def lend_key(password):
+    """Opens the disk for the first start, which takes every other key away. Only in memory, and later inside of the locked disk"""
+    disk = checked_to_give()[-1]
+    if not disk:
+        return
+    if not password or give_away.slot_of(disk, password) is None:
+        raise Problem("password")
+    key = os.urandom(64)
+    put(Path("/"), GIVE_KEY.relative_to("/"), key, 0o400)
+    if give_away.cryptsetup("luksAddKey", disk, key=password, new=key).returncode or give_away.slot_of(disk, key) is None:
+        take_key_back()
+        raise Problem("lock")
+
+
+def take_key_back():
+    """Nothing was put in place"""
+    if not GIVE_KEY.exists():
+        return
+    with contextlib.suppress(OSError, Problem):
+        give_away.cryptsetup("luksRemoveKey", checked_to_give()[-1], key=GIVE_KEY.read_bytes())
+    GIVE_KEY.unlink(missing_ok=True)
+
+
+def give():
+    new_system(for_somebody_else)
+
+
+def keep():
+    new_system(for_the_same_people)
+
+
+def work(way):
+    os.umask(0o022)
+    with update.lock_file() as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            take_key_back()
+            raise Problem("busy") from None
+        tell(state="working", step="start")
+        try:
+            way()
+        except Problem as e:
+            tell(state="failed", error=e.word, detail=e.detail)
+            return
+        except Exception as e:
+            tell(state="failed", error="other", detail=f"{type(e).__name__}: {e}")
+            return
+        finally:
+            take_key_back()
+        tell(state="done", step="restart")
+    must("restart", "systemctl", "reboot")
+
+
+def begin(way):
+    checked()
+    if not power():
+        raise Problem("power")
+    if way == "give":
+        lend_key(str(json.loads(sys.stdin.readline()).get("disk") or "").encode())
+    run("systemctl", "reset-failed", UNIT.replace(".service", "-work.service"))
+    try:
+        start_work(way)
+    except Problem:
+        take_key_back()
+        raise
+    return {}
+
+
+def start_work(way):
+    must("start", "systemd-run", f"--unit={UNIT.replace('.service', '-work')}", "--collect", "--quiet", "--description=A clean system by Muda",
+         "systemd-inhibit", "--what=sleep:handle-lid-switch", "--mode=block", "--who=Muda", "--why=The system is made new", str(Path(__file__).resolve()), "work", way)
+
+
+if __name__ == "__main__":
+    if os.geteuid():
+        sys.exit("start-over: needs the administrator")
+    if not HERE.is_relative_to(CURRENT.resolve()):
+        sys.exit(f"start-over: root runs it only from {CURRENT}")
+    match sys.argv[1:]:
+        case ["drop", name]:
+            way = lambda: drop(name)
+        case ["keep" | "give" as verb]:
+            way = lambda: begin(verb)
+        case ["work", "keep" | "give" as verb]:
+            way = lambda: work({"keep": keep, "give": give}[verb])
+        case ["plan" | "copies" as verb]:
+            way = {"plan": plan, "copies": copies}[verb]
+        case _:
+            sys.exit(__doc__)
+    try:
+        update.RUN.mkdir(mode=0o755, exist_ok=True)
+        print(json.dumps({"ok": True, **(way() or {})}))
+    except Problem as e:
+        print(json.dumps({"ok": False, "error": e.word, "detail": e.detail}))

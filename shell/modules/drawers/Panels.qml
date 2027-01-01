@@ -139,6 +139,8 @@ Item {
     Toasts.Toasts {
         id: toasts
 
+        fullscreen: root.fullscreen
+
         anchors.bottom: sidebar.visible ? parent.bottom : utilities.top
         anchors.right: sidebar.left
         anchors.margins: Tokens.padding.medium

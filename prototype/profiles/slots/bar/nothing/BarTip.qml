@@ -31,6 +31,7 @@ PopupWindow {
     Stage {
         id: stage
 
+        grows: true
         screen: root.bar.screen
 
         Rectangle {

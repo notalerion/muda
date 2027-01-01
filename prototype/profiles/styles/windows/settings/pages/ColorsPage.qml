@@ -2,6 +2,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
+import "../.." as Style
 
 Page {
     id: root
@@ -26,14 +28,6 @@ Page {
         return Qt.rgba(c.r + (to - c.r) * k, c.g + (to - c.g) * k, c.b + (to - c.b) * k, 1).toString().toLowerCase();
     })
 
-    // The slider shows each step at once and writes when it rests
-    property int wanted: 0
-    Timer {
-        id: settle
-
-        interval: 500
-        onTriggered: root.service.setTint(root.wanted)
-    }
     AccentDialog {
         id: custom
 
@@ -67,11 +61,11 @@ Page {
                 anchors.centerIn: parent
                 page: root
                 text: "\u2713"
-                font.pixelSize: 12
+                font.pixelSize: Style.Looks.text(12)
                 color: root.kit.dark ? "#000000" : "#ffffff"
             }
         }
-        Tap {
+        TapArea {
             id: area
 
             anchors.fill: parent
@@ -133,20 +127,8 @@ Page {
             title: root.tr("See-through")
             to: 90
             unit: " %"
-            value: clearing.running ? clearing.wanted : glass.now?.clear ?? 0
-            onPicked: value => {
-                clearing.wanted = value;
-                clearing.restart();
-            }
-
-            Timer {
-                id: clearing
-
-                property int wanted: 0
-
-                interval: 250
-                onTriggered: root.service.setGlass("clear", clearing.wanted)
-            }
+            value: glass.now?.clear ?? 0
+            onPicked: value => root.service.setGlass("clear", value)
         }
         InnerCombo {
             page: root
@@ -330,11 +312,7 @@ Page {
             title: root.tr("Tint of windows and panels")
             value: root.service?.tint ?? 0
             unit: "%"
-            onPicked: v => {
-                root.wanted = v;
-                root.service.previewTint(v);
-                settle.restart();
-            }
+            onPicked: v => root.service.previewTint(v)
         }
         Item {
             width: root.width

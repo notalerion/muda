@@ -15,6 +15,9 @@ Login {
 
     Component.onCompleted: root.begin()
     onAccountChosen: view.forget()
+    onFieldNeeded: view.typeIn("")
+    boardSign: false
+    boardLook: ({ ground: "#202020", key: "#3a3a3a", ink: "#ffffff", corner: 6 })
 
     SignIn {
         id: view
@@ -42,6 +45,7 @@ Login {
             ...(root.hidesAccounts ? [{ id: "", name: root.tr("Someone else") }] : [])
         ].map(one => Object.assign({ chosen: root.typingName ? one.id === "" : one.id === root.currentUser }, one))
         buttons: [
+            { hint: root.tr("Keyboard on the screen"), sign: "keyboard", text: () => "", run: () => root.boardOpen = !root.boardOpen },
             { hint: root.tr("Keyboard"), text: () => root.kbShortName, run: root.cycleKeyboardLayout },
             {
                 hint: root.tr("Session"),

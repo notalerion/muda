@@ -2,8 +2,6 @@
 // New: hyprbars has none, and Hyprland draws one falloff for all windows
 #include "fluent.hpp"
 
-#include <hyprland/src/render/pass/PassElement.hpp>
-
 // The shadow of a focused window is not one falloff: a close one, and a deep one that only
 // shows below. Values fitted to captures, see docs/reviews/windows-fidelity.md in muda.
 struct SShadowLayer {
@@ -22,7 +20,7 @@ static_assert([] {
     return true;
 }());
 
-class CFluentShadowPassElement : public IPassElement {
+class CFluentShadowPassElement : public CPlainPassElement {
   public:
     PHLWINDOWREF                      window;
     CBox                              box; // monitor-local, logical
@@ -57,35 +55,21 @@ class CFluentShadowPassElement : public IPassElement {
         ctx.m_data.currentWindow.reset();
         return {};
     }
-    bool needsLiveBlur(Render::CRenderContext&) override {
-        return false;
-    }
-    bool needsPrecomputeBlur(Render::CRenderContext&) override {
-        return false;
-    }
     std::optional<CBox> boundingBox(Render::CRenderContext&) override {
         return box.copy().addExtents({{SHADOW_SIDE, SHADOW_TOP}, {SHADOW_SIDE, SHADOW_BOTTOM}});
     }
     const char* passName() override {
         return "CFluentShadowPassElement";
     }
-    ePassElementType type() override {
-        return EK_CUSTOM;
-    }
 };
-
-CFluentShadowDeco::CFluentShadowDeco(PHLWINDOW window) : IHyprWindowDecoration(window), m_window(window) {
-    ;
-}
 
 static bool drawsShadow() {
     return g_pGlobalState->config.fluent->value() && g_pGlobalState->config.enabled->value();
 }
 
 SDecorationPositioningInfo CFluentShadowDeco::getPositioningInfo() {
-    SDecorationPositioningInfo info;
-    info.policy = DECORATION_POSITION_ABSOLUTE;
-    info.edges  = DECORATION_EDGE_BOTTOM | DECORATION_EDGE_LEFT | DECORATION_EDGE_RIGHT | DECORATION_EDGE_TOP;
+    auto info  = CPlainDeco::getPositioningInfo();
+    info.edges = DECORATION_EDGE_BOTTOM | DECORATION_EDGE_LEFT | DECORATION_EDGE_RIGHT | DECORATION_EDGE_TOP;
     if (const auto WINDOW = m_window.lock(); WINDOW && drawsShadow()) { // around the border, and above the bar
         const double BORDER = WINDOW->presentation().borderSize();
         info.desiredExtents = {{SHADOW_SIDE + BORDER, SHADOW_TOP + BORDER + g_pGlobalState->config.barHeight->value()}, {SHADOW_SIDE + BORDER, SHADOW_BOTTOM + BORDER}};

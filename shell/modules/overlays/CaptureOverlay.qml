@@ -13,18 +13,26 @@ OverlayLoader {
     property bool annotate
     property rect region
     property bool canReadText
+    property var secondsToWait: []
+    property var stills: []
 
     signal saved(path: string)
     signal copied(path: string)
     signal failed
     signal unsupported
     signal textWanted(path: string)
+    signal waitAsked(seconds: int)
+    signal chosen(region: rect, readText: bool)
+    signal longAsked(region: rect)
 
     onTextWanted: open = false
     onSaved: open = false
     onCopied: open = false
     onFailed: open = false
     onUnsupported: open = false
+    onWaitAsked: open = false
+    onChosen: open = false
+    onLongAsked: open = false
 
     Scope {
         id: scope
@@ -38,6 +46,9 @@ OverlayLoader {
             Component.onCompleted: open = Qt.binding(() => root.open)
 
             selection.canReadText: root.canReadText
+            selection.canScroll: !root.annotate
+            selection.secondsToWait: root.secondsToWait
+            selection.onWaitAsked: seconds => root.waitAsked(seconds)
             onCancelled: root.cancelled()
         }
 
@@ -71,6 +82,8 @@ OverlayLoader {
                     cState: scope.cState
                     screen: win.modelData
                     session: captureSession
+                    stills: root.stills
+                    onChosen: region => scope.cState.selection.scrolls ? root.longAsked(region) : root.chosen(region, scope.cState.selection.readText)
                     contentOpacity: root.contentOpacity
                 }
             }

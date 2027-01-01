@@ -7,6 +7,7 @@ KitRow {
     id: root
 
     property alias label: words.text
+    property string icon // a style may show it
     property string subtext
     property alias menuItems: splitButton.menuItems
     property alias active: splitButton.active

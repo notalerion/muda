@@ -57,14 +57,24 @@ Singleton {
 
     // Without a network at login there is no place yet: ask for that first
     function refresh(): void {
+        if (!Internet.weather)
+            return;
         if (loc)
             fetchWeatherData();
         else if (asked)
             reload();
     }
 
-    function reload(): void {
+    function show(): void {
+        if (!Internet.quiet)
+            Internet.choose("weather", true);
+        reload(true);
+    }
+
+    function reload(pressed = false): void {
         asked = true;
+        if (!pressed && !Internet.weather)
+            return;
         const configLocation = GlobalConfig.services.weatherLocation;
 
         if (configLocation) {
@@ -184,7 +194,7 @@ Singleton {
                 city = fixCityName(place.name);
             } else {
                 loc = "";
-                reload();
+                failed = true;
             }
         }, () => failed = true);
     }
@@ -220,14 +230,15 @@ Singleton {
                     }));
 
             const hourly = json.hourly;
-            const now = new Date();
+            const now = Date.now();
+            const placeAhead = (json.utc_offset_seconds ?? 0) * 1000;
             hourlyForecast = hourly.time.map((timestamp, i) => ({
                         timestamp,
-                        at: new Date(timestamp.replace("T", " ")),
+                        at: Date.parse(`${timestamp}Z`) - placeAhead,
                         i
-                    })).filter(h => h.at >= now).map(({ timestamp, at, i }) => ({
+                    })).filter(h => h.at >= now).map(({ timestamp, i }) => ({
                         timestamp,
-                        hour: at.getHours(),
+                        hour: Number(timestamp.slice(11, 13)),
                         tempC: Math.round(hourly.temperature_2m[i]),
                         precipChance: hourly.precipitation_probability[i],
                         weatherCode: hourly.weather_code[i],
@@ -283,6 +294,13 @@ Singleton {
     }
 
     onLocChanged: fetchWeatherData()
+
+    readonly property bool allowed: Internet.weather
+
+    onAllowedChanged: {
+        if (allowed && asked && !cc)
+            refresh();
+    }
 
     Connections {
         function onWeatherLocationChanged(): void {

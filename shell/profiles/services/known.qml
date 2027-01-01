@@ -12,6 +12,7 @@ import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Scheme
 import Caelestia.Services
+import qs.pieces
 import qs.services
 import "displays.js" as Screens
 import "known.js" as Tables
@@ -23,19 +24,20 @@ Scope {
     // The other services, from Services.qml
     required property var displays
     required property var system
+    required property var night
     required property var taskbar
     required property var brightness
+    required property var roomLight
+    required property var chargerSide
     required property var wallpaper
     required property var power
     required property var battery
     required property var printers
     required property var inputs
     // PipeWire nodes of the outputs, and the one in use
-    property var sinks: []
-    property var sink: null
+    readonly property var sinks: Audio.sinks
+    readonly property var sink: Audio.sink
     readonly property bool locked: SessionManager.locked
-
-    signal chooseSink(node: var)
 
     // { version, screens: { key: { name, kind, brightness, wallpaper, bar, night, mode, sound } },
     //   sets: { setKey: { mode } }, sound: { device: { title, use, volume } },
@@ -194,10 +196,10 @@ Scope {
     readonly property var screenParts: [
         {
             key: "brightness", type: "number",
-            now: s => root.brightness.canSet(s.name) ? Math.round(root.brightness.levelFor(s.name) * 100) / 100 : undefined,
+            now: s => root.brightness.canSet(s.name) && !root.roomLight.leads(s.name) && !root.chargerSide.leads(s.name) ? Math.round(root.brightness.levelFor(s.name) * 100) / 100 : undefined,
             put: (s, value) => {
                 if (Math.abs(root.brightness.levelFor(s.name) - value) > 0.02)
-                    root.brightness.setLevel(s.name, value);
+                    root.brightness.restore(s.name, value);
             },
             fact: value => Tr.tr("Brightness %1%").arg(Math.round(value * 100))
         },
@@ -215,11 +217,11 @@ Scope {
         },
         {
             key: "night", type: "boolean", usual: false,
-            now: () => root.system.hasNightLight ? root.system.nightLight : undefined,
+            now: () => root.night.there && !root.night.planned ? root.night.on : undefined,
             // One night light for all: the main screen decides
             put: (s, value) => {
                 if (s.name === root.displays.main)
-                    root.system.setNightLight(value);
+                    root.night.setOn(value);
             },
             fact: value => value ? Tr.tr("Night light") : ""
         }
@@ -239,7 +241,7 @@ Scope {
     function forgetScreen(key: string): void {
         const rest = data => ({ screens: Tables.without(data.screens, key), sets: Tables.setsWithout(data.sets, key) });
         root.keep(rest(root.kept));
-        root.displays.write(Object.assign({}, root.displays.stored, rest(root.displays.stored)));
+        root.displays.write(rest(root.displays.stored));
     }
 
     function renameScreen(key: string, title: string): void {
@@ -310,15 +312,21 @@ Scope {
     Connections {
         target: root.brightness
 
-        function onLevelChanged(screenName: string): void {
-            root.learn("brightness", root.list.filter(s => s.name === screenName));
+        function onLevelChanged(screenName: string, byItself: bool): void {
+            if (!byItself)
+                root.learn("brightness", root.list.filter(s => s.name === screenName));
+        }
+
+        function onWayFound(): void {
+            if (root.started)
+                root.look();
         }
     }
 
     Connections {
-        target: root.system
+        target: root.night
 
-        function onNightLightChanged(): void {
+        function onOnChanged(): void {
             root.learnAll("night");
         }
     }
@@ -354,7 +362,7 @@ Scope {
 
     function useSink(node: var): void {
         if (node && node !== root.sink)
-            root.chooseSink(node);
+            Audio.setAudioSink(node);
     }
 
     // [{ id, title, use, volume, here, now }]
@@ -364,8 +372,8 @@ Scope {
             const id = root.soundKey(n);
             let entry = out.find(s => s.id === id);
             if (!entry)
-                out.push(entry = { id, title: String(n.description || n.name), use: false, volume: -1 });
-            Object.assign(entry, { here: true, now: n === root.sink });
+                out.push(entry = { id, title: Audio.deviceName(n), use: false, volume: -1 });
+            Object.assign(entry, { title: Audio.deviceName(n), here: true, now: n === root.sink });
         }
         return out.sort((a, b) => Number(b.here) - Number(a.here) || a.title.localeCompare(b.title));
     }
@@ -447,7 +455,7 @@ Scope {
         id: volumes
 
         interval: 600
-        onTriggered: root.change("sound", root.sinkKey, { title: String(root.sink?.description || root.sink?.name || ""), volume: Math.round(root.sinkVolume * 100) / 100 })
+        onTriggered: root.change("sound", root.sinkKey, { title: root.sink ? Audio.deviceName(root.sink) : "", volume: Math.round(root.sinkVolume * 100) / 100 })
     }
 
     // --- Places ------------------------------------------------------------------------------------
@@ -470,7 +478,7 @@ Scope {
         {
             key: "sound", title: Tr.tr("Sound output"),
             now: () => root.sink?.name,
-            text: value => String(root.sinks.find(n => n.name === value)?.description ?? root.kept.sound?.[value]?.title ?? value),
+            text: value => Audio.names[value] ?? root.kept.sound?.[value]?.title ?? value,
             put: value => root.useSink(root.sinks.find(n => n.name === value) ?? null)
         },
         {
@@ -511,11 +519,9 @@ Scope {
             now: () => JSON.stringify(root.taskbar.stored),
             text: () => Tr.tr("As it is there"),
             put: value => {
-                try {
-                    root.taskbar.restore(JSON.parse(value));
-                } catch (e) {
-                    console.warn(`known.json: the taskbar of a place cannot be read: ${e}`);
-                }
+                const kept = Json.read(value, null, "known.json, the taskbar of a place");
+                if (kept)
+                    root.taskbar.restore(kept);
             }
         }
     ]
@@ -624,8 +630,19 @@ Scope {
     // [{ name, title, kind: "mouse", "touchpad" or "keyboard" }]
     property var devices: []
     readonly property bool padOff: root.kept.padOff === true
+    // A mouse has its own values in Settings > Mouse (inputs.qml)
+    readonly property var notMice: root.devices.filter(d => d.kind !== "mouse")
+
+    function handOverMice(): void {
+        const { mice, rest } = Tables.splitMice(root.kept.input);
+        if (Object.keys(mice).length === 0)
+            return;
+        root.inputs.takeOver(mice);
+        root.keep({ input: rest });
+    }
 
     function applyInput(): void {
+        root.handOverMice();
         if (root.padOff || Object.keys(root.kept.input ?? {}).length > 0)
             root.readDevices();
     }
@@ -714,7 +731,7 @@ Scope {
                 return;
             const both = (a, b) => Object.assign({}, a, b);
             const mine = root.displays.stored;
-            root.displays.write(Object.assign({}, mine, { screens: both(said.displays.screens, mine.screens), sets: both(said.displays.sets, mine.sets) }));
+            root.displays.write({ screens: both(said.displays.screens, mine.screens), sets: both(said.displays.sets, mine.sets) });
             const next = { places: [...root.places, ...said.known.places.filter(p => !root.places.some(q => q.id === p.id))] };
             for (const part of ["screens", "sets", "sound", "input"])
                 next[part] = both(said.known[part], root.kept[part]);
@@ -817,36 +834,23 @@ Scope {
         }
     }
 
-    component Listener: Process {
-        id: listener
+    // Docks, mice and routers say it themselves. Only when something depends on them
+    PlugWatch {
+        running: root.started && (root.padOff || root.places.some(p => p.dock))
+        kinds: ["usb/usb_device", "thunderbolt", "input"]
+        calm: 0
+        onChanged: root.look()
+    }
 
-        required property var program
-        required property var means
-
-        signal heard
-
-        command: ["setpriv", "--pdeathsig", "TERM", ...listener.program]
+    Process {
+        running: root.started && root.places.some(p => p.network)
+        command: ["setpriv", "--pdeathsig", "TERM", "ip", "monitor", "route"]
         stdout: SplitParser {
             onRead: line => {
-                if (listener.means.test(line))
-                    listener.heard();
+                if (line.includes("default"))
+                    root.look();
             }
         }
-    }
-
-    // Docks, mice and routers say it themselves. Only when something depends on them
-    Listener {
-        running: root.started && (root.padOff || root.places.some(p => p.dock))
-        program: ["udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device", "--subsystem-match=thunderbolt", "--subsystem-match=input"]
-        means: / (add|remove) /
-        onHeard: root.look()
-    }
-
-    Listener {
-        running: root.started && root.places.some(p => p.network)
-        program: ["ip", "monitor", "route"]
-        means: /default/
-        onHeard: root.look()
     }
 
     Kept {

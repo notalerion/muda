@@ -86,8 +86,8 @@ void LyricsStore::keep(const LyricsTrack& track, const LyricCandidate& song) {
     const QJsonObject before = m_songs.value(key).toObject();
     QJsonObject entry = before;
     entry.insert(u"offset"_s, before.value(u"offset").toDouble(0.0));
-    entry.insert(u"backend"_s, QString::fromLatin1(backends().valueToKey(static_cast<int>(song.backend()))));
-    entry.insert(u"id"_s, song.id());
+    entry.insert(u"backend"_s, QString::fromLatin1(backends().valueToKey(static_cast<int>(song.backend))));
+    entry.insert(u"id"_s, song.id);
     if (entry == before) {
         return;
     }
@@ -103,8 +103,8 @@ QString LyricsStore::text(LyricsBackend backend, const QString& id) {
 }
 
 void LyricsStore::saveText(const LyricCandidate& song, const QString& text) {
-    if (song.backend() != LyricsBackend::Local && LyricsNet::isId(song.id())) {
-        write(cachedFile(song.backend(), song.id()), text.toUtf8());
+    if (song.backend != LyricsBackend::Local && LyricsNet::isId(song.id)) {
+        write(cachedFile(song.backend, song.id), text.toUtf8());
     }
 }
 

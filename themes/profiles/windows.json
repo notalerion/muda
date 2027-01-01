@@ -1,6 +1,7 @@
 {
   "name": "windows",
   "description": "Undercover Windows 11 look using free themes only (Fluent GPL-3.0, Win11 icons GPL-3.0, Selawik SIL OFL)",
+  "menu": { "background": "Set as desktop background" },
   "terminal": { "font": ["Cascadia Mono NF", "Cascadia Mono"], "padding": 8, "opacity": 1.0 },
   "modes": {
     "dark": {

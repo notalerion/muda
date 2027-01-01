@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Clock, time zone and the languages of the system.
 
-  timelang.py status            { ok, zone, auto, canAuto, synced, last (ms), server, canSync }
+  timelang.py status            { ok, zone, auto, canAuto, synced, last (ms), server, canSync, localBoard, windows }
   timelang.py zones             { ok, zones: [{ id, offset }] }  offset: minutes from UTC today
+  timelang.py offsets ZONE...   { ok, offsets: { ZONE: minutes from UTC now } }
   timelang.py zone ZONE
   timelang.py auto on|off       the clock sets itself (NTP)
   timelang.py time MS           by hand: milliseconds since 1970
+  timelang.py board local|utc   the clock of the board: local time is what Windows reads
   timelang.py sync              asks the time server again
   timelang.py locale            { ok, set: { LANG, LC_... }, installed, available, service }
   timelang.py set-locale KEY=VALUE...   the others stay; localed runs locale-gen when a language is missing
@@ -25,24 +27,31 @@ import zoneinfo
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(Path(__file__).resolve().parents[3] / "modules"))
+import hooks  # noqa: E402
+
 TIME = ("org.freedesktop.timedate1", "/org/freedesktop/timedate1", "org.freedesktop.timedate1")
 LOCALE = ("org.freedesktop.locale1", "/org/freedesktop/locale1", "org.freedesktop.locale1")
 CLOCKS = ("systemd-timesyncd.service", "chronyd.service", "ntpd.service", "openntpd.service")
 STAMP = Path("/run/systemd/timesync/synchronized")
+WINDOWS_RESERVED = "e3c9e316-0b5c-4db8-817d-f92df00215ae"
+WINDOWS_SMALLEST = 15 * 2**30
+# timesyncd reads /etc/adjtime only at its start: https://github.com/systemd/systemd/blob/v263/src/timesync/timesyncd-manager.c#L280
+LOCAL_BOARD = "timedatectl set-local-rtc 1 && systemctl try-restart systemd-timesyncd.service"
 KEYS = ("LANG", "LC_ADDRESS", "LC_COLLATE", "LC_CTYPE", "LC_IDENTIFICATION", "LC_MEASUREMENT", "LC_MESSAGES", "LC_MONETARY",
         "LC_NAME", "LC_NUMERIC", "LC_PAPER", "LC_TELEPHONE", "LC_TIME", "LANGUAGE")
 
 
 def bus(command, *args, wait=120):
-    done = subprocess.run(["busctl", "--json=short", "--system", f"--timeout={wait}", command, *args], capture_output=True, text=True)
-    if done.returncode:
-        said = done.stderr.strip().removeprefix("Call failed: ")
+    try:
+        return hooks.bus(command, *args, within=wait)
+    except OSError as error:
+        said = str(error)
         if re.search(r"authenti|authoriz|denied|dismissed|not permitted", said, re.I):
-            raise OSError("denied")
+            raise OSError("denied") from None
         if re.search(r"not provided|not found|activat|Unknown object|No such file|connect|busctl", said, re.I):
-            raise OSError("missing")
-        raise OSError(said or "missing")
-    return json.loads(done.stdout)["data"] if done.stdout.strip() else None
+            raise OSError("missing") from None
+        raise
 
 
 def props(service):
@@ -52,6 +61,17 @@ def props(service):
 def clock_unit():
     done = subprocess.run(["systemctl", "is-active", *CLOCKS], capture_output=True, text=True)
     return next((unit for unit, state in zip(CLOCKS, done.stdout.split()) if state == "active"), "")
+
+
+def holds_windows(disk):
+    parts = disk.get("children", [])
+    return (disk["tran"] != "usb" and any(p["parttype"] == WINDOWS_RESERVED for p in parts)
+            and any(p["fstype"] in ("ntfs", "BitLocker") and p["size"] > WINDOWS_SMALLEST for p in parts))
+
+
+def windows_here():
+    done = subprocess.run(["lsblk", "-J", "-b", "-o", "TRAN,FSTYPE,PARTTYPE,SIZE"], capture_output=True, text=True)
+    return done.returncode == 0 and any(map(holds_windows, json.loads(done.stdout)["blockdevices"]))
 
 
 def status():
@@ -72,8 +92,23 @@ def status():
             server, last = row[1], int(float(row[3]) * 1000)
         except (OSError, IndexError, ValueError):
             pass
-    return {"ok": True, "zone": p["Timezone"], "auto": p["NTP"], "canAuto": p["CanNTP"], "synced": p["NTPSynchronized"],
-            "last": last, "server": server, "canSync": unit != ""}
+    return {"zone": p["Timezone"], "auto": p["NTP"], "canAuto": p["CanNTP"], "synced": p["NTPSynchronized"],
+            "last": last, "server": server, "canSync": unit != "",
+            "localBoard": p["LocalRTC"], "windows": windows_here()}
+
+
+def offset(name, now):
+    return int(now.astimezone(zoneinfo.ZoneInfo(name)).utcoffset().total_seconds() // 60)
+
+
+def offsets(*names):
+    now, out = datetime.now().astimezone(), {}
+    for name in names:
+        try:
+            out[name] = offset(name, now)
+        except (KeyError, ValueError, OSError):
+            pass
+    return {"offsets": out}
 
 
 def zones():
@@ -83,27 +118,37 @@ def zones():
         if "/" not in name and name != "UTC" or name.startswith(("Etc/", "SystemV/", "US/")):
             continue
         try:
-            out.append({"id": name, "offset": int(now.astimezone(zoneinfo.ZoneInfo(name)).utcoffset().total_seconds() // 60)})
+            out.append({"id": name, "offset": offset(name, now)})
         except (KeyError, ValueError):
             pass
-    return {"ok": True, "zones": sorted(out, key=lambda z: (z["offset"], z["id"]))}
+    return {"zones": sorted(out, key=lambda z: (z["offset"], z["id"]))}
 
 
 def zone(name):
     if not re.fullmatch(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*", name):
         raise ValueError("Not a time zone")
     bus("call", *TIME, "SetTimezone", "sb", name, "true")
-    return {"ok": True}
 
 
 def auto(on):
     bus("call", *TIME, "SetNTP", "bb", "true" if on == "on" else "false", "true")
-    return {"ok": True}
 
 
 def set_time(ms):
     bus("call", *TIME, "SetTime", "xbb", str(int(ms) * 1000), "false", "true")
-    return {"ok": True}
+
+
+def board(kind):
+    if kind == "utc":
+        bus("call", *TIME, "SetLocalRTC", "bbb", "false", "false", "true")
+        return
+    if kind != "local":
+        raise ValueError("Not a kind of clock")
+    done = subprocess.run(["pkexec", "/usr/bin/sh", "-c", LOCAL_BOARD], capture_output=True, text=True)
+    if done.returncode in (126, 127):
+        raise OSError("denied")
+    if done.returncode:
+        raise OSError(done.stderr.strip() or "missing")
 
 
 def sync():
@@ -116,7 +161,7 @@ def sync():
         time.sleep(0.5)
         now = status()
         if now["last"] > before or unit not in CLOCKS[:2] and now["synced"]:
-            return {"ok": True}
+            return None
     return {"ok": False, "error": "silent"}
 
 
@@ -142,7 +187,7 @@ def locale():
     except OSError:
         service = False
         now = {k: os.environ[k] for k in KEYS if os.environ.get(k)}
-    return {"ok": True, "set": now, "installed": sorted(set(installed)), "available": available, "service": service}
+    return {"set": now, "installed": sorted(set(installed)), "available": available, "service": service}
 
 
 def set_locale(*pairs):
@@ -155,13 +200,8 @@ def set_locale(*pairs):
     # What is not named is cleared, so all of them go. Making a language takes a minute on a slow computer
     entries = [f"{k}={v}" for k, v in now.items() if v]
     bus("call", *LOCALE, "SetLocale", "asb", str(len(entries)), *entries, "true", wait=600)
-    return {"ok": True}
 
 
 if __name__ == "__main__":
-    try:
-        said = {"status": status, "zones": zones, "zone": zone, "auto": auto, "time": set_time, "sync": sync, "locale": locale,
-                "set-locale": set_locale}[sys.argv[1]](*sys.argv[2:])
-    except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
-        said = {"ok": False, "error": str(error)}
-    print(json.dumps(said))
+    hooks.serve({"status": status, "zones": zones, "offsets": offsets, "zone": zone, "auto": auto, "time": set_time, "board": board, "sync": sync, "locale": locale,
+                 "set-locale": set_locale})

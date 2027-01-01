@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
@@ -147,6 +148,15 @@ PageBase {
             disabled: !Config.utilities.cards.quickToggles
             checked: root.isToggleOn("dnd")
             onToggled: root.setToggleOn("dnd", checked)
+        }
+
+        ToggleRow {
+            visible: SettingsKit.services?.inputs?.touchThere ?? false
+            text: Tr.tr("Touch screen")
+            subtext: Tr.tr("Switch the touch screen off and on")
+            disabled: !Config.utilities.cards.quickToggles
+            checked: root.isToggleOn("touchScreen")
+            onToggled: root.setToggleOn("touchScreen", checked)
         }
 
         ToggleRow {

@@ -14,7 +14,7 @@ Parts.Pressable {
     implicitHeight: 128
     radius: pressed ? 16 : 24
     color: Qt.tint(look.tone("surfaceContainer", "#1c2024", "#ecedf6"), Qt.alpha(look.text, hovered ? 0.06 : 0))
-    says: `${app?.name ?? ""}. ${app?.summary ?? ""}`
+    says: `${app?.name ?? ""}. ${model.summaryOf(ident)}`
     onClicked: model.visit("app", ident)
 
     Behavior on radius {
@@ -54,7 +54,7 @@ Parts.Pressable {
             font.pixelSize: 13
             wrapMode: Text.Wrap
             maximumLineCount: 2
-            text: root.app?.summary ?? ""
+            text: root.model.summaryOf(root.ident)
         }
     }
 

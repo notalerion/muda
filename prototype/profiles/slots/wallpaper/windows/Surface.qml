@@ -169,25 +169,16 @@ Pieces.WallpaperSurface {
                     width: parent.width
                     spacing: 8
 
-                    WTextField {
+                    WSearchField {
                         id: search
 
                         width: parent.width - shuffle.width - 8
                         height: 34
-                        leftPadding: 34
                         font.pixelSize: Looks.font.pixelSize.large
                         placeholderText: root.tr("Find a photo")
                         Component.onCompleted: forceActiveFocus()
                         onTextChanged: root.choice.query = text
                         Keys.onPressed: event => root.typed(event, search)
-
-                        FluentIcon {
-                            x: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            icon: "search"
-                            implicitSize: 16
-                            color: Looks.colors.subfg
-                        }
                     }
 
                     DialogButton {

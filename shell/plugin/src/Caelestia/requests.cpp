@@ -4,7 +4,6 @@
 #include <qjsvalueiterator.h>
 #include <qloggingcategory.h>
 #include <qnetworkaccessmanager.h>
-#include <qnetworkcookiejar.h>
 #include <qnetworkreply.h>
 #include <qnetworkrequest.h>
 #include <qqmlengine.h>
@@ -82,10 +81,6 @@ void Requests::get(const QUrl& url, const QJSValue& onSuccess, const QJSValue& o
 
         reply->deleteLater();
     });
-}
-
-void Requests::resetCookies() const {
-    m_manager->setCookieJar(new QNetworkCookieJar(m_manager));
 }
 
 } // namespace caelestia::shell

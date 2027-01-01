@@ -92,6 +92,11 @@ def answer(r):
         for n in [n for n, j in JOBS.items() if j["state"] in ("done", "failed", "cancelled")]:
             del JOBS[n]
         return {}
+    if do == "look":
+        return {}
+    if do == "cards":
+        keys = r.get("keys", [])
+        return {"apps": [{k: CARDS[key][k] for k in CARD} for key in keys if key in CARDS], "gone": [key for key in keys if key not in CARDS]}
     if do == "picture":
         return no("offline", "There is no connection.")
     hits = [x for x in LINES if all(r.get(k) == v for k, v in x["when"].items())]

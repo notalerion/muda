@@ -105,7 +105,7 @@ Tool {
     }
 
     Foot {
-        note: using.unseen > 0 ? Desk.tr("%1 programs of the system cannot be looked into").arg(using.unseen) : ""
+        note: using.unseen > 0 ? (using.unseen === 1 ? Desk.tr("1 program of the system cannot be looked into") : Desk.tr("%1 programs of the system cannot be looked into").arg(using.unseen)) : ""
 
         Push {
             text: Desk.tr("Look again")

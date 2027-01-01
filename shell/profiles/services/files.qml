@@ -3,8 +3,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Caelestia.Models
 import Caelestia.I18n
+import qs.services
 import qs.utils
 
 // The files on the desktop and where they lie: muda-core reads them, desktop_files.py changes them, one after the other.
@@ -18,7 +20,11 @@ Scope {
     property string desktopPath: ""
     property bool desktopExists: false
     property bool desktopDisabled: false
-    property int trashCount: 0
+    // Deleted files on drives beside those at home
+    property int binsElsewhere: 0
+    property int trashAtHome: 0
+    readonly property int trashCount: root.trashAtHome + root.binsElsewhere
+    onBinsElsewhereChanged: root.entries = root._withBin(root.entries)
     property var entries: []
 
     property string iconSize: "medium"
@@ -88,9 +94,40 @@ Scope {
             root._runLong("drop", [action, folder, ...sources], folder === "" ? at : null);
     }
 
+    readonly property int mostDropped: 64 * 1024 * 1024
+
+    // A picture, a link or words out of a program: what shell/pieces/desktop/dragged.js read
+    function dropContent(content: var, folder: string, at: var): void {
+        const picture = content.bytes ? root._writeForHelper(content.bytes) : "";
+        slow.call(["drop-content", folder, picture], said => {
+            if (said.unstarted && picture !== "")
+                Quickshell.execDetached(["rm", "-f", "--", picture]);
+            root._heardLong("drop-content", said, folder === "" ? at : null);
+        }, null, JSON.stringify(content.said));
+    }
+
+    function _writeForHelper(bytes: var): string {
+        const path = `${Quickshell.env("XDG_RUNTIME_DIR")}/muda-dropped-${Date.now()}`;
+        handed.path = path;
+        handed.setData(bytes);
+        handed.path = "";
+        return path;
+    }
+
+    FileView {
+        id: handed
+
+        preload: false
+        blockWrites: true
+        atomicWrites: false
+    }
+
     property var fallbackClipboardPaths: []
     property bool systemClipboardAvailable: false
     property bool systemClipboardHasFiles: false
+    // A picture or words, which become a file; never when marked as a password
+    property bool systemClipboardHasContent: false
+    readonly property bool canPaste: root.hasClipboardFiles || root.systemClipboardHasContent
     readonly property bool hasClipboardFiles: root.systemClipboardHasFiles || (!root.systemClipboardAvailable && root.fallbackClipboardPaths.length > 0)
 
     // Paths that are cut: shown pale until they are pasted
@@ -102,7 +139,7 @@ Scope {
     property string undoAction: ""
     // Applications for one file: { path, mime, apps: [{ id, name, icon }], others: [...] }
     property var openWith: ({})
-    // What the long-running process does now: "paste", "drop", "compress", "empty-trash" or ""
+    // What the long-running process does now: "paste", "drop", "drop-content", "compress", "bins" or ""
     readonly property string longTask: slow.running
     readonly property bool pasting: slow.running !== "" || slow.queue.length > 0
 
@@ -309,17 +346,30 @@ Scope {
 
     // Answers with the number of items and the token that emptyTrash() needs. Ask the user in between
     function askEmptyTrash(): void {
-        root._run("trash-info", []);
+        quick.call(["bins", "ask"], said => root._heardOfBins(said), null);
     }
 
     // Deletes for good. Only after the user said yes to the question about this token
     function emptyTrash(token: string): void {
         if (token !== "")
-            root._runLong("empty-trash", [token]);
+            slow.call(["bins", "empty", token], said => root._heardLong("empty-trash", said, null), null);
+    }
+
+    function _heardOfBins(said: var): void {
+        const empty = said.ok && said.count === 0;
+        root._heard("trash-info", empty ? { ok: false, error: Tr.tr("The Recycle Bin is empty") } : said, null);
+    }
+
+    function _withBin(entries: var): var {
+        return entries.map(e => e.isRecycleBin ? Object.assign({}, e, { size: root.trashCount, iconName: root.trashCount > 0 ? "user-trash-full" : "user-trash" }) : e);
     }
 
     function shareItems(paths: var): void {
         root._run("share", paths);
+    }
+
+    function mailItems(paths: var): void {
+        root._run("mail", paths);
     }
 
     function linkItems(paths: var, at = null): void {
@@ -364,7 +414,19 @@ Scope {
     }
 
     function _runLong(kind: string, args: var, at = null): void {
-        slow.call([kind, ...args], said => root._heard(kind, said, at), null);
+        slow.call([kind, ...args], said => root._heardLong(kind, said, at), null);
+    }
+
+    function _heardLong(kind: string, said: var, at: var): void {
+        if (said.ok !== true)
+            Copies.broke();
+        root._heard(kind, said, at);
+    }
+
+    Binding {
+        target: Copies
+        property: "onDesktop"
+        value: root.pasting
     }
 
     function _runOn(kind: string, path: string, more = []): void {
@@ -384,8 +446,9 @@ Scope {
             quick.call([word], said => root._heard(kind, said, null), null);
     }
 
-    function _clipboardIs(available: bool, hasFiles: bool, cut: var): void {
+    function _clipboardIs(available: bool, hasFiles: bool, cut: var, hasContent = false): void {
         root.systemClipboardAvailable = available;
+        root.systemClipboardHasContent = hasContent;
         root.systemClipboardHasFiles = hasFiles;
         root.cutPaths = cut ?? [];
         if (available)
@@ -397,14 +460,14 @@ Scope {
                 root.desktopPath = said.desktopDir ?? "";
                 root.desktopExists = Boolean(said.exists);
                 root.desktopDisabled = Boolean(said.disabled);
-                root.trashCount = said.trashCount ?? 0;
+                root.trashAtHome = said.trashCount ?? 0;
                 root.templates = said.templates ?? [];
                 root.canShare = Boolean(said.canShare);
                 root.undoAction = said.undo ?? "";
                 root._trashInfo = said.trashInfo ?? "";
-                root.entries = said.entries ?? [];
+                root.entries = root._withBin(said.entries ?? []);
             },
-            "check-clipboard": said => root._clipboardIs(Boolean(said.available), Boolean(said.hasFiles), said.cut),
+            "check-clipboard": said => root._clipboardIs(Boolean(said.available), Boolean(said.hasFiles), said.cut, Boolean(said.hasContent)),
             "cut-clipboard": said => root._clipboardIs(true, true, said.paths),
             "copy-clipboard": said => {
                 root._clipboardIs(Boolean(said.systemClipboard), Boolean(said.systemClipboard) || root.systemClipboardHasFiles, []);
@@ -416,11 +479,11 @@ Scope {
             undo: said => root._keepPlaces((said.renamed ?? []).map(r => [r.oldId, r.id])),
             trash: said => root._keepPlaces((said.trashed ?? []).map(id => [id, ""]))
         })
-    readonly property var _changing: ["link", "paste-links", "undo", "rename", "trash", "trust-and-open", "paste", "drop", "compress", "empty-trash"]
+    readonly property var _changing: ["link", "paste-links", "undo", "rename", "trash", "trust-and-open", "paste", "drop", "drop-content", "compress", "empty-trash"]
 
     function _heard(kind: string, said: var, at: var): void {
         const ok = said.ok === true;
-        const makes = kind.startsWith("new-") || kind === "compress";
+        const makes = kind.startsWith("new-") || kind === "compress" || kind === "paste" && Boolean(said.id);
         const answer = root._answers[kind];
         if (ok && answer)
             answer(said);
@@ -457,7 +520,7 @@ Scope {
         id: quick
 
         script: "desktop_files.py"
-        others: ({ "desktop-files": `file://${Paths.core}` })
+        others: ({ "desktop-files": `file://${Paths.core}`, bins: `file://${Paths.core}` })
         repeats: true
     }
 
@@ -465,6 +528,7 @@ Scope {
         id: slow
 
         script: quick.script
+        others: quick.others
         repeats: true
     }
 

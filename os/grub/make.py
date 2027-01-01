@@ -2,6 +2,7 @@
 """Makes the boot menu's look, os/grub/muda/, and the pictures of the disk password, os/plymouth/muda/, out of the Particle-circle-window theme (os/grub/source, GPL-3.0,
 github.com/yeyushengfan258/Particle-circle-grub-theme): the same picture without colour, silver to white.
 Texts and signs are part of the background, so everything grows together on any screen.
+LICENSE and terminus-14.pf2 lie in os/grub/muda, which goes into the image; the source has links to them.
 Needs pillow, numpy, grub-mkfont and the Inter font."""
 import os, shutil, subprocess
 import numpy as np
@@ -47,7 +48,7 @@ def ring(size):
     return Image.merge("RGBA", (g, g, g, m))
 
 
-shutil.rmtree(OUT, ignore_errors=True); os.makedirs(OUT + "icons")
+shutil.rmtree(OUT + "icons", ignore_errors=True); os.makedirs(OUT + "icons")
 src = Image.open(SRC + "background.jpg").convert("RGB")
 bg = tone(src.filter(ImageFilter.GaussianBlur(6)), [0, .15, .5, 1], [9, 20, 66, 120]).convert("RGBA")
 shadow = Image.new("RGBA", SIZE, (0, 0, 0, 0)); shadow.putalpha(rounded((320, 156, 1600, 956), 40, 150).filter(ImageFilter.GaussianBlur(30)))
@@ -108,7 +109,6 @@ subprocess.run(["fonttools", "varLib.instancer", INTER, "wght=500", "opsz=18", "
 for size in (18, 15):
     subprocess.run(["grub-mkfont", "-s", str(size), "-n", "Muda", "-r", "0x20-0x7E,0xA0-0x17F,0x2013-0x2026", "-o", f"{OUT}muda-{size}.pf2", static], check=True)
 os.remove(static)
-for f in ("terminus-14.pf2", "LICENSE"): shutil.copy(SRC + f, OUT)
 open(OUT + "theme.txt", "w").write('''# Muda's boot menu. Made by os/grub/make.py: change it there.
 title-text: ""
 desktop-image: "background.png"

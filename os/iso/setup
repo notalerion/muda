@@ -17,6 +17,8 @@ memory=systemd-oomd # one of them only: it ends programs before the memory is fu
 [[ ! -e /usr/lib/systemd/system/earlyoom.service ]] || memory=earlyoom
 systemctl enable NetworkManager bluetooth sddm systemd-resolved systemd-timesyncd power-profiles-daemon cups.socket fstrim.timer snapper-cleanup.timer paccache.timer muda-keys muda-finish ananicy-cpp $memory
 systemctl disable NetworkManager-wait-online # nothing here waits for the internet
+ln -s /usr/lib/systemd/system/avahi-daemon.service /etc/systemd/system/dbus-org.freedesktop.Avahi.service # only when somebody looks for a printer
+systemctl mask passim # shares downloads of fwupd with the network, and says so there once avahi runs
 
 echo "== Muda, for all users"
 bash compile

@@ -37,4 +37,9 @@ Frame {
         Component.onCompleted: show()
         onLoaded: (item as Item).forceActiveFocus()
     }
+
+    WayBack {
+        can: root.model.mayGoBack ?? false
+        onBack: root.model.back()
+    }
 }

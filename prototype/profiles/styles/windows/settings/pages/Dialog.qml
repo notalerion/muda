@@ -11,29 +11,20 @@ Controls.Popup {
     property var page: null
     property string title: ""
     property string accept: ""
-    property string refuse: root.page?.tr("Cancel") ?? ""
     property bool ready: true
-    // The first button does not close it: whoever uses it does, when the answer is good
-    property bool stays: false
     default property alias content: body.data
-    property bool agreed: false
 
-    onOpened: root.agreed = false
-    onClosed: {
-        if (!root.agreed)
-            root.refused();
+    onOpened: {
+        if (!(root.contentItem.Window.activeFocusItem instanceof TextInput))
+            cancel.take();
     }
 
     signal accepted
-    // Closed in any other way than with the first button
-    signal refused
 
     function agree(): void {
         if (!root.ready)
             return;
-        root.agreed = true;
-        if (!root.stays)
-            root.close();
+        root.close();
         root.accepted();
     }
 
@@ -102,9 +93,11 @@ Controls.Popup {
                     onClicked: root.agree()
                 }
                 PushButton {
+                    id: cancel
+
                     page: root.page
                     width: (root.width - 58) / 2
-                    text: root.refuse
+                    text: root.page?.tr("Cancel") ?? ""
                     onClicked: root.close()
                 }
             }

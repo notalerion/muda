@@ -54,6 +54,7 @@ class NotifData : public util::RefGated {
     Q_PROPERTY(QVariantMap hints READ hints NOTIFY hintsChanged)
     Q_PROPERTY(int progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(int expireTimeout READ expireTimeout NOTIFY expireTimeoutChanged)
+    Q_PROPERTY(bool stands READ stands NOTIFY changed)
     Q_PROPERTY(caelestia::shell::models::NotifData::Urgency urgency READ urgency NOTIFY urgencyChanged)
     Q_PROPERTY(bool resident READ resident NOTIFY residentChanged)
     Q_PROPERTY(bool hasActionIcons READ hasActionIcons NOTIFY hasActionIconsChanged)
@@ -81,6 +82,7 @@ public:
     [[nodiscard]] int progress() const;
     [[nodiscard]] int expireTimeout() const;
     [[nodiscard]] bool hasCustomTimeout() const;
+    [[nodiscard]] bool stands() const;
     [[nodiscard]] Urgency urgency() const;
     [[nodiscard]] bool resident() const;
     [[nodiscard]] bool hasActionIcons() const;
@@ -92,7 +94,7 @@ public:
     [[nodiscard]] Q_INVOKABLE bool isSameAppIcon(const QString& path) const;
 
     Q_INVOKABLE void dismiss();
-    Q_INVOKABLE void invokeDefaultAction();
+    Q_INVOKABLE bool invokeDefaultAction();
 
 signals:
     void idChanged();

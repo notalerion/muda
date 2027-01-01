@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import QtQuick.Layouts
 import ".." as Style
 import "pages"
@@ -96,7 +97,7 @@ Item {
                         text: root.userName !== "" ? root.userName : String(root.strings?.localAccount ?? "")
                         color: root.fgColor
                         font.family: root.fontFamily
-                        font.pixelSize: 14
+                        font.pixelSize: Style.Looks.text(14)
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
@@ -107,13 +108,13 @@ Item {
                         visible: text !== ""
                         color: root.fgColor
                         font.family: root.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Style.Looks.text(12)
                         elide: Text.ElideRight
                     }
                 }
             }
 
-            Tap {
+            TapArea {
                 id: acctArea
 
                 anchors.fill: parent
@@ -163,7 +164,7 @@ Item {
                         text: String(root.strings?.searchPlaceholder ?? "")
                         color: root.subfgColor
                         font.family: root.fontFamily
-                        font.pixelSize: 14
+                        font.pixelSize: Style.Looks.text(14)
                         visible: searchInput.text === "" && text !== ""
                         elide: Text.ElideRight
                     }
@@ -177,7 +178,7 @@ Item {
                         color: root.fgColor
                         selectionColor: root.accentColor
                         font.family: root.fontFamily
-                        font.pixelSize: 14
+                        font.pixelSize: Style.Looks.text(14)
                         clip: true
                         onTextChanged: root.searchQuery = text
 
@@ -267,13 +268,13 @@ Item {
                             text: navRow.modelData.label
                             color: root.fgColor
                             font.family: root.fontFamily
-                            font.pixelSize: 14
+                            font.pixelSize: Style.Looks.text(14)
                             elide: Text.ElideRight
                         }
                     }
                 }
 
-                Tap {
+                TapArea {
                     id: rowArea
 
                     // One stop for Tab, the arrows go through the list

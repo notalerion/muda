@@ -43,7 +43,7 @@ Page {
 
             page: root
             arrow: true
-            picture: job.app?.picture ?? ""
+            picture: job.app?.picture ?? root.services?.apps?.identity(job.modelData.role)?.iconPath ?? ""
             title: job.modelData.title
             sub: job.app?.name ?? root.tr("None installed")
             onOpened: {

@@ -53,7 +53,8 @@ private:
     NotifGroupIndex m_groups;
     QHash<NotifData*, Popup> m_popups;
 
-    void offer(NotifData* notif);
+    void offer(NotifData* notif, bool overFullscreen);
+    void makeRoomFor(NotifData* notif);
     void close(NotifData* notif);
     void closeAll();
     void regroup(NotifData* notif);

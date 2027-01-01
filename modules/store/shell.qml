@@ -36,11 +36,18 @@ ShellRoot {
         model: engine
         faceOf: style => Qt.resolvedUrl(`${style}/Face.qml`)
         name: engine.tr("Store")
+        appId: "muda-store"
         iconName: "muda-store"
         askClose: () => engine.askClose()
         // The other styles have the title bar of the compositor, or none
         titleShown: window.wears.ownTitle
         room: Qt.size(1200, 800)
+
+        Item {
+            readonly property bool inFront: Window.active
+
+            onInFrontChanged: if (inFront) engine.lookAround()
+        }
 
         // Inside the window: without one it belongs to, the dialog does not open. Loaded when it is needed
         Loader {
@@ -54,7 +61,7 @@ ShellRoot {
     IpcHandler {
         target: "store"
 
-        // What ./open takes: a page, search:WORDS, remove:ENTRY or the id of a program
+        // What ./open takes: a page, search:WORDS, remove:ENTRY, copy:SOURCE:ID:KEY or the id of a program
         function visit(what: string): void {
             root.show(what);
         }
@@ -67,6 +74,8 @@ ShellRoot {
             engine.search(what.slice(7));
         else if (what.startsWith("remove:"))
             engine.uninstall(what.slice(7));
+        else if (what.startsWith("copy:"))
+            engine.removeCopy(what.split(":")[1], what.split(":")[2], what.split(":").slice(3).join(":"));
         else if (what)
             engine.visit("app", what);
     }

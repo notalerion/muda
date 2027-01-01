@@ -70,6 +70,7 @@ Rows {
                 Component.onCompleted: text = String(line.value ?? "")
                 input.onTextEdited: later.restart()
                 onAccepted: {
+                    later.stop();
                     root.context.set(line.modelData.key, text.trim());
                     root.card.page = "";
                 }

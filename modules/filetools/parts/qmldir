@@ -7,6 +7,7 @@ Word 1.0 Word.qml
 Head 1.0 Head.qml
 Push 1.0 Push.qml
 Entry 1.0 Entry.qml
+KeysNote 1.0 KeysNote.qml
 Choice 1.0 Choice.qml
 Tick 1.0 Tick.qml
 Card 1.0 Card.qml

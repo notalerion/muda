@@ -7,7 +7,9 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
+import qs.components.controls
 import qs.modules.nexus
+import qs.pieces
 import qs.utils
 
 ColumnLayout {
@@ -16,6 +18,8 @@ ColumnLayout {
     required property PopoutState popouts
     readonly property var bt: SettingsKit.services?.bluetooth ?? null
     readonly property var all: root.bt?.devices ?? []
+
+    Component.onCompleted: root.bt?.clearError()
 
     width: Tokens.sizes.bar.bluetoothWidth
     spacing: Tokens.spacing.small
@@ -30,12 +34,14 @@ ColumnLayout {
     SwitchLine {
         text: Tr.trCtx("Enabled", "toggle label")
         checked: Boolean(root.bt?.enabled)
+        disabled: !root.bt?.available || root.bt.busy
         onToggled: on => root.bt.setEnabled(on)
     }
 
     SwitchLine {
         text: Tr.trCtx("Discovering", "bluetooth adapter state")
         checked: Boolean(root.bt?.discovering)
+        disabled: !root.bt?.enabled
         onToggled: on => root.bt.setDiscovering(on)
     }
 
@@ -67,11 +73,20 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: Tokens.spacing.small
 
+            SecondPress {
+                id: again
+            }
+
             LinkRow {
                 Layout.rightMargin: 0
                 on: Boolean(line.device?.connected)
-                busy: Boolean(line.device?.connecting)
-                onPressed: on ? root.bt.toggleDevice(line.modelData) : root.bt.connectDevice(line.modelData)
+                busy: Boolean(line.device?.connecting || line.device?.disconnecting)
+                onPressed: {
+                    const settingsShowTheCode = !on && !line.device?.paired;
+                    root.bt.toggleDevice(line.modelData);
+                    if (settingsShowTheCode)
+                        root.popouts.detachRequested("bluetooth");
+                }
 
                 MaterialIcon {
                     text: Icons.getBluetoothIcon(line.device?.icon ?? "")
@@ -81,7 +96,8 @@ ColumnLayout {
                     Layout.leftMargin: Tokens.spacing.extraSmall
                     Layout.rightMargin: Tokens.spacing.extraSmall
                     Layout.fillWidth: true
-                    text: line.device?.name ?? ""
+                    text: again.sure ? Tr.tr("Press again to remove") : line.device?.name ?? ""
+                    color: again.sure ? Colours.palette.error : Colours.palette.onSurface
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                 }
@@ -103,7 +119,10 @@ ColumnLayout {
 
                 StateLayer {
                     radius: Tokens.rounding.full
-                    onClicked: root.bt.forget(line.modelData)
+                    onClicked: {
+                        if (again.press())
+                            root.bt.forget(line.modelData);
+                    }
                 }
 
                 MaterialIcon {
@@ -111,9 +130,27 @@ ColumnLayout {
 
                     anchors.centerIn: parent
                     text: "delete"
+                    color: again.sure ? Colours.palette.error : Colours.palette.onSurface
                 }
             }
         }
+    }
+
+    StyledText {
+        Layout.fillWidth: true
+        Layout.rightMargin: Tokens.padding.extraSmall
+        visible: text !== ""
+        text: root.bt?.error ?? ""
+        color: Colours.palette.error
+        font: Tokens.font.body.small
+        wrapMode: Text.WordWrap
+    }
+
+    TextButton {
+        visible: Boolean(root.bt?.errorAgain)
+        type: TextButton.Tonal
+        text: Tr.tr("Try again")
+        onClicked: root.bt.tryAgain()
     }
 
     SettingsButton {

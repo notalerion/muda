@@ -85,36 +85,22 @@ WKeyPanel {
             }
         }
 
-        WPanelIconButton {
+        WDismissButton {
             anchors.right: parent.right
             anchors.rightMargin: 8
             y: 10
-            implicitWidth: 32
-            implicitHeight: 32
-            iconName: "dismiss"
-            iconSize: 12
-            genuine: true
             onClicked: root.dismiss()
         }
 
-        WTextField {
+        WSearchField {
             id: search
 
             x: 12
             y: 54
             width: parent.width - 24
             focus: true
-            leftPadding: 34
             placeholderText: root.tr("Search emoji and symbols")
             Keys.onPressed: event => choice.press(event)
-
-            FluentIcon {
-                x: 10
-                anchors.verticalCenter: parent.verticalCenter
-                icon: "search"
-                implicitSize: 16
-                color: Looks.colors.subfg
-            }
         }
 
         WText {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From: Face.qml of services and of store. What failed, what was copied, what is done
 import QtQuick
+import "../kit" as Kit
 
 Rectangle {
     id: root
@@ -12,42 +13,38 @@ Rectangle {
     readonly property real buttons: bad ? 40 + (help.visible ? help.width + 8 : 0) : 0
     signal offered
 
-    function say(what: string, wrong: bool): void {
-        words.text = what;
-        root.bad = wrong;
-        root.opacity = 1;
-        fade.restart();
-    }
-
-    function hide(): void {
-        root.opacity = 0;
-        root.model.error = "";
-    }
-
     width: Math.min(words.implicitWidth + 40 + buttons, parent.width - 40)
     height: words.height + 28
     radius: 16
     visible: opacity > 0
-    opacity: 0
+    opacity: said.text === "" ? 0 : 1
     color: look.tone("inverseSurface", "#e0e3e8", "#2d3135")
     Accessible.role: Accessible.AlertMessage
     Accessible.name: words.text
 
+    Kit.Said {
+        id: said
+
+        model: root.model
+        interval: root.bad ? 9000 : 1800
+        onTextChanged: {
+            if (text === "") {
+                root.model.error = "";
+                return;
+            }
+            words.text = text;
+            root.bad = text === root.model.error;
+        }
+    }
+
     Connections {
         target: root.model
-        ignoreUnknownSignals: true
-
-        function onSaid(what: string): void {
-            root.say(what, false);
-        }
-
-        function onCopied(what: string): void {
-            root.say(root.model.tr("Copied"), false);
-        }
 
         function onErrorChanged(): void {
             if (root.model.error)
-                root.say(root.model.error, true);
+                said.say(root.model.error);
+            else if (root.bad)
+                said.text = "";
         }
     }
 
@@ -55,13 +52,6 @@ Rectangle {
         NumberAnimation {
             duration: root.look.time(200)
         }
-    }
-
-    Timer {
-        id: fade
-
-        interval: root.bad ? 9000 : 1800
-        onTriggered: root.hide()
     }
 
     Words {
@@ -99,6 +89,6 @@ Rectangle {
         ink: words.color
         icon: "close"
         says: root.model.tr("Close")
-        onClicked: root.hide()
+        onClicked: said.text = ""
     }
 }

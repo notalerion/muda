@@ -24,7 +24,10 @@ StyledRect {
         const seenIds = new Set();
 
         const saver = Power.hasBattery ? [{ id: "saver", enabled: true }] : [];
-        return [...Config.utilities.quickToggles.values, ...saver].filter(item => {
+        const rotation = SettingsKit.services?.rotation?.there ? [{ id: "rotation", enabled: true }] : [];
+        const roomLight = SettingsKit.services?.roomLight?.there ? [{ id: "roomLight", enabled: true }] : [];
+        const cast = SettingsKit.services?.cast ? [{ id: "cast", enabled: true }] : [];
+        return [...Config.utilities.quickToggles.values, ...saver, ...roomLight, ...rotation, ...cast].filter(item => {
             if (!item.enabled || seenIds.has(item.id))
                 return false;
 
@@ -36,18 +39,25 @@ StyledRect {
     }
     readonly property bool vpnStuck: ["needs-auth", "error"].includes(VPN.status.state)
     readonly property var switches: ({
-            wifi: { icon: "wifi", there: Object.values(Nmcli.deviceInfo).some(d => d.type === "wifi"), on: Nmcli.wifiEnabled, press: () => Nmcli.toggleWifi() },
-            bluetooth: { icon: "bluetooth", on: Bluetooth.defaultAdapter?.enabled ?? false, press: () => SettingsKit.services?.bluetooth?.toggle() },
-            mic: { icon: "mic", on: !Audio.sourceMuted, press: () => Audio.setStreamMuted(Audio.source, !Audio.sourceMuted) },
-            settings: { icon: "settings", plain: true, press: () => {
+            wifi: { name: Tr.tr("Wi-Fi"), icon: "wifi", there: !["service", "adapter", "switch"].includes(SettingsKit.services?.network?.wifiProblem ?? "service"), on: Nmcli.wifiEnabled, press: () => Nmcli.toggleWifi() },
+            bluetooth: { name: Tr.tr("Bluetooth"), icon: "bluetooth", there: Boolean(SettingsKit.services?.bluetooth?.available), busy: Boolean(SettingsKit.services?.bluetooth?.busy), on: Bluetooth.defaultAdapter?.enabled ?? false, press: () => SettingsKit.services?.bluetooth?.toggle() },
+            mic: { name: Tr.tr("Microphone"), icon: "mic", there: Audio.sources.length > 0, on: Audio.sources.length > 0 && !Audio.sourceMuted, press: () => Audio.setStreamMuted(Audio.source, !Audio.sourceMuted) },
+            settings: { name: Tr.tr("Settings"), icon: "settings", plain: true, press: () => {
                     root.screenState.utilities = false;
                     WindowFactory.open();
                 } },
-            gameMode: { icon: "gamepad", on: RuntimeState.gameMode, press: () => RuntimeState.gameMode = !RuntimeState.gameMode },
-            saver: { icon: "energy_savings_leaf", on: Saver.on, press: () => Saver.set(!Saver.on) },
-            wallpaperPlaying: { icon: "smart_display", on: PersistentState.wallpaperPlaying, press: () => PersistentState.wallpaperPlaying = !PersistentState.wallpaperPlaying },
-            dnd: { icon: "notifications_off", on: Notifs.quiet, press: () => Notifs.setQuiet(!Notifs.quiet) },
-            vpn: { icon: "vpn_key", plain: root.vpnStuck, on: VPN.connected && !root.vpnStuck, busy: VPN.connecting || VPN.disconnecting, press: () => VPN.toggle() }
+            gameMode: { name: Tr.tr("Game mode"), icon: "gamepad", on: RuntimeState.gameMode, press: () => RuntimeState.gameMode = !RuntimeState.gameMode },
+            saver: { name: Tr.tr("Energy saver"), icon: "energy_savings_leaf", on: Saver.on, press: () => Saver.set(!Saver.on) },
+            roomLight: { name: Tr.tr("Auto brightness"), icon: "brightness_auto", on: SettingsKit.services?.roomLight?.on ?? false, press: () => SettingsKit.services.roomLight.setOn(!SettingsKit.services.roomLight.on) },
+            rotation: { name: Tr.tr("Rotation lock"), icon: "screen_lock_rotation", on: SettingsKit.services?.rotation?.held ?? false, press: () => SettingsKit.services.rotation.setHeld(!SettingsKit.services.rotation.held) },
+            touchScreen: { name: Tr.tr("Touch screen"), icon: "touch_app", there: Boolean(SettingsKit.services?.inputs?.touchThere && !SettingsKit.services.inputs.touchNeeded), on: SettingsKit.services?.inputs?.touchOn ?? true, press: () => SettingsKit.services.inputs.setTouch(!SettingsKit.services.inputs.touchOn) },
+            cast: { name: Tr.tr("Show the screen on a television"), icon: "cast", on: SettingsKit.services?.cast?.sending ?? false, press: () => {
+                    root.screenState.utilities = false;
+                    SettingsKit.services.cast.asked();
+                } },
+            wallpaperPlaying: { name: Tr.tr("Moving wallpaper"), icon: "smart_display", on: PersistentState.wallpaperPlaying, press: () => PersistentState.wallpaperPlaying = !PersistentState.wallpaperPlaying },
+            dnd: { name: Tr.tr("Do not disturb"), icon: "notifications_off", on: Notifs.quiet, press: () => Notifs.setQuiet(!Notifs.quiet) },
+            vpn: { name: Tr.tr("VPN"), icon: "vpn_key", plain: root.vpnStuck, on: VPN.connected && !root.vpnStuck, busy: VPN.connecting || VPN.disconnecting, press: () => VPN.toggle() }
         })
     readonly property int splitIndex: Math.ceil(quickToggles.length / 2)
     readonly property bool needExtraRow: quickToggles.length > 6
@@ -94,6 +104,7 @@ StyledRect {
 
                 visible: what.icon !== ""
                 icon: what.icon
+                description: what.name ?? ""
                 disabled: what.there === false
                 enabled: !what.busy
                 checked: Boolean(what.on)

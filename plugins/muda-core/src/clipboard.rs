@@ -4,12 +4,14 @@
 //!   muda-core clipboard list             JSON: { ok, items: [{ key, kind, text, picture, size, bytes, format, pinned }] }, newest first
 //!   muda-core clipboard copy KEY         put it in the clipboard
 //!   muda-core clipboard paste KEY        the same, then press Ctrl+V in the active window
+//!   muda-core clipboard words [KEY]    paste only the words, of the newest copy without KEY; then the copy is what it was
 //!   muda-core clipboard pin|unpin|delete KEY
 //!   muda-core clipboard clear            all but the pinned ones
 //!
 //! The history is in the runtime folder, gone after logout. What is pinned is in the state folder,
 //! readable only by the user. KEY is "history id:pin id:what it is"; one of the first two may be empty.
 
+use crate::selection::{passing_words, Clipboard};
 use crate::util;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -20,7 +22,7 @@ use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 type Answer<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -259,9 +261,9 @@ fn copy(data: &[u8]) -> Answer<()> {
     }
 }
 
+const PANEL_GIVES_KEYBOARD_BACK: Duration = Duration::from_millis(150);
+
 fn press_paste() -> Answer<()> {
-    // The panel gives the keyboard back to the window when it closes
-    std::thread::sleep(Duration::from_millis(150));
     let limit = Duration::from_secs(5);
     let window = util::run(Command::new("hyprctl").args(["-j", "activewindow"]), None, limit)?.stdout;
     let window: Value = if window.is_empty() { json!({}) } else { serde_json::from_slice(&window)? };
@@ -273,6 +275,41 @@ fn press_paste() -> Answer<()> {
     let press = format!("hl.dsp.send_shortcut({{ mods = \"{mods}\", key = \"V\", window = \"activewindow\" }})");
     util::run(Command::new("hyprctl").args(["dispatch", &press]), None, limit)?;
     Ok(())
+}
+
+fn is_in_the_clipboard(data: &[u8]) -> bool {
+    Clipboard::open().and_then(|now| now.words()).is_ok_and(|words| words.as_deref() == Some(data))
+}
+
+fn one_after_the_other(runtime: &Path) -> std::io::Result<fs::File> {
+    let turn = fs::File::create(runtime.join("words.lock"))?;
+    rustix::fs::flock(&turn, rustix::fs::FlockOperation::LockExclusive)?;
+    Ok(turn)
+}
+
+fn paste_words(runtime: &Path, chosen: Option<Vec<u8>>) -> Answer<()> {
+    let turn = one_after_the_other(runtime)?;
+    let mut clipboard = Clipboard::open()?;
+    let newest = chosen.is_none();
+    let Some(words) = chosen.map_or_else(|| clipboard.words(), |words| Ok(Some(words)))? else { return Ok(()) };
+    if newest && clipboard.holds_only_words() {
+        return press_paste();
+    }
+    let Some(before) = clipboard.everything() else {
+        copy(&words)?;
+        std::thread::sleep(PANEL_GIVES_KEYBOARD_BACK);
+        return press_paste();
+    };
+    clipboard.offer(passing_words(&words))?;
+    clipboard.serve_for(PANEL_GIVES_KEYBOARD_BACK)?;
+    let pressed = Instant::now();
+    let done = press_paste().and_then(|()| clipboard.serve_until_read(pressed));
+    if clipboard.is_ours() {
+        clipboard.offer(before)?;
+    }
+    drop(turn);
+    clipboard.serve()?;
+    done
 }
 
 fn act(action: &str, key: &str) -> Answer<Value> {
@@ -295,6 +332,10 @@ fn act(action: &str, key: &str) -> Answer<Value> {
             at.delete_file_and_cache()?;
             return at.items();
         }
+        "words" if number.is_empty() && pin.is_empty() => {
+            paste_words(&at.runtime, None)?;
+            return Ok(json!({ "ok": true }));
+        }
         _ if number.is_empty() && pin.is_empty() => return Err("bad key".into()),
         _ => {}
     }
@@ -308,10 +349,22 @@ fn act(action: &str, key: &str) -> Answer<Value> {
     }
     match action {
         "copy" | "paste" => {
-            copy(&at.content(&number, pin)?)?;
+            let data = at.content(&number, pin)?;
+            if action == "copy" || !is_in_the_clipboard(&data) {
+                copy(&data)?;
+            }
             if action == "paste" {
+                std::thread::sleep(PANEL_GIVES_KEYBOARD_BACK);
                 press_paste()?;
             }
+            return Ok(json!({ "ok": true }));
+        }
+        "words" => {
+            let data = at.content(&number, pin)?;
+            if !picture_type(&data).is_empty() {
+                return Err("a picture has no words".into());
+            }
+            paste_words(&at.runtime, Some(data))?;
             return Ok(json!({ "ok": true }));
         }
         "pin" if pin.is_empty() => {

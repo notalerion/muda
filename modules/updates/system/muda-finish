@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What the installation could not do without internet: programs, drivers, services, groups; and an update that was cut off
 is brought to its end (mend in muda-update). Run by muda-finish.service as root, at the start and whenever a network comes up;
-may be cut off at any time and run again.
+may be cut off at any time and run again. Where the connection counts what it loads it waits for another one; a person who does
+not want to wait: muda-finish anyway.
 
   /var/lib/muda/finish.json   what is left, written by os/installer/muda-install; gone when all is done. Any key may be missing:
       { "packages": [], "choices": ["code"], "services": ["x.service"], "groups": [], "chwd": true }
@@ -32,11 +33,18 @@ LISTS = HERE.parents[2] / "os/packages"
 AGAIN = 75  # muda-finish.service starts this once more after a pause that grows
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE.parents[1]))
+from metered import metered  # noqa: E402
 _loader = importlib.machinery.SourceFileLoader("muda_update", str(HERE / "muda-update"))
 update = importlib.util.module_from_spec(importlib.util.spec_from_loader("muda_update", _loader))
 _loader.exec_module(update)
 update.STATUS, update.LOG, update.TITLE = STATE, Path("/var/log/muda-finish.log"), "Before the rest of the installation"
 tell, Problem = update.tell, update.Problem
+ANYWAY = update.RUN / "finish-anyway"  # until the next start of the computer
+
+
+def costs():
+    return metered() and not ANYWAY.exists()
 
 
 def online():
@@ -73,12 +81,16 @@ def packages(job):
             job["point"] = ""
         save(job)
     tell(point=job["point"])
+    update.keep_lists()
     while wanted:
-        code, text, _ = update.upgrade("--needed", "--", *wanted, env={"SNAP_PAC_SKIP": "y", "SKIP_AUTOSNAP": "1"} if job["point"] else None)
+        code, text, _ = update.upgrade("--needed", "--", *wanted, env={"SNAP_PAC_SKIP": "y", "SKIP_AUTOSNAP": "1"} if job["point"] else None, unwanted=costs)
         gone = [n for n in re.findall(r"target not found: (\S+)", text) if n in wanted]
         if not code:
             return
         if not gone:
+            if costs():
+                update.lists_back()
+                raise Problem("metered")
             raise update.trouble(text)
         wanted = [n for n in wanted if n not in gone]
         job["missing"] = list(dict.fromkeys([*job.get("missing", []), *gone]))
@@ -87,6 +99,8 @@ def packages(job):
 def drivers(job):
     if not job.get("chwd") or not update.shutil.which("chwd"):
         return
+    if costs():
+        raise Problem("metered")
     tell(step="drivers", name="", done=0, total=0)
     code, out, err = update.run("chwd", "-a")
     with open(update.LOG, "a") as log:
@@ -134,6 +148,8 @@ def finish():
     tell(state="waiting", step="", name="", done=0, total=0, error="", detail="", choices=job.get("choices") or [], drivers=bool(job.get("chwd")), missing=[], restart=False, point="")
     if not online():
         return
+    if costs():
+        raise Problem("metered")
     tell(state="working", step="start")
     before, began = job.get("spent", 0), time.monotonic()
     # Each part leaves the list as soon as it is done
@@ -149,7 +165,7 @@ def finish():
         job["spent"], cause = before + round(time.monotonic() - began), e.word if isinstance(e, Problem) else "other"
         with contextlib.suppress(OSError):  # a full disk: what is told is why it stopped, not this
             save(job)
-            if cause not in ("offline", "locked"):
+            if cause not in ("offline", "locked", "metered"):
                 ended(job, cause)
         raise
     restart = bool(job.get("restart")) or not Path("/usr/lib/modules", os.uname().release).is_dir()
@@ -167,6 +183,12 @@ def on_screen(text):
         print(f"nothing told on the screen: {e}")
 
 
+def go_anyway():
+    update.RUN.mkdir(mode=0o755, exist_ok=True)
+    ANYWAY.touch()
+    os.execvp("systemctl", ["systemctl", "start", "--no-block", "muda-finish.service"])
+
+
 def main():
     os.umask(0o022)
     for folder in (update.RUN, update.KEPT):
@@ -180,7 +202,7 @@ def main():
         try:
             if update.held():
                 raise Problem("locked")
-            if update.LOCK.exists() or update.CUT.exists():
+            if not update.let_go() and (update.LOCK.exists() or update.CUT.exists()):
                 tell(state="working", step="start", name="", done=0, total=0, error="", detail="", choices=[], drivers=False, missing=[], restart=False, point="")
                 on_screen("The power went away during an update. Muda is repairing it, this takes some minutes. Please leave the computer on.")
                 update.mend()
@@ -190,7 +212,7 @@ def main():
                 finish()
         except Problem as e:
             # The connection went away, or it is a page to sign in: the next one starts this again
-            tell(state="waiting" if e.word in ("offline", "locked") else "failed", error=e.word, detail=e.detail)
+            tell(state="waiting" if e.word in ("offline", "locked", "metered") else "failed", error=e.word, detail=e.detail)
             print(f"{e.word}: {e.detail}")
             # On a slow line pacman gives up a file after ten seconds without a byte. What came is kept, the next try goes on from there
             if e.word == "locked" or e.word == "offline" and online():
@@ -203,4 +225,4 @@ def main():
 if __name__ == "__main__":
     if os.geteuid():
         sys.exit("muda-finish: needs the administrator")
-    main()
+    go_anyway() if sys.argv[1:] == ["anyway"] else main()

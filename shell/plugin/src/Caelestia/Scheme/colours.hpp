@@ -136,6 +136,8 @@ class Colours : public QObject {
 
     /// A style without colours of its own (Nothing): the shell shows the scheme in greys, the scheme itself stays
     Q_PROPERTY(bool grey READ grey WRITE setGrey NOTIFY greyChanged)
+    /// High contrast: grounds, text and lines at full strength and nothing see-through, the scheme itself stays
+    Q_PROPERTY(bool contrast READ contrast WRITE setContrast NOTIFY contrastChanged)
     Q_PROPERTY(QString scheme READ scheme NOTIFY schemeChanged)
     Q_PROPERTY(QString flavour READ flavour NOTIFY schemeChanged)
     Q_PROPERTY(caelestia::shell::scheme::Colours::Mode mode READ mode NOTIFY schemeChanged)
@@ -172,11 +174,13 @@ public:
     [[nodiscard]] bool grey() const;
     void setGrey(bool grey);
 
+    [[nodiscard]] bool contrast() const;
+    void setContrast(bool contrast);
+
     Q_INVOKABLE void commit();
     Q_INVOKABLE void reset();
 
     Q_INVOKABLE void setScheme(const QString& scheme, const QString& flavour, bool commit = true);
-    Q_INVOKABLE void setFlavour(const QString& flavour, bool commit = true);
     Q_INVOKABLE void setMode(Mode mode, bool commit = true);
 
     /// Make the palette from one fixed colour, whatever the wallpaper. Set it again at every start.
@@ -194,6 +198,7 @@ public:
 
 signals:
     void greyChanged();
+    void contrastChanged();
     void committedChanged();
     void schemeChanged();
     void schemesChanged();
@@ -203,6 +208,7 @@ signals:
 private:
     bool m_committed = true;
     bool m_grey = false;
+    bool m_contrast = false;
 
     ColourPalette* const m_palette;
     ColourPalette* const m_tPalette;

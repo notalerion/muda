@@ -15,10 +15,40 @@ Scope {
 
     property bool active: false
     property var sessionHost: null
+    property var closedHost: null
+    property var keysHost: null
     readonly property var firstBarRoles: ["web-browser", "files", "store"]
     readonly property var firstPins: root.active ? root.firstBarRoles.map(root.installedForRole).filter(id => id !== "") : []
     required property Kept pins
     readonly property var pinnedBar: root.pins.values.pinnedBar.map(String)
+
+    // "Open the last closed window" (services.closedWindows) is found like a program too, while there is one
+    readonly property string closedId: "muda-reopen-closed"
+    readonly property var closedEntry: {
+        const last = root.closedHost?.last ?? null;
+        return last === null ? null : {
+            id: root.closedId,
+            name: Tr.tr("Open the last closed window"),
+            comment: root.closedHost.about,
+            genericName: "",
+            icon: "",
+            iconPath: root.identity(last.class).iconPath,
+            role: "closed",
+            overridden: true,
+            categories: [],
+            frequency: 0
+        };
+    }
+
+    function closedFor(typed: string): var {
+        const words = "reopen undo close mistake reabrir abrir ventana cerrada janela fechada";
+        return root.closedEntry === null || typed.length < 4 ? [] : Find.findBeginning([root.closedEntry], typed, e => `${e.name} ${words}`);
+    }
+
+    function isGone(id: string): bool {
+        return normalizeKey(id) !== "muda-settings" && !DesktopEntries.byId(id);
+    }
+
     property int identityRevision: 0
     property var identityRoles: ({})
     property var identityByDesktopId: ({})
@@ -77,24 +107,7 @@ Scope {
         fv.reload();
         const raw = failed ? "" : fv.text();
         fv.destroy();
-        if (failed || !raw)
-            return null;
-        try {
-            return JSON.parse(raw);
-        } catch (e) {
-            return null;
-        }
-    }
-
-    function resolveUserModulesRoot() {
-        const userDir = String(Quickshell.env("MUDA_USER_DIR") || "").trim();
-        if (userDir !== "")
-            return `${userDir.replace(/\/+$/, "")}/modules`;
-        const xdg = String(Quickshell.env("XDG_CONFIG_HOME") || "").trim();
-        if (xdg !== "")
-            return `${xdg.replace(/\/+$/, "")}/muda/modules`;
-        const home = String(Quickshell.env("HOME") || "").trim();
-        return home !== "" ? `${home.replace(/\/+$/, "")}/.config/muda/modules` : "";
+        return Json.read(raw, null, filePath);
     }
 
     function mergeOverlay(merged, data) {
@@ -119,6 +132,15 @@ Scope {
                 cur.preserveOriginal = src.preserveOriginal;
             merged[roleKey] = cur;
         }
+    }
+
+    function rolesBy(roles, namesOf) {
+        const found = ({});
+        for (const role of Object.keys(roles)) {
+            for (const key of namesOf(role, roles[role]).map(normalizeKey).filter(Boolean))
+                found[key] = role;
+        }
+        return found;
     }
 
     property var lastIdentity: ["", ""]
@@ -151,42 +173,20 @@ Scope {
 
         const merged = ({});
         if (styles.length > 0) {
-            const userModules = resolveUserModulesRoot();
+            const userModules = `${Paths.own}/modules`;
             for (let i = 0; i < styles.length; i++)
                 mergeOverlay(merged, readJsonSync(`${Paths.modules}/apps/styles/${styles[i]}.json`));
             if (Object.keys(merged).length === 0)
                 console.warn(`[apps] nothing for ${styles.join(", ")} in ${Paths.modules}/apps/styles: programs keep their own names and icons`);
-            if (userModules !== "") {
-                for (let i = 0; i < styles.length; i++)
-                    mergeOverlay(merged, readJsonSync(`${userModules}/apps/styles/${styles[i]}.json`));
-                putChosenFirst(merged, readJsonSync(`${userModules}/apps/choice.json`));
-            }
-        }
-
-        const byDesktopId = ({});
-        const byWmClass = ({});
-        const byRole = ({});
-        const roleKeys = Object.keys(merged);
-        for (let i = 0; i < roleKeys.length; i++) {
-            const rk = roleKeys[i];
-            const spec = merged[rk];
-            byRole[normalizeKey(rk)] = rk;
-            for (let j = 0; j < spec.desktopIds.length; j++) {
-                const k = normalizeKey(spec.desktopIds[j]);
-                if (k)
-                    byDesktopId[k] = rk;
-            }
-            for (let j = 0; j < spec.wmClasses.length; j++) {
-                const k = normalizeKey(spec.wmClasses[j]);
-                if (k)
-                    byWmClass[k] = rk;
-            }
+            for (let i = 0; i < styles.length; i++)
+                mergeOverlay(merged, readJsonSync(`${userModules}/apps/styles/${styles[i]}.json`));
+            putChosenFirst(merged, readJsonSync(`${userModules}/apps/choice.json`));
         }
 
         identityRoles = merged;
-        identityByDesktopId = byDesktopId;
-        identityByWmClass = byWmClass;
-        identityByRole = byRole;
+        identityByDesktopId = rolesBy(merged, (role, spec) => spec.desktopIds);
+        identityByWmClass = rolesBy(merged, (role, spec) => spec.wmClasses);
+        identityByRole = rolesBy(merged, role => [role]);
         identityRevision += 1;
         icons.use(styles[0] ?? "", merged);
     }
@@ -246,6 +246,8 @@ Scope {
     function identity(appId) {
         const _rev = identityRevision;
         const raw = String(appId ?? "").trim();
+        if (raw === root.closedId)
+            return { role: "closed", name: root.closedEntry?.name ?? "", origName: "", icon: "", iconPath: root.closedEntry?.iconPath ?? root.icons.generic, overridden: true };
         const box = root._cache;
         if (box.identRev !== _rev) {
             box.identRev = _rev;
@@ -255,7 +257,7 @@ Scope {
             return box.identById[raw];
         }
         const entry = raw && normalizeKey(raw) !== "muda" /* else its phone window is found */ ? (DesktopEntries.byId(raw) ?? DesktopEntries.heuristicLookup(raw) ?? DesktopEntries.byId(icons.idOf(raw))) : null;
-        const own = !entry && normalizeKey(raw) === "muda-settings" ? ownSettings : null;
+        const own = entry ? null : root.ownWindows[normalizeKey(raw)] ?? null;
         const origName = String(entry?.name ?? own?.name ?? raw);
         const origIcon = String(entry?.icon ?? own?.icon ?? "");
 
@@ -315,25 +317,8 @@ Scope {
         if (!ident.overridden || !ident.name || !(spec && spec.name && spec.name.trim() !== ""))
             return title;
 
-        const candidates = [];
-        const addCand = s => {
-            const t = String(s ?? "").trim();
-            if (t.length >= 3 && !candidates.includes(t))
-                candidates.push(t);
-        };
-        addCand(ident.origName);
-        addCand(shortStem(appId));
-        if (spec && Array.isArray(spec.wmClasses)) {
-            for (let i = 0; i < spec.wmClasses.length; i++) {
-                const wc = String(spec.wmClasses[i] ?? "").trim();
-                const shortWc = wc.includes(".") ? wc.split(".").pop() : wc;
-                addCand(shortWc);
-            }
-        }
-        if (spec && Array.isArray(spec.desktopIds)) {
-            for (let i = 0; i < spec.desktopIds.length; i++)
-                addCand(shortStem(spec.desktopIds[i]));
-        }
+        const candidates = [ident.origName, shortStem(appId), ...spec.wmClasses.map(c => c.trim().split(".").pop()), ...spec.desktopIds.map(shortStem)]
+            .map(name => name.trim()).filter(name => name.length >= 3);
 
         const lowerTitle = title.toLowerCase();
         const seps = [" — ", " – ", " - "];
@@ -431,6 +416,22 @@ Scope {
         return formatted;
     }
 
+    // Without a style nothing writes menu entries for them (modules/apps/apply.py)
+    readonly property var ownWindows: ({
+        "muda-settings": root.ownSettings,
+        "muda-notepad": { name: Tr.tr("Notepad"), icon: "accessories-text-editor" },
+        "muda-calculator": { name: Tr.tr("Calculator"), icon: "accessories-calculator" },
+        "muda-task-manager": { name: Tr.tr("Task Manager"), icon: "utilities-system-monitor" },
+        "muda-services": { name: Tr.tr("Services"), icon: "preferences-system-services" },
+        "muda-store": { name: Tr.tr("Store"), icon: "system-software-install" },
+        "muda-disk-management": { name: Tr.tr("Disk Management"), icon: "drive-harddisk" },
+        "muda-system": { name: Tr.tr("System Properties"), icon: "computer" },
+        "muda-properties": { name: Tr.tr("Properties"), icon: "document-properties" },
+        "muda-photos": { name: Tr.tr("Bring photos over"), icon: "camera-photo" },
+        "muda-filetools": { name: Tr.tr("File tools"), icon: "system-file-manager" },
+        "muda-format": { name: Tr.tr("Format"), icon: "drive-removable-media" }
+    })
+
     // Our settings window is part of the shell: listed and found also without a .desktop file
     readonly property var ownSettings: ({
         id: "muda-settings",
@@ -459,9 +460,30 @@ Scope {
         return all;
     }
 
-    readonly property var favourites: root.active ? GlobalConfig.launcher.favouriteApps : []
+    // Installed in the last week and not opened yet, the newest first
+    readonly property var newest: {
+        const came = NewPrograms.fresh;
+        return root.entries.filter(e => came[e.id] !== undefined).sort((a, b) => came[b.id] - came[a.id]);
+    }
+
+    function isNew(id: string): bool {
+        return NewPrograms.has(id);
+    }
+
+    readonly property var pinned: [...GlobalConfig.launcher.favouriteApps]
+    readonly property var favourites: root.active ? root.pinned : []
 
     function search(query) {
+        const programs = root.programsFor(query);
+        const closed = root.closedFor(String(query ?? "").trim());
+        if (closed.length === 0)
+            return programs;
+        const typed = String(query).trim().toLowerCase();
+        const first = programs.filter(e => e._nameLower.startsWith(typed));
+        return [...first, ...closed, ...programs.filter(e => !first.includes(e))];
+    }
+
+    function programsFor(query) {
         const _rev = identityRevision;
         const allEntries = entries;
         const q = String(query ?? "").trim();
@@ -493,15 +515,16 @@ Scope {
             seen[own.id] = true;
             out.unshift(own);
         }
-        for (const rawItem of Apps.search(q)) {
+        const found = Apps.search(q);
+        const forgiven = out.some(e => e.overridden) ? [] : Find.find(allEntries.filter(e => e.overridden), q, e => `${e.name} ${e.role}`);
+        const spelledRight = found.some(e => String(e.name ?? "").toLowerCase().includes(ql));
+        for (const rawItem of spelledRight ? [...found, ...forgiven] : [...forgiven, ...found]) {
             const id = String(rawItem.id ?? "");
             if (!seen[id]) {
                 seen[id] = true;
                 out.push(box.byId[id] ?? formatEntry(rawItem));
             }
         }
-        if (!allEntries.some(e => e.overridden && seen[e.id]))
-            out.push(...Find.find(allEntries.filter(e => e.overridden && !seen[e.id]), q, e => `${e.name} ${e.role}`));
         if (box.searchCount >= 64) {
             box.searchMap = ({});
             box.searchCount = 0;
@@ -516,43 +539,60 @@ Scope {
         return Boolean(root.sessionHost) && ["org.kde.dolphin", "muda-files"].includes(String(entry?.id ?? ""));
     }
 
-    function launch(appId) {
+    function launch(appId, another = false) {
         const id = String(appId ?? "");
+        if (id === root.closedId) {
+            root.closedHost?.open();
+            return;
+        }
         if (normalizeKey(id) === "muda-settings" && root.sessionHost) {
             root.sessionHost.openSettings("");
             return;
         }
         const entry = DesktopEntries.byId(id) ?? DesktopEntries.heuristicLookup(id);
         if (root.isFiles(entry))
-            root.sessionHost.execApp("explorer");
+            root.sessionHost.execApp(entry.id === "org.kde.dolphin" ? "dolphin" : "explorer");
         else if (entry)
-            Apps.launch(entry);
+            Apps.launch(entry, another);
+    }
+
+    Connections {
+        target: Starting
+
+        function onFailed(name: string, again: var, openly: var): void {
+            notices.tell(Tr.tr("%1 did not start").arg(name), Tr.tr("It ended with an error before it showed a window."), "dialog-error", {
+                buttons: [["again", Tr.tr("Try again")], ["openly", Tr.tr("See what it says")]],
+                pressed: what => what === "openly" ? openly() : again()
+            });
+        }
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Programs")
+    }
+
+    function awaited(): var {
+        return Starting.awaited();
+    }
+
+    function whose(windowClass: string, among: var): var {
+        return Starting.whose(windowClass, among);
+    }
+
+    function turned(ids, id) {
+        return ids.includes(id) ? ids.filter(other => other !== id) : [...ids, id];
     }
 
     function toggleFavourite(appId) {
-        const id = String(appId ?? "");
-        if (!id)
-            return;
-        const cur = [...GlobalConfig.launcher.favouriteApps];
-        const idx = cur.indexOf(id);
-        if (idx >= 0)
-            cur.splice(idx, 1);
-        else
-            cur.push(id);
-        GlobalConfig.launcher.favouriteApps = cur;
+        if (appId)
+            GlobalConfig.launcher.favouriteApps = turned(root.pinned, String(appId));
     }
 
     function toggleBarPin(appId) {
-        const id = String(appId ?? "");
-        if (!id)
-            return;
-        const cur = [...pinnedBar];
-        const idx = cur.indexOf(id);
-        if (idx >= 0)
-            cur.splice(idx, 1);
-        else
-            cur.push(id);
-        root.setBarPins(cur);
+        if (appId)
+            root.setBarPins(turned(pinnedBar, String(appId)));
     }
 
     function setBarPins(ids) {
@@ -575,10 +615,10 @@ Scope {
             name: String(a.name ?? ""),
             icon: String(a.icon ?? ""),
             run: () => {
-                if (!Limits.allowed(String(entryOf(appId)?.id ?? "")))
-                    return;
                 if (root.isFiles(entryOf(appId)) && a.id === "new-window")
                     root.sessionHost.execApp("explorer");
+                else if (Cards.two)
+                    AppRun.start(Cards.wrap(entryOf(appId).id, a.command), "");
                 else
                     a.execute();
             }
@@ -599,33 +639,44 @@ Scope {
         Quickshell.execDetached([`${Paths.modules}/store/open`, `search:${name}`]);
     }
 
-    // The menu of a program: { id: open | action | favourite | bar | properties | uninstall, text, icon, on, leaves, run }
+    // The menu of a program: { id: open | action | strong | favourite | bar | key | properties | uninstall, text, icon, on, leaves, run }
     // places: which of "favourite" and "bar" the caller has. leaves: the launcher closes with it
     function menu(appId, places) {
         const entry = entryOf(appId);
         const id = String(appId ?? "");
-        const favourite = favourites.includes(id);
+        const favourite = root.pinned.includes(id);
         const inBar = pinnedBar.includes(id);
         return [
             { id: "open", text: Tr.tr("Open"), leaves: true, run: () => root.launch(id) },
             ...actions(id).map(a => ({ id: "action", text: a.name, icon: a.icon, leaves: true, run: a.run })),
+            { id: "strong", text: Tr.tr("Open with the strong graphics card"), leaves: true, run: () => Apps.launch(entry, true, "--strong") },
             { id: "favourite", text: favourite ? Tr.tr("Unpin") : Tr.tr("Pin to the top"), on: favourite, run: () => root.toggleFavourite(id) },
             { id: "bar", text: inBar ? Tr.tr("Unpin from taskbar") : Tr.tr("Pin to taskbar"), on: inBar, run: () => root.toggleBarPin(id) },
+            { id: "key", text: Tr.tr("Give it a key"), leaves: true, run: () => root.giveKey(id) },
             { id: "properties", text: Tr.tr("Properties"), leaves: true, run: () => root.showProperties(id) },
             { id: "uninstall", text: Tr.tr("Uninstall"), leaves: true, run: () => root.uninstall(id) }
         ].filter(e => {
             if (["favourite", "bar"].includes(e.id))
-                return places.includes(e.id);
+                return places.includes(e.id) && id !== root.closedId;
+            if (e.id === "key")
+                return !root.isGone(id);
+            if (e.id === "strong")
+                return Cards.two && !root.isOwn(entry) && Cards.wish(entry.id) !== "strong";
             return e.id === "properties" ? entry !== null : e.id !== "uninstall" || !root.isOwn(entry);
         });
+    }
+
+    function giveKey(id: string): void {
+        root.keysHost.wished = id;
+        root.sessionHost.openSettings("program-keys");
     }
 
     // One file in this program. No shell: the path is one argument
     function openWith(appId, path) {
         const entry = entryOf(appId);
         const file = String(path ?? "");
-        if (entry && Limits.allowed(entry.id) && !entry.runInTerminal && file.startsWith("/"))
-            AppRun.start([...entry.command, file], "");
+        if (entry && !entry.runInTerminal && file.startsWith("/"))
+            AppRun.start([...Cards.wrap(entry.id, entry.command), file], "");
     }
 
     // The Properties window of modules/twins

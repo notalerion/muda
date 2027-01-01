@@ -25,8 +25,6 @@ SwitcherCard {
     cursorShape: Qt.PointingHandCursor
 
     Rectangle {
-        id: cardFrame
-
         anchors.fill: parent
         radius: Theme.corner(28)
         color: card.selected ? Theme.fg : card.hovered ? Theme.s3 : Theme.tile("panels")
@@ -41,95 +39,15 @@ SwitcherCard {
             }
             spacing: 0
 
-            RowLayout {
-                Layout.fillWidth: true
+            WindowHead {
                 Layout.preferredHeight: card.headerHeight
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
-                spacing: 8
-
-                Rectangle {
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: 36
-                    implicitHeight: 36
-                    radius: 18
-                    color: card.selected ? (Theme.light ? Theme.s1 : Theme.ink) : Theme.s3
-
-                    AppSign {
-                        anchors.centerIn: parent
-                        width: 22
-                        height: 22
-                        names: [card.appId]
-                        active: card.panelVisible
-                    }
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                    text: card.displayTitle
-                    color: card.selected ? Theme.ink : card.isMinimized ? Theme.grey : Theme.fg
-                    font {
-                        family: card.theme.fonts.ui
-                        pixelSize: 15
-                        weight: Font.Medium
-                    }
-                }
-
-                Rectangle {
-                    visible: card.isMinimized && !closeBtn.visible
-                    Layout.alignment: Qt.AlignVCenter
-                    radius: 8
-                    color: card.theme.s1
-                    border {
-                        width: 1
-                        color: card.theme.s3
-                    }
-                    implicitWidth: minTxt.implicitWidth + 10
-                    implicitHeight: 18
-
-                    GlyphLabel {
-                        id: minTxt
-
-                        anchors.centerIn: parent
-                        text: card.services?.i18n ? card.services.i18n.tr("min") : "min"
-                        px: 9
-                        color: card.theme.grey
-                    }
-                }
-
-                Rectangle {
-                    id: closeBtn
-
-                    visible: card.hovered || card.selected
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: 28
-                    implicitHeight: 28
-                    radius: 14
-                    color: closeMa.containsMouse ? Theme.red : card.selected ? "transparent" : Theme.s2
-
-                    Icon {
-                        anchors.centerIn: parent
-                        text: "\u{F0156}"
-                        font.pixelSize: 16
-                        color: closeMa.containsMouse ? Theme.on(Theme.red) : card.selected ? Theme.ink : Theme.fg
-                    }
-
-                    MouseArea {
-                        id: closeMa
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: event => {
-                            event.accepted = true;
-                            card.closeWindow();
-                        }
-                    }
-                }
+                title: card.displayTitle
+                appId: card.appId
+                lit: card.selected
+                minimized: card.isMinimized
+                closes: card.hovered || card.selected
+                active: card.panelVisible
+                onCloseRequested: card.closeWindow()
             }
 
             Item {

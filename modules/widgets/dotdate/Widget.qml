@@ -45,7 +45,7 @@ Dot.Plate {
                     id: day
 
                     required property int index
-                    readonly property int weekday: (root.w.locale.firstDayOfWeek + day.index) % 7
+                    readonly property int weekday: (Qt.locale().firstDayOfWeek + day.index) % 7
                     readonly property bool today: now.date.getDay() === day.weekday
 
                     w: root.w
