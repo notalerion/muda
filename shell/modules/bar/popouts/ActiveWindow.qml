@@ -5,6 +5,7 @@ import Quickshell.Widgets
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
+import qs.components.controls
 import qs.services
 import qs.utils
 
@@ -59,27 +60,13 @@ Item {
                 }
             }
 
-            Item {
-                implicitWidth: expandIcon.implicitHeight + Tokens.padding.small
-                implicitHeight: expandIcon.implicitHeight + Tokens.padding.small
-
-                Layout.alignment: Qt.AlignVCenter
-
-                StateLayer {
-                    radius: Tokens.rounding.large
-                    onClicked: root.popouts.detachRequested("winfo")
-                }
-
-                MaterialIcon {
-                    id: expandIcon
-
-                    anchors.centerIn: parent
-                    anchors.horizontalCenterOffset: font.pointSize * 0.05
-
-                    text: "chevron_right"
-
-                    fontStyle: Tokens.font.icon.large
-                }
+            IconButton {
+                type: IconButton.Text
+                font: Tokens.font.icon.large
+                padding: Tokens.padding.small / 2
+                icon: "chevron_right"
+                inactiveOnColour: Colours.palette.onSurface
+                onClicked: root.popouts.detachRequested("winfo")
             }
         }
 

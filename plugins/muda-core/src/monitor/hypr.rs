@@ -58,7 +58,7 @@ impl Hypr {
         serde_json::from_str(&util::text(answer)).ok()
     }
 
-    fn refresh(&mut self) {
+    pub fn refresh(&mut self) {
         if self.commands.is_none() {
             self.dirty = false;
             return;

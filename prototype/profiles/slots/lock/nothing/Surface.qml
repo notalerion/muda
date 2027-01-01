@@ -26,14 +26,13 @@ LockPart {
     implicitHeight: 800
 
     Skin {
-        tokens: root.tokens
-        services: root.services
+        part: root
     }
 
     SystemClock {
         id: clock
 
-        enabled: root.visible && root.asks
+        enabled: root.visible && root.asks && root.services.power?.screensOn !== false
         precision: SystemClock.Seconds
     }
 

@@ -2,14 +2,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
-import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus
 import qs.modules.nexus.common
 
 // Somebody else's account: its type, and removing it
-PageBase {
+RowsPage {
     id: root
 
     readonly property var accounts: SettingsKit.services?.accounts ?? null
@@ -23,63 +21,55 @@ PageBase {
     }
 
     title: root.accounts?.called(root.user) ?? ""
-    isSubPage: true
     Component.onCompleted: {
         if (root.accounts)
             root.accounts.error = "";
     }
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    PersonHead {
+        source: root.accounts?.pictureOf(root.user) ?? ""
+        detail: root.user?.name ?? ""
+    }
 
-        PersonHead {
-            source: root.accounts?.pictureOf(root.user) ?? ""
-            detail: root.user?.name ?? ""
+    Group {
+        first: true
+
+        ToggleRow {
+            disabled: !root.can
+            text: Tr.tr("Administrator")
+            subtext: Tr.tr("May change this computer and other accounts")
+            checked: root.user?.admin ?? false
+            onToggled: root.accounts.setAdmin(root.user, checked)
+        }
+    }
+
+    Group {
+        title: Tr.tr("Remove")
+
+        ToggleRow {
+            id: files
+
+            disabled: !root.can || root.user.here
+            text: Tr.tr("Delete the files too")
+            subtext: checked ? Tr.tr("Documents, pictures, everything. This cannot be undone") : Tr.tr("The folder of this person stays where it is")
+            onToggled: gone.sure = false
         }
 
-        Group {
-            first: true
+        ConfirmRow {
+            id: gone
 
-            ToggleRow {
-                disabled: !root.can
-                text: Tr.tr("Administrator")
-                subtext: Tr.tr("May change this computer and other accounts")
-                checked: root.user?.admin ?? false
-                onToggled: root.accounts.setAdmin(root.user, checked)
-            }
+            action: Tr.tr("Remove the account")
+            question: files.checked ? Tr.tr("Press again to delete the account and all its files") : Tr.tr("Press again to remove the account")
+            subtext: root.user?.here ? Tr.tr("Sign this person out first") : ""
+            disabled: !root.can || root.user.here
+            about: root.user?.name
+            onConfirmed: root.accounts.remove(root.user, files.checked)
         }
+    }
 
-        Group {
-            title: Tr.tr("Remove")
-
-            ToggleRow {
-                id: files
-
-                disabled: !root.can || root.user.here
-                text: Tr.tr("Delete the files too")
-                subtext: checked ? Tr.tr("Documents, pictures, everything. This cannot be undone") : Tr.tr("The folder of this person stays where it is")
-                onToggled: gone.sure = false
-            }
-
-            ConfirmRow {
-                id: gone
-
-                action: Tr.tr("Remove the account")
-                question: files.checked ? Tr.tr("Press again to delete the account and all its files") : Tr.tr("Press again to remove the account")
-                subtext: root.user?.here ? Tr.tr("Sign this person out first") : ""
-                disabled: !root.can || root.user.here
-                about: root.user?.name
-                onConfirmed: root.accounts.remove(root.user, files.checked)
-            }
-        }
-
-        // Below the buttons, so that it never moves one under the pointer
-        NoteText {
-            bad: true
-            text: root.accounts?.trouble ?? ""
-        }
+    // Below the buttons, so that it never moves one under the pointer
+    NoteText {
+        bad: true
+        text: root.accounts?.trouble ?? ""
     }
 }

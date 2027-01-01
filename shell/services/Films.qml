@@ -8,7 +8,7 @@ import qs.services
 
 Singleton {
     readonly property bool away: idle.isIdle
-    readonly property bool rest: away || Power.onBattery || Saver.on
+    readonly property bool rest: away || !Power.screensOn || Power.onBattery || Saver.on
 
     IdleMonitor {
         id: idle

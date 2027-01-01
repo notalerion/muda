@@ -5,10 +5,11 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import Caelestia.Models
 import "kit"
 import "kit/Find.js" as Find
 
-Scope {
+Asking {
     id: root
 
     property bool awake: true
@@ -22,8 +23,6 @@ Scope {
     property var tasks: []
     property var startup: []
     property var services: []
-    property string error: ""         // something was refused
-    property var asking: null         // { title, body, accept, send }: sent only after a yes
     property var history: ({})        // name -> the last 61 values
     property int ticks: 0
 
@@ -96,11 +95,6 @@ Scope {
 
     readonly property alias options: options
 
-    // All words pass here, so tools/words finds them
-    function tr(text: string): string {
-        return text;
-    }
-
     function pageTitle(name: string): string {
         return ({
                 processes: root.tr("Processes"),
@@ -133,7 +127,11 @@ Scope {
         root.filter = "";
         root.tellPage();
     }
-    onAwakeChanged: root.tellPage()
+    onAwakeChanged: {
+        root.tellPage();
+        if (!root.awake)
+            root.hold(false);
+    }
 
     FileView {
         path: `${Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config"}/muda/task-manager.json`
@@ -186,7 +184,36 @@ Scope {
         }
     }
 
+    // Kind -> the newest list that came while a row was pressed: no row moves away under a click or a double click
+    property var late: ({})
+    property bool held: false
+
+    function hold(on: bool): void {
+        if (on) {
+            letGo.stop();
+            root.held = true;
+        } else if (root.held) {
+            letGo.restart();
+        }
+    }
+
+    Timer {
+        id: letGo
+
+        interval: 500
+        onTriggered: {
+            const late = Object.values(root.late);
+            root.held = false;
+            root.late = {};
+            late.forEach(root.take);
+        }
+    }
+
     function take(message: var): void {
+        if (root.held && ["tasks", "startup", "services"].includes(message.kind)) {
+            root.late[message.kind] = message;
+            return;
+        }
         switch (message.kind) {
         case "facts":
             root.facts = message;
@@ -353,22 +380,10 @@ Scope {
 
     // --- Names and icons: from the desktop entries, so a style's own names show here too ---
 
-    // Quickshell looks through them all again whenever a file comes or goes in the home folder, and tells it for each one: taken
-    // here once, at the end
-    property var entries: []
-    Component.onCompleted: root.entries = [...DesktopEntries.applications.values]
-    Connections {
-        target: DesktopEntries
-
-        function onApplicationsChanged(): void {
-            root.entries = [...DesktopEntries.applications.values];
-        }
-    }
-
     property var entryCache: ({})
     readonly property var entryByProgram: {
         const found = {};
-        for (const entry of root.entries) {
+        for (const entry of ProgramFiles.list) {
             const words = String(entry.command[0] ?? "").endsWith("/graphics/run") ? entry.command.slice(entry.command.indexOf("--") + 1) : entry.command;
             const program = String(words[0] ?? "").split("/").pop();
             // A program with many entries, or one that only runs others, says nothing about the app
@@ -385,7 +400,7 @@ Scope {
     function entryOf(task: var): var {
         const key = `${task.class ?? ""}/${task.name}`;
         if (!(key in root.entryCache))
-            root.entryCache[key] = (task.class ? DesktopEntries.heuristicLookup(task.class) : null) ?? root.entryByProgram[task.name] ?? null;
+            root.entryCache[key] = (task.class ? ProgramFiles.heuristicLookup(task.class) : null) ?? root.entryByProgram[task.name] ?? null;
         return root.entryCache[key];
     }
 
@@ -433,8 +448,7 @@ Scope {
     // apps.qml: the first installed program of a role has its name, a second one keeps its own
     readonly property var styleNames: {
         const names = {};
-        // Read as a list and not with byId(), so that this runs again when the entries are loaded
-        const installed = new Set(root.entries.map(e => e.id.toLowerCase()));
+        const installed = new Set(ProgramFiles.list.map(e => e.id.toLowerCase()));
         for (const role of new Set([...Object.keys(baseRoles.roles), ...Object.keys(ownRoles.roles)])) {
             const spec = Object.assign({}, baseRoles.roles[role], ownRoles.roles[role]);
             const ids = (spec.desktopIds ?? []).map(id => id.toLowerCase());
@@ -560,29 +574,18 @@ Scope {
         const task = root.tasks.find(t => row.key.startsWith(`${t.pid}:${t.start}`)) ?? row;
         const order = { do: "end", tasks: members.map(p => [p.pid, p.start]) };
         if (!task.mine || task.critical)
-            root.ask(row.label, !task.mine, root.tr("End process"), order);
+            root.askEnd(row.label, !task.mine, root.tr("End process"), order);
         else
             root.send(order);
     }
 
-    function ask(name: string, system: bool, accept: string, order: var): void {
-        root.asking = {
-            title: root.tr("Do you want to end %1?").arg(name),
-            body: system ? root.tr("It belongs to the system. Ending it can make the computer unstable or shut it down.") : root.tr("Your session needs it. Ending it can close the desktop, and you lose what is not saved."),
-            accept: accept,
-            send: order
-        };
-    }
-
-    function answer(yes: bool): void {
-        const order = root.asking?.send;
-        root.asking = null;
-        if (yes && order)
-            root.send(order);
+    function askEnd(name: string, system: bool, accept: string, order: var): void {
+        const body = system ? root.tr("It belongs to the system. Ending it can make the computer unstable or shut it down.") : root.tr("Your session needs it. Ending it can close the desktop, and you lose what is not saved.");
+        root.ask(root.tr("Do you want to end %1?").arg(name), body, accept, () => root.send(order), "", true);
     }
 
     function pressed(key: int): bool {
-        const does = root.page !== "processes" ? null : ({ [Qt.Key_Delete]: () => root.endSelected(), [Qt.Key_Down]: () => root.move(1), [Qt.Key_Up]: () => root.move(-1) })[key];
+        const does = root.asking || root.page !== "processes" ? null : ({ [Qt.Key_Delete]: () => root.endSelected(), [Qt.Key_Down]: () => root.move(1), [Qt.Key_Up]: () => root.move(-1) })[key];
         if (does)
             does();
         return Boolean(does);
@@ -615,7 +618,7 @@ Scope {
             return;
         const order = { do: "service", name: s.name, user: s.user, verb: verb };
         if (verb !== "start" && s.critical)
-            root.ask(root.shortName(s), !s.user, root.verbs.find(v => v.verb === verb).word, order);
+            root.askEnd(root.shortName(s), !s.user, root.verbs.find(v => v.verb === verb).word, order);
         else
             root.send(order);
     }

@@ -35,11 +35,16 @@ Item {
     readonly property color avatarFg: "#868686"
     readonly property string fontFamily: root.kit.fontFamily
     readonly property int currentIdx: Number(root.nState?.currentPageIdx ?? 0)
-    // The page that a row stands for may be one or two levels up
-    readonly property int selectedIdx: root.kit.table?.navOwner(root.currentIdx) ?? root.currentIdx
+    // The page that a row stands for may be one or two levels up, unless a search found the page itself
+    readonly property int selectedIdx: root.filteredPages.some(p => p.origIndex === root.currentIdx) ? root.currentIdx : root.kit.table?.navOwner(root.currentIdx) ?? root.currentIdx
     readonly property var orderedPages: root.kit.navPages(root.pages ?? []) ?? []
 
     readonly property var filteredPages: root.searchQuery.trim() !== "" ? root.kit.table?.findPages(root.searchQuery) ?? [] : root.orderedPages
+
+    function open(index: int): void {
+        root.nState?.go(index);
+        root.pageSelected(index);
+    }
 
     implicitWidth: root.kit.navWidth
     implicitHeight: 520
@@ -118,10 +123,7 @@ Item {
                 id: acctArea
 
                 anchors.fill: parent
-                onClicked: {
-                    root.nState?.go(1006);
-                    root.pageSelected(1006);
-                }
+                onClicked: root.open(1006)
             }
         }
 
@@ -181,6 +183,11 @@ Item {
                         font.pixelSize: Style.Looks.text(14)
                         clip: true
                         onTextChanged: root.searchQuery = text
+                        onAccepted: {
+                            if (text.trim() !== "" && root.filteredPages.length > 0)
+                                root.open(root.filteredPages[0].origIndex);
+                        }
+                        Keys.onDownPressed: navList.goTo(0)
 
                         HoverHandler {
                             cursorShape: Qt.IBeamCursor
@@ -207,16 +214,16 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             model: root.filteredPages
 
+            function goTo(index: int): void {
+                navList.positionViewAtIndex(Math.max(0, Math.min(navList.count - 1, index)), ListView.Contain);
+                navList.itemAtIndex(index)?.area.forceActiveFocus();
+            }
+
             delegate: Item {
                 id: navRow
 
                 required property var modelData
                 required property int index
-
-                function beside(by: int): void {
-                    navList.positionViewAtIndex(Math.max(0, Math.min(navList.count - 1, navRow.index + by)), ListView.Contain);
-                    navList.itemAtIndex(navRow.index + by)?.area.forceActiveFocus();
-                }
 
                 readonly property alias area: rowArea
                 readonly property bool selected: navRow.modelData.origIndex === root.selectedIdx
@@ -283,14 +290,11 @@ Item {
                         if (activeFocus)
                             navList.positionViewAtIndex(navRow.index, ListView.Contain);
                     }
-                    Keys.onUpPressed: navRow.beside(-1)
-                    Keys.onDownPressed: navRow.beside(1)
+                    Keys.onUpPressed: navRow.index === 0 ? searchInput.forceActiveFocus() : navList.goTo(navRow.index - 1)
+                    Keys.onDownPressed: navList.goTo(navRow.index + 1)
 
                     anchors.fill: parent
-                    onClicked: {
-                        root.nState?.go(navRow.modelData.origIndex);
-                        root.pageSelected(navRow.modelData.origIndex);
-                    }
+                    onClicked: root.open(navRow.modelData.origIndex)
                 }
             }
         }

@@ -5,11 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.pieces
-import "../../../styles/windows"
 
-// qmllint disable uncreatable-type
-PopupWindow {
-    // qmllint enable uncreatable-type
+BarFrame {
     id: root
 
     required property bool tasksHovered
@@ -18,20 +15,16 @@ PopupWindow {
     property string activeAppId: ""
     readonly property var appEntry: root.allTaskEntries.find(e => e.appId === root.activeAppId) ?? null
     readonly property var windows: root.appEntry?.windows ?? []
-    property Item anchorItem: null
-    property bool barAtBottom: Looks.tokens?.bottom !== false
-    property real visualMargin: 12
-    property real ambientShadowWidth: 1
 
     function close(): void {
-        motion.reset();
+        root.way.reset();
         root.visible = false;
     }
 
     function open(): void {
         if (!root.visible) {
             root.visible = true;
-            motion.open();
+            root.way.open();
         }
     }
 
@@ -55,90 +48,36 @@ PopupWindow {
     }
 
     visible: false
-    color: "transparent"
-    implicitWidth: previewCard.implicitWidth + (root.ambientShadowWidth * 2) + (root.visualMargin * 2)
-    implicitHeight: previewCard.implicitHeight + (root.ambientShadowWidth * 2) + (root.visualMargin * 2)
-
-    anchor {
-        // qmllint disable incompatible-type
-        adjustment: PopupAdjustment.Slide
-        item: root.anchorItem
-        gravity: root.barAtBottom ? Edges.Top : Edges.Bottom
-        edges: root.barAtBottom ? Edges.Top : Edges.Bottom
-        // qmllint enable incompatible-type
-    }
+    // qmllint disable incompatible-type
+    anchor.adjustment: PopupAdjustment.Slide
+    // qmllint enable incompatible-type
+    area.hoverEnabled: true
+    card.clip: true
+    card.implicitHeight: windowList.implicitHeight + 8
+    card.implicitWidth: Math.max(216, windowList.implicitWidth + 8)
 
     Timer {
         interval: 250
-        running: root.visible && !hoverChecker.containsMouse && !root.tasksHovered && !hold.containsDrag && !windowList.draggedTile
+        running: root.visible && !root.area.containsMouse && !root.tasksHovered && !hold.containsDrag && !windowList.draggedTile
         onTriggered: root.close()
     }
 
-    MouseArea {
-        id: hoverChecker
+    under: DragHold {
+        id: hold
 
         anchors.fill: parent
-        hoverEnabled: true
-        acceptedButtons: Qt.NoButton
+    }
 
-        DragHold {
-            id: hold
+    TaskPreviewList {
+        id: windowList
 
-            anchors.fill: parent
-        }
-
-        Item {
-            id: previewBody
-
-            anchors.fill: parent
-            opacity: motion.fade
-            transform: Translate {
-                y: (1 - motion.progress) * (root.barAtBottom ? 16 : -16)
-            }
-
-            PanelMotion {
-                id: motion
-            }
-
-            WAmbientShadow {
-                target: previewCard
-            }
-
-            Rectangle {
-                id: previewCard
-
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    top: root.barAtBottom ? undefined : parent.top
-                    bottom: root.barAtBottom ? parent.bottom : undefined
-                    margins: root.ambientShadowWidth + root.visualMargin
-                }
-
-                color: Looks.colors.bg1Base
-                radius: Looks.radius.large
-                border {
-                    width: 1
-                    color: Looks.colors.bg0Border
-                }
-                clip: true
-
-                implicitHeight: windowList.implicitHeight + 8
-                implicitWidth: Math.max(216, windowList.implicitWidth + 8)
-
-                TaskPreviewList {
-                    id: windowList
-
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    services: root.services
-                    windows: root.visible ? root.windows : []
-                    showing: root.visible
-                    maxWidth: (root.screen?.width ?? 1920) - 48
-                    maxHeight: (root.screen?.height ?? 1080) * 0.7
-                    onWindowActivated: root.close()
-                }
-            }
-        }
+        anchors.fill: parent
+        anchors.margins: 4
+        services: root.services
+        windows: root.visible ? root.windows : []
+        showing: root.visible
+        maxWidth: (root.screen?.width ?? 1920) - 48
+        maxHeight: (root.screen?.height ?? 1080) * 0.7
+        onWindowActivated: root.close()
     }
 }

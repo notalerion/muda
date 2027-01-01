@@ -349,10 +349,10 @@ FocusScope {
 
                 Parts.Empty {
                     anchors.fill: parent
-                    visible: !face.model.ready
+                    visible: face.model.homeText !== ""
                     look: face.look
-                    icon: "hourglass_top"
-                    text: face.model.tr("Reading the lists of programs")
+                    icon: face.model.homeWaits ? "hourglass_top" : "home"
+                    text: face.model.homeText
                 }
             }
         }

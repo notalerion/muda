@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.Config
 import Caelestia.Scheme
+import qs.components
 import qs.modules.nexus
 import qs.services
 import qs.utils
@@ -121,6 +122,8 @@ Scope {
         lockHost: lockHostLoader.item
         modules: moduleManager
         tokens: manager.currentSpec?.tokens ?? ({})
+        chooseStyle: name => root.choose(name)
+        listStyles: () => root.list()
     }
 
     Binding {
@@ -280,7 +283,7 @@ Scope {
             shellServices.diagnostics.did(isOpen ? "opened" : "closed", slot);
             if (slot === "notifications")
                 Notifs.forgetMissed();
-            if (isOpen && manager.active && slot === "widgets" && shellServices.weather.isStale())
+            if (isOpen && manager.active && slot === "widgets")
                 Qt.callLater(() => shellServices.weather.reload());
         }
     }
@@ -327,13 +330,10 @@ Scope {
 
     // Keep fallback notification popups alive when a profile replaces Drawers (provides bar)
     // without supplying its own notifications slot.
-    LazyLoader {
-        id: fallbackNotifsLoader
-
-        active: manager.providesSlot("bar") && !manager.providesSlot("notifications")
-        component: FallbackNotifPopups {
-            services: shellServices
-        }
+    OpenedPart {
+        asked: manager.providesSlot("bar") && !manager.providesSlot("notifications")
+        file: Qt.resolvedUrl("FallbackNotifPopups.qml")
+        given: ({ services: shellServices })
     }
 
     // Forward Caelestia shortcut and drawers IPC toggles to SlotBus when a profile owns the slot.

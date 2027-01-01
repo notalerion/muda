@@ -71,10 +71,6 @@ FontBuilder FontBuilder::vaxes(const QVariantMap& axes) {
     return *this;
 }
 
-QFont FontBuilder::build() const {
-    return m_font;
-}
-
 FontBuilder FontBuilder::fill(float value) {
     return vaxis(u"FILL"_s, value);
 }

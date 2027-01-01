@@ -81,13 +81,14 @@ tell() { # icon text: on the screen, even without a shell
     hyprctl notify "$1" 15000 0 "muda: $2" >/dev/null 2>&1 || true
 }
 
-yes='' channel='' from='' look='' beside=''
+yes='' channel='' from='' look='' beside='' alone=''
 options() {
     while (($#)); do
         case $1 in
             --yes) yes=1; shift ;;
             --look) look=1; shift ;;
             --beside) beside=1; shift ;;
+            --alone) alone=1; shift ;; # nobody asked for it: what somebody went back from stays away
             --channel) channel=${2:-}; [[ $channel == stable || $channel == dev ]] || die "--channel is stable or dev"; shift 2 ;;
             --from) from=${2:?--from needs a repository}; shift 2 ;;
             *) die "unknown option: $1" ;;
@@ -129,7 +130,7 @@ case $action in
     finish) [[ ${1:-} == --root ]] || die "finish --root; muda-finish.service does it by itself"; exec python3 -I "$tree/modules/updates/system/muda-finish" "${@:2}" ;;
     shell) shell "$@" ;;
     awake) awake "$@" ;;
-    first-start) first_start ;;
+    first-start) to_shell firstStart open >/dev/null ;;
     app) app "$@" ;;
     login) exec bash "$tree/login/install" "${1:-muda}" ;;
     device) exec python3 "$tree/modules/devices/devices.py" "${1:-help}" "${@:2}" ;;
@@ -141,7 +142,7 @@ case $action in
     care) exec python3 -B "$tree/modules/care/care.py" "$@" ;;
     errors) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" errors "$@" ;;
     reports) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" inbox ;;
-    feedback) to_shell feedback open || die "the desktop does not answer" ;;
+    feedback) to_shell feedback open ;;
     twindesk) twindesk "$@" ;;
     start-file) start_file "${1:-$share}" ;;
     help | -h | --help) usage ;;

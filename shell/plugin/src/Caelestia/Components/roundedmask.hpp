@@ -20,12 +20,11 @@ class RoundedMask : public QQuickItem {
     QML_ELEMENT
 
     Q_PROPERTY(QQuickItem* source READ source WRITE setSource NOTIFY sourceChanged)
-    Q_PROPERTY(qreal topLeftRadius READ topLeftRadius WRITE setTopLeftRadius NOTIFY topLeftRadiusChanged)
-    Q_PROPERTY(qreal topRightRadius READ topRightRadius WRITE setTopRightRadius NOTIFY topRightRadiusChanged)
-    Q_PROPERTY(
-        qreal bottomRightRadius READ bottomRightRadius WRITE setBottomRightRadius NOTIFY bottomRightRadiusChanged)
-    Q_PROPERTY(qreal bottomLeftRadius READ bottomLeftRadius WRITE setBottomLeftRadius NOTIFY bottomLeftRadiusChanged)
-    Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)
+    Q_PROPERTY(qreal topLeftRadius MEMBER m_topLeftRadius NOTIFY topLeftRadiusChanged)
+    Q_PROPERTY(qreal topRightRadius MEMBER m_topRightRadius NOTIFY topRightRadiusChanged)
+    Q_PROPERTY(qreal bottomRightRadius MEMBER m_bottomRightRadius NOTIFY bottomRightRadiusChanged)
+    Q_PROPERTY(qreal bottomLeftRadius MEMBER m_bottomLeftRadius NOTIFY bottomLeftRadiusChanged)
+    Q_PROPERTY(QColor color MEMBER m_color NOTIFY colorChanged)
 
 public:
     explicit RoundedMask(QQuickItem* parent = nullptr);
@@ -33,20 +32,7 @@ public:
     [[nodiscard]] QQuickItem* source() const;
     void setSource(QQuickItem* source);
 
-    [[nodiscard]] qreal topLeftRadius() const;
-    void setTopLeftRadius(qreal radius);
-
-    [[nodiscard]] qreal topRightRadius() const;
-    void setTopRightRadius(qreal radius);
-
-    [[nodiscard]] qreal bottomRightRadius() const;
-    void setBottomRightRadius(qreal radius);
-
-    [[nodiscard]] qreal bottomLeftRadius() const;
-    void setBottomLeftRadius(qreal radius);
-
-    [[nodiscard]] QColor color() const;
-    void setColor(const QColor& color);
+    [[nodiscard]] QColor color() const { return m_color; }
 
 signals:
     void sourceChanged();
@@ -66,7 +52,6 @@ private slots:
 
 private:
     void watchProvider(QSGTextureProvider* provider);
-    bool updateRadius(qreal& member, qreal radius);
 
     QPointer<QQuickItem> m_source;
     qreal m_topLeftRadius = 0;

@@ -5,6 +5,7 @@ qml_module(caelestia-models
         filesystemmodel.cpp
         filtermodel.cpp
         appdb.cpp
+        programfiles.cpp
         notifdata.cpp
         notifgroup.cpp
         notifgroupindex.cpp

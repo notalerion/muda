@@ -264,8 +264,8 @@ with tempfile.TemporaryDirectory(prefix="muda-apps-test-") as td:
         "tokens": {}, "settings": {"role_files_name": "Explorer Custom", "role_text_editor_name": "MyPad"},
         "moduleDir": str(apps_dir), "stateDir": str(muda_state), "configDir": str(muda_cfg),
     })
-    run_apply("hook-check", stdin_text=hook_payload, env=env)
-    run_apply("hook-apply", stdin_text=hook_payload, env=env)
+    run_apply("check", stdin_text=hook_payload, env=env)
+    run_apply("apply", stdin_text=hook_payload, env=env)
     assert "Name=Explorer Custom\n" in (cur_link / "applications" / "org.kde.dolphin.desktop").read_text(encoding="utf-8")
     assert "Name=MyPad\n" in (cur_link / "applications" / "muda-notepad.desktop").read_text(encoding="utf-8")
     assert "Name=MyName\n" in (cur_link / "applications" / "muda-settings.desktop").read_text(encoding="utf-8"), (
@@ -274,7 +274,7 @@ with tempfile.TemporaryDirectory(prefix="muda-apps-test-") as td:
     assert (muda_state / "apps-state.json").is_file()
     assert not (muda_state / "muda").exists(), "hook-apply must not create stateDir/muda/muda"
     assert not (muda_cfg / "muda").exists(), "hook-apply must not create configDir/muda/muda"
-    run_apply("hook-undo", stdin_text=hook_payload, env=env)
+    run_apply("undo", stdin_text=hook_payload, env=env)
     assert not cur_link.exists()
     assert not (muda_state / "apps-state.json").exists()
     u_style.unlink()

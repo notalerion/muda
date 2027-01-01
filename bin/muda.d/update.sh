@@ -21,11 +21,11 @@ facts() {
     release=$(current) || { echo '{"release": ""}'; return; }
     [[ $(built_for "$release") == "$(versions)" ]] || stale=true
     previous=$(earlier | while read -r id; do ! is_ok "$releases/$id" || echo "$id"; done)
-    jq -cn --arg release "${release##*/}" --arg path "$release" --arg commit "$(commit_of "$release")" --arg version "$(version_of "$(commit_of "$release")")" --arg channel "$(cat "$share/channel" 2>/dev/null)" \
+    jq -cn --arg left "$(left | while read -r id; do version_of "$id"; done)" --arg release "${release##*/}" --arg path "$release" --arg commit "$(commit_of "$release")" --arg version "$(version_of "$(commit_of "$release")")" --arg channel "$(cat "$share/channel" 2>/dev/null)" \
         --arg previous "$previous" --arg libs "$(missing_libs "$release")" --argjson stale "$stale" --argjson safe "$(safe_level "$release")" \
         --arg reason "$(tail -n 1 "$state/safe" 2>/dev/null)" \
         'def list: split("\n") | map(select(. != ""));
-        {release: $release, path: $path, commit: $commit, version: $version, channel: $channel, stale: $stale, safe: $safe, reason: $reason, previous: ($previous | list), libs: ($libs | list)}'
+        {release: $release, path: $path, commit: $commit, version: $version, channel: $channel, stale: $stale, safe: $safe, reason: $reason, previous: ($previous | list), left: ($left | list), libs: ($libs | list)}'
 }
 
 update() { # both install and update
@@ -41,6 +41,10 @@ update() { # both install and update
     fi
     must_be_signed "$wanted"
     [[ ! $old ]] || ! only_page "$was" "$wanted" || wanted=$was
+    if [[ $alone && $was != "$wanted" ]] && left | grep -xF "$wanted" >/dev/null; then
+        say "$(version_of "$wanted") is the one you went back from: it does not come by itself. 'muda update' brings it"
+        return
+    fi
     [[ ! $old ]] || sweep "$was" "$wanted"
     if [[ $old && $was != "$wanted" ]]; then
         say "changes:"
@@ -53,6 +57,7 @@ update() { # both install and update
         say "nothing new on $channel"
     else
         activate "$built"
+        rm -f "$state/left"
         prune
         # Only a new computer is asked the questions of the first start
         [[ $old || -e $state/first-start.json ]] || { mkdir -p "$state"; echo '{"version": 1, "wanted": true}' >"$state/first-start.json"; }
@@ -61,7 +66,7 @@ update() { # both install and update
     fi
     outside
     # Only who has it gets the version of this release
-    if [[ -e $share/twindesk/current && -e $built/modules/twindesk/build ]]; then
+    if [[ -e $share/twindesk/current ]]; then
         MUDA_TWINDESK_BUILD=$share/twindesk nice "$built/modules/twindesk/build" 9>&- >/dev/null ||
             say "TwinDesk was not built again, the one from before stays"
     fi

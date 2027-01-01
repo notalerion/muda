@@ -2,46 +2,32 @@
 
 #include <qsggeometry.h>
 
+#include <algorithm>
+#include <array>
+
 #include "blobgroup.hpp"
 #include "blobmaterial.hpp"
 
 namespace caelestia::shell::blobs {
 
 BlobInvertedRect::BlobInvertedRect(QQuickItem* parent)
-    : BlobShape(parent) {}
+    : BlobShape(parent) {
+    for (const auto signal : { &BlobInvertedRect::borderLeftChanged, &BlobInvertedRect::borderRightChanged,
+             &BlobInvertedRect::borderTopChanged, &BlobInvertedRect::borderBottomChanged })
+        connect(this, signal, this, [this] {
+            if (m_group)
+                m_group->markDirty();
+        });
+}
 
 namespace {
 
-void setFrameIndices(quint16* idx) {
-    // Top strip: 0-1-4, 1-5-4
-    idx[0] = 0;
-    idx[1] = 1;
-    idx[2] = 4;
-    idx[3] = 1;
-    idx[4] = 5;
-    idx[5] = 4;
-    // Right strip: 1-2-5, 2-6-5
-    idx[6] = 1;
-    idx[7] = 2;
-    idx[8] = 5;
-    idx[9] = 2;
-    idx[10] = 6;
-    idx[11] = 5;
-    // Bottom strip: 2-3-6, 3-7-6
-    idx[12] = 2;
-    idx[13] = 3;
-    idx[14] = 6;
-    idx[15] = 3;
-    idx[16] = 7;
-    idx[17] = 6;
-    // Left strip: 3-0-7, 0-4-7
-    idx[18] = 3;
-    idx[19] = 0;
-    idx[20] = 7;
-    idx[21] = 0;
-    idx[22] = 4;
-    idx[23] = 7;
-}
+constexpr std::array<quint16, 24> k_frameIndices = {
+    0, 1, 4, 1, 5, 4, // top
+    1, 2, 5, 2, 6, 5, // right
+    2, 3, 6, 3, 7, 6, // bottom
+    3, 0, 7, 0, 4, 7, // left
+};
 
 } // namespace
 
@@ -81,7 +67,7 @@ QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData
         node->setGeometry(geometry);
         node->setFlag(QSGNode::OwnsGeometry);
 
-        setFrameIndices(geometry->indexDataAsUShort());
+        std::ranges::copy(k_frameIndices, geometry->indexDataAsUShort());
 
         auto* material = new BlobMaterial;
         material->setFlag(QSGMaterial::Blending);
@@ -121,47 +107,6 @@ QSGNode* BlobInvertedRect::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData
 BlobInvertedRect::~BlobInvertedRect() {
     if (m_group)
         m_group->clearInvertedRect(this);
-}
-
-void BlobInvertedRect::setBorder(qreal& border, qreal v, void (BlobInvertedRect::*changed)()) {
-    if (qFuzzyCompare(border, v))
-        return;
-    border = v;
-    emit (this->*changed)();
-    if (m_group)
-        m_group->markDirty();
-}
-
-qreal BlobInvertedRect::borderLeft() const {
-    return m_borderLeft;
-}
-
-void BlobInvertedRect::setBorderLeft(qreal v) {
-    setBorder(m_borderLeft, v, &BlobInvertedRect::borderLeftChanged);
-}
-
-qreal BlobInvertedRect::borderRight() const {
-    return m_borderRight;
-}
-
-void BlobInvertedRect::setBorderRight(qreal v) {
-    setBorder(m_borderRight, v, &BlobInvertedRect::borderRightChanged);
-}
-
-qreal BlobInvertedRect::borderTop() const {
-    return m_borderTop;
-}
-
-void BlobInvertedRect::setBorderTop(qreal v) {
-    setBorder(m_borderTop, v, &BlobInvertedRect::borderTopChanged);
-}
-
-qreal BlobInvertedRect::borderBottom() const {
-    return m_borderBottom;
-}
-
-void BlobInvertedRect::setBorderBottom(qreal v) {
-    setBorder(m_borderBottom, v, &BlobInvertedRect::borderBottomChanged);
 }
 
 bool BlobInvertedRect::isInvertedRect() const {

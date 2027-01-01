@@ -14,9 +14,6 @@ import qs.modules.launcher
 Singleton {
     id: root
 
-    // What the launcher has typed in when it opens next
-    property string startWith
-
     function query(typed: string): var {
         return Find.likest(variants.instances, typed.trim().slice(GlobalConfig.launcher.actionPrefix.length), a => a.name);
     }
@@ -34,6 +31,7 @@ Singleton {
 
     component Action: QtObject {
         required property var modelData
+        readonly property string key: name
         readonly property string name: modelData.name ? Tr.trMarked(modelData.name) : Tr.trCtx("Unnamed", "launcher action with no name")
         readonly property string desc: modelData.description ? Tr.trMarked(modelData.description) : Tr.trCtx("No description", "launcher action with no description")
         readonly property string icon: modelData.icon ?? "help_outline"

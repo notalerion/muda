@@ -34,19 +34,16 @@ Box {
         x: 4
         width: parent.width - 8
         elide: Text.ElideRight
-        visible: root.later.offered || root.later.on
         text: root.later.on ? root.later.status : root.tr("switch off later")
     }
 
     Choice {
-        visible: root.later.offered
         opts: root.later.actions.map(a => a.text)
         cur: root.later.actions.findIndex(a => a.value === root.later.what)
         onPicked: i => root.later.chooseWhat(root.later.actions[i].value)
     }
 
     Choice {
-        visible: root.later.offered
         readonly property var film: root.later.choices().find(c => c.value.startsWith("film:")) ?? null
         readonly property var values: ["30", "60", "120", ...(film ? [film.value] : [])]
 

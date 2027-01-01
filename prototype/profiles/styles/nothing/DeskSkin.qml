@@ -7,13 +7,12 @@ DesktopSkin {
 
     property var tokens: null
     property var services: null
-    readonly property GlyphFonts fonts: GlyphFonts {}
-    readonly property GlyphPalette pal: GlyphPalette {
+    readonly property GlyphTheme pal: GlyphTheme {
         tokens: skin.tokens
         services: skin.services
     }
 
-    font: skin.fonts.mono
+    font: GlyphFontStore.mono
     capitals: true
     accent: skin.pal.accent
     fg: skin.pal.fg

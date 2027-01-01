@@ -11,6 +11,7 @@ import Quickshell.Widgets
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
+import qs.components.controls
 import qs.modules.nexus
 import qs.pieces
 import qs.services
@@ -98,21 +99,13 @@ Column {
                         color: card.toplevel?.isMinimized ? Colours.palette.onSurfaceVariant : Colours.palette.onSurface
                     }
 
-                    Item {
-                        implicitWidth: cross.implicitHeight + Tokens.padding.extraSmall
-                        implicitHeight: implicitWidth
-
-                        StateLayer {
-                            radius: Tokens.rounding.full
-                            onClicked: SettingsKit.services.wm.closeWindow(card.modelData)
-                        }
-
-                        MaterialIcon {
-                            id: cross
-
-                            anchors.centerIn: parent
-                            text: "close"
-                        }
+                    IconButton {
+                        type: IconButton.Text
+                        isRound: true
+                        font: Tokens.font.icon.small
+                        icon: "close"
+                        inactiveOnColour: Colours.palette.onSurface
+                        onClicked: SettingsKit.services.wm.closeWindow(card.modelData)
                     }
                 }
 

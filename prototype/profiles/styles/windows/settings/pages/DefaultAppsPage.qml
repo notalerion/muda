@@ -107,12 +107,14 @@ Page {
         width: 1
         height: 4
     }
-    Repeater {
-        model: root.able
+    AppRows {
+        page: root
+        rows: root.able
 
-        AppRow {
+        delegate: AppRow {
             id: row
 
+            required property int index
             required property var modelData
 
             page: root

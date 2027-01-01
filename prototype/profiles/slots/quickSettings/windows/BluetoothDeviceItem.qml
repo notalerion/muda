@@ -9,27 +9,25 @@ Column {
     id: root
 
     required property int index
-    required property var device
-    required property var services
+    required property var modelData
+    readonly property var bt: Looks.services?.bluetooth ?? null
+    readonly property bool isConnected: Boolean(root.modelData?.connected)
+    readonly property bool isPaired: Boolean(root.modelData?.paired)
+    readonly property var pairing: root.bt?.pairing?.id === root.modelData?.id ? root.bt.pairing : null
+    readonly property bool isBusy: Boolean(root.modelData?.connecting) || root.pairing !== null
+    readonly property string step: root.pairing?.step ?? ""
+    readonly property string error: root.bt?.errorId === root.modelData?.id ? root.bt.error : ""
+    readonly property int percent: root.modelData?.percent ?? -1
 
-    readonly property var bt: root.services?.bluetooth ?? null
-    readonly property string deviceId: String(root.device?.id ?? "")
-    readonly property bool isConnected: Boolean(root.device?.connected)
-    readonly property bool isPaired: Boolean(root.device?.paired)
-    readonly property bool isBusy: Boolean(root.device?.connecting) || root.pairing !== null
-    readonly property var pairing: root.bt?.pairing?.id === root.deviceId ? root.bt.pairing : null
-    readonly property string step: String(root.pairing?.step ?? "")
-    readonly property string error: root.bt?.errorId === root.deviceId ? String(root.bt?.error ?? "") : ""
-    readonly property int percent: root.device?.percent ?? -1
+    width: ListView.view?.width ?? 0
 
-    function tr(text: string): string {
-        return root.services?.i18n ? root.services.i18n.tr(text) : text;
-    }
-
-    // An open row is never cut off at the end of the list
     onHeightChanged: {
         if (row.expanded)
             ListView.view?.positionViewAtIndex(root.index, ListView.Contain);
+    }
+    onPairingChanged: {
+        if (root.pairing)
+            row.expanded = true;
     }
 
     SectionText {
@@ -37,181 +35,131 @@ Column {
         leftPadding: 12
         topPadding: 8
         bottomPadding: 8
-        text: String(root.device?.title ?? "")
+        text: root.modelData?.title ?? ""
     }
 
-    ExpandableChoiceButton {
+    LinkRow {
         id: row
 
         width: root.width
         list: root.ListView.view
+        gap: 14
+        room: 9
+        name: root.modelData?.name || Looks.tr("Unknown device")
+        status: {
+            if (root.pairing)
+                return Looks.tr("Pairing...");
+            if (root.modelData?.disconnecting)
+                return Looks.tr("Disconnecting...");
+            if (root.modelData?.connecting)
+                return Looks.tr("Connecting...");
+            return root.isConnected ? Looks.tr("Connected") : root.isPaired ? Looks.tr("Paired") : "";
+        }
+        shown: row.expanded || root.pairing !== null
 
-        Connections {
-            target: root
-
-            function onPairingChanged(): void {
-                if (root.pairing)
-                    row.expanded = true;
-            }
+        sign: FluentIcon {
+            icon: WIcons.bluetoothDeviceIcon(root.modelData)
         }
 
-        contentItem: RowLayout {
-            spacing: 14
-
+        beside: [
+            WText {
+                visible: root.percent >= 0
+                font.pixelSize: Looks.font.pixelSize.large
+                text: `${root.percent}%`
+            },
             FluentIcon {
-                Layout.topMargin: 9
-                Layout.alignment: Qt.AlignTop
-                icon: WIcons.bluetoothDeviceIcon(root.device)
-                implicitSize: 20
+                visible: root.percent >= 0
+                icon: root.percent >= 95 ? "battery-full" : `battery-${Math.min(9, Math.max(0, Math.round(root.percent / 10)))}`
+            }
+        ]
+
+        inside: ColumnLayout {
+            spacing: 0
+
+            RowNote {
+                visible: row.expanded && ["confirm", "type", "enter"].includes(root.step)
+                text: root.bt?.pairingText ?? ""
             }
 
-            ColumnLayout {
-                Layout.alignment: Qt.AlignTop
-                Layout.bottomMargin: row.expanded ? 6 : 0
+            WText {
+                Layout.topMargin: 6
+                visible: row.expanded && root.step !== "" && text !== ""
+                font.pixelSize: 24
+                font.weight: Looks.font.weight.stronger
+                font.letterSpacing: 2
+                text: root.pairing?.code ?? ""
+            }
+
+            WTextField {
+                id: codeField
+
+                Layout.topMargin: 8
                 Layout.fillWidth: true
-                spacing: 0
+                visible: root.step === "enter"
+                maximumLength: 16
+                onVisibleChanged: {
+                    if (visible)
+                        forceActiveFocus();
+                }
+                onActiveFocusChanged: {
+                    if (activeFocus)
+                        root.ListView.view.currentIndex = -1;
+                }
+                onAccepted: yes.clicked()
+            }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
+            RowNote {
+                visible: row.expanded && root.error !== "" && !root.isBusy
+                color: Looks.dark ? "#FF99A4" : "#C42B1C" // WinUI SystemFillColorCritical
+                text: root.error
+            }
 
-                    ColumnLayout {
-                        Layout.topMargin: statusText.visible ? 0 : 9
-                        Layout.bottomMargin: statusText.visible ? 0 : 9
-                        Layout.fillWidth: true
-                        spacing: 0
+            RowLayout {
+                Layout.topMargin: 12
+                Layout.fillWidth: true
+                visible: row.expanded && (root.pairing !== null || !root.isBusy)
+                spacing: 8
 
-                        WText {
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                            font.pixelSize: Looks.font.pixelSize.large
-                            text: String(root.device?.name || root.tr("Unknown device"))
-                            textFormat: Text.PlainText
-                        }
-
-                        WText {
-                            id: statusText
-
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                            font.pixelSize: Looks.font.pixelSize.large
-                            color: Looks.colors.subfg
-                            visible: text !== ""
-                            text: {
-                                if (root.pairing)
-                                    return root.tr("Pairing...");
-                                if (root.device?.disconnecting)
-                                    return root.tr("Disconnecting...");
-                                if (root.device?.connecting)
-                                    return root.tr("Connecting...");
-                                return root.isConnected ? root.tr("Connected") : root.isPaired ? root.tr("Paired") : "";
-                            }
-                        }
-                    }
-
-                    WText {
-                        visible: root.percent >= 0
-                        font.pixelSize: Looks.font.pixelSize.large
-                        text: `${root.percent}%`
-                    }
-
-                    FluentIcon {
-                        visible: root.percent >= 0
-                        icon: root.percent >= 95 ? "battery-full" : `battery-${Math.min(9, Math.max(0, Math.round(root.percent / 10)))}`
-                        implicitSize: 20
-                    }
+                Item {
+                    Layout.fillWidth: yes.visible !== no.visible
                 }
 
-                // The question or the code of pairing
-                WText {
-                    Layout.topMargin: 8
-                    Layout.fillWidth: true
-                    visible: row.expanded && ["confirm", "type", "enter"].includes(root.step)
-                    font.pixelSize: Looks.font.pixelSize.large
-                    wrapMode: Text.Wrap
-                    text: root.bt?.pairingText ?? ""
-                }
+                PanelButton {
+                    id: yes
 
-                WText {
-                    Layout.topMargin: 6
-                    visible: row.expanded && root.step !== "" && text !== ""
-                    font.pixelSize: 24
-                    font.weight: Looks.font.weight.stronger
-                    font.letterSpacing: 2
-                    text: String(root.pairing?.code ?? "")
-                }
-
-                WTextField {
-                    id: codeField
-
-                    Layout.topMargin: 8
-                    Layout.fillWidth: true
-                    visible: root.step === "enter"
-                    maximumLength: 16
-                    onVisibleChanged: {
-                        if (visible)
-                            forceActiveFocus();
+                    Layout.fillWidth: no.visible
+                    visible: root.step !== "wait" && root.step !== "type"
+                    accent: !root.isConnected
+                    text: {
+                        if (root.step === "confirm")
+                            return Looks.tr("Yes");
+                        if (root.step === "enter")
+                            return Looks.tr("OK");
+                        if (root.isConnected)
+                            return Looks.tr("Disconnect");
+                        if (root.error !== "" && root.bt.errorAgain)
+                            return Looks.tr("Try again");
+                        return root.isPaired ? Looks.tr("Connect") : Looks.tr("Pair");
                     }
-                    onActiveFocusChanged: {
-                        if (activeFocus)
-                            root.ListView.view.currentIndex = -1;
-                    }
-                    onAccepted: yes.clicked()
-                }
-
-                WText {
-                    Layout.topMargin: 8
-                    Layout.fillWidth: true
-                    visible: row.expanded && root.error !== "" && !root.isBusy
-                    color: Looks.dark ? "#FF99A4" : "#C42B1C" // WinUI SystemFillColorCritical
-                    font.pixelSize: Looks.font.pixelSize.large
-                    wrapMode: Text.Wrap
-                    text: root.error
-                }
-
-                RowLayout {
-                    Layout.topMargin: 12
-                    Layout.fillWidth: true
-                    visible: row.expanded && (root.pairing !== null || !root.isBusy)
-                    spacing: 8
-
-                    Item {
-                        Layout.fillWidth: yes.visible === no.visible ? false : true
-                    }
-
-                    PanelButton {
-                        id: yes
-
-                        Layout.fillWidth: no.visible
-                        visible: root.step !== "wait" && root.step !== "type"
-                        accent: !root.isConnected
-                        text: {
-                            if (root.step === "confirm")
-                                return root.tr("Yes");
-                            if (root.step === "enter")
-                                return root.tr("OK");
-                            return root.isConnected ? root.tr("Disconnect") : root.error !== "" && root.bt.errorAgain ? root.tr("Try again") : root.isPaired ? root.tr("Connect") : root.tr("Pair");
-                        }
-                        onClicked: {
-                            if (root.step === "confirm") {
-                                root.bt.answerPairing(true);
-                            } else if (root.step === "enter") {
-                                root.bt.answerPairing(codeField.text);
-                                codeField.text = "";
-                            } else {
-                                root.bt?.toggleDevice(root.deviceId);
-                            }
+                    onClicked: {
+                        if (root.step === "confirm") {
+                            root.bt.answerPairing(true);
+                        } else if (root.step === "enter") {
+                            root.bt.answerPairing(codeField.text);
+                            codeField.text = "";
+                        } else {
+                            root.bt.toggleDevice(root.modelData.id);
                         }
                     }
+                }
 
-                    PanelButton {
-                        id: no
+                PanelButton {
+                    id: no
 
-                        Layout.fillWidth: yes.visible
-                        visible: root.pairing !== null
-                        text: root.step === "confirm" ? root.tr("No") : root.tr("Cancel")
-                        onClicked: root.bt?.answerPairing(false)
-                    }
+                    Layout.fillWidth: yes.visible
+                    visible: root.pairing !== null
+                    text: root.step === "confirm" ? Looks.tr("No") : Looks.tr("Cancel")
+                    onClicked: root.bt.answerPairing(false)
                 }
             }
         }

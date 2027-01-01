@@ -31,7 +31,7 @@ end
 
 local function place_of(win)
     local mon = win.monitor
-    local screen = mon and windows.screen(mon)
+    local screen = windows.screen(mon)
     if not screen or belongs_to_another(win) then return {} end
     return {
         pid      = win.pid,

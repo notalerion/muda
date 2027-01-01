@@ -12,8 +12,6 @@ import "../../../styles/nothing/glyph"
 SwitcherContent {
     id: contentRoot
 
-    required property GlyphTheme theme
-
     readonly property bool portrait: contentRoot.width < contentRoot.height
     readonly property int outerMarginX: Math.max(20, Math.round(contentRoot.width * 0.04))
     readonly property int outerMarginY: Math.max(24, Math.round(contentRoot.height * 0.06))
@@ -194,7 +192,6 @@ SwitcherContent {
 
                                 content: contentRoot
                                 entry: tileCard.modelData
-                                theme: contentRoot.theme
                             }
                         }
                     }

@@ -111,7 +111,7 @@ StylePages {
 
     function findPages(typed: string): var {
         const alone = root.own.filter(p => !p.chosen);
-        return Find.find(alone, typed, p => `${p.label} ${p.words}`).map(p => {
+        return Find.findBest(alone, typed, p => p.label, p => `${p.label} ${p.words}`).map(p => {
             const icon = root.page(root.navOwner(p.index)).name;
             return { origIndex: p.index, label: p.label, icon: icon === "updates" ? "update" : icon };
         });

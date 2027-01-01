@@ -39,14 +39,6 @@ Node* Node::parentNode() const {
     return qobject_cast<Node*>(parent());
 }
 
-Node* Node::rootNode() const {
-    return m_rootNode;
-}
-
-Node* Node::fallbackNode() const {
-    return m_fallbackNode;
-}
-
 void Node::detachFallback() {
     if (m_fallbackNode) {
         QObject::disconnect(m_fallbackNode, nullptr, this, nullptr);
@@ -60,10 +52,6 @@ void Node::detachFallback() {
 
 bool Node::isOverride(const QString& key) const {
     return m_overrides.contains(key);
-}
-
-const QSet<QString>& Node::overrides() const {
-    return m_overrides;
 }
 
 bool Node::hasContent() const {

@@ -158,20 +158,17 @@ def usb():
 
 
 def keyboards():
-    """[{ name, hypr, usb, internal }]: what has letter keys"""
-    found = []
+    """What has letter keys, as Hyprland writes its name"""
+    found = set()
     for block in files.text(ROOT + "/proc/bus/input/devices").split("\n\n"):
         name = re.search(r'^N: Name="(.*)"$', block, re.M)
-        ids = re.search(r"^I: Bus=(\w+) Vendor=(\w+) Product=(\w+)", block, re.M)
         keys = re.search(r"^B: KEY=(.+)$", block, re.M)
-        if not (name and ids and keys and "kbd" in block):
+        if not (name and keys and "kbd" in block):
             continue
         words = [int(w, 16) for w in keys[1].split()][::-1]
         if not all(c // 64 < len(words) and words[c // 64] >> c % 64 & 1 for c in (16, 30, 44, 50)):  # Q A Z M
             continue
-        entry = {"name": name[1], "virtual": "S: Sysfs=/devices/virtual/" in block, "hypr": re.sub(r"[ \n]", "-", name[1].lower()), "usb": f"{ids[2]}:{ids[3]}", "internal": ids[1] == "0011"}
-        if entry not in found:
-            found.append(entry)
+        found.add(re.sub(r"[ \n]", "-", name[1].lower()))
     return found
 
 
@@ -234,7 +231,7 @@ class Facts:
             elif key == "openrgb":
                 ok = self.get(want, lambda w=want: backend({"openrgb": w}).there({"openrgb": w}))
             elif key == "keyboards":
-                ok = any(fnmatch.fnmatch(k["hypr"], str(p)) for k in self.get("keyboards", keyboards) for p in want)
+                ok = any(fnmatch.fnmatch(k, str(p)) for k in self.get("keyboards", keyboards) for p in want)
             elif key == "always":
                 ok = want is True
             else:
@@ -511,17 +508,17 @@ def set_light(light, look, keep_level=False):
 # --- Fans -----------------------------------------------------------------------------------------------------------
 
 def modes(found):
-    """(driver, its "modes", { mode: value }, the one that is on) of the most exact device that has some"""
+    """(its "modes", { mode: value }, the one that is on) of the most exact device that has some"""
     for driver, spec in able(found, "fans", "modes"):
         try:
             offered = read(spec["choices"], {}).split() if "choices" in spec else None
             fitting = {mode: [v for v in listed(spec["values"].get(mode)) if offered is None or v in offered] for mode in MODES}
             values = {mode: many[0] for mode, many in fitting.items() if many}
             if len(values) > 1:
-                return driver, spec, values, now_mode(spec)
+                return spec, values, now_mode(spec)
         except (Failed, KeyError, TypeError, AttributeError) as problem:
             print(f"{driver['id']}: no fan modes: {problem!r}", file=sys.stderr)
-    return None, None, {}, ""
+    return None, {}, ""
 
 
 def listed(value):
@@ -534,7 +531,7 @@ def now_mode(spec):
 
 
 def set_mode(name):
-    _, spec, values, _ = modes(drivers())
+    spec, values, _ = modes(drivers())
     if not spec:
         raise Failed("This computer has no fan modes that can be set")
     if name not in values:
@@ -724,9 +721,9 @@ def stay():
 
 # --- Charge limit ---------------------------------------------------------------------------------------------------
 
-def charge(found=None):
+def charge():
     """{ way: driver or "", limit, choices } of the most exact device that can limit the charge"""
-    for driver, spec in able(drivers() if found is None else found, "charge"):
+    for driver, spec in able(drivers(), "charge"):
         with contextlib.suppress(Failed, KeyError, TypeError, ValueError):
             said = read(spec["get"], {})
             limit = spec["read"][said] if "read" in spec else int(said)
@@ -749,19 +746,6 @@ def set_charge(value):
 
 # --- For the pages --------------------------------------------------------------------------------------------------
 
-def merged_keys(found):
-    out, taken = [], set()
-    for driver in found:
-        for key in driver["data"].get("keys", []):
-            if not isinstance(key, dict) or not key.get("name"):
-                continue
-            mark = (key.get("code") or key.get("event"), key.get("on", ""))
-            if mark not in taken:
-                taken.add(mark)
-                out.append({**key, "driver": driver["id"]})
-    return out
-
-
 def hidden_models(found):
     """Some systems hide the model from programs. Then the user may say it: [{ id, name }]"""
     d = dmi()
@@ -778,16 +762,14 @@ def hidden_models(found):
 
 def status():
     found = drivers()
-    driver, spec, values, now = modes(found)
+    spec, values, now = modes(found)
     curves = curve_spec(found)
-    limit = charge(found)
     drawn = glow.effects(THEIRS / "effects")
     return {"ok": True, "error": "", "effects": [glow.told(n, m) for n, m in drawn.items()], "board": list(glow.boxes().values()), "machine": {**computer(), "models": hidden_models(found)}, "drivers": [{k: v for k, v in d.items() if k != "data"} for d in found],
-            "keys": merged_keys(found), "keyboards": keyboards(), "lights": [public(light) for light in lights(found)],
-            "fans": {"modes": list(values), "mode": now, "driver": driver["id"] if driver else "", "own": bool(spec) and spec.get("own", True),
-                     "curves": sorted(set(curves["modes"]) & set(values), key=MODES.index) if curves else [], "points": curves["points"] if curves else 0,
-                     "floor": [list(p) for p in FLOOR], **fan_speeds()},
-            "charge": {k: v for k, v in limit.items() if k != "_spec"}}
+            "lights": [public(light) for light in lights(found)],
+            "fans": {"modes": list(values), "mode": now, "own": bool(spec) and spec.get("own", True),
+                     "curves": sorted(set(curves["modes"]) & set(values), key=MODES.index) if curves else [],
+                     "floor": [list(p) for p in FLOOR], **fan_speeds()}}
 
 
 # --- For people -----------------------------------------------------------------------------------------------------

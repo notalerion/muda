@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.Models
 import qs.modules.nexus
 import qs.utils
 import Caelestia.I18n
@@ -18,7 +19,7 @@ Scope {
     }
 
     Connections {
-        target: Programs
+        target: ProgramFiles
 
         function onRevisionChanged(): void {
             settled.restart();

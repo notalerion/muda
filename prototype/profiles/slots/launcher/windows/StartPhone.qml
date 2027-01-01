@@ -29,19 +29,9 @@ WPane {
         root.leave();
     }
 
-    property bool held: false
-    function syncHold(): void {
-        if (root.held === root.shown || !root.near)
-            return;
-        root.held = root.shown;
-        root.near.hold(root.held);
-    }
-
-    onShownChanged: root.syncHold()
-    Component.onCompleted: root.syncHold()
-    Component.onDestruction: {
-        if (root.held)
-            root.near?.hold(false);
+    Reads {
+        of: root.near
+        when: root.shown
     }
 
     contentItem: Item {

@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Caelestia.I18n
 import Caelestia.Services
 import qs.profiles.services
 
@@ -21,7 +20,7 @@ Singleton {
     property bool wifiHardwareEnabled: true
 
     // Every network card: interface name -> { type, state, stateText, connection, uuid, iface (where its traffic is: a modem has another name there), mac, metered, software, ap,
-    // cable, speed (Mbit/s), metric, ipAddress, subnet, prefix, gateway, dns, ipv6 }
+    // cable, speed (Mbit/s), metric, ip, subnet, prefix, gateway, dns, ipv6 }
     property var deviceInfo: ({})
     // The card that carries the traffic, or ""
     readonly property string activeInterface: carrier(deviceInfo)
@@ -31,12 +30,10 @@ Singleton {
     readonly property bool metered: deviceInfo[activeInterface]?.metered ?? false
     // An iPhone gives this address to itself, and no sign that NetworkManager knows: https://bbs.archlinux.org/viewtopic.php?id=257480
     readonly property string iphone: "172.20.10.1"
-    readonly property var wirelessDeviceDetails: Object.values(deviceInfo).find(d => d.type === "wifi" && d.state === 100 && d.connection !== hotspotName) ?? null
     readonly property bool wired: Object.values(deviceInfo).some(d => d.type === "ethernet" && !d.software && d.state === 100)
-    property string ethernetDataUsage: ""
 
-    readonly property list<AccessPoint> networks: []
-    readonly property AccessPoint active: networks.find(n => n.active) ?? null
+    property var networks: [] // { active, strength, frequency, ssid, bssid, security }
+    readonly property var active: networks.find(n => n.active) ?? null
     readonly property bool scanning: scanner.busy
 
     // Saved Wi-Fi and cable profiles: { uuid, name, ssid, security, autoconnect, metered }
@@ -148,24 +145,6 @@ Singleton {
         proc.running = true;
     }
 
-    // What of `kept` is not in `items` goes, what changed is written into its object, what is new gets one
-    function sync(kept, items, keyOf, maker) {
-        const next = new Map(items.map(item => [keyOf(item), item]));
-        for (let i = kept.length - 1; i >= 0; i--) {
-            const key = keyOf(kept[i].lastIpcObject);
-            const item = next.get(key);
-            next.delete(key);
-            if (!item)
-                kept.splice(i, 1)[0].destroy();
-            else if (JSON.stringify(item) !== JSON.stringify(kept[i].lastIpcObject))
-                kept[i].lastIpcObject = item;
-        }
-        for (const item of next.values())
-            kept.push(maker.createObject(root, {
-                lastIpcObject: item
-            }));
-    }
-
     function readDevice(b: var): var {
         const field = key => given(b[key]);
         const list = start => Object.keys(b).filter(k => k.startsWith(start)).map(field).filter(v => v !== "");
@@ -186,7 +165,7 @@ Singleton {
             cable: field("WIRED-PROPERTIES.CARRIER") === "on",
             speed: parseInt(field("CAPABILITIES.SPEED"), 10) || 0,
             metric: Math.min(...[...list("IP4.ROUTE"), ...list("IP6.ROUTE")].filter(r => /dst = (0\.0\.0\.0|::)\/0/.test(r)).map(r => parseInt(/mt = (\d+)/.exec(r)?.[1] ?? "9999", 10)), noWayOut),
-            ipAddress: ip ?? "",
+            ip: ip ?? "",
             prefix: prefix ?? "",
             subnet: subnetMask(prefix ?? ""),
             gateway: field("IP4.GATEWAY"),
@@ -247,7 +226,9 @@ Singleton {
             if (n.ssid !== "" && n.ssid !== own && (!other || (n.active === other.active ? n.strength > other.strength : n.active)))
                 best.set(n.ssid, n);
         }
-        sync(networks, [...best.values()], n => `${n.frequency}:${n.ssid}:${n.bssid}`, apComp);
+        const list = [...best.values()];
+        if (JSON.stringify(list) !== JSON.stringify(root.networks))
+            root.networks = list;
     }
 
     function rescanWifi(): void {
@@ -259,12 +240,8 @@ Singleton {
         stateReader.ask();
     }
 
-    function readSaved(): void {
-        savedReader.ask();
-    }
-
     function readAll(): void {
-        readSaved();
+        savedReader.ask();
         refreshOnConnectionChange();
     }
 
@@ -389,15 +366,6 @@ Singleton {
         });
     }
 
-    function disconnectFromNetwork(): void {
-        if (wirelessDeviceDetails)
-            executeCommand(["connection", "down", "uuid", wirelessDeviceDetails.uuid]);
-    }
-
-    function forgetNetwork(ssid: string, callback: var): void {
-        deleteProfiles(savedProfiles.filter(p => p.ssid !== "" && p.ssid === ssid).map(p => p.uuid), callback);
-    }
-
     function deleteProfiles(uuids: var, callback: var): void {
         if (uuids.length > 0)
             executeCommand(["connection", "delete", ...uuids], callback);
@@ -418,58 +386,6 @@ Singleton {
 
     function toggleWifi(callback: var): void {
         enableWifi(!wifiEnabled, callback);
-    }
-
-    function bringInterfaceUp(interfaceName: string, callback: var): void {
-        executeCommand(["device", "connect", interfaceName], callback);
-    }
-
-    function bringInterfaceDown(interfaceName: string, callback: var): void {
-        executeCommand(["device", "disconnect", interfaceName], callback);
-    }
-
-    // callback({ method: auto, auto-dns or manual, address, gateway, dns, ignoreAutoDns, autoconnect }) or callback(null)
-    function getIpv4Config(connectionName: string, callback: var): void {
-        if (!connectionName)
-            return callback(null);
-        executeCommand(["-t", "-f", "ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns,connection.autoconnect", "connection", "show", connectionName], result => {
-            const b = terseBlocks(result.output)[0];
-            if (!result.success || !b)
-                return callback(null);
-            const field = key => given(b[key]);
-            const method = field("ipv4.method") || "auto";
-            const ignoreAutoDns = b["ipv4.ignore-auto-dns"] === "yes";
-            callback({
-                method: method === "auto" && ignoreAutoDns ? "auto-dns" : method,
-                address: field("ipv4.addresses").split(",")[0].trim(),
-                gateway: field("ipv4.gateway"),
-                dns: field("ipv4.dns").split(/[;,]/).map(d => d.trim()).filter(d => d.length > 0).join(", "),
-                ignoreAutoDns: ignoreAutoDns,
-                autoconnect: b["connection.autoconnect"] !== "no"
-            });
-        });
-    }
-
-    // config as getIpv4Config gives it; a connection in use starts again with it, another only keeps it
-    function setIpv4Config(connectionName: string, config: var, callback: var): void {
-        const manual = config.method === "manual";
-        const ownDns = manual || config.method === "auto-dns";
-        const dns = (config.dns ?? "").split(",").map(d => d.trim()).filter(d => d.length > 0).join(" ");
-        executeCommand(["connection", "modify", connectionName, "ipv4.method", manual ? "manual" : "auto", "ipv4.addresses", manual ? config.address ?? "" : "", "ipv4.gateway", manual ? config.gateway ?? "" : "", "ipv4.dns", ownDns ? dns : "", "ipv4.ignore-auto-dns", ownDns ? "yes" : "no"], result => {
-            if (result.success && Object.values(root.deviceInfo).some(d => d.uuid === connectionName && d.state >= 40))
-                executeCommand(["connection", "up", connectionName], callback);
-            else
-                callback?.(result);
-        });
-    }
-
-    // What went through a card since the computer started, into ethernetDataUsage
-    function getEthernetDataUsage(interfaceName: string): void {
-        const dir = `/sys/class/net/${interfaceName}/statistics`;
-        counter.call([`${dir}/rx_bytes`, `${dir}/tx_bytes`], said => {
-            const bytes = said.text.trim().split("\n").map(n => parseInt(n, 10));
-            root.ethernetDataUsage = bytes.length === 2 ? Units.formatBytes(bytes[0] + bytes[1]) : "";
-        });
     }
 
     Component.onCompleted: {
@@ -530,14 +446,6 @@ Singleton {
         text: true
     }
 
-    HelperProcess {
-        id: counter
-
-        script: "cat"
-        text: true
-        latest: true
-    }
-
     Component {
         id: commandProc
 
@@ -577,12 +485,6 @@ Singleton {
         }
     }
 
-    Component {
-        id: apComp
-
-        AccessPoint {}
-    }
-
     component Reader: QtObject {
         required property var read
         property bool busy: false
@@ -606,15 +508,5 @@ Singleton {
                     readOnce();
             });
         }
-    }
-
-    component AccessPoint: QtObject {
-        required property var lastIpcObject
-        readonly property string ssid: lastIpcObject.ssid
-        readonly property string bssid: lastIpcObject.bssid
-        readonly property int strength: lastIpcObject.strength
-        readonly property int frequency: lastIpcObject.frequency
-        readonly property bool active: lastIpcObject.active
-        readonly property string security: lastIpcObject.security
     }
 }

@@ -3,12 +3,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "glyph"
 
 Item {
     id: root
 
-    required property var tokens
-    required property var theme
     property string name: ""
     property string text: "" // instead of a picture
     property string symbol: root.name // its name in Material Symbols
@@ -25,23 +24,22 @@ Item {
         anchors.fill: parent
         visible: root.button
         radius: width / 2
-        color: root.lit ? (root.tokens?.plain ? root.theme.accent : root.theme.fg) : area.containsMouse ? root.theme.s3 : "transparent"
+        color: root.lit ? (Theme.plain ? Theme.accent : Theme.fg) : area.containsMouse ? Theme.s3 : "transparent"
     }
 
     Loader {
         id: picture
 
-        readonly property color colour: root.lit ? root.theme.bg : area.containsMouse ? root.theme.fg : root.theme.grey
+        readonly property color colour: root.lit ? Theme.bg : area.containsMouse ? Theme.fg : Theme.grey
 
         anchors.centerIn: parent
         active: root.text === ""
-        sourceComponent: root.tokens?.plain ? symbolPicture : dots
+        sourceComponent: Theme.plain ? symbolPicture : dots
     }
 
     KeyText {
         anchors.centerIn: parent
         visible: root.text !== ""
-        tokens: root.tokens
         text: root.text
         color: picture.colour
         px: 18

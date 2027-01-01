@@ -185,8 +185,7 @@ Scope {
 
     function send(inside: bool): int {
         const id = ++root.lastId;
-        if (finder.running)
-            finder.write(JSON.stringify({ id, q: root.words, kind: root.kind, since: root.since, inside, limit: 60 }) + "\n");
+        finder.tell({ id, q: root.words, kind: root.kind, since: root.since, inside, limit: 60 });
         return id;
     }
 
@@ -239,28 +238,23 @@ Scope {
         onTriggered: root.textId = root.send(true)
     }
 
-    Process {
+    Talker {
         id: finder
 
+        who: "search"
         running: root.users > 0 && root.available
         command: [root.program, "serve", root.home]
-        stdinEnabled: true
         onStarted: if (root.words !== "") root.again()
         onExited: root.busy = false // qmllint disable signal-handler-parameters
-        stdout: SplitParser {
-            onRead: line => {
-                const answer = Json.read(line, null, "search");
-                if (!answer)
-                    return;
-                if (answer.id === root.nameId) {
-                    root.names = answer.hits;
-                    root.texts = [];
-                } else if (answer.id === root.textId) {
-                    if (answer.hits.length > 0)
-                        root.texts = [...root.texts, ...answer.hits];
-                    if (answer.done)
-                        root.busy = false;
-                }
+        onHeard: answer => {
+            if (answer.id === root.nameId) {
+                root.names = answer.hits;
+                root.texts = [];
+            } else if (answer.id === root.textId) {
+                if (answer.hits.length > 0)
+                    root.texts = [...root.texts, ...answer.hits];
+                if (answer.done)
+                    root.busy = false;
             }
         }
     }

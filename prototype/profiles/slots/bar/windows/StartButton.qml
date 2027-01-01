@@ -14,16 +14,19 @@ AppButton {
     readonly property string picture: root.options?.get("startPicture") ?? "windows"
     readonly property string file: root.picture === "file" ? root.options.get("startFile") : ""
     // An own file that cannot be read gives the usual picture
-    readonly property bool own: ["apps", "dots"].includes(root.picture) || (root.file !== "" && ownPicture.status === Image.Ready)
+    readonly property bool own: ["apps", "dots"].includes(root.picture) || (root.file !== "" && Boolean(ownPicture.item?.ready))
 
     iconName: root.own ? "" : "start-here"
     // Blue as shipped, else in the shades of the accent
     shade: root.own || Qt.colorEqual(Looks.accentBase, "#0078D4") ? "transparent" : Looks.accentBase
 
-    Item {
+    Loader {
+        id: ownPicture
+
         anchors.centerIn: parent
         width: root.iconSize
         height: root.iconSize
+        active: root.picture !== "windows"
         scale: root.down ? root.pressedScale : 1
 
         Behavior on scale {
@@ -33,28 +36,32 @@ AppButton {
             }
         }
 
-        Image {
-            id: ownPicture
+        sourceComponent: Item {
+            readonly property bool ready: fromFile.status === Image.Ready
 
-            anchors.fill: parent
-            source: root.file !== "" ? "file://" + root.file.split("/").map(encodeURIComponent).join("/") : ""
-            sourceSize: Qt.size(96, 96)
-            fillMode: Image.PreserveAspectFit
-            mipmap: true
-            asynchronous: true
-        }
-        FluentIcon {
-            anchors.fill: parent
-            visible: root.picture === "apps"
-            icon: visible ? "apps" : ""
-            color: root.fg
-        }
-        Loader {
-            anchors.centerIn: parent
-            scale: root.iconSize / 20
-            active: root.picture === "dots"
-            sourceComponent: DotMark {
-                dotColor: root.fg
+            Image {
+                id: fromFile
+
+                anchors.fill: parent
+                source: root.file !== "" ? "file://" + root.file.split("/").map(encodeURIComponent).join("/") : ""
+                sourceSize: Qt.size(96, 96)
+                fillMode: Image.PreserveAspectFit
+                mipmap: true
+                asynchronous: true
+            }
+            FluentIcon {
+                anchors.fill: parent
+                visible: root.picture === "apps"
+                icon: visible ? "apps" : ""
+                color: root.fg
+            }
+            Loader {
+                anchors.centerIn: parent
+                scale: root.iconSize / 20
+                active: root.picture === "dots"
+                sourceComponent: DotMark {
+                    dotColor: root.fg
+                }
             }
         }
     }

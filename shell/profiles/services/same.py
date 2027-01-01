@@ -11,6 +11,7 @@
 `to-bin` compares each file once more, byte by byte, with the one that stays. Nothing is deleted by it: what has no bin stays.
 """
 import hashlib
+import http.client
 import json
 import os
 import signal
@@ -35,6 +36,9 @@ MARKS_OF_PROJECTS = {".git", "pyvenv.cfg"}
 NAMES_WITHOUT_TEXT = "*\ufffd*"
 
 
+NO_CONNECTION = "The search program could not be fetched. Is there a connection?"
+
+
 class Stays(Exception):
     """Why a file does not go."""
 
@@ -47,16 +51,30 @@ def is_ours():
         return False
 
 
+def from_the_net():
+    """What the network gives; a fault of the network is said in words, one of the disk stays what it is"""
+    try:
+        with urllib.request.urlopen(URL, timeout=30) as answer:
+            while piece := answer.read(PIECE):
+                yield piece
+    except (OSError, http.client.HTTPException) as error:
+        raise ValueError(NO_CONNECTION) from error
+
+
 def fetch():
     DATA.mkdir(parents=True, exist_ok=True)
     part, found, got = DATA / "part", hashlib.sha256(), 0
     try:
-        with urllib.request.urlopen(URL, timeout=30) as answer, open(part, "wb") as file:
-            while (piece := answer.read(PIECE)) and got <= SIZE:
+        with open(part, "wb") as file:
+            for piece in from_the_net():
                 file.write(piece)
                 found.update(piece)
                 got += len(piece)
+                if got > SIZE:
+                    break
                 hooks.say({"fetched": got / SIZE})
+        if got < SIZE:
+            raise ValueError(NO_CONNECTION)
         if found.hexdigest() != SUM:
             raise ValueError("What was fetched is not the file it should be")
         part.chmod(0o700)

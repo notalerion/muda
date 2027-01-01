@@ -17,12 +17,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import hooks  # noqa: E402
 
-HOME = Path.home()
-DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
-STATE = hooks.Kept(Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "muda/access.json")
-CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "muda/pointers"
+DATA = hooks.xdg("DATA")
+STATE = hooks.Kept(hooks.xdg("STATE") / "muda/access.json")
+CACHE = hooks.xdg("CACHE") / "muda/pointers"
 HERE = Path(__file__).resolve().parent
-ROOTS = [DATA / "icons", HOME / ".icons", DATA / "muda/private/windows-icons/icons", Path("/usr/share/icons")]
+ROOTS = [DATA / "icons", Path.home() / ".icons", DATA / "muda/private/windows-icons/icons", Path("/usr/share/icons")]
 PRIVATE = ROOTS[2] / "Muda-Windows-Private/cursors"
 
 SMOOTH = "Muda-Windows-Smooth"

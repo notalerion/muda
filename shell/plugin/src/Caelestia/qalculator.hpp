@@ -23,10 +23,10 @@ public:
     [[nodiscard]] Q_INVOKABLE static QString eval(const QString& expr, bool printExpr = true);
     Q_INVOKABLE void evalAsync(const QString& expr);
 
-    [[nodiscard]] QString result() const;
-    [[nodiscard]] QString rawResult() const;
-    [[nodiscard]] bool busy() const;
-    [[nodiscard]] QDateTime ratesDate() const;
+    [[nodiscard]] QString result() const { return m_result; }
+    [[nodiscard]] QString rawResult() const { return m_rawResult; }
+    [[nodiscard]] bool busy() const { return m_busy; }
+    [[nodiscard]] QDateTime ratesDate() const { return m_ratesDate; }
 
 signals:
     void resultChanged();

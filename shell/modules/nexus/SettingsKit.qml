@@ -13,6 +13,7 @@ QtObject {
 
     property string activeStyle: ""
     property string kitDir: ""
+    property bool picturesFound: false
     property var tokens: ({})
     property var kit: null
     property string lastError: ""
@@ -88,6 +89,18 @@ QtObject {
         return found;
     }
 
+    function fillPictures(kit: var): void {
+        if (kit && "privateFiles" in kit)
+            kit.privateFiles = root.findFiles(kit.privatePictures, kit.pictureFiles);
+    }
+
+    function findPicturesOnce(): void {
+        if (root.picturesFound)
+            return;
+        root.picturesFound = true;
+        root.fillPictures(root.kit);
+    }
+
     function reset(): void {
         const before = root.kit;
         root.activeStyle = "";
@@ -109,17 +122,14 @@ QtObject {
         }
 
         const comp = Qt.createComponent(`${cleanDir}/Kit.qml`, Component.PreferSynchronous);
-        const made = comp.status === Component.Ready ? comp.createObject(root, { tokens: mergedTokens }) : null;
+        const made = comp.status === Component.Ready ? comp.createObject(root, { tokens: mergedTokens, translate: s => Tr.tr(s), registry: PageRegistry }) : null;
         root.lastError = made ? "" : comp.errorString().trim() || "Kit.qml cannot be made";
         comp.destroy();
-        if (made && "translate" in made)
-            made.translate = s => Tr.tr(s);
-        if (made && "registry" in made)
-            made.registry = PageRegistry;
         if (made && "themeIcon" in made)
             made.themeIcon = name => Icons.apps.icon(name);
-        if (made && "privateFiles" in made)
-            made.privateFiles = root.findFiles(made.privatePictures, made.pictureFiles);
+        root.picturesFound = WindowFactory.count > 0;
+        if (root.picturesFound)
+            root.fillPictures(made);
 
         const before = root.kit;
         root.activeStyle = cleanStyle;

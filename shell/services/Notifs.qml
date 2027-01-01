@@ -23,7 +23,8 @@ Singleton {
     readonly property alias list: store.notifs
     readonly property alias groups: store.groups
 
-    readonly property var fullScreens: Hypr.monitors.values.filter(m => Hypr.hasFullscreenWindowOnWs(m?.activeWorkspace ?? null)).map(m => m.name)
+    readonly property string fullScreenNames: Hypr.monitors.values.filter(m => Hypr.hasFullscreenWindowOnWs(m?.activeWorkspace ?? null)).map(m => m.name).join("\n")
+    readonly property var fullScreens: root.fullScreenNames.split("\n").filter(Boolean)
     readonly property bool overFullscreen: Number(GlobalConfig.notifs.fullscreen) === NotifsFullscreen.On
     // The names of the screens where the style draws popups, null: on each
     property var usualScreens: null
@@ -63,6 +64,39 @@ Singleton {
     readonly property bool quiet: PersistentState.doNotDisturb || root.held
 
     signal cleared()
+    signal swept()
+
+    property var leaving: []
+
+    function sweep(notices: var): void {
+        root.leaving = [...new Set([...root.leaving, ...notices])];
+        if (sweeping.running)
+            return;
+        sweeping.start();
+        root.sweepSome();
+    }
+
+    function sweepSome(): void {
+        root.leaving = root.leaving.filter(n => root.list.includes(n));
+        const group = root.groups.find(g => g.notifs.some(n => root.leaving.includes(n)));
+        if (!group) {
+            sweeping.stop();
+            root.leaving = [];
+            root.swept();
+            return;
+        }
+        const notices = group.notifs.filter(n => root.leaving.includes(n));
+        sweeping.interval = notices.length > 30 ? 5 : Math.max(15, Math.min(80, 69.8 - 12.3 * Math.log(root.list.length)));
+        for (const n of notices.slice(0, 30))
+            n.dismiss();
+    }
+
+    Timer {
+        id: sweeping
+
+        repeat: true
+        onTriggered: root.sweepSome()
+    }
 
     function clear(): void {
         root.cleared();
@@ -215,7 +249,7 @@ Singleton {
         if (/^(muda|caelestia(-shell)?|quickshell)$/i.test(appName))
             return { kind: "", name: "Muda", icon: root.firstIcon([appIcon, "preferences-system"].filter(n => n)) };
 
-        const entry = entryId ? DesktopEntries.byId(entryId) ?? DesktopEntries.heuristicLookup(entryId) : null;
+        const entry = entryId ? ProgramFiles.byId(entryId) ?? ProgramFiles.heuristicLookup(entryId) : null;
         // "org.app.thing" and "some-daemon" are names for programs, not for people
         const plain = entry && /^[a-z0-9_.-]+$/.test(appName) ? entry.name : appName;
         let icon = root.firstIcon([appIcon].filter(n => n));
@@ -262,7 +296,11 @@ Singleton {
     function closedProgram(body: string): string {
         const found = /<(?:command|tt|code|b)>([^<]+)</.exec(body) ?? /process \d+:? "?([^"\n,]+)/i.exec(body) ?? /^(?:The background service )?(\S+) has been terminated/.exec(body.replace(/<[^>]*>/g, ""));
         const id = (found?.[1] ?? "").trim().replace(/\\x2d/g, "-").replace(/^app-(?:[a-z]+-)?(.+?)(?:[@-][0-9a-f]+)?\.(?:scope|service|slice)$/i, "$1").replace(/\.(?:scope|service|slice)$/, "");
-        return id ? DesktopEntries.heuristicLookup(id)?.name || id : "";
+        return id ? ProgramFiles.heuristicLookup(id)?.name || id : "";
+    }
+
+    function isNamelessRun(closed: string): bool {
+        return /^run-[pru][0-9a-f]+(-i\d+)?$/.test(closed);
     }
 
     // The same again within these minutes counts up. { key: { id, at, times, closed } }
@@ -286,6 +324,8 @@ Singleton {
 
     function receive(notif: Notification): void {
         const said = root.known(notif.appName, notif.appIcon, notif.summary, notif.body, notif.hints);
+        if (said.kind === "memory" && root.isNamelessRun(root.closedProgram(notif.body)))
+            return;
         const sender = root.senderOf(notif, said);
         const choice = NoticeSenders.choiceFor(sender);
         const chosen = root.chosenToDisturb(choice, notif.hints);

@@ -14,7 +14,7 @@ PanelView {
     required property var services
     required property var bus
     property string screenName: ""
-    property var customToggles: null
+    property var toggles: null
     property bool barAtBottom: true
     property real visualMargin: 12
     readonly property real openProgress: way.progress
@@ -46,10 +46,8 @@ PanelView {
         onClosed: root.resetState()
     }
 
-    function pushSubPage(pageComp: Component): void {
-        const item = stackView.push(pageComp) as ControlPage;
-        item?.backRequested.connect(root.popSubPage);
-        item?.settingsRequested.connect(root.openSettings);
+    function pushSubPage(page: string, properties: var): void {
+        stackView.push(Qt.resolvedUrl(page), properties);
     }
 
     function leave(): void {
@@ -64,6 +62,18 @@ PanelView {
     function popSubPage(): void {
         if (stackView.depth > 1)
             stackView.pop();
+    }
+
+    Connections {
+        target: stackView.currentItem as ControlPage
+
+        function onBackRequested(): void {
+            root.popSubPage();
+        }
+
+        function onSettingsRequested(page: string): void {
+            root.openSettings(page);
+        }
     }
 
     Item {
@@ -100,9 +110,7 @@ PanelView {
                 visible: active && stackView.depth === 1
 
                 sourceComponent: WPane {
-                    contentItem: MediaPaneContent {
-                        services: root.services
-                    }
+                    contentItem: MediaPaneContent {}
                 }
             }
 
@@ -135,9 +143,8 @@ PanelView {
                                     id: mainToggles
 
                                     Layout.fillWidth: true
-                                    services: root.services
-                                    toggles: root.customToggles && root.customToggles.length > 0 ? root.customToggles : mainToggles.defaultToggles
-                                    onOpenMenuRequested: pageComp => root.pushSubPage(pageComp)
+                                    toggles: root.toggles?.length > 0 ? root.toggles : mainToggles.defaultToggles
+                                    onOpenMenuRequested: (page, properties) => root.pushSubPage(page, properties)
                                     onSettingsRequested: page => root.openSettings(page)
                                     onLeaving: root.leave()
                                 }
@@ -153,9 +160,8 @@ PanelView {
                                     Layout.margins: 12
                                     Layout.topMargin: 18
                                     Layout.bottomMargin: 15
-                                    services: root.services
                                     screenName: root.screenName
-                                    onOpenVolumeControl: root.pushSubPage(mainToggles.outputPage)
+                                    onOpenVolumeControl: root.pushSubPage("VolumeControl.qml", {})
                                 }
                             }
                         }
@@ -164,7 +170,6 @@ PanelView {
 
                         MainPageFooter {
                             Layout.fillWidth: true
-                            services: root.services
                             onSettingsRequested: page => root.openSettings(page)
                         }
                     }

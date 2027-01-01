@@ -11,6 +11,7 @@ import json
 import os
 import socket
 import subprocess
+from contextlib import suppress
 from functools import lru_cache, wraps
 
 from kitty import tab_bar as tb
@@ -33,23 +34,17 @@ def blend(a, b, part):
     return sum(round(((a >> s) & 255) * (1 - part) + ((b >> s) & 255) * part) << s for s in (16, 8, 0))
 
 
+def ask_hyprland(words):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        s.connect(f"{os.environ['XDG_RUNTIME_DIR']}/hypr/{os.environ['HYPRLAND_INSTANCE_SIGNATURE']}/.socket.sock")
+        s.sendall(words.encode())
+        return b"".join(iter(lambda: s.recv(65536), b""))
+
+
 def tell_hyprland(code):
-    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
-    if not sig:
-        return
-    xdg = os.environ.get("XDG_RUNTIME_DIR", "")
-    sock_path = f"{xdg}/hypr/{sig}/.socket.sock" if xdg else ""
-    if sock_path and os.path.exists(sock_path):
-        try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(0.5)
-                s.connect(sock_path)
-                s.sendall(f"eval {code}".encode("utf-8"))
-                s.recv(4096)
-            return
-        except OSError:
-            pass
-    subprocess.Popen(["hyprctl", "eval", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with suppress(OSError, KeyError):
+        ask_hyprland(f"eval {code}")
 
 
 def own_frame(on, height=0):
@@ -62,12 +57,7 @@ def own_frame(on, height=0):
 def is_maximized(width, height):
     """kitty is told it is maximized all the time, so Hyprland is asked. Of several windows the one of this shape"""
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(0.5)
-            s.connect(f"{os.environ['XDG_RUNTIME_DIR']}/hypr/{os.environ['HYPRLAND_INSTANCE_SIGNATURE']}/.socket.sock")
-            s.sendall(b"j/clients")
-            text = b"".join(iter(lambda: s.recv(65536), b""))
-        mine = [w for w in json.loads(text) if w["pid"] == os.getpid() and w["size"][1] > 0]
+        mine = [w for w in json.loads(ask_hyprland("j/clients")) if w["pid"] == os.getpid() and w["size"][1] > 0]
         return min(mine, key=lambda w: abs(w["size"][0] / w["size"][1] - width / height))["fullscreen"] == 1
     except (OSError, KeyError, ValueError):
         return False
@@ -357,7 +347,7 @@ def press(manager, row, what):
     elif what == "minimize":
         tell_hyprland("require('hyprland.minimize').minimize()")
     elif what == "new":
-        boss.combine("launch --type=tab --cwd=current --env MUDA_NO_AUTO_FETCH=1")
+        boss.combine(ACTIONS["tab"])
     elif what == "menu":
         open_menu(boss)
     elif isinstance(what, tuple) and what[0] == "cross":

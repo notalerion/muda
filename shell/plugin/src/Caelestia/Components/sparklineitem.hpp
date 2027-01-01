@@ -15,45 +15,24 @@ class SparklineItem : public QQuickPaintedItem {
 
     Q_PROPERTY(caelestia::shell::CircularBuffer* line1 READ line1 WRITE setLine1 NOTIFY line1Changed)
     Q_PROPERTY(caelestia::shell::CircularBuffer* line2 READ line2 WRITE setLine2 NOTIFY line2Changed)
-    Q_PROPERTY(QColor line1Color READ line1Color WRITE setLine1Color NOTIFY line1ColorChanged)
-    Q_PROPERTY(QColor line2Color READ line2Color WRITE setLine2Color NOTIFY line2ColorChanged)
-    Q_PROPERTY(qreal line1FillAlpha READ line1FillAlpha WRITE setLine1FillAlpha NOTIFY line1FillAlphaChanged)
-    Q_PROPERTY(qreal line2FillAlpha READ line2FillAlpha WRITE setLine2FillAlpha NOTIFY line2FillAlphaChanged)
-    Q_PROPERTY(qreal maxValue READ maxValue WRITE setMaxValue NOTIFY maxValueChanged)
-    Q_PROPERTY(qreal slideProgress READ slideProgress WRITE setSlideProgress NOTIFY slideProgressChanged)
-    Q_PROPERTY(int historyLength READ historyLength WRITE setHistoryLength NOTIFY historyLengthChanged)
+    Q_PROPERTY(QColor line1Color MEMBER m_line1Color NOTIFY line1ColorChanged)
+    Q_PROPERTY(QColor line2Color MEMBER m_line2Color NOTIFY line2ColorChanged)
+    Q_PROPERTY(qreal line1FillAlpha MEMBER m_line1FillAlpha NOTIFY line1FillAlphaChanged)
+    Q_PROPERTY(qreal line2FillAlpha MEMBER m_line2FillAlpha NOTIFY line2FillAlphaChanged)
+    Q_PROPERTY(qreal maxValue MEMBER m_maxValue NOTIFY maxValueChanged)
+    Q_PROPERTY(qreal slideProgress MEMBER m_slideProgress NOTIFY slideProgressChanged)
+    Q_PROPERTY(int historyLength MEMBER m_historyLength NOTIFY historyLengthChanged)
 
 public:
     explicit SparklineItem(QQuickItem* parent = nullptr);
 
     void paint(QPainter* painter) override;
 
-    [[nodiscard]] CircularBuffer* line1() const;
+    [[nodiscard]] CircularBuffer* line1() const { return m_line1; }
     void setLine1(CircularBuffer* buffer);
 
-    [[nodiscard]] CircularBuffer* line2() const;
+    [[nodiscard]] CircularBuffer* line2() const { return m_line2; }
     void setLine2(CircularBuffer* buffer);
-
-    [[nodiscard]] QColor line1Color() const;
-    void setLine1Color(const QColor& color);
-
-    [[nodiscard]] QColor line2Color() const;
-    void setLine2Color(const QColor& color);
-
-    [[nodiscard]] qreal line1FillAlpha() const;
-    void setLine1FillAlpha(qreal alpha);
-
-    [[nodiscard]] qreal line2FillAlpha() const;
-    void setLine2FillAlpha(qreal alpha);
-
-    [[nodiscard]] qreal maxValue() const;
-    void setMaxValue(qreal value);
-
-    [[nodiscard]] qreal slideProgress() const;
-    void setSlideProgress(qreal progress);
-
-    [[nodiscard]] int historyLength() const;
-    void setHistoryLength(int length);
 
 signals:
     void line1Changed();

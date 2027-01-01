@@ -21,10 +21,6 @@ NotifPopups::~NotifPopups() {
         m_store->m_popups.removeOne(this);
 }
 
-NotifStore* NotifPopups::store() const {
-    return m_store;
-}
-
 void NotifPopups::setStore(NotifStore* store) {
     if (m_store == store)
         return;
@@ -45,10 +41,6 @@ void NotifPopups::setStore(NotifStore* store) {
     }
 
     emit storeChanged();
-}
-
-bool NotifPopups::fullscreen() const {
-    return m_fullscreen;
 }
 
 void NotifPopups::setFullscreen(bool fullscreen) {

@@ -6,6 +6,7 @@ import Quickshell.Io
 import Caelestia.Config
 import Caelestia.Services
 import Caelestia.State
+import qs.pieces
 import qs.services
 import qs.utils
 
@@ -13,10 +14,12 @@ Scope {
     id: root
 
     required property var night
+    required property var zoomHost
     property bool active: false
     property int uptimeHolders: 0
     property int statsHolders: 0
     property string gecosName: ""
+    readonly property bool stats: root.active && root.statsHolders > 0
     readonly property bool wantsUptime: root.active && uptimeHolders > 0
 
     FileView {
@@ -53,15 +56,15 @@ Scope {
 
     // Ref-counted hardware stats: ServiceRefs attach only while a visible part holds setStatsActive(true).
     ServiceRef {
-        service: (root.active && root.statsHolders > 0) ? Cpu : null
+        service: root.stats ? Cpu : null
     }
 
     ServiceRef {
-        service: (root.active && root.statsHolders > 0) ? Memory : null
+        service: root.stats ? Memory : null
     }
 
     ServiceRef {
-        service: (root.active && root.statsHolders > 0) ? Storage : null
+        service: root.stats ? Storage : null
     }
 
     // Graphics and network cost more to ask, so only who draws them holds them
@@ -87,17 +90,14 @@ Scope {
         loadHolders = Math.max(0, loadHolders + (on ? 1 : -1));
     }
 
-    Process {
+    Talker {
         running: root.active && root.loadHolders > 0
         command: [Paths.core, "task-monitor"]
-        stdinEnabled: true
-        onStarted: write(JSON.stringify({ do: "view", page: "load", interval: 2 }) + "\n")
-        stdout: SplitParser {
-            onRead: line => {
-                const said = JSON.parse(line);
-                if (said.kind === "load")
-                    root.load = said;
-            }
+        who: "load"
+        onStarted: tell({ do: "view", page: "load", interval: 2 })
+        onHeard: said => {
+            if (said.kind === "load")
+                root.load = said;
         }
     }
 
@@ -142,12 +142,12 @@ Scope {
     readonly property string avatar: root.active ? UserPicture.source : ""
     readonly property int uptimeSeconds: root.active ? SysInfo.uptimeSeconds : 0
     readonly property string uptime: root.active ? SysInfo.uptimeShort : ""
-    readonly property real cpuPercent: (root.active && statsHolders > 0) ? Cpu.percentage : 0
-    readonly property real cpuTemp: (root.active && statsHolders > 0) ? Cpu.temperature : 0
-    readonly property real memPercent: (root.active && statsHolders > 0) ? Memory.percentage : 0
-    readonly property real memUsed: (root.active && statsHolders > 0) ? Memory.used * 1024 : 0
-    readonly property real memTotal: (root.active && statsHolders > 0) ? Memory.total * 1024 : 0
-    readonly property real storagePercent: (root.active && statsHolders > 0) ? Storage.percentage : 0
+    readonly property real cpuPercent: root.stats ? Cpu.percentage : 0
+    readonly property real cpuTemp: root.stats ? Cpu.temperature : 0
+    readonly property real memPercent: root.stats ? Memory.percentage : 0
+    readonly property real memUsed: root.stats ? Memory.used * 1024 : 0
+    readonly property real memTotal: root.stats ? Memory.total * 1024 : 0
+    readonly property real storagePercent: root.stats ? Storage.percentage : 0
     readonly property bool idleInhibit: root.active ? Power.awake : false
     readonly property bool capsLock: root.active && Hypr.capsLock
     readonly property bool numLock: root.active && Hypr.numLock
@@ -173,20 +173,13 @@ Scope {
     }
 
     // Accessibility: both belong to the compositor; which filter and how strong: services.access.colourFilter
-    property real zoom: 1
-    readonly property bool magnifier: root.zoom > 1
+    readonly property bool magnifier: root.zoomHost.zoom > 1
     readonly property bool colorFilter: ColourFilter.on
 
     function setMagnifier(on) {
-        root.zoom = on ? 2 : 1;
-        root.sendZoom();
+        if (Boolean(on) !== root.magnifier)
+            root.zoomHost.step(on ? 2 : 0);
     }
-
-    function sendZoom() {
-        Hypr.extras.message(`eval hl.config({ cursor = { zoom_factor = ${root.zoom} } }) require("hyprland.hide_pointer").follow_magnifier()`);
-    }
-
-    onZoomChanged: Sent.hold("zoom", root.magnifier ? root.sendZoom : null)
 
     function setColorFilter(on) {
         ColourFilter.setOn(Boolean(on));

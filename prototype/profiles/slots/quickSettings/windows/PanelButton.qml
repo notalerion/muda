@@ -14,8 +14,8 @@ WButton {
     colBackgroundHover: Looks.colors.bg2Hover
     colBackgroundActive: Looks.colors.bg2Active
     opacity: root.enabled ? 1 : 0.4
-    border.width: root.accent ? 0 : 1
-    border.color: Looks.colors.bg2Border
+    borderWidth: root.accent ? 0 : 1
+    borderColor: Looks.colors.bg2Border
     implicitHeight: 32
     implicitWidth: 148
 }

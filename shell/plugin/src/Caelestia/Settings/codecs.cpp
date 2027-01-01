@@ -70,14 +70,6 @@ ValueCodec::ValueCodec(const QMetaType& type, ExpectedType expected)
     : m_type(type)
     , m_expected(expected) {}
 
-QMetaType ValueCodec::type() const {
-    return m_type;
-}
-
-ExpectedType ValueCodec::expected() const {
-    return m_expected;
-}
-
 ValueCodec* ValueCodec::codecFor(const QMetaType& type) {
     // Cache for codecs, keyed by type id
     static QHash<int, ValueCodec*> s_registry;

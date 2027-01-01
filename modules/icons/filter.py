@@ -12,6 +12,7 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import quoteattr
 
 from PIL import Image
 
@@ -105,7 +106,7 @@ def _lines(root: ET.Element, recipe: Recipe, urgent: bool) -> str:
         "stroke-linejoin": root.get("stroke-linejoin"),
     }
     inside = "".join(ET.tostring(child, encoding="unicode").replace(f' xmlns="{svg.NAMESPACE}"', "") for child in root)
-    return _sheet(recipe, f"<g {' '.join(f'{key}="{value}"' for key, value in look.items() if value)}>{inside}</g>")
+    return _sheet(recipe, f"<g {' '.join(f'{key}={quoteattr(value)}' for key, value in look.items() if value)}>{inside}</g>")
 
 
 def _greyscale(root: ET.Element, lift: float) -> str:

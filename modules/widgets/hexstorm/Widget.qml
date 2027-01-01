@@ -79,7 +79,7 @@ Item {
 
         anchors.fill: parent
         w: root.w
-        kind: "storm"
+        fragmentShader: Qt.resolvedUrl("../kit/shaders/hex-storm.frag.qsb")
     }
 
     component Words: Ink {

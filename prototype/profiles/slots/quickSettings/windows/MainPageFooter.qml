@@ -7,19 +7,14 @@ import "../../../styles/windows"
 FooterRectangle {
     id: root
 
-    required property var services
+    readonly property var power: Looks.services?.power ?? null
 
-    readonly property bool hasBattery: Boolean(root.services?.power?.hasBattery)
 
     signal settingsRequested(page: string)
 
-    function tr(text: string): string {
-        return root.services?.i18n ? root.services.i18n.tr(text) : text;
-    }
-
     // Only a laptop has something on the left
     WBorderlessButton {
-        visible: root.hasBattery
+        visible: Boolean(root.power?.hasBattery)
         anchors {
             verticalCenter: parent.verticalCenter
             left: parent.left
@@ -34,7 +29,7 @@ FooterRectangle {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: text !== ""
-                text: Glyphs.battery(Number(root.services?.power?.batteryPercent ?? 0), Boolean(root.services?.power?.charging), String(root.services?.power?.profile) === "power-saver")
+                text: Glyphs.battery(root.power?.batteryPercent ?? 0, Boolean(root.power?.charging), root.power?.profile === "power-saver")
                 color: Looks.colors.fg
                 renderType: Text.NativeRendering
                 font.family: Glyphs.family
@@ -57,11 +52,11 @@ FooterRectangle {
             WText {
                 anchors.verticalCenter: parent.verticalCenter
                 text: {
-                    const charge = root.services?.battery;
-                    const percent = `${Math.round(Number(root.services?.power?.batteryPercent ?? 0))}%`;
+                    const charge = Looks.services?.battery;
+                    const percent = `${Math.round(root.power?.batteryPercent ?? 0)}%`;
                     if (!charge?.limited)
                         return percent;
-                    return `${percent} · ${charge.resting ? root.tr("Plugged in, not charging") : charge.limit > 0 ? root.tr("Limited to %1%").arg(charge.limit) : root.tr("Limited")}`;
+                    return `${percent} · ${charge.resting ? Looks.tr("Plugged in, not charging") : charge.limit > 0 ? Looks.tr("Limited to %1%").arg(charge.limit) : Looks.tr("Limited")}`;
                 }
             }
         }

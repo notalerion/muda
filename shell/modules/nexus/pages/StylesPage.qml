@@ -16,7 +16,7 @@ import "styles"
 // S2: Standard Nexus settings page for choosing, mixing, colouring, and saving styles.
 // Uses only core Nexus controls + SettingsKit tokens so it renders natively in every style
 // (default, windows, nothing) without knowing or branching on style names.
-PageBase {
+RowsPage {
     id: root
 
     title: Tr.tr("Styles")
@@ -135,318 +135,311 @@ PageBase {
         );
     }
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    // Feedback banner when a switch/save/error occurs
+    InfoRow {
+        visible: bridge.statusMessage !== ""
+        first: true
+        last: true
+        icon: bridge.statusIsError ? "priority_high" : "check"
+        label: bridge.statusIsError ? Tr.tr("Action failed") : Tr.tr("Status")
+        subtext: bridge.statusMessage
+        value: ""
+    }
 
-        // Feedback banner when a switch/save/error occurs
-        InfoRow {
-            visible: bridge.statusMessage !== ""
-            first: true
-            last: true
-            icon: bridge.statusIsError ? "priority_high" : "check"
-            label: bridge.statusIsError ? Tr.tr("Action failed") : Tr.tr("Status")
-            subtext: bridge.statusMessage
-            value: ""
+    // Section 1: Available styles (with live mini-previews & broken reasons)
+    Repeater {
+        id: stylesRepeater
+
+        model: bridge.profiles
+
+        delegate: StylePreviewCard {
+            required property var modelData
+            required property int index
+
+            first: index === 0
+            last: false
+            profileData: modelData
+            isActive: (bridge.activeProfile || "default") === modelData.name
+            isBase: root.draftBase === modelData.name
+
+            onActivateRequested: name => {
+                bridge.switchTo(name);
+            }
+            onMixRequested: name => {
+                root.loadDraftFromProfile(name);
+            }
+        }
+    }
+
+    ToggleRow {
+        first: bridge.profiles.length === 0
+        text: Tr.tr("Dark appearance")
+        enabled: bridge.activeProfile !== ""
+        checked: bridge.activeMode === "dark"
+        onToggled: bridge.setMode(checked ? "dark" : "light")
+    }
+
+    RowButton {
+        last: true
+        icon: "update"
+        text: Tr.tr("Look for new styles")
+        disabled: bridge.busy
+        onClicked: bridge.refresh()
+    }
+
+    // What the user arranged, one for each style
+    SectionHeader {
+        text: Tr.tr("Setups")
+    }
+    Loader {
+        Layout.fillWidth: true
+        source: SettingsKit.services?.setups?.picker ?? ""
+        onLoaded: {
+            item.services = SettingsKit.services;
+            item.tr = text => Tr.tr(text);
+            item.radius = 16;
+            item.fg = Qt.binding(() => SettingsKit.colorValue("fg", Colours.palette.onSurface));
+            item.sub = Qt.binding(() => SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant));
+            item.tile = Qt.binding(() => SettingsKit.colorValue("plate", Colours.tPalette.surfaceContainer));
+            item.line = Qt.binding(() => SettingsKit.colorValue("plate", Colours.palette.outlineVariant));
+            item.accent = Qt.binding(() => SettingsKit.colorValue("markColor", SettingsKit.active && SettingsKit.tokens?.accent ? SettingsKit.tokens.accent : Colours.palette.primary));
+            item.face = Qt.binding(() => Tokens.font.body.small.family);
+        }
+    }
+
+    // Section 2: Mix & customise (base style + live draft preview)
+    SectionHeader {
+        text: Tr.tr("Mix & customise")
+    }
+
+    LiveMixPreview {
+        first: true
+        baseName: root.draftBase
+        draftName: root.draftName
+        draftMode: root.draftMode
+        previewBg: root.safeColour("bg")
+        previewSurface: root.safeColour("surface")
+        previewFg: root.safeColour("fg")
+        previewMuted: root.safeColour("muted")
+        previewAccent: root.safeColour("accent")
+        previewBorder: root.safeColour("border")
+        changedParts: root.changedPartLabels
+
+        onAccentPicked: hex => root.setDraftColour("accent", hex)
+    }
+
+    SelectRow {
+        id: baseSelectRow
+
+        label: Tr.tr("Base style (extends)")
+        subtext: Tr.tr("New style inherits all unedited parts and colours from this style")
+        menuItems: baseVariants.instances
+        active: baseVariants.instances.find(i => i.value === root.draftBase) ?? null
+        fallbackText: root.draftBase || Tr.tr("Choose base")
+        onSelected: item => {
+            if (item && item.value)
+                root.loadDraftFromProfile(String(item.value));
         }
 
-        // Section 1: Available styles (with live mini-previews & broken reasons)
-        Repeater {
-            id: stylesRepeater
+        Variants {
+            id: baseVariants
 
-            model: bridge.profiles
+            model: root.validProfiles
 
-            delegate: StylePreviewCard {
+            MenuItem {
                 required property var modelData
-                required property int index
 
-                first: index === 0
-                last: false
-                profileData: modelData
-                isActive: (bridge.activeProfile || "default") === modelData.name
-                isBase: root.draftBase === modelData.name
-
-                onActivateRequested: name => {
-                    bridge.switchTo(name);
-                }
-                onMixRequested: name => {
-                    root.loadDraftFromProfile(name);
-                }
+                text: String(modelData.label ?? modelData.name)
+                value: String(modelData.name)
             }
         }
+    }
 
-        ToggleRow {
-            first: bridge.profiles.length === 0
-            text: Tr.tr("Dark appearance")
-            enabled: bridge.activeProfile !== ""
-            checked: bridge.activeMode === "dark"
-            onToggled: bridge.setMode(checked ? "dark" : "light")
+    ToggleRow {
+        last: true
+        text: Tr.tr("Start in dark mode")
+        subtext: Tr.tr("Default appearance saved in the new style")
+        checked: root.draftMode === "dark"
+        onToggled: root.draftMode = checked ? "dark" : "light"
+    }
+
+    // Section 3: Colours
+    SectionHeader {
+        text: Tr.tr("Colours")
+    }
+
+    Repeater {
+        model: root.colourRows
+
+        TextFieldRow {
+            required property var modelData
+            required property int index
+
+            first: index === 0
+            last: index === root.colourRows.length - 1
+            label: modelData[1]
+            subtext: modelData[2]
+            value: root.draftColours[modelData[0]]
+            placeholderText: modelData[3]
+            errorText: modelData[4]
+            smallField: true
+            validate: v => root.isValidHex(v)
+            onValueEdited: v => root.setDraftColour(modelData[0], v)
+            onEditingFinished: v => root.setDraftColour(modelData[0], v.trim())
         }
+    }
 
-        RowButton {
-            last: true
-            icon: "update"
-            text: Tr.tr("Look for new styles")
-            disabled: bridge.busy
-            onClicked: bridge.refresh()
-        }
+    // Section 4: Take single parts from another style (dynamic slot mixer)
+    SectionHeader {
+        text: Tr.tr("Parts")
+    }
 
-        // What the user arranged, one for each style
-        SectionHeader {
-            text: Tr.tr("Setups")
-        }
-        Loader {
-            Layout.fillWidth: true
-            source: SettingsKit.services?.setups?.picker ?? ""
-            onLoaded: {
-                item.services = SettingsKit.services;
-                item.tr = text => Tr.tr(text);
-                item.radius = 16;
-                item.fg = Qt.binding(() => SettingsKit.colorValue("fg", Colours.palette.onSurface));
-                item.sub = Qt.binding(() => SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant));
-                item.tile = Qt.binding(() => SettingsKit.colorValue("plate", Colours.tPalette.surfaceContainer));
-                item.line = Qt.binding(() => SettingsKit.colorValue("plate", Colours.palette.outlineVariant));
-                item.accent = Qt.binding(() => SettingsKit.colorValue("markColor", SettingsKit.active && SettingsKit.tokens?.accent ? SettingsKit.tokens.accent : Colours.palette.primary));
-                item.face = Qt.binding(() => Tokens.font.body.small.family);
-            }
-        }
+    Repeater {
+        id: slotMixerRepeater
 
-        // Section 2: Mix & customise (base style + live draft preview)
-        SectionHeader {
-            text: Tr.tr("Mix & customise")
-        }
+        model: bridge.slotNames
 
-        LiveMixPreview {
-            first: true
-            baseName: root.draftBase
-            draftName: root.draftName
-            draftMode: root.draftMode
-            previewBg: root.safeColour("bg")
-            previewSurface: root.safeColour("surface")
-            previewFg: root.safeColour("fg")
-            previewMuted: root.safeColour("muted")
-            previewAccent: root.safeColour("accent")
-            previewBorder: root.safeColour("border")
-            changedParts: root.changedPartLabels
+        delegate: SelectRow {
+            id: slotRow
 
-            onAccentPicked: hex => root.setDraftColour("accent", hex)
-        }
+            required property string modelData
+            required property int index
 
-        SelectRow {
-            id: baseSelectRow
+            readonly property string slotKey: slotRow.modelData
+            readonly property string inheritedImpl: String(root.baseSlots[slotRow.slotKey] ?? "")
+            readonly property string pickedImpl: String(root.draftSlots[slotRow.slotKey] ?? "")
+            readonly property var availableImpls: bridge.slotsCatalog[slotRow.slotKey] ?? []
 
-            label: Tr.tr("Base style (extends)")
-            subtext: Tr.tr("New style inherits all unedited parts and colours from this style")
-            menuItems: baseVariants.instances
-            active: baseVariants.instances.find(i => i.value === root.draftBase) ?? null
-            fallbackText: root.draftBase || Tr.tr("Choose base")
+            first: slotRow.index === 0
+            last: slotRow.index === bridge.slotNames.length - 1
+            label: bridge.formatSlotName(slotRow.slotKey)
+            subtext: slotRow.pickedImpl !== ""
+                ? Tr.tr("Using %1 (overrides %2)").arg(slotRow.pickedImpl).arg(slotRow.inheritedImpl || "default")
+                : Tr.tr("Inherited from %1 (%2)").arg(root.draftBase || "default").arg(slotRow.inheritedImpl || "default")
+            menuItems: [inheritOption, ...implVariants.instances]
+            active: slotRow.pickedImpl === ""
+                ? inheritOption
+                : (implVariants.instances.find(i => i.value === slotRow.pickedImpl) ?? inheritOption)
+            fallbackText: slotRow.pickedImpl || slotRow.inheritedImpl || Tr.tr("Inherit")
             onSelected: item => {
-                if (item && item.value)
-                    root.loadDraftFromProfile(String(item.value));
+                if (!item)
+                    return;
+                root.setDraftSlot(slotRow.slotKey, String(item.value ?? ""));
+            }
+
+            MenuItem {
+                id: inheritOption
+
+                text: slotRow.inheritedImpl !== ""
+                    ? Tr.tr("Inherit (%1)").arg(slotRow.inheritedImpl)
+                    : Tr.tr("Inherit")
+                value: ""
             }
 
             Variants {
-                id: baseVariants
+                id: implVariants
 
-                model: root.validProfiles
-
-                MenuItem {
-                    required property var modelData
-
-                    text: String(modelData.label ?? modelData.name)
-                    value: String(modelData.name)
-                }
-            }
-        }
-
-        ToggleRow {
-            last: true
-            text: Tr.tr("Start in dark mode")
-            subtext: Tr.tr("Default appearance saved in the new style")
-            checked: root.draftMode === "dark"
-            onToggled: root.draftMode = checked ? "dark" : "light"
-        }
-
-        // Section 3: Colours
-        SectionHeader {
-            text: Tr.tr("Colours")
-        }
-
-        Repeater {
-            model: root.colourRows
-
-            TextFieldRow {
-                required property var modelData
-                required property int index
-
-                first: index === 0
-                last: index === root.colourRows.length - 1
-                label: modelData[1]
-                subtext: modelData[2]
-                value: root.draftColours[modelData[0]]
-                placeholderText: modelData[3]
-                errorText: modelData[4]
-                smallField: true
-                validate: v => root.isValidHex(v)
-                onValueEdited: v => root.setDraftColour(modelData[0], v)
-                onEditingFinished: v => root.setDraftColour(modelData[0], v.trim())
-            }
-        }
-
-        // Section 4: Take single parts from another style (dynamic slot mixer)
-        SectionHeader {
-            text: Tr.tr("Parts")
-        }
-
-        Repeater {
-            id: slotMixerRepeater
-
-            model: bridge.slotNames
-
-            delegate: SelectRow {
-                id: slotRow
-
-                required property string modelData
-                required property int index
-
-                readonly property string slotKey: slotRow.modelData
-                readonly property string inheritedImpl: String(root.baseSlots[slotRow.slotKey] ?? "")
-                readonly property string pickedImpl: String(root.draftSlots[slotRow.slotKey] ?? "")
-                readonly property var availableImpls: bridge.slotsCatalog[slotRow.slotKey] ?? []
-
-                first: slotRow.index === 0
-                last: slotRow.index === bridge.slotNames.length - 1
-                label: bridge.formatSlotName(slotRow.slotKey)
-                subtext: slotRow.pickedImpl !== ""
-                    ? Tr.tr("Using %1 (overrides %2)").arg(slotRow.pickedImpl).arg(slotRow.inheritedImpl || "default")
-                    : Tr.tr("Inherited from %1 (%2)").arg(root.draftBase || "default").arg(slotRow.inheritedImpl || "default")
-                menuItems: [inheritOption, ...implVariants.instances]
-                active: slotRow.pickedImpl === ""
-                    ? inheritOption
-                    : (implVariants.instances.find(i => i.value === slotRow.pickedImpl) ?? inheritOption)
-                fallbackText: slotRow.pickedImpl || slotRow.inheritedImpl || Tr.tr("Inherit")
-                onSelected: item => {
-                    if (!item)
-                        return;
-                    root.setDraftSlot(slotRow.slotKey, String(item.value ?? ""));
-                }
+                model: slotRow.availableImpls
 
                 MenuItem {
-                    id: inheritOption
+                    required property string modelData
 
-                    text: slotRow.inheritedImpl !== ""
-                        ? Tr.tr("Inherit (%1)").arg(slotRow.inheritedImpl)
-                        : Tr.tr("Inherit")
-                    value: ""
-                }
-
-                Variants {
-                    id: implVariants
-
-                    model: slotRow.availableImpls
-
-                    MenuItem {
-                        required property string modelData
-
-                        text: modelData
-                        value: modelData
-                    }
+                    text: modelData
+                    value: modelData
                 }
             }
         }
+    }
 
-        // Section 5: Save as own style with `extends`
-        SectionHeader {
-            text: Tr.tr("Save as own style")
-        }
+    // Section 5: Save as own style with `extends`
+    SectionHeader {
+        text: Tr.tr("Save as own style")
+    }
 
-        TextFieldRow {
-            first: true
-            label: Tr.tr("Style name")
-            subtext: {
-                if (root.draftNameIsReserved)
-                    return Tr.tr("\"none\" is reserved for plain Caelestia; choose another name");
-                if (root.draftNameIsShipped)
-                    return Tr.tr("Built-in style names cannot be overwritten; choose a new name");
-                if (root.trimmedDraftName !== "" && root.trimmedDraftName === root.draftBase)
-                    return Tr.tr("Choose a different name from the base style");
-                if (root.draftNameReplacesExisting)
-                    return Tr.tr("Replaces your style %1 (only colours and parts on this page are kept)").arg(root.trimmedDraftName);
-                return Tr.tr("Saved as a user profile without touching shipped styles");
-            }
-            value: root.draftName
-            placeholderText: Tr.tr("my-style")
-            errorText: {
-                if (root.draftNameIsReserved)
-                    return Tr.tr("\"none\" is reserved; choose another name");
-                if (root.draftNameIsShipped)
-                    return Tr.tr("Choose a different name from built-in styles");
-                return Tr.tr("Use letters, numbers, hyphens or underscores");
-            }
-            maximumLength: 64
-            validate: v => {
-                const s = String(v ?? "").trim();
-                return s === ""
-                    || (/^[a-zA-Z0-9_-]+$/.test(s)
-                        && !bridge.isReservedName(s)
-                        && !bridge.isShippedName(s)
-                        && s !== root.draftBase);
-            }
-            onValueEdited: v => root.draftName = v
-            onEditingFinished: v => root.draftName = v.trim()
+    TextFieldRow {
+        first: true
+        label: Tr.tr("Style name")
+        subtext: {
+            if (root.draftNameIsReserved)
+                return Tr.tr("\"none\" is reserved for plain Caelestia; choose another name");
+            if (root.draftNameIsShipped)
+                return Tr.tr("Built-in style names cannot be overwritten; choose a new name");
+            if (root.trimmedDraftName !== "" && root.trimmedDraftName === root.draftBase)
+                return Tr.tr("Choose a different name from the base style");
+            if (root.draftNameReplacesExisting)
+                return Tr.tr("Replaces your style %1 (only colours and parts on this page are kept)").arg(root.trimmedDraftName);
+            return Tr.tr("Saved as a user profile without touching shipped styles");
         }
+        value: root.draftName
+        placeholderText: Tr.tr("my-style")
+        errorText: {
+            if (root.draftNameIsReserved)
+                return Tr.tr("\"none\" is reserved; choose another name");
+            if (root.draftNameIsShipped)
+                return Tr.tr("Choose a different name from built-in styles");
+            return Tr.tr("Use letters, numbers, hyphens or underscores");
+        }
+        maximumLength: 64
+        validate: v => {
+            const s = String(v ?? "").trim();
+            return s === ""
+                || (/^[a-zA-Z0-9_-]+$/.test(s)
+                    && !bridge.isReservedName(s)
+                    && !bridge.isShippedName(s)
+                    && s !== root.draftBase);
+        }
+        onValueEdited: v => root.draftName = v
+        onEditingFinished: v => root.draftName = v.trim()
+    }
 
-        InfoRow {
-            visible: root.draftNameReplacesExisting && root.draftNameValid
-            icon: "priority_high"
-            label: Tr.tr("Replaces your style %1").arg(root.trimmedDraftName)
-            subtext: Tr.tr("Only colours and parts on this page are saved; any extra settings in that file will be dropped")
-            value: ""
-        }
+    InfoRow {
+        visible: root.draftNameReplacesExisting && root.draftNameValid
+        icon: "priority_high"
+        label: Tr.tr("Replaces your style %1").arg(root.trimmedDraftName)
+        subtext: Tr.tr("Only colours and parts on this page are saved; any extra settings in that file will be dropped")
+        value: ""
+    }
 
-        ToggleRow {
-            visible: root.draftNameReplacesExisting && root.draftNameValid
-            text: Tr.tr("Confirm replacing %1").arg(root.trimmedDraftName)
-            subtext: Tr.tr("Required before overwriting an existing user style")
-            checked: root.replaceConfirmed
-            onToggled: root.replaceConfirmed = checked
-        }
+    ToggleRow {
+        visible: root.draftNameReplacesExisting && root.draftNameValid
+        text: Tr.tr("Confirm replacing %1").arg(root.trimmedDraftName)
+        subtext: Tr.tr("Required before overwriting an existing user style")
+        checked: root.replaceConfirmed
+        onToggled: root.replaceConfirmed = checked
+    }
 
-        InfoRow {
-            icon: "tune"
-            label: Tr.tr("Summary")
-            subtext: Tr.tr("Extends \"%1\" · %2 part change(s) · %3 colour change(s)")
-                .arg(root.draftBase || "default")
-                .arg(root.changedPartLabels.length)
-                .arg(root.colourOverrideCount)
-            value: root.draftMode === "light" ? Tr.tr("Light") : Tr.tr("Dark")
-        }
+    InfoRow {
+        icon: "tune"
+        label: Tr.tr("Summary")
+        subtext: Tr.tr("Extends \"%1\" · %2 part change(s) · %3 colour change(s)")
+            .arg(root.draftBase || "default")
+            .arg(root.changedPartLabels.length)
+            .arg(root.colourOverrideCount)
+        value: root.draftMode === "light" ? Tr.tr("Light") : Tr.tr("Dark")
+    }
 
-        RowButton {
-            icon: "check"
-            text: Tr.tr("Save & apply")
-            subtext: Tr.tr("Save to your styles folder and switch to it now")
-            disabled: !root.canSave
-            onClicked: root.saveDraft(true)
-        }
+    RowButton {
+        icon: "check"
+        text: Tr.tr("Save & apply")
+        subtext: Tr.tr("Save to your styles folder and switch to it now")
+        disabled: !root.canSave
+        onClicked: root.saveDraft(true)
+    }
 
-        RowButton {
-            icon: "add_circle"
-            text: Tr.tr("Save style")
-            subtext: Tr.tr("Save to your styles folder without switching")
-            disabled: !root.canSave
-            onClicked: root.saveDraft(false)
-        }
+    RowButton {
+        icon: "add_circle"
+        text: Tr.tr("Save style")
+        subtext: Tr.tr("Save to your styles folder without switching")
+        disabled: !root.canSave
+        onClicked: root.saveDraft(false)
+    }
 
-        RowButton {
-            last: true
-            icon: "delete"
-            text: Tr.tr("Reset changes")
-            subtext: Tr.tr("Discard unsaved part and colour edits")
-            disabled: root.changedPartLabels.length === 0 && root.colourOverrideCount === 0
-            onClicked: root.loadDraftFromProfile(root.draftBase)
-        }
+    RowButton {
+        last: true
+        icon: "delete"
+        text: Tr.tr("Reset changes")
+        subtext: Tr.tr("Discard unsaved part and colour edits")
+        disabled: root.changedPartLabels.length === 0 && root.colourOverrideCount === 0
+        onClicked: root.loadDraftFromProfile(root.draftBase)
     }
 }

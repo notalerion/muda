@@ -22,10 +22,6 @@ void RootNode::load() {
         reloadFromFile();
 }
 
-QList<Diagnostic> RootNode::diagnostics() const {
-    return m_diagnostics;
-}
-
 void RootNode::reloadFromFile() {
     const auto oldDiagnostics = m_diagnostics;
     m_diagnostics.clear();

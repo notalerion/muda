@@ -4,11 +4,12 @@
 # user's own ~/.config/muda/fetch/settings.json), and the graphics cards there really are. Prints JSON.
 #   identity.py STYLE [PARENT]
 import json
-import os
 import re
-import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 # Windows names its versions, the kernel line only has the build
@@ -22,7 +23,7 @@ def lines(style):
         return None
     out = {m["id"]: m["format"] for m in modules if isinstance(m, dict) and m.get("type") == "custom" and "id" in m}
     try:
-        own = json.loads((Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "muda/fetch/settings.json").read_text())["lines"]
+        own = json.loads((hooks.config_dir() / "fetch/settings.json").read_text())["lines"]
         out.update({k: v["text"] for k, v in own.items() if k in out and isinstance(v, dict) and isinstance(v.get("text"), str) and v["text"]})
     except (OSError, ValueError, KeyError, AttributeError):
         pass
@@ -30,12 +31,8 @@ def lines(style):
 
 
 def graphics():
-    try:
-        text = subprocess.run(["lspci", "-mm"], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"}).stdout
-    except OSError:
-        return []
     out = []
-    for line in text.splitlines():
+    for line in hooks.ran("lspci", "-mm")[1].splitlines():
         parts = re.findall(r'"([^"]*)"', line)
         if len(parts) < 3 or not re.match(r"VGA|3D|Display", parts[0]):
             continue

@@ -28,11 +28,9 @@ StackView {
         if (page) {
             // The first one has nothing to go back to, also when it is a sub-page elsewhere
             root.opening = true;
-            push(root.whole(page), idx === 0 ? {
+            push(root.whole(page), {
                 nState,
-                isSubPage: false
-            } : {
-                nState
+                isSubPage: idx !== 0
             }, immediate ? StackView.Immediate : StackView.PushTransition);
             root.opening = false;
             if (root.closedItself && root.depth > 1)
@@ -48,6 +46,11 @@ StackView {
         PageFailed {}
     }
 
+    function rowWithKeys(): Item {
+        const at = root.activeFocus ? root.Window.activeFocusItem : null;
+        return at?.activeFocusOnTab ? at : null;
+    }
+
     // Where the keyboard was on the pages below
     property var backs: []
 
@@ -59,7 +62,11 @@ StackView {
             openSubPage(page, true);
     }
 
-    pushEnter: Transition {
+    component Enter: Transition {
+        id: enter
+
+        required property real start
+
         SequentialAnimation {
             PropertyAction {
                 property: "opacity"
@@ -76,7 +83,7 @@ StackView {
                 }
                 Anim {
                     property: "x"
-                    from: root.animMovement
+                    from: enter.start
                     to: 0
                     type: Anim.SlowEffects
                 }
@@ -84,7 +91,7 @@ StackView {
         }
     }
 
-    pushExit: Transition {
+    component Exit: Transition {
         Anim {
             property: "opacity"
             to: 0
@@ -92,38 +99,14 @@ StackView {
         }
     }
 
-    popEnter: Transition {
-        SequentialAnimation {
-            PropertyAction {
-                property: "opacity"
-                value: 0
-            }
-            PauseAnimation {
-                duration: Tokens.anim.durations.expressiveDefaultEffects
-            }
-            ParallelAnimation {
-                Anim {
-                    property: "opacity"
-                    to: 1
-                    type: Anim.SlowEffects
-                }
-                Anim {
-                    property: "x"
-                    from: -root.animMovement
-                    to: 0
-                    type: Anim.SlowEffects
-                }
-            }
-        }
+    pushEnter: Enter {
+        start: root.animMovement
     }
-
-    popExit: Transition {
-        Anim {
-            property: "opacity"
-            to: 0
-            type: Anim.DefaultEffects
-        }
+    pushExit: Exit {}
+    popEnter: Enter {
+        start: -root.animMovement
     }
+    popExit: Exit {}
 
     LoggingCategory {
         id: logCat
@@ -134,10 +117,12 @@ StackView {
 
     Connections {
         function onSubPageOpened(idx: var): void {
-            const keys = root.activeFocus;
-            root.backs.push(keys ? root.Window.activeFocusItem : null);
+            const keys = root.rowWithKeys();
+            root.backs.push(keys);
             root.openSubPage(idx, false);
-            if (keys)
+            if (root.currentItem.firstField)
+                root.currentItem.firstField.takeKeys();
+            else if (keys)
                 (root.currentItem.nextItemInFocusChain(true) ?? root.currentItem).forceActiveFocus(Qt.TabFocusReason);
         }
 
@@ -151,11 +136,12 @@ StackView {
                 console.log(logCat, "Attempted to close page while depth < stack depth. Ignoring.");
                 return;
             }
-            const keys = root.activeFocus;
-            const back = root.backs.pop();
+            const hadKeys = root.activeFocus;
+            const below = root.backs.pop();
+            const back = root.rowWithKeys() ? below : null;
             root.pop();
-            if (keys)
-                (back ?? root.currentItem).forceActiveFocus(Qt.TabFocusReason);
+            if (hadKeys)
+                (back ?? root.currentItem).forceActiveFocus(back ? Qt.TabFocusReason : Qt.OtherFocusReason);
         }
 
         target: root.nState

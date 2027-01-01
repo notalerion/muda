@@ -9,17 +9,9 @@ WButton {
     implicitWidth: contentItem.implicitWidth + 30
     color: "transparent"
 
-    contentItem: Item {
+    contentItem: WText {
         anchors.centerIn: parent
-        implicitWidth: buttonText.implicitWidth
-        implicitHeight: buttonText.implicitHeight
-
-        WText {
-            id: buttonText
-
-            anchors.centerIn: parent
-            color: root.pressed ? Looks.colors.fg : Looks.colors.fg1
-            text: root.text
-        }
+        color: root.pressed ? Looks.colors.fg : Looks.colors.fg1
+        text: root.text
     }
 }

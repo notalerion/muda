@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.services
+import qs.utils
 
 Scope {
     id: root
@@ -17,13 +18,9 @@ Scope {
     readonly property bool wanted: root.plain && root.services.files.view("").showIcons
 
     function made(slot: string, owner: var, screen: var): var {
-        const made = Qt.createComponent(`${PlainLook.parts}/${slot}/default/Surface.qml`);
-        const part = made.createObject(owner, { screen: screen, bus: root.bus, services: root.services, tokens: Qt.binding(() => PlainLook.tokens) });
+        const part = Parts.made(`${PlainLook.parts}/${slot}/default/Surface.qml`, owner, { screen: screen, bus: root.bus, services: root.services, tokens: Qt.binding(() => PlainLook.tokens) });
         if (part)
             part.committed = true;
-        else
-            console.warn(`Part ${slot}: ${made.errorString()}`);
-        made.destroy();
         return part;
     }
 

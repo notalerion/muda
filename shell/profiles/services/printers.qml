@@ -100,17 +100,21 @@ Scope {
             root.refresh();
     }
 
+    function take(said: var): void {
+        root.state = said.state;
+        const printers = said.printers.map(p => Object.assign(p, { reason: root.reasons[p.reason] ?? "" }));
+        if (JSON.stringify(printers) !== JSON.stringify(root.printers))
+            root.printers = printers;
+        root.tellStops();
+    }
+
     function refresh(): void {
         helper.call(["list"], said => {
             if (!said.ok) {
                 root.error = said.error;
                 return;
             }
-            root.state = said.state;
-            const printers = said.printers.map(p => Object.assign(p, { reason: root.reasons[p.reason] ?? "" }));
-            if (JSON.stringify(printers) !== JSON.stringify(root.printers))
-                root.printers = printers;
-            root.tellStops();
+            root.take(said);
             if (said.state === "on" && !root.held)
                 root.hold();
         }, null);
@@ -118,10 +122,10 @@ Scope {
 
     function hold(): void {
         helper.call(["hold"], said => {
-            if (said.held === true && !root.held) {
-                root.held = true;
-                root.refresh();
-            }
+            if (!said.held)
+                return;
+            root.held = true;
+            root.take(said);
         }, null);
     }
 

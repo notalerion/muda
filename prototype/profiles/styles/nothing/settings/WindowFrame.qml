@@ -21,6 +21,7 @@ Rectangle {
     readonly property alias contentHost: contentSlot
     readonly property alias searching: search.visible
     readonly property bool deep: (root.nState?.subPageIdxStack?.length ?? 0) > 0
+    readonly property int above: root.kit?.table?.page(root.nState?.currentPageIdx ?? -1)?.parent ?? 0
 
     signal closeRequested
     signal popOutRequested
@@ -40,6 +41,8 @@ Rectangle {
     function back(): void {
         if (root.deep)
             root.nState.closeSubPage();
+        else if (root.above)
+            root.nState.currentPageIdx = root.above;
         else
             root.closeRequested();
     }
@@ -142,7 +145,7 @@ Rectangle {
                 press: () => root.popOutRequested()
             }
             Hint {
-                text: "esc " + (root.deep ? root.tr("back") : root.tr("close"))
+                text: "esc " + (root.deep || root.above ? root.tr("back") : root.tr("close"))
                 press: () => root.back()
             }
         }

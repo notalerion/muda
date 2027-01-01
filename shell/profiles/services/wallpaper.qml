@@ -48,7 +48,7 @@ QtObject {
     }
     readonly property var offered: root.brought.filter(e => e.offered)
     readonly property real offeredSize: root.offered.reduce((sum, e) => sum + e.size, 0)
-    property list<string> coming: [] // paths that are being fetched
+    readonly property list<string> coming: [...(root.fetching ? [root.fetching.path] : []), ...root.toFetch.map(f => f.path)] // paths that are being fetched
     property bool trouble: false // the last one could not be fetched
     property string previewFolder: systemList.text() ? `${root.systemFolder}/previews` : ""
 
@@ -110,7 +110,6 @@ QtObject {
         const later = f => put && f.to === to && f.path !== path ? Object.assign({}, f, { put: null }) : f;
         root.trouble = false;
         previewer.asked = false;
-        root.coming = [...root.coming.filter(p => p !== path), path];
         root.toFetch = root.toFetch.filter(f => f.path !== path).map(later);
         if (root.fetching?.path === path)
             root.fetching = { path, to, put };
@@ -139,7 +138,6 @@ QtObject {
     function fetched(got: var): void {
         const wanted = root.fetching;
         root.fetching = null;
-        root.coming = root.coming.filter(p => p !== wanted.path);
         if (got.path) {
             if (got.folder)
                 root.lookAgain();
@@ -147,7 +145,6 @@ QtObject {
         } else {
             root.trouble = true;
             root.toFetch = [];
-            root.coming = [];
         }
         root.fetchNext();
     }

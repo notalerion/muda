@@ -12,42 +12,20 @@ namespace caelestia::shell::blobs {
 class BlobRect : public BlobShape {
     Q_OBJECT
     QML_ELEMENT
-    Q_PROPERTY(qreal stiffness READ stiffness WRITE setStiffness NOTIFY stiffnessChanged)
-    Q_PROPERTY(qreal damping READ damping WRITE setDamping NOTIFY dampingChanged)
-    Q_PROPERTY(qreal deformScale READ deformScale WRITE setDeformScale NOTIFY deformScaleChanged)
+    Q_PROPERTY(qreal stiffness MEMBER m_stiffness NOTIFY stiffnessChanged)
+    Q_PROPERTY(qreal damping MEMBER m_damping NOTIFY dampingChanged)
+    Q_PROPERTY(qreal deformScale MEMBER m_deformScale NOTIFY deformScaleChanged)
     Q_PROPERTY(QQmlListProperty<caelestia::shell::blobs::BlobRect> exclude READ exclude NOTIFY excludeChanged)
-    Q_PROPERTY(qreal topLeftRadius READ topLeftRadius WRITE setTopLeftRadius NOTIFY topLeftRadiusChanged)
-    Q_PROPERTY(qreal topRightRadius READ topRightRadius WRITE setTopRightRadius NOTIFY topRightRadiusChanged)
-    Q_PROPERTY(qreal bottomLeftRadius READ bottomLeftRadius WRITE setBottomLeftRadius NOTIFY bottomLeftRadiusChanged)
-    Q_PROPERTY(
-        qreal bottomRightRadius READ bottomRightRadius WRITE setBottomRightRadius NOTIFY bottomRightRadiusChanged)
+    Q_PROPERTY(qreal topLeftRadius MEMBER m_topLeftRadius NOTIFY topLeftRadiusChanged)
+    Q_PROPERTY(qreal topRightRadius MEMBER m_topRightRadius NOTIFY topRightRadiusChanged)
+    Q_PROPERTY(qreal bottomLeftRadius MEMBER m_bottomLeftRadius NOTIFY bottomLeftRadiusChanged)
+    Q_PROPERTY(qreal bottomRightRadius MEMBER m_bottomRightRadius NOTIFY bottomRightRadiusChanged)
 
 public:
     explicit BlobRect(QQuickItem* parent = nullptr);
     ~BlobRect() override;
 
-    [[nodiscard]] qreal stiffness() const;
-    void setStiffness(qreal s);
-
-    [[nodiscard]] qreal damping() const;
-    void setDamping(qreal damping);
-
-    [[nodiscard]] qreal deformScale() const;
-    void setDeformScale(qreal s);
-
     QQmlListProperty<BlobRect> exclude();
-
-    [[nodiscard]] qreal topLeftRadius() const;
-    void setTopLeftRadius(qreal r);
-
-    [[nodiscard]] qreal topRightRadius() const;
-    void setTopRightRadius(qreal r);
-
-    [[nodiscard]] qreal bottomLeftRadius() const;
-    void setBottomLeftRadius(qreal r);
-
-    [[nodiscard]] qreal bottomRightRadius() const;
-    void setBottomRightRadius(qreal r);
 
 signals:
     void stiffnessChanged();
@@ -68,6 +46,7 @@ protected:
 
 private:
     void checkAtRest(float speed);
+    void comeToRest();
 
     // Physics state
     QPointF m_prevScenePos;
@@ -101,8 +80,6 @@ private:
     static qsizetype excludeCount(QQmlListProperty<BlobRect>* prop);
     static BlobRect* excludeAt(QQmlListProperty<BlobRect>* prop, qsizetype index);
     static void excludeClear(QQmlListProperty<BlobRect>* prop);
-    static void excludeReplace(QQmlListProperty<BlobRect>* prop, qsizetype index, BlobRect* rect);
-    static void excludeRemoveLast(QQmlListProperty<BlobRect>* prop);
 };
 
 } // namespace caelestia::shell::blobs

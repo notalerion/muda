@@ -22,19 +22,19 @@ class SchemeOpener : public QObject, public QQmlParserStatus {
 public:
     explicit SchemeOpener(QObject* parent = nullptr);
 
-    [[nodiscard]] QString name() const;
+    [[nodiscard]] QString name() const { return m_name; }
     void setName(const QString& name);
 
-    [[nodiscard]] QString flavour() const;
+    [[nodiscard]] QString flavour() const { return m_flavour; }
     void setFlavour(const QString& flavour);
 
-    [[nodiscard]] Colours::Mode mode() const;
+    [[nodiscard]] Colours::Mode mode() const { return m_mode; }
     void setMode(Colours::Mode mode);
 
-    [[nodiscard]] bool smart() const;
+    [[nodiscard]] bool smart() const { return m_smart; }
     void setSmart(bool smart);
 
-    [[nodiscard]] ColourPalette* palette() const;
+    [[nodiscard]] ColourPalette* palette() const { return m_palette; }
 
     void classBegin() override;
     void componentComplete() override;

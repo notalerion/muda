@@ -61,7 +61,7 @@ trap cleanup EXIT
 
 generate_cfg() {
     local out_path="$1"
-    python3 - "$base_cfg" "$settings_file" "$here" "$here/logos" "$out_path" <<'PY'
+    python3 -I - "$base_cfg" "$settings_file" "$here" "$here/logos" "$out_path" <<'PY'
 import json
 import os
 import sys

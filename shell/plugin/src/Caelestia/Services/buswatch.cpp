@@ -21,10 +21,6 @@ BusWatch::BusWatch(QObject* parent)
     connect(this, &BusWatch::enabledChanged, this, &BusWatch::apply);
 }
 
-bool BusWatch::running() const {
-    return m_running;
-}
-
 void BusWatch::classBegin() {}
 
 void BusWatch::componentComplete() {

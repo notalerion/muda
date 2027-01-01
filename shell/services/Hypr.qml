@@ -28,21 +28,19 @@ Singleton {
     // https://github.com/hyprwm/Hyprland/pull/17205
     readonly property bool liveWindows: false
 
-    readonly property HyprKeyboard keyboard: extras.devices.keyboards.find(kb => kb.main) ?? null
-    readonly property HyprKeyboard keyboardWithLayout: {
+    readonly property var keyboard: extras.keyboards.find(kb => kb.main) ?? null
+    readonly property var keyboardWithLayout: {
         const real = kb => !kb.name.startsWith("hl-virtual-keyboard");
-        return extras.devices.keyboards.find(kb => kb.main && real(kb)) ?? extras.devices.keyboards.find(real) ?? null;
+        return extras.keyboards.find(kb => kb.main && real(kb)) ?? extras.keyboards.find(real) ?? null;
     }
     readonly property bool capsLock: keyboard?.capsLock ?? false
     readonly property bool numLock: keyboard?.numLock ?? false
     readonly property string defaultKbLayout: keyboardWithLayout?.layout.split(",")[0] ?? "??"
-    readonly property string kbLayoutFull: keyboardWithLayout?.activeKeymap ?? Tr.trCtx("Unknown", "keyboard layout")
-    readonly property string kbLayout: kbMap.get(kbLayoutFull) ?? "??"
-    readonly property var kbMap: new Map()
+    readonly property string kbLayoutFull: keyboardWithLayout?.active_keymap ?? Tr.trCtx("Unknown", "keyboard layout")
+    readonly property string kbLayout: keyboardWithLayout?.layout.split(/\s*,\s*/)[keyboardWithLayout.active_layout_index] || defaultKbLayout || "??"
 
     readonly property alias extras: extras
     readonly property alias options: extras.options
-    readonly property alias devices: extras.devices
 
     readonly property HyprlandWorkspace focusedSpecialWorkspace: specialWorkspaceFor(focusedMonitor)
     property HyprlandWorkspace lastSpecialWorkspace
@@ -72,6 +70,8 @@ Singleton {
     // of a window: Quickshell announces title, workspace and lastIpcObject as one group, and when the first one makes a
     // binding let go of a later one, Qt calls what is already gone and the shell crashes
     property var windowFacts: ({})
+    // The title, the window in use or the surface of one changed: what is not in windowFacts
+    signal windowTouched()
     // Addresses of windows that are gone. An answer of Hyprland that was on its way while one closed brings it back
     // in Quickshell's list, and there it stays
     readonly property var closed: ({})
@@ -151,9 +151,32 @@ Singleton {
             function onMonitorChanged(): void {
                 root.scheduleWindowFacts();
             }
+            function onTitleChanged(): void {
+                root.windowTouched();
+            }
+            function onActivatedChanged(): void {
+                root.windowTouched();
+            }
+            function onWaylandChanged(): void {
+                root.windowTouched();
+            }
+
+            readonly property Connections surface: Connections {
+                target: modelData.wayland
+
+                function onActivatedChanged(): void {
+                    root.windowTouched();
+                }
+            }
         }
-        onObjectAdded: root.scheduleWindowFacts()
-        onObjectRemoved: root.scheduleWindowFacts()
+        onObjectAdded: {
+            root.scheduleWindowFacts();
+            root.windowTouched();
+        }
+        onObjectRemoved: {
+            root.scheduleWindowFacts();
+            root.windowTouched();
+        }
     }
 
     Instantiator {
@@ -225,7 +248,8 @@ Singleton {
     // Desktops of a screen, in order, as { id, number, name }. The id is only for the functions
     // below; people see the number. Same rule as list() in hypr/hyprland/desktops.lua, which
     // keeps the names and says which ids belong to which screen.
-    readonly property var desktops: {
+    readonly property var desktops: JSON.parse(desktopsText)
+    readonly property string desktopsText: {
         const st = desktopState;
         const block = st.block ?? 10000;
         const way = st.way ?? "separate";
@@ -256,7 +280,7 @@ Singleton {
                         screen: name
                     }));
         }
-        return out;
+        return JSON.stringify(out);
     }
     property var desktopState: ({})
 
@@ -389,18 +413,18 @@ Singleton {
 
     property bool _refreshQueued: false
     property var _wanted: new Set()
+    property var _settle: new Set()
     property real _asked: 0
 
-    function _refreshWanted(): void {
+    function _refreshLists(lists: var): void {
         _asked = Date.now();
-        if (_wanted.has("windows"))
+        if (lists.has("windows"))
             Hyprland.refreshToplevels();
-        if (_wanted.has("workspaces"))
+        if (lists.has("workspaces"))
             Hyprland.refreshWorkspaces();
-        if (_wanted.has("monitors"))
+        if (lists.has("monitors"))
             Hyprland.refreshMonitors();
-        if (!settled.running)
-            _wanted.clear();
+        lists.clear();
     }
 
     // Once for all events of a moment. The compositor answers between two pictures, so it is asked again only where
@@ -410,7 +434,8 @@ Singleton {
         lists.forEach(list => _wanted.add(list));
         if (windowLeaving && !moves && !lists.includes("monitors"))
             return;
-        if (moves || settled.running || Date.now() - _asked < 300) {
+        if (moves || Date.now() - _asked < 300) {
+            _wanted.forEach(list => _settle.add(list));
             settled.round = 0;
             settled.restart();
         }
@@ -419,7 +444,7 @@ Singleton {
         _refreshQueued = true;
         Qt.callLater(() => {
             _refreshQueued = false;
-            root._refreshWanted();
+            root._refreshLists(root._wanted);
         });
     }
 
@@ -465,10 +490,10 @@ Singleton {
 
         interval: round === 0 ? 500 : 1000
         onTriggered: {
-            root._refreshWanted();
+            root._refreshLists(root._settle);
             round += 1;
             if (round < 10 && root.toplevels.values.some(t => !root.closed[t.address] && !t.lastIpcObject.class)) {
-                root._wanted.add("windows");
+                root._settle.add("windows");
                 restart();
             }
         }
@@ -508,8 +533,11 @@ Singleton {
                 if (topic)
                     root.told(topic, text ?? "");
             } else if (n === "configreloaded") {
+                extras.configReloaded();
                 root.configReloaded();
                 root.reloadDynamicConfs();
+            } else if (n === "activelayout") {
+                extras.refreshDevices();
             } else if (n === "openlayer" || n === "closelayer") {
                 const ownPanel = /^(muda|caelestia)-/.test(event.data) && !/-bar-|exclusion/.test(event.data);
                 if (!ownPanel)
@@ -544,23 +572,6 @@ Singleton {
             try {
                 root.desktopState = JSON.parse(text());
             } catch (e) {}
-        }
-    }
-
-    FileView {
-        id: kbLayoutFile
-
-        path: Quickshell.env("CAELESTIA_XKB_RULES_PATH") || "/usr/share/X11/xkb/rules/base.lst"
-        onLoaded: {
-            const learn = (section, line, name, code) => {
-                for (const said of (text().split(`! ${section}\n`)[1] ?? "").split("\n\n")[0].split("\n")) {
-                    const match = said.match(line);
-                    if (match)
-                        root.kbMap.set(match[name], match[code]);
-                }
-            };
-            learn("layout", /^\s*([a-z]{2,})\s+([a-zA-Z() ]+)$/, 2, 1);
-            learn("variant", /^\s*([a-zA-Z0-9_-]+)\s+([a-z]{2,}): (.+)$/, 3, 2);
         }
     }
 

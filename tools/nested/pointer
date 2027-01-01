@@ -40,4 +40,5 @@ read -r width height < <(hyprctl -j monitors | jq -r '
     map((if .transform % 2 == 1 then [.height, .width] else [.width, .height] end) as $s
         | [.x + $s[0] / .scale, .y + $s[1] / .scale])
     | "\(map(.[0]) | max | round) \(map(.[1]) | max | round)"')
-SHOT_TOOL=$here/shot exec "$out" "$width" "$height" "$@"
+# A glide begins where the pointer stands, not where the last call thought it was
+POINTER_AT=$(hyprctl cursorpos) SHOT_TOOL=$here/shot exec "$out" "$width" "$height" "$@"

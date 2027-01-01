@@ -23,9 +23,7 @@ Scope {
     property var picked: null // { address, minimized }
 
     readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
     property string surfaceNamespace: ""
-    readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen?.name ?? ""
     readonly property bool visible: root.committed && root.panelActive
     readonly property bool backingWindowVisible: Boolean(loader.item?.backingWindowVisible)
@@ -53,8 +51,7 @@ Scope {
     function forget(): void {
         root.vanish();
         root.picked = null;
-        focusSoon.stop();
-        focusAnyway.stop();
+        letGo.stop();
     }
 
     function closeSlot(): void {
@@ -93,8 +90,8 @@ Scope {
     }
     onBackingWindowVisibleChanged: {
         if (!root.backingWindowVisible && root.picked) {
-            focusAnyway.stop();
-            focusSoon.restart();
+            letGo.interval = 25;
+            letGo.restart();
         }
     }
 
@@ -110,16 +107,8 @@ Scope {
     }
 
     Timer {
-        id: focusSoon
+        id: letGo
 
-        interval: 25
-        onTriggered: root.focusPicked()
-    }
-
-    Timer {
-        id: focusAnyway
-
-        interval: 150
         onTriggered: root.focusPicked()
     }
 
@@ -180,7 +169,8 @@ Scope {
             root.picked = { address: address, minimized: minimized };
             root.vanish();
             root.closeOnBus();
-            (root.backingWindowVisible ? focusAnyway : focusSoon).restart();
+            letGo.interval = root.backingWindowVisible ? 150 : 25;
+            letGo.restart();
         }
 
         function onDismissed(): void {

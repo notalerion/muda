@@ -12,7 +12,7 @@ A slot is a folder under `slots/<slot>/`. Adding a slot or implementation adds f
 **Inputs** passed by `ProfileManager`:
 - `screen` (`ShellScreen`, `null` for global/engine-hosted slots)
 - `tokens` (merged profile + slot tokens, including `mode`: `"dark"` | `"light"`)
-- `services` (single facade; every service is a file in `shell/profiles/services/` and an `alias` in `shell/profiles/Services.qml`, which is the list that holds. Which part uses which: [LAYERS.md](LAYERS.md#services-of-each-part))
+- `services` (single facade; every service is a line in `shell/profiles/Services.qml`, which is the list that holds: a file in `shell/profiles/services/`, or one of `shell/services/` as it is. Which part uses which: [LAYERS.md](LAYERS.md#services-of-each-part))
 - `bus` (shared event channel: `emit(topic, screenName, payload)`, `open`/`close`/`toggle`/`isOpen`/`closeAll` with per-screen flyout exclusion; safe no-op if nobody listens)
 - `committed` (`bool`; map the window only when `true`)
 
@@ -21,7 +21,7 @@ A slot is a folder under `slots/<slot>/`. Adding a slot or implementation adds f
 - `mustMap: bool` (optional, default `false`; if `true`, a switch waits up to 2 s for `backingWindowVisible` before committing ready)
 - `surfaceNamespace`, `reportedExclusiveZone` (optional, reported by `status()`)
 
-**Optional slot metadata** (`slots/<slot>/slot.json`): `scope` (`"perMonitor"` default or `"global"`), `mustMap` (`bool`), `engineHosted` (`bool`).
+**Optional slot metadata** (`slots/<slot>/slot.json`): `scope` (`"perMonitor"` default or `"global"`), `mustMap` (`bool`), `engineHosted` (`bool`), `whenOpened` (`bool`: a part of ours is read and built when `bus` first opens it, not with the style; only for one that does nothing until then, and a `PanelSurface`, which asks `bus.isOpen` when it is made).
 
 **Isolation rules** (enforced by `check.sh`):
 - Never import another slot, another part, another style, or engine/plugin services. `qs.pieces` and `qs.pieces.desktop` are for every style ([Shared pieces](#shared-pieces)). Which modules of Qt and Quickshell are free, with the reason, is `ALLOWED_MODULES` in `check.sh`.
@@ -79,6 +79,7 @@ One switch, `services.access.highContrast`, that lies over the tokens of every s
 - `PanelWay`: the way of a panel in and out. The style gives `enterTime`, `exitTime`, `fadeTime`, `enterCurve`, `exitCurve`, `fadeOnly`; read `progress`, `fade`, `running`; call `open()`, `close()`, `follow(at)`, `settle()`, `reset()`; it answers `closed()`. In `windows` and `nothing` it is `PanelMotion` with their times.
 - `PanelSurface`: a panel without a look. It opens and closes with the bus, holds the keyboard, closes at Escape and at a click beside it, gives the keyboard to a window that opens, and lets its picture go. The style gives `slot`, `style` and `view`, a `PanelView` with its `motion`; the rest has a usual value: `edges`, `overBar`, `covers`, `passive`, `keyboard`, `keep`, `fresh`, `hitArea`. In `windows` it is `WPanel`, in `nothing` `GlyphPanel`; for a panel behind a key `WKeyPanel` and `KeyPanel`. Shortest example: `slots/run/windows/Surface.qml`.
 - `AtOnce`: the `motion` of a panel that stands and goes without a way.
+- `Reads`: a service that works only while somebody shows it is told so: `Reads { of: root.services.cast }` in what shows it, `when` if that can be hidden and stay, `by` where its function is not called `hold` (`"watch"`, `"setStatsActive"`). In a `QtObject`, which takes no child: `readonly property Reads reads: Reads { ... }`. Never the pair of `hold(true)` and `hold(false)` by hand.
 - `PanelKeeper`: when a panel is built and let go. `PanelSurface` has it inside.
 - `Tint`: `tinted(grey, accent, amount)`, `glass(grey, behind)`, `textOn(colour)`.
 - `OverviewContent`: the whole `taskView` without a look; the style gives sizes and `motion`, draws `arrangedToplevels` and `desktops`. `OverviewDesktop`: one of its desktops, what it is, `close()`, `rename()`. `OverviewWindow`: a window, `close()`, `pin()`, `pinProgram()`, `minimizeOrRestore()`. `NameEdit`: a name written anew in its place. `WindowPicture`: what a window shows. `WindowOnDesktop`: the same, small, at its place in `stage`. `CarryHandler`: drag, answers `dropped(at)`.

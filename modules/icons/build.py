@@ -327,11 +327,13 @@ def vendor(upstream: Path) -> int:
         for style in recipes.styles() for context, names in sources.wanted(style).items() for name in names
     ]
     files = {source for icon in filter(None, icons) for _, source in icon.files.values()}
-    files.add(sources.packs["arcticons"] / "mapping.yaml")
     copies = {S.VENDOR / pack / file.relative_to(root): file for pack, root in sources.packs.items() for file in files if file.is_relative_to(root)}
     for copy, file in copies.items():
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, copy)
+    drawn = {copy.stem.lower() for copy in copies}
+    blocks = re.findall(r"^(?!#)(\S.*):\n((?:- .*\n)+)", (sources.packs["arcticons"] / "mapping.yaml").read_text(encoding="utf-8"), re.MULTILINE)
+    (S.VENDOR / "arcticons" / "mapping.yaml").write_text("".join(f"{drawing}:\n{names}" for drawing, names in blocks if drawing.lower() in drawn), encoding="utf-8")
     return len(copies)
 
 

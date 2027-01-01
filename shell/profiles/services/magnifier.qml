@@ -16,6 +16,12 @@ Scope {
     property point pointer: Qt.point(0.5, 0.5)
     readonly property alias wayOut: saying.shown
 
+    onZoomChanged: Sent.hold("zoom", root.zoom > 1 ? root.sendAgain : null)
+
+    function sendAgain(): void {
+        Hypr.extras.message(`eval hl.config({ cursor = { zoom_factor = ${root.zoom} } }) require("hyprland.hide_pointer").follow_magnifier()`);
+    }
+
     // 1 larger, -1 smaller, 0 off
     function step(by: int): void {
         Hypr.extras.message(`eval require("hyprland.tools").magnify(${by})`);

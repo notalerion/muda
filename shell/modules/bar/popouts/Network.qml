@@ -44,15 +44,17 @@ ColumnLayout {
             return root.net.disconnect();
         const popouts = root.popouts;
         const ask = () => {
-            if (!popouts.hasCurrent || popouts.currentName !== "network")
-                return;
-            popouts.passwordSsid = row.key;
-            popouts.currentName = "wirelesspassword";
+            const open = popouts?.hasCurrent && popouts.currentName === "network";
+            if (open) {
+                popouts.passwordSsid = row.key;
+                popouts.currentName = "wirelesspassword";
+            }
+            return Boolean(open);
         };
         if (row.needsKey)
             ask();
         else
-            NetworkConnection.handleConnect(row.key, ask);
+            root.net.connect(row.key, "", undefined, false, ask);
     }
 
     spacing: Tokens.spacing.small
@@ -73,12 +75,10 @@ ColumnLayout {
         onToggled: on => root.net.setWifi(on)
     }
 
-    StyledText {
+    Note {
         Layout.topMargin: Tokens.spacing.small
         Layout.rightMargin: Tokens.padding.extraSmall
         text: root.wired ? Tr.trN("%n device available", "%n devices available", root.all.length) : Tr.trN("%n network available", "%n networks available", root.all.length)
-        color: Colours.palette.onSurfaceVariant
-        font: Tokens.font.body.small
     }
 
     Repeater {
@@ -121,13 +121,9 @@ ColumnLayout {
         }
     }
 
-    StyledText {
-        Layout.fillWidth: true
+    Note {
         visible: Boolean(root.net?.connected) && root.net.online === false && root.wired === (root.net.link === "ethernet")
         text: root.net?.internetText ?? ""
-        color: Colours.palette.onSurfaceVariant
-        wrapMode: Text.Wrap
-        font: Tokens.font.body.small
     }
 
     TextButton {
@@ -140,49 +136,20 @@ ColumnLayout {
         onClicked: root.net.openPortal()
     }
 
-    StyledRect {
+    IconTextButton {
         visible: !root.wired
         Layout.topMargin: Tokens.spacing.small
         Layout.fillWidth: true
-        implicitHeight: rescanBtn.implicitHeight + Tokens.padding.small
-
-        radius: Tokens.rounding.full
-        color: Colours.palette.primaryContainer
-
-        StateLayer {
-            color: Colours.palette.onPrimaryContainer
-            disabled: root.scanning || !root.net?.wifiEnabled
-            onClicked: root.net.rescan()
-        }
-
-        RowLayout {
-            id: rescanBtn
-
-            anchors.centerIn: parent
-            spacing: Tokens.spacing.small
-            opacity: root.scanning ? 0 : 1
-
-            MaterialIcon {
-                id: scanIcon
-
-                Layout.topMargin: Math.round(fontInfo.pointSize * 0.0575)
-                animate: true
-                text: "wifi_find"
-                color: Colours.palette.onPrimaryContainer
-            }
-
-            StyledText {
-                Layout.topMargin: -Math.round(scanIcon.fontInfo.pointSize * 0.0575)
-                text: Tr.tr("Rescan networks")
-                color: Colours.palette.onPrimaryContainer
-            }
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.DefaultEffects
-                }
-            }
-        }
+        isRound: true
+        verticalPadding: Tokens.padding.small / 2
+        inactiveColour: Colours.palette.primaryContainer
+        inactiveOnColour: Colours.palette.onPrimaryContainer
+        disabledColour: inactiveColour
+        disabledOnColour: root.scanning ? "transparent" : inactiveOnColour
+        disabled: root.scanning || !root.net?.wifiEnabled
+        icon: "wifi_find"
+        text: Tr.tr("Rescan networks")
+        onClicked: root.net.rescan()
 
         CircularIndicator {
             anchors.centerIn: parent

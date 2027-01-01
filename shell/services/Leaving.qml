@@ -4,6 +4,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Caelestia.Models
 import Caelestia.I18n
 import Caelestia.Services
 import qs.profiles.services
@@ -256,7 +257,7 @@ Singleton {
     function terminals(): var {
         const held = {};
         for (const w of root.windows()) {
-            if (DesktopEntries.heuristicLookup(w.kind)?.categories.includes("TerminalEmulator"))
+            if (ProgramFiles.heuristicLookup(w.kind)?.categories.includes("TerminalEmulator"))
                 held[w.address] = "";
         }
         return held;

@@ -14,7 +14,7 @@ class NotifGroupIndex {
 public:
     explicit NotifGroupIndex(QObject* owner);
 
-    [[nodiscard]] const QList<NotifGroup*>& list() const;
+    [[nodiscard]] const QList<NotifGroup*>& list() const { return m_list; }
     [[nodiscard]] QQmlListProperty<NotifGroup> qmlList();
     [[nodiscard]] bool contains(const NotifData* notif) const;
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What the power pages of all styles say and offer the same way: times in words, how long to stay awake, when to save.
-// New: looked at power.qml, which knows the values but not the words.
+// New: looked at shell/services/Power.qml, which knows the values but not the words.
 import QtQuick
 import Caelestia.I18n
 

@@ -31,8 +31,10 @@ public:
         });
         if (!whole || peek() != '\0')
             return std::nullopt;
-        for (auto& section : sections)
+        for (auto& section : sections) {
             std::ranges::sort(section, {}, &Entry::key);
+            section.shrink_to_fit();
+        }
         return sections;
     }
 

@@ -50,18 +50,23 @@ FocusScope {
         arrive.running = root.open;
     }
     Component.onCompleted: {
-        root.system.setStatsActive(true);
-        root.capture.setGpuActive(true);
-        root.numbers.watch(true);
         root.forceActiveFocus();
         arrive.start();
     }
-    Component.onDestruction: {
-        root.system.setStatsActive(false);
-        root.capture.setGpuActive(false);
-        root.numbers.watch(false);
-    }
     Keys.onEscapePressed: root.panel.close()
+
+    Reads {
+        of: root.system
+        by: "setStatsActive"
+    }
+    Reads {
+        of: root.capture
+        by: "setGpuActive"
+    }
+    Reads {
+        of: root.numbers
+        by: "watch"
+    }
 
     RecorderChoices {
         id: switches
@@ -204,7 +209,7 @@ FocusScope {
                     if (root.capture.recording)
                         root.capture.stopRecording();
                     else
-                        root.leaveFor(capture => capture.record(false, false));
+                        root.leaveFor(capture => capture.record(false));
                 }
             }
             Round {
@@ -432,8 +437,8 @@ FocusScope {
         tint: round.lit ? Looks.colors.accentFg : round.fgColor
         colBackground: round.lit ? Looks.colors.accent : Looks.colors.bg2Base
         colBackgroundHover: round.lit ? Looks.colors.accentHover : Looks.colors.bg2Hover
-        border.width: 1
-        border.color: Looks.colors.bg2Border
+        borderWidth: 1
+        borderColor: Looks.colors.bg2Border
     }
 
     component LinkText: WText {

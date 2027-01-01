@@ -8,7 +8,14 @@
 #include <qsharedpointer.h>
 #include <qvariant.h>
 
-#include "hyprdevices.hpp"
+#include <algorithm>
+#include <utility>
+
+#include "config/rootnodes.hpp"
+#include "core/toaster.hpp"
+#include "util/i18n.hpp"
+
+namespace caelestia::shell::services::hypr {
 
 namespace {
 
@@ -39,15 +46,61 @@ QString toLua(const QVariant& value) {
     }
 }
 
+using util::i18n::mark;
+
+const config::UtilitiesToasts* toastConfig() {
+    return config::ConfigSingleton::instance()->utilities()->toasts();
+}
+
+void toastCapsLock(bool enabled) {
+    if (!toastConfig()->capsLockChanged())
+        return;
+
+    const auto title = enabled ? mark(u"Caps lock enabled"_s) : mark(u"Caps lock disabled"_s);
+    const auto message =
+        enabled ? mark(u"Caps lock is currently enabled"_s) : mark(u"Caps lock is currently disabled"_s);
+    const auto icon = enabled ? u"keyboard_capslock_badge"_s : u"keyboard_capslock"_s;
+    Toaster::instance()->toast(title, message, icon);
+}
+
+void toastNumLock(bool enabled) {
+    if (!toastConfig()->numLockChanged())
+        return;
+
+    const auto title = enabled ? mark(u"Num lock enabled"_s) : mark(u"Num lock disabled"_s);
+    const auto message = enabled ? mark(u"Num lock is currently enabled"_s) : mark(u"Num lock is currently disabled"_s);
+    const auto icon = enabled ? u"looks_one"_s : u"timer_1"_s;
+    Toaster::instance()->toast(title, message, icon);
+}
+
+void toastKbLayout(const QString& layout) {
+    if (!toastConfig()->kbLayoutChanged())
+        return;
+
+    Toaster::instance()->toast(
+        // TRANSLATORS: %1 = an XKB keyboard layout name, e.g. English (US)
+        mark(u"Keyboard layout changed"_s), mark(u"Layout changed to: %1"_s, { layout }), u"keyboard"_s);
+}
+
+bool isLayout(const QString& keymap) {
+    return !keymap.isEmpty() && keymap != u"error"_s;
+}
+
+bool isVirtual(const QString& name) {
+    return name.startsWith(u"hl-virtual-keyboard"_s);
+}
+
+QJsonObject mainKeyboard(const QJsonArray& keyboards) {
+    const auto it = std::ranges::find_if(keyboards, [](const QJsonValue& keyboard) {
+        return keyboard[u"main"].toBool();
+    });
+    return it == keyboards.end() ? QJsonObject() : it->toObject();
+}
+
 } // namespace
 
-namespace caelestia::shell::services::hypr {
-
 HyprExtras::HyprExtras(QObject* parent)
-    : QObject(parent)
-    , m_socket(nullptr)
-    , m_socketValid(false)
-    , m_devices(new HyprDevices(this)) {
+    : QObject(parent) {
     const auto his = qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE");
     if (his.isEmpty()) {
         qCWarning(lcHypr) << "$HYPRLAND_INSTANCE_SIGNATURE is unset. Unable to connect to Hyprland socket.";
@@ -65,26 +118,9 @@ HyprExtras::HyprExtras(QObject* parent)
     }
 
     m_requestSocket = hyprDir + u"/.socket.sock"_s;
-    m_eventSocket = hyprDir + u"/.socket2.sock"_s;
 
     refreshOptions();
     refreshDevices();
-
-    m_socket = new QLocalSocket(this);
-
-    QObject::connect(m_socket, &QLocalSocket::errorOccurred, this, &HyprExtras::socketError);
-    QObject::connect(m_socket, &QLocalSocket::stateChanged, this, &HyprExtras::socketStateChanged);
-    QObject::connect(m_socket, &QLocalSocket::readyRead, this, &HyprExtras::readEvent);
-
-    m_socket->connectToServer(m_eventSocket, QLocalSocket::ReadOnly);
-}
-
-QVariantMap HyprExtras::options() const {
-    return m_options;
-}
-
-HyprDevices* HyprExtras::devices() const {
-    return m_devices;
 }
 
 void HyprExtras::message(const QString& message) {
@@ -167,11 +203,10 @@ void HyprExtras::registerLayerRule(const QVariantMap& rule) {
     message(u"eval "_s + lua);
 }
 
-void HyprExtras::applyLayerRules() {
-    if (m_layerRules.isEmpty())
-        return;
-
-    message(u"eval "_s + m_layerRules.join(u'\n'));
+void HyprExtras::configReloaded() {
+    if (!m_layerRules.isEmpty())
+        message(u"eval "_s + m_layerRules.join(u'\n'));
+    refreshOptions();
 }
 
 void HyprExtras::refreshOptions() {
@@ -200,47 +235,35 @@ void HyprExtras::refreshOptions() {
 void HyprExtras::refreshDevices() {
     makeSingleRequestJson(m_devicesRefresh, u"devices"_s, [this](bool success, const QJsonDocument& response) {
         if (success)
-            m_devices->updateLastIpcObject(response.object());
+            updateKeyboards(response.object().value(u"keyboards").toArray());
     });
 }
 
-void HyprExtras::socketError(QLocalSocket::LocalSocketError error) const {
-    if (!m_socketValid)
-        qCWarning(lcHypr) << "socketError: unable to connect to Hyprland event socket:" << error;
-    else
-        qCWarning(lcHypr) << "socketError: Hyprland event socket error:" << error;
-}
+void HyprExtras::updateKeyboards(const QJsonArray& keyboards) {
+    if (keyboards == m_keyboards)
+        return;
 
-void HyprExtras::socketStateChanged(QLocalSocket::LocalSocketState state) {
-    if (state == QLocalSocket::UnconnectedState && m_socketValid)
-        qCWarning(lcHypr) << "socketStateChanged: Hyprland event socket disconnected.";
+    const auto before = std::exchange(m_keyboards, keyboards);
+    emit keyboardsChanged();
 
-    m_socketValid = state == QLocalSocket::ConnectedState;
-}
+    const auto now = mainKeyboard(keyboards);
+    const auto old = std::ranges::find_if(before, [&now](const QJsonValue& keyboard) {
+        return keyboard[u"address"] == now[u"address"];
+    });
+    if (now.isEmpty() || old == before.end())
+        return;
 
-void HyprExtras::readEvent() {
-    while (true) {
-        auto rawEvent = m_socket->readLine();
-        if (rawEvent.isEmpty())
-            break;
-
-        rawEvent.truncate(rawEvent.length() - 1); // Remove trailing \n
-        const auto sep = rawEvent.indexOf(">>");
-        if (sep < 0) {
-            qCWarning(lcHypr) << "readEvent: malformed event (no >> separator):" << rawEvent;
-            continue;
-        }
-
-        handleEvent(QString::fromUtf8(QByteArrayView(rawEvent.data(), sep)));
+    const auto keymap = now[u"active_keymap"].toString();
+    const auto oldKeymap = (*old)[u"active_keymap"].toString();
+    if (keymap != oldKeymap && !isVirtual(now[u"name"].toString()) && isLayout(keymap) && isLayout(oldKeymap))
+        toastKbLayout(keymap);
+    if (const bool on = now[u"capsLock"].toBool(); on != (*old)[u"capsLock"].toBool()) {
+        toastCapsLock(on);
+        emit lockKeyChanged(u"caps"_s, on);
     }
-}
-
-void HyprExtras::handleEvent(const QString& event) {
-    if (event == u"configreloaded") {
-        applyLayerRules();
-        refreshOptions();
-    } else if (event == u"activelayout") {
-        refreshDevices();
+    if (const bool on = now[u"numLock"].toBool(); on != (*old)[u"numLock"].toBool()) {
+        toastNumLock(on);
+        emit lockKeyChanged(u"num"_s, on);
     }
 }
 

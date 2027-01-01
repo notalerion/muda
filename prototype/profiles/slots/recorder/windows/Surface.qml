@@ -13,8 +13,9 @@ ScreenPanel {
     style: "windows"
     lingers: true
 
-    Component.onCompleted: Looks.sync(root.tokens, root.services, root.bus)
-    onTokensChanged: Looks.sync(root.tokens, root.services, root.bus)
+    Skin {
+        part: root
+    }
 
     content: GameBar {
         panel: root

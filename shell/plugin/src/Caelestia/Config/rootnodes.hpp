@@ -49,7 +49,7 @@ class ConfigRoot : public settings::RootNode {
 public:
     explicit ConfigRoot(const QString& path, ConfigRoot* fallback = nullptr, QObject* parent = nullptr);
 
-    [[nodiscard]] const FontTokens* fontTokens() const;
+    [[nodiscard]] const FontTokens* fontTokens() const { return m_fontTokens; }
 
 private:
     // Binds computed values to the global or per-monitor token base values

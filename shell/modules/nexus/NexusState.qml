@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
+import Caelestia.Models
 
 QtObject {
     property ShellScreen screen
@@ -16,7 +17,7 @@ QtObject {
 
     property string selectedWallpaperCategory
     property BluetoothDevice selectedBtDevice
-    property DesktopEntry selectedApp
+    property Program selectedApp
     property string editingVpn
     property string selectedNetworkSsid
     property string selectedEthernetInterface

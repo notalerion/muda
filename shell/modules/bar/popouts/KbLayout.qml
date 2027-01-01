@@ -28,7 +28,7 @@ ColumnLayout {
     width: Tokens.sizes.bar.kbLayoutWidth
 
     Component.onCompleted: {
-        root.board?.load();
+        root.board?.askNames();
         if (root.board?.list.length > 4 && GlobalConfig.utilities.toasts.kbLimit)
             Toaster.toast(Tr.tr("Keyboard layout limit"), Tr.tr("XKB supports only 4 layouts at a time"), "warning");
     }
@@ -50,7 +50,6 @@ ColumnLayout {
         Layout.topMargin: Tokens.spacing.small
 
         clip: true
-        interactive: true
         implicitHeight: Math.min(contentHeight, 320)
         visible: count > 0
         spacing: Tokens.spacing.small
@@ -75,20 +74,8 @@ ColumnLayout {
                 duration: 100 * Saver.motion
             }
         }
-        move: Transition {
-            NumberAnimation {
-                properties: "y"
-                duration: 180 * Saver.motion
-                easing.type: Easing.OutCubic
-            }
-        }
-        displaced: Transition {
-            NumberAnimation {
-                properties: "y"
-                duration: 180 * Saver.motion
-                easing.type: Easing.OutCubic
-            }
-        }
+        move: Slide {}
+        displaced: Slide {}
 
         delegate: Item {
             id: kbDelegate
@@ -152,9 +139,6 @@ ColumnLayout {
         Layout.topMargin: Tokens.spacing.small
         spacing: Tokens.spacing.small
 
-        opacity: 1
-        scale: 1
-
         MaterialIcon {
             text: "keyboard"
             color: Colours.palette.primary
@@ -180,8 +164,6 @@ ColumnLayout {
 
         SequentialAnimation {
             id: popIn
-
-            running: false
 
             ParallelAnimation {
                 NumberAnimation {
@@ -214,6 +196,14 @@ ColumnLayout {
                     easing.type: Easing.OutBack
                 }
             }
+        }
+    }
+
+    component Slide: Transition {
+        NumberAnimation {
+            properties: "y"
+            duration: 180 * Saver.motion
+            easing.type: Easing.OutCubic
         }
     }
 }

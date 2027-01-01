@@ -47,18 +47,20 @@ Rectangle {
         return Array.from({ length: Math.ceil(values.length / each) }, (_, i) => Math.max(...values.slice(i * each, (i + 1) * each)));
     }
 
-    onMeasuresChanged: {
-        root.system.setStatsActive(root.measures);
-        root.system.setGraphsActive(root.measures);
+    Reads {
+        of: root.system
+        by: "setStatsActive"
+        when: root.measures
     }
-    onWorksChanged: root.system.setLoadActive(root.works)
-    Component.onDestruction: {
-        if (root.works)
-            root.system.setLoadActive(false);
-        if (root.measures) {
-            root.system.setStatsActive(false);
-            root.system.setGraphsActive(false);
-        }
+    Reads {
+        of: root.system
+        by: "setGraphsActive"
+        when: root.measures
+    }
+    Reads {
+        of: root.system
+        by: "setLoadActive"
+        when: root.works
     }
 
     Connections {

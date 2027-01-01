@@ -22,7 +22,7 @@ public:
     void setCapacity(int capacity);
 
     [[nodiscard]] int count() const;
-    [[nodiscard]] qreal maximum() const;
+    [[nodiscard]] qreal maximum() const { return m_max; }
 
     Q_INVOKABLE void push(qreal value);
     Q_INVOKABLE void clear();

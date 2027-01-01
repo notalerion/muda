@@ -24,7 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import hooks  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
-STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda"
+STATE = hooks.xdg("STATE") / "muda"
 KEPT = hooks.Kept(STATE / "device-keys.json", private=True)
 BINDS = STATE / "device-keys.binds.json"
 XKB = pathlib.Path("/usr/share/X11/xkb")

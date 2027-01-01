@@ -32,8 +32,10 @@ Page {
             root.bridge.saveCustomStyle(root.mixName, b.name, b.mode, b.tokens, root.parts, true);
     }
 
-    Component.onCompleted: root.sys?.holdStyles(true)
-    Component.onDestruction: root.sys?.holdStyles(false)
+    Reads {
+        of: root.sys
+        by: "holdStyles"
+    }
 
     Heading {
         page: root

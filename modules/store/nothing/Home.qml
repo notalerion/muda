@@ -182,12 +182,25 @@ Flickable {
         }
     }
 
-    Dots.Digits {
+    Column {
         parent: root
-        visible: !root.model.ready
+        visible: root.model.homeText !== ""
         anchors.centerIn: parent
-        ui: root.ui
-        color: root.ui.dim
-        text: "..."
+        spacing: 12
+
+        Dots.Digits {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.model.homeWaits
+            ui: root.ui
+            color: root.ui.dim
+            text: "..."
+        }
+
+        Dots.Words {
+            ui: root.ui
+            size: 14
+            color: root.ui.dim
+            text: root.model.homeText
+        }
     }
 }

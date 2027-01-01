@@ -5,7 +5,6 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
-import qs.modules.drawers
 import qs.modules.nexus
 
 KitRow {
@@ -76,8 +75,7 @@ KitRow {
                         return triggerArea;
 
                     const win = QsWindow.window;
-                    const contentWin = win as ContentWindow; // If inside the drawer content window, put it inside the interaction wrapper so hover works
-                    return contentWin ? contentWin.interactionWrapper : (win as QsWindow).contentItem;
+                    return win?.["interactionWrapper"] ?? (win as QsWindow)?.contentItem ?? null;
                 }
                 anchors.fill: parent
                 visible: root.visible
@@ -90,6 +88,20 @@ KitRow {
 
                 Keys.onEscapePressed: popup.open = false
 
+                property bool hadKeys
+                readonly property Item keysAt: Window.activeFocusItem
+                onKeysAtChanged: Qt.callLater(area.closeWithoutKeys)
+
+                function closeWithoutKeys(): void {
+                    let up = area.keysAt;
+                    while (up && up !== area)
+                        up = up.parent;
+                    if (up)
+                        area.hadKeys = true;
+                    else if (area.hadKeys && area.keysAt)
+                        popup.open = false;
+                }
+
                 // Opened with the keyboard: it goes in, and back to the row at the end
                 property bool byKeys
 
@@ -97,6 +109,7 @@ KitRow {
                     target: popup
 
                     function onOpenChanged(): void {
+                        area.hadKeys = false;
                         if (popup.open) {
                             area.byKeys = stateLayer.activeFocus;
                             Qt.callLater(() => {

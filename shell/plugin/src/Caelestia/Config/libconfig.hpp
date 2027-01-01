@@ -23,13 +23,13 @@ public:
     static LibConfig* instance();
     static LibConfig* create(QQmlEngine* engine, QJSEngine* jsEngine);
 
-    [[nodiscard]] QString wallpapersDir() const;
-    [[nodiscard]] QString recordingsDir() const;
+    [[nodiscard]] QString wallpapersDir() const { return m_wallpapersDir; }
+    [[nodiscard]] QString recordingsDir() const { return m_recordingsDir; }
 
-    [[nodiscard]] bool smartMode() const;
+    [[nodiscard]] bool smartMode() const { return m_smartMode; }
     void setSmartMode(bool enabled);
 
-    [[nodiscard]] bool smartFlavour() const;
+    [[nodiscard]] bool smartFlavour() const { return m_smartFlavour; }
     void setSmartFlavour(bool enabled);
 
 signals:

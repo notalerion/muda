@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.pieces
+import "glyph" as Glyph
 
 PanelSurface {
     id: root
@@ -17,20 +18,12 @@ PanelSurface {
 
     readonly property Stage stage: root.picture as Stage
     readonly property bool hovered: root.stage?.hovered ?? false
-    readonly property alias theme: colours
 
     style: "nothing"
     overBar: !root.passive
     fresh: true
     hitArea: root.passive && root.stage ? root.stage.place : Qt.rect(0, 0, root.width, root.height)
     view: Stage {}
-
-    GlyphTheme {
-        id: colours
-
-        tokens: root.tokens
-        services: root.services
-    }
 
     component Stage: PanelView {
         id: stage
@@ -46,10 +39,14 @@ PanelSurface {
             id: way
         }
 
+        Glyph.Skin {
+            part: root
+        }
+
         Rectangle {
             anchors.fill: parent
-            visible: !root.passive && !root.tokens?.plain
-            color: colours.fade(colours.bg, root.side ? 0.35 : 0.78)
+            visible: !root.passive && !Glyph.Theme.plain
+            color: Glyph.Theme.fade(Glyph.Theme.bg, root.side ? 0.35 : 0.78)
         }
 
         Rectangle {
@@ -64,10 +61,10 @@ PanelSurface {
             y: root.side === "top" ? (root.screen?.height ?? stage.height) * root.seen.y * (1 - shrunk) + 24 * shrunk : root.side === "bottom" ? stage.height - height * grown - 48 : (stage.height - height * grown) / 2
             width: content.width
             height: content.height
-            radius: root.tokens?.plain ? 25 : Math.min(44, height / 2)
-            color: colours.s1
-            border.width: root.tokens?.plain ? 0 : 1
-            border.color: colours.s2
+            radius: Glyph.Theme.plain ? 25 : Math.min(44, height / 2)
+            color: Glyph.Theme.s1
+            border.width: Glyph.Theme.plain ? 0 : 1
+            border.color: Glyph.Theme.s2
 
             HoverHandler {
                 id: frameHover

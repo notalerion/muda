@@ -17,6 +17,21 @@ Singleton {
     readonly property MprisPlayer active: (beginner ?? holder)?.modelData ?? null
     property alias manualActive: props.manualActive
 
+    // Somebody went to another place in the song
+    signal moved()
+
+    readonly property bool playing: root.active?.isPlaying ?? false
+    readonly property string title: root.active?.trackTitle ?? ""
+    readonly property bool there: root.playing || root.title !== ""
+    readonly property string artist: root.active?.trackArtist ?? ""
+    readonly property string artUrl: root.getArtUrl(root.active)
+    readonly property string identity: root.getIdentity(root.active)
+    readonly property bool canNext: root.active?.canGoNext ?? false
+    readonly property bool canPrevious: root.active?.canGoPrevious ?? false
+    // Seconds; 0 when the program does not tell
+    readonly property real length: root.active?.lengthSupported ? root.active.length : 0
+    readonly property var stopAfter: StopAfter
+
     // Dedup key for progressive metadata (e.g. mpv-mpris/yt-dlp player fills title then artist later).
     property string lastNowPlayingKey: ""
 
@@ -97,6 +112,23 @@ Singleton {
             active[what]();
     }
 
+    // Seconds. It tells nothing by itself: ask again while it is seen
+    function position(): real {
+        return root.active?.positionSupported ? root.active.position : 0;
+    }
+
+    function playPause(): void {
+        root.tell("togglePlaying");
+    }
+
+    function next(): void {
+        root.tell("next");
+    }
+
+    function previous(): void {
+        root.tell("previous");
+    }
+
     readonly property var heardHere: list.filter(p => p.isPlaying && isHere(p))
 
     readonly property alias oneAtATime: onePlays
@@ -169,6 +201,10 @@ Singleton {
     onActiveChanged: lastNowPlayingKey = ""
 
     Connections {
+        function onPositionChanged(): void {
+            root.moved();
+        }
+
         function onPostTrackChanged(): void {
             root.maybeToastNowPlaying();
         }
@@ -211,15 +247,15 @@ Singleton {
         }
 
         function playPause(): void {
-            root.tell("togglePlaying");
+            root.playPause();
         }
 
         function previous(): void {
-            root.tell("previous");
+            root.previous();
         }
 
         function next(): void {
-            root.tell("next");
+            root.next();
         }
 
         function stop(): void {

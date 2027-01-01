@@ -4,6 +4,7 @@
 import QtQuick
 import qs.pieces
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 ScreenPanel {
     id: root
@@ -11,11 +12,8 @@ ScreenPanel {
     slot: "recorder"
     style: "nothing"
 
-    GlyphTheme {
-        id: glyph
-
-        tokens: root.tokens
-        services: root.services
+    Skin {
+        part: root
     }
 
     content: Item {
@@ -26,7 +24,6 @@ ScreenPanel {
         RecorderCard {
             anchors.centerIn: parent
             panel: root
-            theme: glyph
         }
     }
 
@@ -38,11 +35,10 @@ ScreenPanel {
         committed: root.committed
         style: root.style
         fromTop: 48
-        frame: overlay.counts ? glyph.fg : glyph.danger
+        frame: overlay.counts ? Theme.fg : Theme.red
 
         content: RecorderPill {
             recording: overlay
-            theme: glyph
         }
     }
 }

@@ -5,12 +5,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.pieces
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 PanelView {
     id: root
 
     required property var services
-    required property GlyphTheme theme
     property string screenName: ""
     property bool barAtBottom: false
     readonly property int away: 12
@@ -35,9 +35,9 @@ PanelView {
         }
         opacity: way.fade
         radius: 28
-        color: root.theme.bg
+        color: Theme.bg
         border.width: 1
-        border.color: root.theme.s3
+        border.color: Theme.s3
 
         MouseArea {
             anchors.fill: parent

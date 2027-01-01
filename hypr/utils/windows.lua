@@ -2,8 +2,6 @@
 -- Windows and screens as plain rectangles { x, y, w, h }, and what one does to a window again and again.
 -- New: snap.lua and floating.lua had each of these for itself.
 
-local fn = require("utils.functions")
-
 local GIVEN_BY_A_RULE = "*"
 
 local M = {
@@ -111,6 +109,11 @@ function M.is_special(win)
     return win.workspace ~= nil and win.workspace.special == true
 end
 
+--- Stands free on a desktop: not tiled, not filling the screen, not put away
+function M.is_loose(win)
+    return win.floating and win.mapped ~= false and win.monitor ~= nil and M.fullscreen(win) == 0 and not M.is_special(win)
+end
+
 function M.mapped(wanted)
     local out = {}
     for _, win in ipairs(hl.get_windows() or {}) do
@@ -182,12 +185,17 @@ function M.monitor_after(name, by)
     end
 end
 
+--- As it is seen: Hyprland gives width and height neither turned nor scaled
 function M.screen(mon)
-    local size, reserved = fn.logical_size(mon), mon.reserved
-    if not size then
+    if not mon or mon.width <= 0 or mon.height <= 0 then
         return nil
     end
-    local r = M.rect(mon.x, mon.y, size.width, size.height)
+    local scale = mon.scale > 0 and mon.scale or 1
+    local w, h = math.floor(mon.width / scale), math.floor(mon.height / scale)
+    if mon.transform % 2 == 1 then
+        w, h = h, w
+    end
+    local r, reserved = M.rect(mon.x, mon.y, w, h), mon.reserved
     r.name, r.monitor = mon.name, mon
     r.reserved = {
         left   = M.round(reserved.left or reserved[1] or 0),
@@ -231,6 +239,13 @@ function M.bring_to(win, screen)
     if desktop and not (win.monitor and win.monitor.name == screen.name) then
         M.to_workspace(win, desktop.addressable_name, true)
     end
+end
+
+function M.any_layer(wanted)
+    for _, layer in ipairs(hl.get_layers()) do
+        if layer.mapped and wanted(layer) then return true end
+    end
+    return false
 end
 
 function M.pointer()

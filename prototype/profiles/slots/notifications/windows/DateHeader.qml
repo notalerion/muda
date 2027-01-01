@@ -33,7 +33,7 @@ FooterRectangle {
     SystemClock {
         id: ticking
 
-        enabled: root.showClock
+        enabled: root.showClock && root.visible
         precision: SystemClock.Seconds
     }
 

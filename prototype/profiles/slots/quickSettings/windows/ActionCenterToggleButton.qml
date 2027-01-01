@@ -92,8 +92,8 @@ ColumnLayout {
         inset: 0
         backgroundOpacity: 0.8
         checked: root.toggled
-        border.width: 1
-        border.color: root.colBorder
+        borderWidth: 1
+        borderColor: root.colBorder
 
         contentItem: Item {
             Row {

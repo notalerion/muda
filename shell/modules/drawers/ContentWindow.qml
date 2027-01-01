@@ -43,6 +43,7 @@ StyledWindow {
     readonly property real borderLayoutThickness: hasFullscreen ? 0 : contentItem.Config.border.thickness
     readonly property bool panelsAboveToplevels: !hasFullscreen || WlrLayershell.layer === WlrLayer.Overlay
 
+    readonly property bool saysSomething: panels.notifications.visible || panels.toasts.implicitHeight > 0
     readonly property bool panelOpen: panels.dashboard.visible || panels.launcher.visible || panels.session.visible || panels.sidebar.visible || panels.utilities.visible
     onPanelOpenChanged: {
         if (root.panelOpen)
@@ -89,7 +90,7 @@ StyledWindow {
 
     name: "drawers"
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (specialWs && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
+    WlrLayershell.layer: (fsTransitionProg > 0 && (contentItem.Config.general.showOverFullscreen || saysSomething)) || (specialWs && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || screenState.sidebar || interactions.utilitiesKeys || (screenState.dashboard && screenState.dashboardTyping) ? asker.asking ? asker.focus : WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: hasFullscreen ? emptyRegion : openMenu ? null : regions
@@ -213,6 +214,8 @@ StyledWindow {
             scale: 2
             transformOrigin: Item.TopLeft
             active: root.hasShadow && root.surfaceColour.a >= 1
+            layer.enabled: active
+            layer.smooth: true
             sourceComponent: MultiEffect {
                 source: halved
                 autoPaddingEnabled: false

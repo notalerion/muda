@@ -21,13 +21,15 @@ MouseArea {
     onClicked: mouse => mouse.button === Qt.RightButton ? root.menu() : root.tapped()
     Keys.onPressed: event => {
         const press = [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key);
-        if (event.key === Qt.Key_Menu || press && (event.modifiers & Qt.ShiftModifier))
-            root.menu();
-        else if (press)
-            root.tapped();
-        else
+        if (event.key !== Qt.Key_Menu && !press)
             return;
         event.accepted = true;
+        if (!root.enabled)
+            return;
+        if (event.key === Qt.Key_Menu || (event.modifiers & Qt.ShiftModifier))
+            root.menu();
+        else
+            root.tapped();
     }
 
     Rectangle {

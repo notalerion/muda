@@ -3,6 +3,7 @@
 import QtQuick
 import Quickshell
 import Caelestia.I18n
+import qs.utils
 
 Scope {
     id: root
@@ -44,11 +45,15 @@ Scope {
         } else if (on && root.holders === 1) {
             root.shown = "";
             root.takeFirst();
-            lister.call(["follow"], null, said => {
-                if (said.ok)
-                    root.pads = said.pads;
-            });
+            root.look();
         }
+    }
+
+    function look(): void {
+        lister.call(["list"], said => {
+            if (said.ok && JSON.stringify(said.pads) !== JSON.stringify(root.pads))
+                root.pads = said.pads;
+        });
     }
 
     function watch(id: string): void {
@@ -72,6 +77,13 @@ Scope {
 
     function shake(id: string): void {
         shaker.call(["rumble", id], said => root.error = said.ok ? "" : said.error, null);
+    }
+
+    PlugWatch {
+        kinds: ["input", "power_supply"]
+        events: ["add", "remove", "change"]
+        running: root.holders > 0
+        onChanged: root.look()
     }
 
     HelperProcess {

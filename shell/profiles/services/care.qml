@@ -481,6 +481,8 @@ Scope {
     property var file: null
     // What is in a copy: { copy, path, entries }
     property var shown: null
+    // The folder asked for last; an answer for another one comes too late
+    property string browsing: ""
     property string restored: ""
     readonly property bool searching: slow.busy
 
@@ -493,7 +495,7 @@ Scope {
 
     function versions(path: string): void {
         root.restored = "";
-        root.shown = null;
+        root.browsing = "";
         root.file = { path, folder: false, now: null, versions: null };
         root.ask(["versions", path], said => {
             if (root.file?.path === path)
@@ -503,8 +505,9 @@ Scope {
 
     function browse(copy: string, path: string): void {
         root.restored = "";
+        const asked = root.browsing = `${copy} ${path}`;
         root.ask(["browse", copy, path], said => {
-            if (said.ok)
+            if (said.ok && asked === root.browsing)
                 root.shown = said;
         });
     }
@@ -518,10 +521,12 @@ Scope {
 
     // The folder above; from the top back to the list of copies
     function goUp(): void {
-        if (root.atTop)
+        if (root.atTop) {
             root.shown = null;
-        else
+            root.browsing = "";
+        } else {
             root.browse(root.shown.copy, root.shown.path.replace(/\/[^/]+$/, "") || "/");
+        }
     }
 
     // True for a file: its versions are shown on a page of their own
@@ -555,14 +560,13 @@ Scope {
     }
 
     // `muda care versions PATH` leaves the path here and opens the page
-    function takeWanted(): bool {
+    function takeWanted(): void {
         wanted.reload();
         const got = Json.read(wanted.text(), null, "backup, wanted.json");
         if (!got || Date.now() / 1000 - got.time > 30 || got.time === wanted.taken)
-            return false;
+            return;
         wanted.taken = got.time;
         root.versions(got.path);
-        return true;
     }
 
     FileView {

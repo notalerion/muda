@@ -7,8 +7,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Caelestia.Config
-import qs.modules.launcher.services as LauncherServices
+import qs.components
 import qs.services
+import qs.utils
 
 Scope {
     id: root
@@ -56,19 +57,17 @@ Scope {
         root.show("project", "open");
     }
 
-    Timer {
-        interval: 400
-        repeat: true
-        running: root.services.displays.trying
-        onTriggered: {
-            if (!root.shows("project"))
-                root.show("project", "open");
-        }
+    function askToKeep(): void {
+        if (root.services.displays.trying && !root.shows("project"))
+            root.show("project", "open");
     }
 
     Connections {
         target: root.services.displays
 
+        function onModeLeftChanged(): void {
+            Qt.callLater(root.askToKeep);
+        }
         function onPanelDone(): void {
             root.show("project", "close");
         }
@@ -126,13 +125,23 @@ Scope {
         }
     }
 
-    LazyLoader {
-        active: root.services.share.marking
+    OpenedPart {
+        id: marking
 
-        MarkPart {
-            hint: root.services.i18n.tr("Drag over the part to share")
-            onMarked: (screenName, area) => root.services.share.marked(screenName, area)
-            onCancelled: root.services.share.marking = false
+        asked: root.services.share.marking
+        file: Qt.resolvedUrl("MarkPart.qml")
+        given: ({ hint: root.services.i18n.tr("Drag over the part to share") })
+    }
+
+    Connections {
+        target: marking.item
+
+        function onMarked(screenName: string, area: rect): void {
+            root.services.share.marked(screenName, area);
+        }
+
+        function onCancelled(): void {
+            root.services.share.marking = false;
         }
     }
 
@@ -143,8 +152,7 @@ Scope {
         if (!screen)
             return false;
         root.drop();
-        const part = Qt.createComponent(`${PlainLook.parts}/${slot}/nothing/${["emoji", "clipboard"].includes(slot) ? "Plain" : "Surface"}.qml`);
-        root.panel = part.createObject(root, {
+        root.panel = Parts.made(`${PlainLook.parts}/${slot}/nothing/${["emoji", "clipboard"].includes(slot) ? "Plain" : "Surface"}.qml`, root, {
             screen: screen,
             committed: true,
             bus: ownBus,
@@ -165,12 +173,8 @@ Scope {
             },
             tokens: PlainLook.tokens
         });
-        if (!root.panel) {
-            console.warn(`Panel ${slot}: ${part.errorString()}`);
-            part.destroy();
+        if (!root.panel)
             return false;
-        }
-        part.destroy();
         root.panelSlot = slot;
         return true;
     }
@@ -232,7 +236,7 @@ Scope {
         const screenState = ShellState.forActive();
         if (!screenState)
             return;
-        LauncherServices.Actions.startWith = screenState.launcher ? "" : `${GlobalConfig.launcher.actionPrefix}wallpaper `;
+        screenState.launcherStart = screenState.launcher ? "" : `${GlobalConfig.launcher.actionPrefix}wallpaper `;
         screenState.launcher = !screenState.launcher;
     }
 
@@ -241,7 +245,6 @@ Scope {
             return;
         root.services.magnifier.pointer = Qt.point(x, y);
         root.services.magnifier.zoom = zoom;
-        root.services.system.zoom = zoom;
         root.show("magnifier", zoom > 1 ? "open" : "close");
     }
 }

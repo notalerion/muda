@@ -4,9 +4,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
+import Caelestia.Models
 import Caelestia.I18n
 import qs.modules.nexus
 import qs.utils
@@ -34,8 +34,8 @@ Scope {
         });
     }
 
-    function programItReallyStarts(app: var): DesktopEntry {
-        const entry = DesktopEntries.heuristicLookup(app.id.replace(/\.desktop$/, ""));
+    function programItReallyStarts(app: var): Program {
+        const entry = ProgramFiles.heuristicLookup(app.id.replace(/\.desktop$/, ""));
         return entry && Startups.whatRuns(entry.command.map(word => `"${word}"`).join(" ")) === Startups.whatRuns(app.command) ? entry : null;
     }
 
@@ -83,13 +83,13 @@ Scope {
     Instantiator {
         model: root.folders
 
-        FolderListModel {
+        FileSystemModel {
             required property string modelData
 
-            folder: `file://${modelData}`
-            showDirs: false
+            path: modelData
+            filter: FileSystemModel.Files
             nameFilters: ["*.desktop"]
-            onCountChanged: installationSettled.restart()
+            onEntriesChanged: installationSettled.restart()
         }
     }
 

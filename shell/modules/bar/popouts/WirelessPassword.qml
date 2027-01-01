@@ -9,6 +9,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 import qs.modules.nexus
+import qs.pieces
 import qs.services
 
 ColumnLayout {
@@ -57,6 +58,12 @@ ColumnLayout {
     }
 
     Keys.onEscapePressed: closeDialog()
+
+    Reads {
+        of: root.net
+        by: "watch"
+        when: root.shouldBeVisible
+    }
 
     Connections {
         function onJoined(ssid: string, kind: string): void {
@@ -112,8 +119,6 @@ ColumnLayout {
             }
 
             StyledText {
-                id: networkNameText
-
                 Layout.alignment: Qt.AlignHCenter
                 // TRANSLATORS: %1 = the network SSID
                 text: root.ssid ? Tr.tr("Network: %1").arg(root.ssid) : Tr.tr("Unknown network")
@@ -122,8 +127,6 @@ ColumnLayout {
             }
 
             StyledText {
-                id: statusText
-
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Tokens.spacing.small
                 visible: root.connecting || root.failed
@@ -322,14 +325,9 @@ ColumnLayout {
                 }
             }
 
-            StyledText {
-                Layout.fillWidth: true
-                visible: text !== ""
+            Note {
                 horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
                 text: SettingsKit.services?.layouts.passwordNote ?? ""
-                color: Colours.palette.onSurfaceVariant
-                font: Tokens.font.body.small
             }
 
             RowLayout {

@@ -9,20 +9,10 @@ import "../../../styles/windows"
 Pieces.SwitcherSurface {
     id: root
 
-    function syncTheme(): void {
-        Looks.sync(root.tokens, root.services, root.bus);
-    }
-
     surfaceNamespace: "muda-proto-altTab-windows"
-    Component.onCompleted: root.syncTheme()
-    onTokensChanged: root.syncTheme()
 
-    Connections {
-        target: root.services?.profile ?? null
-
-        function onModeChanged(): void {
-            root.syncTheme();
-        }
+    Skin {
+        part: root
     }
 
     Backdrop {

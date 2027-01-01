@@ -235,8 +235,6 @@ Item {
         contentWidth: width
         contentHeight: grid.implicitHeight
 
-        clip: true
-
         StyledScrollBar.vertical: StyledScrollBar {
             flickable: view
         }

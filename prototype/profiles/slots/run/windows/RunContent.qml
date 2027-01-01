@@ -164,7 +164,16 @@ PanelView {
                     font.pixelSize: Looks.text(12)
                     KeyNavigation.tab: ok
 
-                    onAccepted: root.submit()
+                    onAccepted: {
+                        if (list.visible)
+                            list.visible = false;
+                        else
+                            root.submit();
+                    }
+                    Keys.onEscapePressed: event => {
+                        event.accepted = list.visible;
+                        list.visible = false;
+                    }
                     Keys.onDownPressed: root.step(1)
                     Keys.onUpPressed: root.step(-1)
 
@@ -281,6 +290,11 @@ PanelView {
         }
     }
 
+    MouseArea {
+        anchors.fill: parent
+        visible: root.missing !== ""
+    }
+
     // Nothing of that name
     DialogFrame {
         visible: root.missing !== ""
@@ -318,6 +332,8 @@ PanelView {
 
             primary: true
             text: root.tr("OK")
+            KeyNavigation.tab: sorry
+            KeyNavigation.backtab: sorry
             onClicked: root.missing = ""
         }
     }

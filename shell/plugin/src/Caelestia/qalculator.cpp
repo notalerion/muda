@@ -58,22 +58,6 @@ void Qalculator::evalAsync(const QString& expr) {
     });
 }
 
-QString Qalculator::result() const {
-    return m_result;
-}
-
-QString Qalculator::rawResult() const {
-    return m_rawResult;
-}
-
-bool Qalculator::busy() const {
-    return m_busy;
-}
-
-QDateTime Qalculator::ratesDate() const {
-    return m_ratesDate;
-}
-
 Qalculator::Answer Qalculator::evaluate(const QString& expr) {
     const QMutexLocker locker(&s_calculatorMutex);
 

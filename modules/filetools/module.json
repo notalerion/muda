@@ -23,5 +23,5 @@
       "profileOverride": false
     }
   ],
-  "hooks": { "apply": "hook.py", "undo": "hook-undo.sh", "check": "hook-check.sh" }
+  "hooks": { "apply": "hook.py", "undo": "hook.py", "check": "hook-check.sh" }
 }

@@ -1,15 +1,17 @@
 #include "ktxencoder.hpp"
 
+#include "bc3.hpp"
+
+#include <caelestia/media/video.hpp>
+
 #include <qimageiohandler.h>
 #include <qimagereader.h>
 #include <qtconcurrentmap.h>
-
-#include <rgbcx.h>
+#include <qthreadpool.h>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <mutex>
 #include <numeric>
 
 namespace caelestia::shell::multimedia::ktx {
@@ -18,7 +20,6 @@ namespace {
 
 constexpr quint32 k_glRgba = 0x1908;
 constexpr quint32 k_glBc3 = 0x83F3;
-constexpr quint32 k_rgbcxLevel = 10;
 constexpr std::array<quint8, 12> k_identifier = { 0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n' };
 
 struct Header {
@@ -40,13 +41,6 @@ struct Header {
 
 static_assert(sizeof(Header) == 64);
 
-void initRgbcx() {
-    static std::once_flag s_flag;
-    std::call_once(s_flag, [] {
-        rgbcx::init(rgbcx::bc1_approx_mode::cBC1Ideal);
-    });
-}
-
 void gatherBlock(const QImage& image, int bx, int by, quint8* out) {
     const int maxX = image.width() - 1;
     const int maxY = image.height() - 1;
@@ -57,10 +51,6 @@ void gatherBlock(const QImage& image, int bx, int by, quint8* out) {
             std::memcpy(out + static_cast<qsizetype>(y * 4 + x) * 4, row + px * 4, 4);
         }
     }
-}
-
-bool rotates(const QImageReader& reader) {
-    return reader.transformation().testFlag(QImageIOHandler::TransformationRotate90);
 }
 
 // Rounds like QQuickImageProviderWithOptions::loadSize
@@ -98,16 +88,6 @@ QImage fitted(const QImage& image, const QSize& bucket, Qt::AspectRatioMode mode
     return fit.crop.size() == fit.scaled ? scaled : scaled.copy(fit.crop);
 }
 
-Cover coverFor(const QString& path, const QSize& bucket) {
-    const QImageReader reader(path);
-    const auto native = reader.size();
-    if (native.isEmpty())
-        return {};
-
-    const auto rotated = rotates(reader);
-    return { .size = coverSize(rotated ? native.transposed() : native, bucket), .transposed = rotated };
-}
-
 QImage readFitted(const QString& path, const QSize& bucket, Qt::AspectRatioMode mode) {
     QImageReader reader(path);
     reader.setAutoTransform(true);
@@ -117,7 +97,7 @@ QImage readFitted(const QString& path, const QSize& bucket, Qt::AspectRatioMode 
         return fitted(reader.read(), bucket, mode);
 
     // The reader scales before it transforms
-    const auto rotated = rotates(reader);
+    const auto rotated = reader.transformation().testFlag(QImageIOHandler::TransformationRotate90);
     const auto fit = fitFor(rotated ? native.transposed() : native, bucket, mode);
     reader.setScaledSize(rotated ? fit.scaled.transposed() : fit.scaled);
     auto image = reader.read();
@@ -126,9 +106,11 @@ QImage readFitted(const QString& path, const QSize& bucket, Qt::AspectRatioMode 
     return image.copy(fit.crop);
 }
 
-QByteArray encodeBc3(const QImage& source) {
-    initRgbcx();
+QImage firstFrameFitted(const QString& path, const QSize& bucket, Qt::AspectRatioMode mode) {
+    return fitted(media::videoFrame(path, bucket, mode), bucket, mode);
+}
 
+QByteArray encodeBc3(const QImage& source) {
     // Qt Quick expects premultiplied alpha in compressed textures
     const auto image = source.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     const int blocksW = (image.width() + 3) / 4;
@@ -155,11 +137,12 @@ QByteArray encodeBc3(const QImage& source) {
     QList<int> rows(blocksH);
     std::iota(rows.begin(), rows.end(), 0);
 
-    QtConcurrent::blockingMap(rows, [&](int by) {
+    QThreadPool everyCore;
+    QtConcurrent::blockingMap(&everyCore, rows, [&](int by) {
         alignas(16) quint8 pixels[64];
         for (int bx = 0; bx < blocksW; ++bx) {
             gatherBlock(image, bx, by, pixels);
-            rgbcx::encode_bc3(k_rgbcxLevel, blocks + (static_cast<qsizetype>(by) * blocksW + bx) * 16, pixels);
+            encodeBc3Block(blocks + (static_cast<qsizetype>(by) * blocksW + bx) * 16, pixels);
         }
     });
 

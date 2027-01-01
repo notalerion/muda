@@ -36,9 +36,9 @@ Rectangle {
     Accessible.description: hint
     Accessible.checked: checked
     Accessible.onPressAction: use()
-    Keys.onSpacePressed: use()
-    Keys.onReturnPressed: use()
-    Keys.onEnterPressed: use()
+    Keys.onSpacePressed: event => event.isAutoRepeat || use()
+    Keys.onReturnPressed: event => event.isAutoRepeat || use()
+    Keys.onEnterPressed: event => event.isAutoRepeat || use()
 
     Behavior on color {
         ColorAnimation {

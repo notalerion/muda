@@ -19,15 +19,24 @@ FocusScope {
 
     signal closed
 
+    function fill(): void {
+        own.text = root.usual ? "" : String(root.limit);
+    }
+
     function takeOwn(): void {
         const wanted = Number(own.text);
-        if (wanted >= 10)
+        if (root.game && wanted >= 10)
             root.numbers.setLimit(root.game.id, wanted);
+    }
+
+    function close(): void {
+        root.takeOwn();
+        root.closed();
     }
 
     visible: root.game !== null
     onGameChanged: {
-        own.text = root.usual ? "" : String(root.limit);
+        Qt.callLater(root.fill);
         if (root.game)
             root.forceActiveFocus();
     }
@@ -40,7 +49,7 @@ FocusScope {
     MouseArea {
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: root.closed()
+        onClicked: root.close()
         onWheel: event => event.accepted = true
     }
     Rectangle {
@@ -133,10 +142,7 @@ FocusScope {
             LookButton {
                 anchors.right: parent.right
                 text: Tr.tr("Close")
-                onClicked: {
-                    root.takeOwn();
-                    root.closed();
-                }
+                onClicked: root.close()
             }
         }
     }

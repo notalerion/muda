@@ -30,73 +30,6 @@ Page {
 
     readonly property var partNames: ({ start: root.tr("Start"), search: root.tr("Search"), taskView: root.tr("Task view"), apps: root.tr("Apps"), widgets: root.tr("Widgets"), tray: root.tr("Tray"), clipboard: root.tr("Clipboard"), system: root.tr("System"), clock: root.tr("Clock") })
 
-    component OptionSlider: InnerSlider {
-        id: slider
-
-        required property string key
-
-        page: root
-        from: root.options?.ranges[slider.key.split(".")[0]][0] ?? 0
-        to: root.options?.ranges[slider.key.split(".")[0]][1] ?? 100
-        value: root.options?.get(slider.key) ?? 0
-        onPicked: value => root.options.set(slider.key, value)
-    }
-
-    component OptionColor: InnerColor {
-        id: tint
-
-        required property string key
-
-        page: root
-        value: root.options?.get(tint.key) ?? ""
-        onPicked: value => root.options.set(tint.key, value)
-    }
-
-    // The last row of a group
-    component ResetRow: InnerRow {
-        id: again
-
-        required property string group
-
-        page: root
-        title: root.tr("Reset this group")
-
-        PushButton {
-            anchors.right: parent.right
-            anchors.rightMargin: 16
-            anchors.verticalCenter: parent.verticalCenter
-            page: root
-            text: root.tr("Reset")
-            enabled: Boolean(root.options?.touched(again.group))
-            onClicked: root.options.reset(again.group)
-        }
-    }
-
-    component OptionSwitch: InnerRow {
-        id: row
-
-        required property string key
-
-        page: root
-
-        RowSwitch {
-            page: root
-            anchors.rightMargin: 16
-            on: Boolean(root.options?.get(row.key))
-            onMoved: on => root.options.set(row.key, on)
-        }
-    }
-
-    component OptionCombo: InnerCombo {
-        id: combo
-
-        required property string key
-
-        page: root
-        value: root.options?.get(combo.key)
-        onPicked: value => root.options.set(combo.key, value)
-    }
-
     TaskbarPicture {
         page: root
         shownState: root.shownState
@@ -108,47 +41,24 @@ Page {
         title: root.tr("Taskbar items")
         sub: root.tr("Show or hide buttons that appear on the taskbar")
 
-        OptionSwitch {
-            key: "start"
-            title: root.tr("Start")
-        }
-        OptionSwitch {
-            key: "search"
-            title: root.tr("Search")
-        }
-        OptionSwitch {
-            key: "taskView"
-            title: root.tr("Task view")
-        }
-        OptionSwitch {
-            key: "widgets"
-            title: root.tr("Widgets")
-        }
-        OptionSwitch {
-            visible: Boolean(root.options?.get("widgets"))
-            key: "weather"
-            title: root.tr("Weather beside the widgets button")
-        }
-        OptionSwitch {
-            key: "system"
-            title: root.tr("Network, volume and battery")
-        }
-        OptionSwitch {
-            key: "bell"
-            title: root.tr("Notification bell")
-        }
-        OptionSwitch {
-            key: "corner"
-            title: root.tr("Select the far corner of the taskbar to show the desktop")
-        }
-        OptionCombo {
-            key: "startPicture"
-            title: root.tr("Start picture")
-            choices: [
-                { text: root.tr("Windows"), value: "windows" },
-                { text: root.tr("Dots"), value: "dots" },
-                { text: root.tr("Grid"), value: "apps" },
-                { text: root.tr("Your own file"), value: "file" }
+        InnerTable {
+            page: root
+            options: root.options
+            table: [
+                { key: "start", title: root.tr("Start") },
+                { key: "search", title: root.tr("Search") },
+                { key: "taskView", title: root.tr("Task view") },
+                { key: "widgets", title: root.tr("Widgets") },
+                { key: "weather", title: root.tr("Weather beside the widgets button"), shown: () => Boolean(root.options?.get("widgets")) },
+                { key: "system", title: root.tr("Network, volume and battery") },
+                { key: "bell", title: root.tr("Notification bell") },
+                { key: "corner", title: root.tr("Select the far corner of the taskbar to show the desktop") },
+                { key: "startPicture", title: root.tr("Start picture"), choices: [
+                    { text: root.tr("Windows"), value: "windows" },
+                    { text: root.tr("Dots"), value: "dots" },
+                    { text: root.tr("Grid"), value: "apps" },
+                    { text: root.tr("Your own file"), value: "file" }
+                ] }
             ]
         }
         InnerRow {
@@ -184,8 +94,12 @@ Page {
             order: root.options?.get("rightOrder") ?? []
             onPicked: order => root.options.set("rightOrder", order)
         }
-        ResetRow {
-            group: "parts"
+        InnerTable {
+            page: root
+            options: root.options
+            table: [
+                { reset: "parts", title: root.tr("Reset this group") }
+            ]
         }
     }
 
@@ -194,9 +108,12 @@ Page {
         title: root.tr("Other system tray icons")
         sub: root.tr("Show or hide additional system tray icons")
 
-        OptionSwitch {
-            key: "clipboard"
-            title: root.tr("Clipboard history")
+        InnerTable {
+            page: root
+            options: root.options
+            table: [
+                { key: "clipboard", title: root.tr("Clipboard history") }
+            ]
         }
 
         Repeater {
@@ -284,12 +201,13 @@ Page {
             title: root.tr("Strength of the color")
             unit: " %"
         }
-        OptionSwitch {
-            key: "line"
-            title: root.tr("Line at the edge")
-        }
-        ResetRow {
-            group: "look"
+        InnerTable {
+            page: root
+            options: root.options
+            table: [
+                { key: "line", title: root.tr("Line at the edge") },
+                { reset: "look", title: root.tr("Reset this group") }
+            ]
         }
     }
 
@@ -298,48 +216,26 @@ Page {
         title: root.tr("Shape and size")
         sub: root.tr("Floating, islands, height, icons")
 
-        OptionCombo {
-            key: "shape"
-            title: root.tr("Shape")
-            choices: [
-                { text: root.tr("Full width"), value: "full" },
-                { text: root.tr("Floating"), value: "floating" },
-                { text: root.tr("Islands"), value: "islands" }
+        InnerTable {
+            page: root
+            options: root.options
+            table: [
+                { key: "shape", title: root.tr("Shape"), choices: [
+                    { text: root.tr("Full width"), value: "full" },
+                    { text: root.tr("Floating"), value: "floating" },
+                    { text: root.tr("Islands"), value: "islands" }
+                ] },
+                { key: "height", title: root.tr("Height"), choices: [
+                    { text: root.tr("Small"), value: "small" },
+                    { text: root.tr("Normal"), value: "normal" },
+                    { text: root.tr("Large"), value: "large" }
+                ] },
+                { key: "iconSize", title: root.tr("Icon size"), unit: " px" },
+                { key: "spacing", title: root.tr("Space between icons"), unit: " px" },
+                { key: "radius", title: root.tr("Corner radius"), shown: () => root.options?.get("shape") !== "full", unit: " px" },
+                { key: "margin", title: root.tr("Distance from the edge"), shown: () => root.options?.get("shape") !== "full", unit: " px" },
+                { reset: "shape", title: root.tr("Reset this group") }
             ]
-        }
-        OptionCombo {
-            key: "height"
-            title: root.tr("Height")
-            choices: [
-                { text: root.tr("Small"), value: "small" },
-                { text: root.tr("Normal"), value: "normal" },
-                { text: root.tr("Large"), value: "large" }
-            ]
-        }
-        OptionSlider {
-            key: "iconSize"
-            title: root.tr("Icon size")
-            unit: " px"
-        }
-        OptionSlider {
-            key: "spacing"
-            title: root.tr("Space between icons")
-            unit: " px"
-        }
-        OptionSlider {
-            visible: root.options?.get("shape") !== "full"
-            key: "radius"
-            title: root.tr("Corner radius")
-            unit: " px"
-        }
-        OptionSlider {
-            visible: root.options?.get("shape") !== "full"
-            key: "margin"
-            title: root.tr("Distance from the edge")
-            unit: " px"
-        }
-        ResetRow {
-            group: "shape"
         }
     }
 
@@ -348,44 +244,26 @@ Page {
         title: root.tr("Taskbar behaviors")
         sub: root.tr("Taskbar location, alignment, automatically hide, and multiple displays")
 
-        OptionCombo {
-            key: "place"
-            title: root.tr("Taskbar location on screen")
-            choices: [
-                { text: root.tr("Bottom"), value: "bottom" },
-                { text: root.tr("Top"), value: "top" }
-            ]
-        }
-        OptionCombo {
-            key: "alignment"
-            title: root.tr("Taskbar alignment")
-            choices: [
-                { text: root.tr("Left"), value: "left" },
-                { text: root.tr("Center"), value: "center" }
-            ]
-        }
-        OptionSwitch {
-            key: "autoHide"
-            title: root.tr("Automatically hide the taskbar")
-        }
-        OptionSwitch {
-            visible: !root.options?.get("autoHide")
-            key: "autoHideMaximised"
-            title: root.tr("Hide it only when a window is maximized")
-        }
-        OptionSwitch {
-            visible: root.several
-            key: "allScreens"
-            title: root.tr("Show my taskbar on all displays")
-        }
-        OptionCombo {
-            visible: root.several && Boolean(root.options?.get("allScreens"))
-            key: "appsOn"
-            title: root.tr("When using multiple displays, show my taskbar apps on")
-            choices: [
-                { text: root.tr("All taskbars"), value: "all" },
-                { text: root.tr("Main taskbar and taskbar where window is open"), value: "main" },
-                { text: root.tr("Taskbar where window is open"), value: "open" }
+        InnerTable {
+            page: root
+            options: root.options
+            table: [
+                { key: "place", title: root.tr("Taskbar location on screen"), choices: [
+                    { text: root.tr("Bottom"), value: "bottom" },
+                    { text: root.tr("Top"), value: "top" }
+                ] },
+                { key: "alignment", title: root.tr("Taskbar alignment"), choices: [
+                    { text: root.tr("Left"), value: "left" },
+                    { text: root.tr("Center"), value: "center" }
+                ] },
+                { key: "autoHide", title: root.tr("Automatically hide the taskbar") },
+                { key: "autoHideMaximised", title: root.tr("Hide it only when a window is maximized"), shown: () => !root.options?.get("autoHide") },
+                { key: "allScreens", title: root.tr("Show my taskbar on all displays"), shown: () => root.several },
+                { key: "appsOn", title: root.tr("When using multiple displays, show my taskbar apps on"), shown: () => root.several && Boolean(root.options?.get("allScreens")), choices: [
+                    { text: root.tr("All taskbars"), value: "all" },
+                    { text: root.tr("Main taskbar and taskbar where window is open"), value: "main" },
+                    { text: root.tr("Taskbar where window is open"), value: "open" }
+                ] }
             ]
         }
         InnerCombo {
@@ -420,8 +298,12 @@ Page {
                 }
             }
         }
-        ResetRow {
-            group: "place"
+        InnerTable {
+            page: root
+            options: root.options
+            table: [
+                { reset: "place", title: root.tr("Reset this group") }
+            ]
         }
     }
 
@@ -430,85 +312,39 @@ Page {
         title: root.tr("Taskbar buttons")
         sub: root.tr("Squares, lines, labels, previews, mouse")
 
-        OptionSwitch {
-            key: "locked"
-            title: root.tr("Lock the taskbar")
-        }
-        OptionCombo {
-            key: "combine"
-            title: root.tr("Combine taskbar buttons and hide labels")
-            choices: root.combineChoices
-        }
-        OptionCombo {
-            visible: root.several && Boolean(root.options?.get("allScreens"))
-            key: "combineOther"
-            title: root.tr("Combine taskbar buttons and hide labels on other taskbars")
-            choices: root.combineChoices
-        }
-        OptionSwitch {
-            key: "badges"
-            title: root.tr("Show badges on taskbar apps")
-        }
-        OptionSwitch {
-            key: "plate"
-            title: root.tr("Square behind programs")
-        }
-        OptionSlider {
-            key: "plateStrength"
-            title: root.tr("Strength of the square")
-            unit: " %"
-        }
-        OptionSwitch {
-            key: "plateSystem"
-            title: root.tr("Square behind Start, Search and Task view")
-        }
-        OptionCombo {
-            key: "indicator"
-            title: root.tr("Line below open programs")
-            choices: [
-                { text: root.tr("As in Windows"), value: "normal" },
-                { text: root.tr("Wide"), value: "wide" },
-                { text: root.tr("Dot"), value: "dot" },
-                { text: root.tr("None"), value: "none" }
+        InnerTable {
+            page: root
+            options: root.options
+            table: [
+                { key: "locked", title: root.tr("Lock the taskbar") },
+                { key: "combine", title: root.tr("Combine taskbar buttons and hide labels"), choices: root.combineChoices },
+                { key: "combineOther", title: root.tr("Combine taskbar buttons and hide labels on other taskbars"), shown: () => root.several && Boolean(root.options?.get("allScreens")), choices: root.combineChoices },
+                { key: "badges", title: root.tr("Show badges on taskbar apps") },
+                { key: "plate", title: root.tr("Square behind programs") },
+                { key: "plateStrength", title: root.tr("Strength of the square"), unit: " %" },
+                { key: "plateSystem", title: root.tr("Square behind Start, Search and Task view") },
+                { key: "indicator", title: root.tr("Line below open programs"), choices: [
+                    { text: root.tr("As in Windows"), value: "normal" },
+                    { text: root.tr("Wide"), value: "wide" },
+                    { text: root.tr("Dot"), value: "dot" },
+                    { text: root.tr("None"), value: "none" }
+                ] },
+                { key: "indicatorColor", title: root.tr("Color of the line"), shown: () => root.options?.get("indicator") !== "none", usual: true, color: true },
+                { key: "previews", title: root.tr("Window previews") },
+                { key: "previewDelay", title: root.tr("Delay of the previews"), shown: () => Boolean(root.options?.get("previews")), unit: " ms" },
+                { key: "wheel", title: root.tr("Mouse wheel on the taskbar"), choices: [
+                    { text: root.tr("Nothing"), value: "none" },
+                    { text: root.tr("Volume"), value: "volume" },
+                    { text: root.tr("Switch desktops"), value: "desktops" },
+                    { text: root.tr("Switch windows"), value: "windows" }
+                ] },
+                { key: "middleClick", title: root.tr("Middle click on a program"), choices: [
+                    { text: root.tr("New window"), value: "new" },
+                    { text: root.tr("Close the window"), value: "close" },
+                    { text: root.tr("Nothing"), value: "none" }
+                ] },
+                { reset: "buttons", title: root.tr("Reset this group") }
             ]
-        }
-        OptionColor {
-            visible: root.options?.get("indicator") !== "none"
-            key: "indicatorColor"
-            title: root.tr("Color of the line")
-            usual: true
-        }
-        OptionSwitch {
-            key: "previews"
-            title: root.tr("Window previews")
-        }
-        OptionSlider {
-            visible: Boolean(root.options?.get("previews"))
-            key: "previewDelay"
-            title: root.tr("Delay of the previews")
-            unit: " ms"
-        }
-        OptionCombo {
-            key: "wheel"
-            title: root.tr("Mouse wheel on the taskbar")
-            choices: [
-                { text: root.tr("Nothing"), value: "none" },
-                { text: root.tr("Volume"), value: "volume" },
-                { text: root.tr("Switch desktops"), value: "desktops" },
-                { text: root.tr("Switch windows"), value: "windows" }
-            ]
-        }
-        OptionCombo {
-            key: "middleClick"
-            title: root.tr("Middle click on a program")
-            choices: [
-                { text: root.tr("New window"), value: "new" },
-                { text: root.tr("Close the window"), value: "close" },
-                { text: root.tr("Nothing"), value: "none" }
-            ]
-        }
-        ResetRow {
-            group: "buttons"
         }
     }
 
@@ -517,13 +353,13 @@ Page {
         title: root.tr("Clock")
         sub: root.tr("Seconds, date, second clock")
 
-        OptionSwitch {
-            key: "seconds"
-            title: root.tr("Show seconds in system tray clock (uses more power)")
-        }
-        OptionSwitch {
-            key: "weekday"
-            title: root.tr("Day of the week")
+        InnerTable {
+            page: root
+            options: root.options
+            table: [
+                { key: "seconds", title: root.tr("Show seconds in system tray clock (uses more power)") },
+                { key: "weekday", title: root.tr("Day of the week") }
+            ]
         }
         InnerCombo {
             page: root
@@ -533,32 +369,23 @@ Page {
             value: root.services?.clock?.form
             onPicked: value => root.services.clock.setForm(value)
         }
-        OptionCombo {
-            key: "clockLines"
-            title: root.tr("Lines")
-            choices: [
-                { text: root.tr("Two"), value: "two" },
-                { text: root.tr("One"), value: "one" }
+        InnerTable {
+            page: root
+            options: root.options
+            table: [
+                { key: "clockLines", title: root.tr("Lines"), choices: [
+                    { text: root.tr("Two"), value: "two" },
+                    { text: root.tr("One"), value: "one" }
+                ] },
+                { key: "dateForm", title: root.tr("Date"), choices: [
+                    { text: root.tr("Short"), value: "short" },
+                    { text: root.tr("With the month's name"), value: "long" },
+                    { text: root.tr("Year-month-day"), value: "iso" },
+                    { text: root.tr("None"), value: "none" }
+                ] },
+                { key: "secondZone", title: root.tr("Second clock"), otherText: () => String(root.options?.get("secondZone") ?? ""), choices: [{ text: root.tr("None"), value: "" }].concat(["UTC", "America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York", "America/Mexico_City", "America/Bogota", "America/Argentina/Buenos_Aires", "America/Sao_Paulo", "Atlantic/Azores", "Europe/Lisbon", "Europe/London", "Europe/Madrid", "Europe/Berlin", "Europe/Athens", "Europe/Moscow", "Africa/Lagos", "Africa/Johannesburg", "Asia/Dubai", "Asia/Kolkata", "Asia/Bangkok", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland"].map(z => ({ text: z.split("/").pop().replace(/_/g, " "), value: z }))) },
+                { reset: "clock", title: root.tr("Reset this group") }
             ]
-        }
-        OptionCombo {
-            key: "dateForm"
-            title: root.tr("Date")
-            choices: [
-                { text: root.tr("Short"), value: "short" },
-                { text: root.tr("With the month's name"), value: "long" },
-                { text: root.tr("Year-month-day"), value: "iso" },
-                { text: root.tr("None"), value: "none" }
-            ]
-        }
-        OptionCombo {
-            key: "secondZone"
-            title: root.tr("Second clock")
-            otherText: String(root.options?.get("secondZone") ?? "")
-            choices: [{ text: root.tr("None"), value: "" }].concat(["UTC", "America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York", "America/Mexico_City", "America/Bogota", "America/Argentina/Buenos_Aires", "America/Sao_Paulo", "Atlantic/Azores", "Europe/Lisbon", "Europe/London", "Europe/Madrid", "Europe/Berlin", "Europe/Athens", "Europe/Moscow", "Africa/Lagos", "Africa/Johannesburg", "Asia/Dubai", "Asia/Kolkata", "Asia/Bangkok", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland"].map(z => ({ text: z.split("/").pop().replace(/_/g, " "), value: z })))
-        }
-        ResetRow {
-            group: "clock"
         }
     }
 }

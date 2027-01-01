@@ -203,50 +203,33 @@ QtObject {
 
     function press(key: int, modifiers: int, repeated: bool, rows: var): bool {
         const alt = Boolean(modifiers & Qt.AltModifier);
-        switch (key) {
-        case Qt.Key_Alt:
-        case Qt.Key_AltGr:
+        const hold = () => {
             root.altHeld = true;
-            return true;
-        case Qt.Key_Escape:
-            root.dismissed();
-            return true;
-        case Qt.Key_Tab:
-            root.step(modifiers & Qt.ShiftModifier ? -1 : 1, alt);
-            return true;
-        case Qt.Key_Backtab:
-            root.step(-1, alt);
-            return true;
-        case Qt.Key_Right:
-            root.step(1, false);
-            return true;
-        case Qt.Key_Left:
-            root.step(-1, false);
-            return true;
-        case Qt.Key_Down:
-            root.stepRow(1, rows);
-            return true;
-        case Qt.Key_Up:
-            root.stepRow(-1, rows);
-            return true;
-        case Qt.Key_Home:
-            root.stepTo(0);
-            return true;
-        case Qt.Key_End:
-            root.stepTo(root.windows.length - 1);
-            return true;
-        case Qt.Key_Return:
-        case Qt.Key_Enter:
-        case Qt.Key_Space:
+        };
+        const once = act => () => {
             if (!repeated)
-                root.commit();
+                act();
             return !repeated;
-        case Qt.Key_Delete:
-            if (!repeated)
-                root.closeWindow(root.chosen, root.index);
-            return !repeated;
-        }
-        return false;
+        };
+        const commit = once(() => root.commit());
+        const act = ({
+            [Qt.Key_Alt]: hold,
+            [Qt.Key_AltGr]: hold,
+            [Qt.Key_Escape]: () => root.dismissed(),
+            [Qt.Key_Tab]: () => root.step(modifiers & Qt.ShiftModifier ? -1 : 1, alt),
+            [Qt.Key_Backtab]: () => root.step(-1, alt),
+            [Qt.Key_Right]: () => root.step(1, false),
+            [Qt.Key_Left]: () => root.step(-1, false),
+            [Qt.Key_Down]: () => root.stepRow(1, rows),
+            [Qt.Key_Up]: () => root.stepRow(-1, rows),
+            [Qt.Key_Home]: () => root.stepTo(0),
+            [Qt.Key_End]: () => root.stepTo(root.windows.length - 1),
+            [Qt.Key_Return]: commit,
+            [Qt.Key_Enter]: commit,
+            [Qt.Key_Space]: commit,
+            [Qt.Key_Delete]: once(() => root.closeWindow(root.chosen, root.index))
+        })[key];
+        return act ? act() !== false : false;
     }
 
     function release(key: int, repeated: bool): bool {

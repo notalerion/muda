@@ -19,6 +19,7 @@ fi
 hyprctl eval "_G.MUDA_APP_ICONS = '${XDG_CACHE_HOME:-$HOME/.cache}/muda/app-icons.json'" >/dev/null || true
 # As the real session starts it (hypr/hyprland/env.lua, bin/muda): without these two it holds 100 MB more than on a computer
 export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=1000 # the sandbox has no graphics card, see bin/muda.d/shell.sh
 export MALLOC_CONF=${MALLOC_CONF:-$(sed -n 's/.*MALLOC_CONF:-\([^}]*\)}.*/\1/p' "$root/bin/muda.d/shell.sh")}
 log=${MUDA_SHELL_LOG:-$root/build/nested/shell.log}
 qs -p "$MUDA_SHELL" >"$log" 2>&1 &

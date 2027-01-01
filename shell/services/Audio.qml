@@ -6,7 +6,6 @@ import Quickshell.Services.Pipewire
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Services
 
 Singleton {
     id: root
@@ -36,8 +35,6 @@ Singleton {
     readonly property bool sourceMuted: !!source?.audio?.muted
     readonly property real sourceVolume: source?.audio?.volume ?? 0
 
-    readonly property alias cava: cava
-    readonly property alias beatTracker: beatTracker
 
     function setVolume(newVolume: real): void {
         setStreamVolume(sink, newVolume);
@@ -203,16 +200,6 @@ Singleton {
     // momentarily lag behind the default node.
     PwObjectTracker {
         objects: [...new Set([root.sink, root.source, ...root.sinks, ...root.sources, ...root.streams])].filter(n => n)
-    }
-
-    CavaProvider {
-        id: cava
-
-        bars: GlobalConfig.services.visualiserBars
-    }
-
-    BeatTracker {
-        id: beatTracker
     }
 
     InternalIpc.Handler {

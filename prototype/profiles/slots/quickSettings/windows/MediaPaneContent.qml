@@ -9,12 +9,8 @@ import "../../../styles/windows"
 Rectangle {
     id: root
 
-    required property var services
-    readonly property var stopAfter: root.services.media.stopAfter
-
-    function tr(text: string): string {
-        return root.services?.i18n ? root.services.i18n.tr(text) : text;
-    }
+    readonly property var media: Looks.services?.media ?? null
+    readonly property var stopAfter: root.media?.stopAfter ?? null
 
     implicitHeight: 128 + Looks.text(48)
     implicitWidth: 358
@@ -46,13 +42,13 @@ Rectangle {
 
             WText {
                 Layout.fillWidth: true
-                text: String(root.services?.media?.appName || root.tr("Media"))
+                text: root.media?.identity || Looks.tr("Media")
                 horizontalAlignment: Text.AlignLeft
                 elide: Text.ElideRight
             }
 
             Item {
-                visible: root.stopAfter.offered
+                visible: Boolean(root.stopAfter?.offered)
                 Layout.preferredWidth: stopButton.implicitWidth
                 Layout.preferredHeight: 16
 
@@ -61,7 +57,7 @@ Rectangle {
 
                     anchors.centerIn: parent
                     stopAfter: root.stopAfter
-                    says: root.stopAfter.on ? `${root.stopAfter.status}, ${root.tr("Click to turn it off")}` : root.stopAfter.status
+                    says: root.stopAfter?.on ? `${root.stopAfter.status}, ${Looks.tr("Click to turn it off")}` : root.stopAfter?.status ?? ""
                 }
             }
         }
@@ -84,21 +80,21 @@ Rectangle {
                     font.weight: Looks.font.weight.strong
                     font.pixelSize: Looks.font.pixelSize.large
                     elide: Text.ElideRight
-                    text: StringUtils.cleanMusicTitle(String(root.services?.media?.title ?? "")) || root.tr("Unknown Title")
+                    text: StringUtils.cleanMusicTitle(root.media?.title ?? "") || Looks.tr("Unknown Title")
                 }
 
                 WText {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     color: Looks.colors.subfg
-                    text: String(root.services?.media?.artist ?? "") || root.tr("Unknown Artist")
+                    text: root.media?.artist || Looks.tr("Unknown Artist")
                 }
             }
 
             Item {
                 Layout.preferredWidth: 58
                 Layout.preferredHeight: Math.max(48, trackInfo.implicitHeight)
-                visible: String(root.services?.media?.artUrl ?? "") !== ""
+                visible: (root.media?.artUrl ?? "") !== ""
 
                 StyledImage {
                     id: artImage
@@ -106,7 +102,7 @@ Rectangle {
                     anchors.fill: parent
                     asynchronous: true
                     cache: false
-                    source: root.visible ? String(root.services?.media?.artUrl ?? "") : ""
+                    source: root.visible ? (root.media?.artUrl ?? "") : ""
                     sourceSize: Qt.size(116, 116)
                     fillMode: Image.PreserveAspectCrop
 
@@ -134,19 +130,19 @@ Rectangle {
 
             MediaControlButton {
                 iconName: "previous"
-                onClicked: root.services.media.previous()
+                onClicked: root.media.previous()
             }
 
             MediaControlButton {
-                readonly property bool isPlaying: Boolean(root.services?.media?.playing ?? false)
+                readonly property bool isPlaying: Boolean(root.media?.playing)
 
                 iconName: isPlaying ? "pause" : "play"
-                onClicked: root.services.media.playPause()
+                onClicked: root.media.playPause()
             }
 
             MediaControlButton {
                 iconName: "next"
-                onClicked: root.services.media.next()
+                onClicked: root.media.next()
             }
         }
     }

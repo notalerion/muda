@@ -45,7 +45,7 @@ ColumnLayout {
         onToggled: on => root.bt.setDiscovering(on)
     }
 
-    StyledText {
+    Note {
         Layout.topMargin: Tokens.spacing.small
         Layout.rightMargin: Tokens.padding.extraSmall
         text: {
@@ -55,8 +55,6 @@ ColumnLayout {
                 return Tr.trN("%n device available (%1 connected)", "%n devices available (%1 connected)", root.all.length).arg(connected);
             return Tr.trN("%n device available", "%n devices available", root.all.length);
         }
-        color: Colours.palette.onSurfaceVariant
-        font: Tokens.font.body.small
     }
 
     Repeater {
@@ -111,39 +109,27 @@ ColumnLayout {
                 }
             }
 
-            Item {
+            IconButton {
                 visible: Boolean(line.device?.paired)
                 Layout.rightMargin: Tokens.padding.extraSmall
-                implicitWidth: implicitHeight
-                implicitHeight: bin.implicitHeight + Tokens.padding.extraSmall
-
-                StateLayer {
-                    radius: Tokens.rounding.full
-                    onClicked: {
-                        if (again.press())
-                            root.bt.forget(line.modelData);
-                    }
-                }
-
-                MaterialIcon {
-                    id: bin
-
-                    anchors.centerIn: parent
-                    text: "delete"
-                    color: again.sure ? Colours.palette.error : Colours.palette.onSurface
+                type: IconButton.Text
+                isRound: true
+                font: Tokens.font.icon.small
+                icon: "delete"
+                label.fill: 0
+                inactiveOnColour: again.sure ? Colours.palette.error : Colours.palette.onSurface
+                onClicked: {
+                    if (again.press())
+                        root.bt.forget(line.modelData);
                 }
             }
         }
     }
 
-    StyledText {
-        Layout.fillWidth: true
+    Note {
         Layout.rightMargin: Tokens.padding.extraSmall
-        visible: text !== ""
         text: root.bt?.error ?? ""
         color: Colours.palette.error
-        font: Tokens.font.body.small
-        wrapMode: Text.WordWrap
     }
 
     TextButton {

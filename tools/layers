@@ -62,7 +62,7 @@ def style_and_part(path):
 
 
 def alias_names():
-    return re.findall(r"readonly property alias (\w+): (\w+Service)\b", "\n".join(lines_of("shell/profiles/Services.qml")))
+    return re.findall(r"readonly property (?:alias|var) (\w+): (\w+Service|Live\.\w+)\b", "\n".join(lines_of("shell/profiles/Services.qml")))
 
 
 def uses(files, services):

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import functools
 import hashlib
 import io
 import json
@@ -29,15 +30,13 @@ import struct
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
-MODULE_DIR = Path(__file__).resolve().parent
-REPO_ROOT = MODULE_DIR.parent.parent
-DEFAULT_MAPPING = MODULE_DIR / "mapping.json"
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 MARKER_FILENAME = ".muda-windows-icons-private"
 
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
@@ -54,9 +53,12 @@ UWP_PATTERNS = (
     re.compile(r"^([^.]+)\.altform-([^_]+)_targetsize-(\d+)\.png$", re.IGNORECASE),
 )
 
-SAFE_ICON_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
+SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9_-][a-zA-Z0-9._+-]*$")
 SAFE_PICTURE_RE = re.compile(r"^(nav|devices)/[a-z0-9-]+\.png$")
-SAFE_THEME_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
+
+Pictures = tuple[dict[int, bytes], dict[int, bytes]]  # {size: PNG} for dark and for light
+AppPictures = dict[tuple[str, str], dict[int, list[tuple[str, Path]]]]
+Named = tuple[list[str], bytes]  # the name of a file with its other names, and what is in it
 
 
 def default_dest_dir() -> Path:
@@ -397,245 +399,99 @@ def embedded_pngs(data: bytes):
         pos = data.find(PNG_SIG, pos + len(PNG_SIG))
 
 
-def find_settings_pictures(src_root: Path, mapping: dict[str, Any]) -> dict[str, bytes]:
+def settings_pictures(pri: bytes, digests: dict[str, str]) -> dict[str, bytes]:
     """Pictures of the Settings app, {relative name: PNG}, found by content hash: numbers change per build."""
-    spec = mapping.get("settingsPictures") or {}
-    wanted: dict[str, list[str]] = {}
-    for name, digest in (spec.get("sha256") or {}).items():
-        if not SAFE_PICTURE_RE.match(str(name)):
-            raise ValueError(f"invalid settings picture name in mapping: {name!r}")
-        wanted.setdefault(str(digest).lower(), []).append(str(name))
-    source = read_source(src_root, str(spec.get("pri") or "")) if wanted else None
-    found: dict[str, bytes] = {}
-    for png in embedded_pngs(source or b""):
-        for name in wanted.get(hashlib.sha256(png).hexdigest(), []):
-            found[name] = png
-    return found
+    if bad := [name for name in digests if not SAFE_PICTURE_RE.match(name)]:
+        raise ValueError(f"invalid settings picture name in mapping: {bad[0]!r}")
+    there = {hashlib.sha256(png).hexdigest(): png for png in embedded_pngs(pri)}
+    return {name: there[digest] for name, digest in digests.items() if digest in there}
 
 
-def find_7z() -> str | None:
-    return shutil.which("7z") or shutil.which("7zz")
-
-
-def list_archive_entries_with_sizes(seven_z: str, archive: Path, timeout: int = 300) -> list[tuple[str, int]]:
-    proc = subprocess.run(
-        [seven_z, "l", "-slt", str(archive)],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"7z failed listing {archive.name}: {(proc.stderr or proc.stdout).strip()[:200]}")
-    archive_norm = str(archive).replace("\\", "/")
-    items: list[tuple[str, int]] = []
-    cur_path: str | None = None
-    cur_size = 0
-    for line in proc.stdout.splitlines():
-        if line.startswith("Path = "):
-            if cur_path and cur_path != archive_norm:
-                items.append((cur_path, cur_size))
-            cur_path = line[7:].strip().replace("\\", "/")
-            cur_size = 0
-        elif line.startswith("Size = "):
-            val = line[7:].strip()
-            if val.isdigit():
-                cur_size = int(val)
-    if cur_path and cur_path != archive_norm:
-        items.append((cur_path, cur_size))
-    return items
-
-
-def ensure_free_space(target_dir: Path, required_bytes: int, headroom_bytes: int = 256 * 1024 * 1024) -> None:
-    target_dir.mkdir(parents=True, exist_ok=True)
-    free = shutil.disk_usage(target_dir).free
-    need = required_bytes + headroom_bytes
-    if free < need:
-        raise RuntimeError(
-            f"insufficient disk space in {target_dir}: need {need // (1024 * 1024)} MiB "
-            f"(archive {required_bytes // (1024 * 1024)} MiB + headroom), only {free // (1024 * 1024)} MiB free"
-        )
+def seven_zip(*args: str | Path, timeout: int) -> str:
+    program = shutil.which("7z") or shutil.which("7zz")
+    if not program:
+        raise RuntimeError("7z is required to import from ISO/WIM/ESD images (install p7zip or 7zip)")
+    done = subprocess.run([program, *args], capture_output=True, text=True, timeout=timeout)
+    if done.returncode:
+        raise RuntimeError(f"7z failed: {(done.stderr or done.stdout).strip()[:200]}")
+    return done.stdout
 
 
 def is_safe_archive_member(member: str) -> bool:
-    if not member or member.startswith("/") or member.startswith("\\"):
-        return False
-    parts = member.replace("\\", "/").split("/")
-    return all(part not in ("", ".", "..") for part in parts)
+    return all(part not in ("", ".", "..") for part in member.split("/"))
 
 
-def extract_archive_subset(
-    seven_z: str,
-    archive: Path,
-    members: list[str],
-    out_dir: Path,
-    *,
-    timeout: int = 600,
-) -> None:
-    safe_members = [m for m in members if is_safe_archive_member(m)]
-    if not safe_members:
-        return
-    list_file = out_dir / ".muda-7z-list.txt"
-    list_file.write_text("\n".join(safe_members) + "\n", encoding="utf-8")
-    try:
-        proc = subprocess.run(
-            [seven_z, "x", "-y", "-snl", f"-o{out_dir}", str(archive), f"@{list_file}"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(
-                f"7z failed extracting from {archive.name}: {(proc.stderr or proc.stdout).strip()[:200]}"
-            )
-    finally:
-        try:
-            list_file.unlink()
-        except OSError:
-            pass
+def archive_members(archive: Path, timeout: int) -> dict[str, tuple[str, int]]:
+    """{path in small letters: (path, size)}"""
+    found = {}
+    for block in seven_zip("l", "-slt", archive, timeout=min(timeout, 600)).split("\n\n"):
+        said = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
+        path = said.get("Path", "").replace("\\", "/")
+        if path != str(archive) and is_safe_archive_member(path):
+            found[path.lower()] = path, int(said.get("Size") or 0)
+    return found
 
 
-def collect_needed_pe_paths(mapping: dict[str, Any]) -> set[str]:
-    needed: set[str] = set()
-    for entry in mapping.get("entries", {}).values():
-        for pe_spec in entry.get("pe", []):
-            p = str(pe_spec.get("path") or "").replace("\\", "/").lstrip("/")
-            if p:
-                needed.add(p.lower())
-    return needed
+def ensure_free_space(target_dir: Path, required_bytes: int, headroom_bytes: int = 256 << 20) -> None:
+    free, need = shutil.disk_usage(target_dir).free, required_bytes + headroom_bytes
+    if free < need:
+        raise RuntimeError(f"insufficient disk space in {target_dir}: need {need >> 20} MiB, only {free >> 20} MiB free")
 
 
-def collect_needed_uwp_prefixes(mapping: dict[str, Any]) -> set[str]:
-    prefixes: set[str] = set()
-    for entry in mapping.get("entries", {}).values():
-        uwp = entry.get("uwp") or {}
-        for pref in uwp.get("prefixes", []):
-            if pref:
-                prefixes.add(str(pref).lower())
-    return prefixes
+def unpack(archive: Path, members: list[tuple[str, int]], folder: Path, timeout: int) -> Path:
+    folder.mkdir()
+    ensure_free_space(folder, sum(size for _, size in members))
+    if members:
+        wanted = folder.with_suffix(".txt")
+        wanted.write_text("".join(f"{path}\n" for path, _ in members), encoding="utf-8")
+        seven_zip("x", "-y", "-snl", f"-o{folder}", archive, f"@{wanted}", timeout=timeout)
+    return folder
 
 
-def collect_needed_media_paths(mapping: dict[str, Any]) -> set[str]:
-    needed: set[str] = set()
-    for spec in (mapping.get("sounds") or {}).values():
-        if isinstance(spec, dict):
-            for p in spec.get("files", []):
-                clean = str(p or "").replace("\\", "/").lstrip("/")
-                if clean:
-                    needed.add(clean.lower())
-    for spec in (mapping.get("cursors") or {}).values():
-        if isinstance(spec, dict):
-            for key in ("light", "dark"):
-                for p in spec.get(key, []):
-                    clean = str(p or "").replace("\\", "/").lstrip("/")
-                    if clean:
-                        needed.add(clean.lower())
-    needed.update(str(p).lower() for p in mapping.get("fonts", []))
-    pri = str((mapping.get("settingsPictures") or {}).get("pri") or "").replace("\\", "/").lstrip("/")
-    if pri:
-        needed.add(pri.lower())
-    return needed
+def wanted_files(mapping: dict[str, Any]) -> set[str]:
+    """Every single file the mapping names, in small letters"""
+    lists = [
+        *([pe["path"] for pe in entry.get("pe", [])] for entry in mapping["entries"].values()),
+        *(spec["files"] for kind in ("sounds", "cursors") for spec in mapping[kind].values()),
+        mapping["fonts"],
+        [mapping["settingsPictures"]["pri"]],
+    ]
+    return {path.lower() for paths in lists for path in paths}
 
 
-def select_wim_members(entries: list[str], mapping: dict[str, Any], index: int | None) -> tuple[list[str], str]:
-    """Select only the needed PE files, UWP PNGs, sounds, and cursors from a WIM/ESD listing."""
-    needed_pe = collect_needed_pe_paths(mapping)
-    needed_media = collect_needed_media_paths(mapping)
-    needed_prefixes = collect_needed_uwp_prefixes(mapping)
-
-    # Multi-edition WIMs prefix paths with "1/", "2/", etc.
-    idx_prefix = ""
-    if index is not None:
-        idx_prefix = f"{index}/"
-    else:
-        for e in entries:
-            m = re.match(r"^(\d+)/windows/", e, re.IGNORECASE)
-            if m:
-                idx_prefix = f"{m.group(1)}/"
-                break
-
-    selected: list[str] = []
-    for raw in entries:
-        if not is_safe_archive_member(raw):
-            continue
-        low = raw.lower()
-        rel = low[len(idx_prefix) :] if idx_prefix and low.startswith(idx_prefix) else low
-        if rel in needed_pe or rel in needed_media:
-            selected.append(raw)
-            continue
-        if rel.endswith(".png") and ("windowsapps/" in rel or "immersivecontrolpanel/" in rel or "systemapps/" in rel or rel.startswith("apps/")):
-            fname = rel.rsplit("/", 1)[-1]
-            parsed = parse_uwp_png_name(fname)
-            if parsed and parsed[0].lower() in needed_prefixes:
-                selected.append(raw)
-    return selected, idx_prefix
-
-
-def prepare_source_root(
-    source: Path,
-    mapping: dict[str, Any],
-    work_root: Path,
-    wim_index: int | None,
-    *,
-    extract_timeout: int = 1800,
-) -> Path:
-    """Return a local directory containing extracted Windows files for scanning."""
+def unpacked(source: Path, mapping: dict[str, Any], work: Path, edition: int | None, timeout: int) -> Path:
+    """The folder with the Windows files: the source itself, or what is needed of an image"""
     if source.is_dir():
         return source
-
     if not source.is_file():
         raise FileNotFoundError(f"source not found: {source}")
-
-    suffix = source.suffix.lower()
-    seven_z = find_7z()
-    if not seven_z:
-        raise RuntimeError("7z is required to import from ISO/WIM/ESD images (install p7zip or 7zip)")
-
-    if suffix == ".iso":
-        iso_entries = list_archive_entries_with_sizes(seven_z, source, timeout=min(extract_timeout, 600))
-        wim_member = None
-        wim_size = 0
-        for cand in ("sources/install.wim", "sources/install.esd"):
-            for e, sz in iso_entries:
-                if e.lower() == cand:
-                    wim_member = e
-                    wim_size = sz
-                    break
-            if wim_member:
-                break
-        if not wim_member:
+    kind = source.suffix.lower()
+    if kind not in (".iso", ".wim", ".esd"):
+        raise ValueError(f"unsupported source type: {source} (expected directory, .iso, .wim, or .esd)")
+    members = archive_members(source, timeout)
+    if kind == ".iso":
+        image = next((members[name] for name in ("sources/install.wim", "sources/install.esd") if name in members), None)
+        if not image:
             raise RuntimeError("no sources/install.wim or sources/install.esd found inside ISO")
-        # Unpack install.wim beside destination on disk (not /tmp tmpfs) after checking free space
-        ensure_free_space(work_root, wim_size)
-        iso_tmp = work_root / "iso"
-        iso_tmp.mkdir(parents=True, exist_ok=True)
-        extract_archive_subset(seven_z, source, [wim_member], iso_tmp, timeout=extract_timeout)
-        wim_path = iso_tmp / wim_member
-        if not wim_path.is_file():
-            raise RuntimeError(f"failed to extract {wim_member} from ISO")
-        return prepare_source_root(wim_path, mapping, work_root, wim_index, extract_timeout=extract_timeout)
+        return unpacked(unpack(source, [image], work / "iso", timeout) / image[0], mapping, work, edition, timeout)
 
-    if suffix in (".wim", ".esd"):
-        entries_with_sizes = list_archive_entries_with_sizes(seven_z, source, timeout=min(extract_timeout, 600))
-        entries = [p for p, _ in entries_with_sizes]
-        size_by_path = dict(entries_with_sizes)
-        selected, idx_prefix = select_wim_members(entries, mapping, wim_index)
-        needed_bytes = sum(size_by_path.get(m, 0) for m in selected)
-        ensure_free_space(work_root, needed_bytes, headroom_bytes=64 * 1024 * 1024)
-        wim_tmp = work_root / "wim"
-        wim_tmp.mkdir(parents=True, exist_ok=True)
-        if selected:
-            extract_archive_subset(seven_z, source, selected, wim_tmp, timeout=extract_timeout)
-        if idx_prefix and (wim_tmp / idx_prefix.rstrip("/")).is_dir():
-            return wim_tmp / idx_prefix.rstrip("/")
-        return wim_tmp
+    # An image of several editions has its files below 1/, 2/ ...
+    numbered = (re.match(r"(\d+)/windows/", name) for name in members)
+    first = f"{edition}/" if edition is not None else next((f"{found[1]}/" for found in numbered if found), "")
+    files = wanted_files(mapping)
+    prefixes = {prefix.lower() for entry in mapping["entries"].values() for prefix in entry.get("uwp", {}).get("prefixes", [])}
 
-    raise ValueError(f"unsupported source type: {source} (expected directory, .iso, .wim, or .esd)")
+    def needed(name: str) -> bool:
+        in_app = re.search(r"windowsapps/|immersivecontrolpanel/|systemapps/|^apps/", name)
+        app = in_app and parse_uwp_png_name(name.rsplit("/", 1)[-1])
+        return name in files or bool(app and app[0] in prefixes)
+
+    folder = unpack(source, [member for name, member in members.items() if needed(name.removeprefix(first))], work / "wim", timeout)
+    return folder / first if (folder / first).is_dir() else folder
 
 
 def find_case_insensitive(root: Path, rel_path: str) -> Path | None:
-    for part in rel_path.replace("\\", "/").strip("/").split("/"):
+    for part in rel_path.split("/"):
         if not (root / part).exists():
             try:
                 part = next((name for name in os.listdir(root) if name.lower() == part.lower()), "")
@@ -647,586 +503,234 @@ def find_case_insensitive(root: Path, rel_path: str) -> Path | None:
     return root
 
 
-def read_source(root: Path, rel_path: str) -> bytes | None:
-    """A file of the source, never through a link"""
+def read_source(root: Path, rel_path: str) -> bytes:
+    """A file of the source, never through a link; nothing if it is not there"""
     found = find_case_insensitive(root, rel_path)
-    return found.read_bytes() if found and found.is_file() and not found.is_symlink() else None
+    return found.read_bytes() if found and found.is_file() and not found.is_symlink() else b""
 
 
-def scan_uwp_assets(src_root: Path) -> dict[str, dict[str, dict[int, list[tuple[str, Path]]]]]:
-    """Index UWP PNGs as {prefix_lower: {variant: {size_px: [(rel_dir_lower, path), ...]}}}."""
-    index: dict[str, dict[str, dict[int, list[tuple[str, Path]]]]] = {}
-    search_roots: list[Path] = []
-    for rel in (
-        "Program Files/WindowsApps",
-        "Windows/ImmersiveControlPanel",
-        "Windows/SystemApps",
-        "apps",
-    ):
-        cand = find_case_insensitive(src_root, rel)
-        if cand is not None and cand.is_dir():
-            search_roots.append(cand)
-
-    if not search_roots:
-        # Fallback: scan src_root directly (bounded depth) for pre-extracted flat folders
-        search_roots = [src_root]
-
-    for base in search_roots:
-        for dirpath, _dirnames, filenames in os.walk(base, followlinks=False):
-            rel_dir = os.path.relpath(dirpath, src_root).replace("\\", "/").lower()
-            for fn in filenames:
-                if not fn.lower().endswith(".png"):
-                    continue
-                parsed = parse_uwp_png_name(fn)
-                if not parsed:
-                    continue
-                prefix, sz, variant = parsed
-                full = Path(dirpath) / fn
-                if full.is_symlink():
-                    continue
-                index.setdefault(prefix.lower(), {}).setdefault(variant, {}).setdefault(sz, []).append(
-                    (rel_dir, full)
-                )
+def scan_uwp_assets(root: Path) -> AppPictures:
+    """{(prefix, variant): {size: [(folder, file)]}} of the pictures that lie beside the newer programs"""
+    index: AppPictures = {}
+    places = (find_case_insensitive(root, rel) for rel in ("Program Files/WindowsApps", "Windows/ImmersiveControlPanel", "Windows/SystemApps", "apps"))
+    for base in [place for place in places if place and place.is_dir()] or [root]:
+        for folder, _, names in os.walk(base):
+            for name in names:
+                parsed, file = parse_uwp_png_name(name), Path(folder, name)
+                if parsed and not file.is_symlink():
+                    prefix, size, variant = parsed
+                    sizes = index.setdefault((prefix.lower(), variant), {})
+                    sizes.setdefault(size, []).append((os.path.relpath(folder, root).lower(), file))
     return index
 
 
-def resolve_uwp_for_entry(
-    uwp_spec: dict[str, Any],
-    uwp_index: dict[str, dict[str, dict[int, list[tuple[str, Path]]]]],
-) -> dict[str, dict[int, bytes]]:
-    """Return {'dark': {size: png_bytes}, 'light': {size: png_bytes}}."""
-    pkg_globs = [str(p).lower() for p in uwp_spec.get("packages", [])]
-    prefixes = [str(p).lower() for p in uwp_spec.get("prefixes", [])]
-    out: dict[str, dict[int, bytes]] = {"dark": {}, "light": {}}
+def app_pictures(spec: dict[str, Any], index: AppPictures) -> Pictures | None:
+    """Of the first name that has any: from its own package, else from a folder laid out by hand"""
 
-    for pref in prefixes:
-        variants = uwp_index.get(pref)
-        if not variants:
-            continue
-        for variant in ("dark", "light"):
-            size_map = variants.get(variant) or {}
-            for sz, candidates in size_map.items():
-                if sz in out[variant]:
-                    continue
-                chosen: Path | None = None
-                if pkg_globs:
-                    for rel_dir, path in candidates:
-                        parts = rel_dir.split("/")
-                        if any(
-                            fnmatch.fnmatch(rel_dir, f"*{g}*") or any(fnmatch.fnmatch(part, g) for part in parts)
-                            for g in pkg_globs
-                        ):
-                            chosen = path
-                            break
-                if chosen is None and candidates:
-                    # Allow pre-extracted apps/ flat folder match when prefix is exact & unambiguous
-                    for rel_dir, path in candidates:
-                        if rel_dir in (".", "apps") or rel_dir.startswith("apps/"):
-                            chosen = path
-                            break
-                if chosen is not None:
-                    data = chosen.read_bytes()
-                    if png_dimensions(data) is not None:
-                        out[variant][sz] = data
-        if out["dark"] or out["light"]:
-            break
+    def variant(prefix: str, name: str) -> dict[int, bytes]:
+        found = {}
+        for size, files in index.get((prefix.lower(), name), {}).items():
+            own = [file for folder, file in files if any(fnmatch.fnmatch(folder, f"*{package.lower()}*") for package in spec["packages"])]
+            loose = [file for folder, file in files if folder == "." or folder.split("/")[0] == "apps"]
+            png = (own or loose)[0].read_bytes() if own or loose else b""
+            if png_dimensions(png):
+                found[size] = png
+        return found
 
-    # Mirror if only one polarity was present in the Windows package
-    if out["dark"] and not out["light"]:
-        out["light"] = dict(out["dark"])
-    elif out["light"] and not out["dark"]:
-        out["dark"] = dict(out["light"])
-    return out
+    for prefix in spec.get("prefixes", []):
+        dark, light = variant(prefix, "dark"), variant(prefix, "light")
+        if dark or light:
+            return dark or light, light or dark
+    return None
 
 
-def build_index_theme(name: str, comment: str, inherits: list[str], dirs: list[tuple[int, str]]) -> str:
-    dir_entries = [f"{sz}x{sz}/{cat}" for sz, cat in dirs]
-    lines = [
-        "[Icon Theme]",
-        f"Name={name}",
-        f"Comment={comment}",
-        f"Inherits={','.join(inherits)}",
-        # The toolbar icons it inherits are drawn in the text colour only with this
-        "FollowsColorScheme=true",
-        f"Directories={','.join(dir_entries)}",
-        "",
-    ]
-    context_map = {
-        "apps": "Applications",
-        "places": "Places",
-        "devices": "Devices",
-        "mimetypes": "MimeTypes",
-        "status": "Status",
-    }
-    for sz, cat in dirs:
-        lines.extend(
-            [
-                f"[{sz}x{sz}/{cat}]",
-                f"Size={sz}",
-                f"Context={context_map.get(cat, 'Applications')}",
-                "Type=Threshold",
-                "MinSize=" + str(max(16, sz - 4)),
-                "MaxSize=" + str(sz + 8),
-                "",
-            ]
-        )
-    return "\n".join(lines)
+def first(found: Iterable[Any]) -> Any:
+    return next(filter(None, found), None)
 
 
-def write_theme_variant(
-    theme_dir: Path,
-    *,
-    theme_name: str,
-    comment: str,
-    inherits: list[str],
-    icons: list[tuple[str, list[str], dict[int, bytes]]],
-) -> int:
-    """Write one freedesktop icon theme directory and return total primary icons written."""
-    theme_dir.mkdir(parents=True, exist_ok=True)
-    used_dirs: set[tuple[int, str]] = set()
-    written = 0
-
-    for category, xdg_names, size_map in icons:
-        safe_names = [n for n in xdg_names if SAFE_ICON_NAME_RE.match(n)]
-        if not safe_names or not size_map:
-            continue
-        for sz, png_bytes in size_map.items():
-            used_dirs.add((sz, category))
-            written += write_with_aliases(theme_dir / f"{sz}x{sz}" / category, [(safe_names[0], safe_names[1:], png_bytes)], ".png")
-
-    sorted_dirs = sorted(used_dirs, key=lambda pair: (pair[1], pair[0]))
-    index_text = build_index_theme(theme_name, comment, inherits, sorted_dirs)
-    (theme_dir / "index.theme").write_text(index_text, encoding="utf-8")
-
-    if shutil.which("gtk-update-icon-cache") and sorted_dirs:
-        subprocess.run(
-            ["gtk-update-icon-cache", "-q", "-t", "-f", str(theme_dir)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=15,
-            check=False,
-        )
-    return written
-
-
-def write_with_aliases(folder: Path, files: list[tuple[str, list[str], bytes]], suffix: str = "") -> int:
+def write_with_aliases(folder: Path, files: Iterable[Named], suffix: str = "") -> None:
     """NAME, and the other names of it as links beside"""
-    written = 0
-    for primary, aliases, content in files:
-        if not SAFE_ICON_NAME_RE.match(primary):
-            continue
+    for (primary, *aliases), content in files:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{primary}{suffix}").write_bytes(content)
-        written += 1
         for alias in aliases:
             link = folder / f"{alias}{suffix}"
-            if SAFE_ICON_NAME_RE.match(alias) and not link.exists() and not link.is_symlink():
+            if not link.exists() and not link.is_symlink():
                 link.symlink_to(f"{primary}{suffix}")
-    return written
 
 
-def build_sound_index_theme(name: str, inherits: list[str]) -> str:
-    lines = [
-        "[Sound Theme]",
-        f"Name={name}",
-        "Comment=Private imported Windows 11 system sounds (local only)",
-        f"Inherits={','.join(inherits)}",
-        "Directories=stereo",
-        "",
-        "[stereo]",
-        "OutputProfile=stereo",
-        "",
-    ]
-    return "\n".join(lines)
+def write_icon_theme(folder: Path, shade: str, inherits: list[str], icons: list[tuple[str, list[str], dict[int, bytes]]], pointers: list[Named]) -> None:
+    for category, names, sizes in icons:
+        for size, png in sizes.items():
+            write_with_aliases(folder / f"{size}x{size}" / category, [(names, png)], ".png")
+    write_with_aliases(folder / "cursors", pointers)
+    used = sorted({(category, size) for category, _, sizes in icons for size in sizes})
+    text = f"""[Icon Theme]
+Name={folder.name}
+Comment=Private imported Windows 11 icons and cursors ({shade}, local only)
+Inherits={",".join(inherits)}
+FollowsColorScheme=true
+Directories={",".join(f"{size}x{size}/{category}" for category, size in used)}
+"""  # FollowsColorScheme: the toolbar icons it inherits are drawn in the text colour only with it
+    for category, size in used:
+        context = {"apps": "Applications", "mimetypes": "MimeTypes"}.get(category, category.title())
+        text += f"\n[{size}x{size}/{category}]\nSize={size}\nContext={context}\nType=Threshold\nMinSize={max(16, size - 4)}\nMaxSize={size + 8}\n"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "index.theme").write_text(text, encoding="utf-8")
+    if used and shutil.which("gtk-update-icon-cache"):
+        subprocess.run(["gtk-update-icon-cache", "-q", "-t", "-f", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
 
 
-def write_sound_theme(
-    sound_dir: Path,
-    *,
-    theme_name: str,
-    inherits: list[str],
-    sounds: list[tuple[str, list[str], bytes]],
-) -> int:
-    """Write freedesktop XDG sound theme under sound_dir/stereo/*.wav."""
-    if not sounds:
-        return 0
-    written = write_with_aliases(sound_dir / "stereo", sounds, ".wav")
-    (sound_dir / "index.theme").write_text(
-        build_sound_index_theme(theme_name, inherits), encoding="utf-8"
-    )
-    return written
+def write_sound_theme(folder: Path, inherits: list[str], sounds: list[Named]) -> None:
+    write_with_aliases(folder / "stereo", sounds, ".wav")
+    (folder / "index.theme").write_text(f"""[Sound Theme]
+Name={folder.name}
+Comment=Private imported Windows 11 system sounds (local only)
+Inherits={",".join(inherits)}
+Directories=stereo
+
+[stereo]
+OutputProfile=stereo
+""", encoding="utf-8")
 
 
-def run_import(
-    source: Path,
-    *,
-    dest: Path,
-    mapping_path: Path = DEFAULT_MAPPING,
-    base_dark: str | None = None,
-    base_light: str | None = None,
-    wim_index: int | None = None,
-    extract_timeout: int = 1800,
-    dry_run: bool = False,
-) -> dict[str, Any]:
+def safe_names(mapping: dict[str, Any]) -> bool:
+    """What becomes the name of a file or folder"""
+    entries, named = mapping["entries"].values(), [*mapping["sounds"].items(), *mapping["cursors"].items()]
+    names = [mapping["themeName"], mapping["soundThemeName"], *(n for e in entries for n in (e["category"], *e["xdgNames"])), *(n for name, spec in named for n in (name, *spec["aliases"]))]
+    return all(SAFE_NAME_RE.match(name) for name in names)
+
+
+def replace(dest: Path, stage: Path, old: Path) -> None:
+    """There is no moment in which a half import is used"""
+    if not dest.exists():
+        os.replace(stage, dest)
+        return
+    if not (dest / MARKER_FILENAME).is_file():
+        raise RuntimeError(f"refusing to overwrite unmanaged directory without {MARKER_FILENAME}: {dest}")
+    os.replace(dest, old)
+    try:
+        os.replace(stage, dest)
+    except BaseException:
+        os.replace(old, dest)
+        raise
+
+
+def run_import(args: argparse.Namespace, dest: Path) -> dict[str, Any]:
     dest = validate_dest_path(dest)
-    mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
-    if mapping.get("format") != 1 or not isinstance(mapping.get("entries"), dict):
-        raise ValueError(f"invalid mapping file: {mapping_path}")
-
-    theme_base = str(mapping.get("themeName") or "Muda-Windows-Private")
-    if not SAFE_THEME_NAME_RE.match(theme_base):
-        raise ValueError(f"invalid themeName in mapping: {theme_base!r}")
-
-    inherits_cfg = mapping.get("defaultInherits") or {}
-    dark_inherits = list(inherits_cfg.get("dark") or ["Win11-dark", "Win11", "breeze-dark", "hicolor"])
-    light_inherits = list(inherits_cfg.get("light") or ["Win11", "breeze", "hicolor"])
-    if base_dark:
-        dark_inherits = [base_dark] + [x for x in dark_inherits if x != base_dark]
-    if base_light:
-        light_inherits = [base_light] + [x for x in light_inherits if x != base_light]
-
-    # Place archive work directory beside dest (real disk, never /tmp tmpfs)
+    mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
+    if mapping["format"] != 1 or not safe_names(mapping):
+        raise ValueError(f"invalid mapping file: {args.mapping}")
+    # Beside the destination: a real disk, never /tmp
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".muda-winicons-work-", dir=str(dest.parent)) as work_str:
-        work_root = Path(work_str)
-        src_root = prepare_source_root(
-            source, mapping, work_root, wim_index, extract_timeout=extract_timeout
-        )
-        uwp_index = scan_uwp_assets(src_root)
-        programs: dict[str, bytes] = {}
-        dark_icons: list[tuple[str, list[str], dict[int, bytes]]] = []
-        light_icons: list[tuple[str, list[str], dict[int, bytes]]] = []
-        matched_roles: list[str] = []
-        missing_roles: list[str] = []
+    with tempfile.TemporaryDirectory(prefix=".muda-winicons-work-", dir=dest.parent, ignore_cleanup_errors=True) as folder:
+        work = Path(folder)
+        root = unpacked(Path(args.target), mapping, work, args.index, args.timeout)
+        read = functools.cache(functools.partial(read_source, root))
+        apps = scan_uwp_assets(root)
 
-        for role, spec in mapping["entries"].items():
-            category = str(spec.get("category") or "apps")
-            xdg_names = [str(n) for n in spec.get("xdgNames", []) if isinstance(n, str)]
-            dark_map: dict[int, bytes] = {}
-            light_map: dict[int, bytes] = {}
+        def pictures(spec: dict[str, Any]) -> Pictures | None:
+            """For dark and light. A file the user laid there, then those of the newer programs, which have both, then those inside a program"""
+            if own := first(extract_ico_images(read(path)) for path in spec.get("ico", [])):
+                return own, own
+            if beside := app_pictures(spec.get("uwp", {}), apps):
+                return beside
+            inside = first(pe_icon_group(read(pe["path"]), pe["groupId"]) for pe in spec.get("pe", []))
+            return (inside, inside) if inside else None
 
-            # 0. A single .ico the user put into the source: Windows Terminal is not in every image
-            for rel_path in spec.get("ico", []):
-                dark_map.update(extract_ico_images(read_source(src_root, str(rel_path)) or b""))
-                light_map.update(dark_map)
-                if dark_map:
-                    break
+        def named(kind: str, take: Callable[[bytes], bytes | None]) -> list[Named]:
+            found = (([name, *spec["aliases"]], first(take(read(path)) for path in spec["files"])) for name, spec in mapping[kind].items())
+            return [(names, content) for names, content in found if content]
 
-            # 1. Try UWP / MSIX PNG assets (have native dark & light unplated variants)
-            if not dark_map and isinstance(spec.get("uwp"), dict):
-                uwp_res = resolve_uwp_for_entry(spec["uwp"], uwp_index)
-                dark_map.update(uwp_res["dark"])
-                light_map.update(uwp_res["light"])
-
-            # 2. Fallback / primary PE resource groups (imageres.dll.mun, explorer.exe, Taskmgr.exe...)
-            if not dark_map and not light_map and isinstance(spec.get("pe"), list):
-                for pe_spec in spec["pe"]:
-                    rel_path = str(pe_spec.get("path") or "")
-                    gid = pe_spec.get("groupId")
-                    if not rel_path or not isinstance(gid, int):
-                        continue
-                    if rel_path not in programs:
-                        programs[rel_path] = read_source(src_root, rel_path) or b""
-                    dark_map.update(pe_icon_group(programs[rel_path], gid))
-                    light_map.update(dark_map)
-                    if dark_map:
-                        break
-
-            if dark_map or light_map:
-                matched_roles.append(role)
-                dark_icons.append((category, xdg_names, dark_map))
-                light_icons.append((category, xdg_names, light_map))
-            else:
-                missing_roles.append(role)
-
-        # Scan optional Windows sounds (Windows/Media/*.wav)
-        sound_theme_name = str(mapping.get("soundThemeName") or theme_base)
-        if not SAFE_THEME_NAME_RE.match(sound_theme_name):
-            raise ValueError(f"invalid soundThemeName in mapping: {sound_theme_name!r}")
-        sound_inherits = list(mapping.get("soundInherits") or ["freedesktop"])
-        imported_sounds: list[tuple[str, list[str], bytes]] = []
-        matched_sounds: list[str] = []
-        for event_name, spec in (mapping.get("sounds") or {}).items():
-            if not isinstance(spec, dict) or not SAFE_ICON_NAME_RE.match(str(event_name)):
-                continue
-            aliases = [str(a) for a in spec.get("aliases", []) if isinstance(a, str)]
-            for rel_path in spec.get("files", []):
-                wav_bytes = read_source(src_root, str(rel_path))
-                if wav_bytes and is_valid_wav(wav_bytes):
-                    imported_sounds.append((str(event_name), aliases, wav_bytes))
-                    matched_sounds.append(str(event_name))
-                    break
-
-        # Scan optional Windows cursors (Windows/Cursors/*.cur, *.ani)
-        cursor_cache: dict[str, bytes | None] = {}
-
-        def load_cursor(rel_path: str) -> bytes | None:
-            key = rel_path.lower()
-            if key not in cursor_cache:
-                cursor_cache[key] = convert_cursor(read_source(src_root, rel_path) or b"")
-            return cursor_cache[key]
-
-        light_cursors: list[tuple[str, list[str], bytes]] = []
-        dark_cursors: list[tuple[str, list[str], bytes]] = []
-        matched_cursors_light: list[str] = []
-        matched_cursors_dark: list[str] = []
-        for cur_name, spec in (mapping.get("cursors") or {}).items():
-            if not isinstance(spec, dict) or not SAFE_ICON_NAME_RE.match(str(cur_name)):
-                continue
-            aliases = [str(a) for a in spec.get("aliases", []) if isinstance(a, str)]
-            light_blob = None
-            for rel_path in spec.get("light", []):
-                light_blob = load_cursor(str(rel_path))
-                if light_blob is not None:
-                    break
-            dark_blob = None
-            for rel_path in spec.get("dark", []):
-                dark_blob = load_cursor(str(rel_path))
-                if dark_blob is not None:
-                    break
-            if light_blob is None and dark_blob is not None:
-                light_blob = dark_blob
-            if dark_blob is None and light_blob is not None:
-                dark_blob = light_blob
-            if light_blob is not None:
-                light_cursors.append((str(cur_name), aliases, light_blob))
-                matched_cursors_light.append(str(cur_name))
-            if dark_blob is not None:
-                dark_cursors.append((str(cur_name), aliases, dark_blob))
-                matched_cursors_dark.append(str(cur_name))
-
-        settings_pictures = find_settings_pictures(src_root, mapping)
-
+        drawn = {role: pictures(spec) for role, spec in mapping["entries"].items()}
+        roles = [role for role, both in drawn.items() if both]
+        sounds = named("sounds", lambda data: data if is_valid_wav(data) else None)
+        pointers = named("cursors", convert_cursor)
+        digests = mapping["settingsPictures"]["sha256"]
+        settings = settings_pictures(read(mapping["settingsPictures"]["pri"]), digests)
+        counts = {"matchedRoles": len(roles), "matchedSounds": len(sounds), "matchedCursors": len(pointers), "matchedSettingsPictures": len(settings)}
         summary = {
-            "dest": str(dest),
-            "themes": [f"{theme_base}-dark", theme_base],
-            "soundTheme": sound_theme_name if imported_sounds else "",
-            "matchedRoles": len(matched_roles),
-            "missingRoles": len(missing_roles),
-            "roles": matched_roles,
-            "missing": missing_roles,
-            "matchedSounds": len(matched_sounds),
-            "sounds": matched_sounds,
-            "matchedCursorsLight": len(matched_cursors_light),
-            "matchedCursorsDark": len(matched_cursors_dark),
-            "cursors": matched_cursors_light,
-            "matchedSettingsPictures": len(settings_pictures),
-            "missingSettingsPictures": sorted(
-                set((mapping.get("settingsPictures") or {}).get("sha256") or {}) - set(settings_pictures)
-            ),
-            "dryRun": dry_run,
+            "dest": str(dest), **counts, "roles": roles, "missing": [role for role in drawn if role not in roles],
+            "sounds": [names[0] for names, _ in sounds], "cursors": [names[0] for names, _ in pointers],
+            "missingSettingsPictures": sorted(set(digests) - set(settings)), "dryRun": args.dry_run,
         }
-        if dry_run:
+        if args.dry_run:
             return summary
+        if not any(counts.values()):
+            raise RuntimeError("no mapped Windows icons, cursors, or sounds were found in source; free themes kept unchanged")
 
-        if not (matched_roles or matched_sounds or matched_cursors_light or settings_pictures):
-            raise RuntimeError(
-                "no mapped Windows icons, cursors, or sounds were found in source; free themes kept unchanged"
-            )
-
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        stage_dir = Path(tempfile.mkdtemp(prefix=".muda-winicons-stage-", dir=str(dest.parent)))
-        try:
-            icons_dir = stage_dir / "icons"
-            dark_count = write_theme_variant(
-                icons_dir / f"{theme_base}-dark",
-                theme_name=f"{theme_base}-dark",
-                comment="Private imported Windows 11 icons and cursors (dark, local only)",
-                inherits=dark_inherits,
-                icons=dark_icons,
-            )
-            light_count = write_theme_variant(
-                icons_dir / theme_base,
-                theme_name=theme_base,
-                comment="Private imported Windows 11 icons and cursors (light, local only)",
-                inherits=light_inherits,
-                icons=light_icons,
-            )
-            dark_cur_count = write_with_aliases(icons_dir / f"{theme_base}-dark" / "cursors", dark_cursors)
-            light_cur_count = write_with_aliases(icons_dir / theme_base / "cursors", light_cursors)
-            sound_count = write_sound_theme(
-                stage_dir / "sounds" / sound_theme_name,
-                theme_name=sound_theme_name,
-                inherits=sound_inherits,
-                sounds=imported_sounds,
-            )
-
-            for name, png_bytes in settings_pictures.items():
-                target = stage_dir / "settings" / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(png_bytes)
-
-            # Its icon font: the shell and our own programs draw their glyphs with it
-            for rel_path in mapping.get("fonts", []):
-                font = read_source(src_root, str(rel_path))
-                if font:
-                    (stage_dir / "fonts").mkdir(exist_ok=True)
-                    (stage_dir / "fonts" / Path(rel_path).name).write_bytes(font)
-
-            marker = {
-                "format": 1,
-                "managedBy": "muda-windows-icons",
-                "themes": [f"{theme_base}-dark", theme_base],
-                "soundTheme": sound_theme_name if sound_count else "",
-                "matchedRoles": len(matched_roles),
-                "matchedSounds": sound_count,
-                "matchedSettingsPictures": len(settings_pictures),
-                "matchedCursorsDark": dark_cur_count,
-                "matchedCursorsLight": light_cur_count,
-                "darkFiles": dark_count,
-                "lightFiles": light_count,
-            }
-            (stage_dir / MARKER_FILENAME).write_text(
-                json.dumps(marker, indent=2) + "\n", encoding="utf-8"
-            )
-
-            # Atomic swap so existing icons are never broken mid-import
-            old_dir = None
-            if dest.exists():
-                if not (dest / MARKER_FILENAME).is_file():
-                    raise RuntimeError(
-                        f"refusing to overwrite unmanaged directory without {MARKER_FILENAME}: {dest}"
-                    )
-                old_dir = dest.parent / f".muda-winicons-old-{os.getpid()}"
-                if old_dir.exists():
-                    shutil.rmtree(old_dir)
-                os.replace(dest, old_dir)
-
-            os.replace(stage_dir, dest)
-            if old_dir and old_dir.exists():
-                shutil.rmtree(old_dir, ignore_errors=True)
-        except BaseException:
-            shutil.rmtree(stage_dir, ignore_errors=True)
-            raise
-
-        summary["darkFiles"] = dark_count
-        summary["lightFiles"] = light_count
-        summary["darkCursors"] = dark_cur_count
-        summary["lightCursors"] = light_cur_count
-        summary["soundFiles"] = sound_count
+        stage = work / "stage"
+        stage.mkdir(mode=0o700)
+        for at, (shade, ending, base) in enumerate((("dark", "-dark", args.base_dark), ("light", "", args.base_light))):
+            inherits = [*filter(None, [base]), *(name for name in mapping["defaultInherits"][shade] if name != base)]
+            icons = [(mapping["entries"][role]["category"], mapping["entries"][role]["xdgNames"], drawn[role][at]) for role in roles]
+            write_icon_theme(stage / "icons" / f"{mapping['themeName']}{ending}", shade, inherits, icons, pointers)
+        if sounds:
+            write_sound_theme(stage / "sounds" / mapping["soundThemeName"], mapping["soundInherits"], sounds)
+        # Its icon font: the shell and our own programs draw their glyphs with it
+        files = {f"settings/{name}": png for name, png in settings.items()} | {f"fonts/{Path(path).name}": read(path) for path in mapping["fonts"]}
+        files[MARKER_FILENAME] = (json.dumps({"format": 1, "managedBy": "muda-windows-icons", **counts}, indent=2) + "\n").encode()
+        for name, content in files.items():
+            if content:
+                (stage / name).parent.mkdir(parents=True, exist_ok=True)
+                (stage / name).write_bytes(content)
+        replace(dest, stage, work / "old")
         return summary
 
 
 def run_remove(dest: Path) -> dict[str, Any]:
     dest = validate_dest_path(dest)
     if not dest.exists():
-        return {"dest": str(dest), "removed": False, "note": "already absent (free icons active)"}
-    if not dest.is_dir():
-        raise RuntimeError(f"refusing to remove non-directory path: {dest}")
+        return {"dest": str(dest), "removed": False}
     if not (dest / MARKER_FILENAME).is_file():
-        raise RuntimeError(
-            f"refusing to remove directory lacking {MARKER_FILENAME} marker: {dest}"
-        )
+        raise RuntimeError(f"refusing to remove directory lacking {MARKER_FILENAME} marker: {dest}")
     shutil.rmtree(dest)
     return {"dest": str(dest), "removed": True}
 
 
 def run_status(dest: Path) -> dict[str, Any]:
-    marker_path = dest / MARKER_FILENAME
-    if not marker_path.is_file():
-        return {
-            "dest": str(dest),
-            "installed": False,
-            "soundTheme": False,
-            "cursorTheme": False,
-            "fallback": "free themes (Win11-dark / Win11, Qogir/breeze cursors, freedesktop sounds)",
-        }
     try:
-        data = json.loads(marker_path.read_text(encoding="utf-8"))
-        dark_ok = (dest / "icons" / "Muda-Windows-Private-dark" / "index.theme").is_file()
-        light_ok = (dest / "icons" / "Muda-Windows-Private" / "index.theme").is_file()
-        sound_name = str(data.get("soundTheme") or "Muda-Windows-Private")
-        sound_ok = (dest / "sounds" / sound_name / "index.theme").is_file()
-        cur_dark_ok = (dest / "icons" / "Muda-Windows-Private-dark" / "cursors" / "default").is_file()
-        cur_light_ok = (dest / "icons" / "Muda-Windows-Private" / "cursors" / "default").is_file()
-        return {
-            "dest": str(dest),
-            "installed": dark_ok and light_ok,
-            "darkTheme": dark_ok,
-            "lightTheme": light_ok,
-            "soundTheme": sound_ok,
-            "cursorTheme": cur_dark_ok or cur_light_ok,
-            "matchedRoles": data.get("matchedRoles", 0),
-            "matchedSounds": data.get("matchedSounds", 0),
-            "matchedSettingsPictures": data.get("matchedSettingsPictures", 0),
-            "matchedCursorsLight": data.get("matchedCursorsLight", 0),
-            "matchedCursorsDark": data.get("matchedCursorsDark", 0),
-        }
-    except (OSError, json.JSONDecodeError):
-        return {
-            "dest": str(dest),
-            "installed": False,
-            "soundTheme": False,
-            "cursorTheme": False,
-            "fallback": "free themes (corrupt private marker ignored)",
-        }
+        counts = {key: value for key, value in json.loads((dest / MARKER_FILENAME).read_text(encoding="utf-8")).items() if key.startswith("matched")}
+    except (OSError, ValueError):
+        counts = {}
+    themes = [dest / "icons" / name for name in ("Muda-Windows-Private-dark", "Muda-Windows-Private")]
+    return {
+        "dest": str(dest),
+        "installed": bool(counts) and all((theme / "index.theme").is_file() for theme in themes),
+        "soundTheme": bool(counts) and any(dest.glob("sounds/*/index.theme")),
+        "cursorTheme": bool(counts) and any((theme / "cursors/default").is_file() for theme in themes),
+        **counts,
+    }
 
 
-def parse_args(argv: list[str]) -> argparse.Namespace:
-    # Support both `import <source> [flags]` and `import remove|status [flags]`
-    p = argparse.ArgumentParser(
-        prog="modules/windows-icons/import",
-        description="Import private Windows 11 icons into a local XDG theme (never inside the repo).",
-    )
-    p.add_argument(
-        "target",
-        help="Path to Windows .iso, install.wim/.esd, mounted Windows dir, or subcommand: remove | status",
-    )
-    p.add_argument("--dest", type=Path, default=None, help="Private output directory (default: ~/.local/share/muda/private/windows-icons)")
-    p.add_argument("--mapping", type=Path, default=DEFAULT_MAPPING, help="Path to mapping.json")
-    p.add_argument("--base-dark", default=None, help="Free dark icon theme to inherit (default: Win11-dark)")
-    p.add_argument("--base-light", default=None, help="Free light icon theme to inherit (default: Win11)")
-    p.add_argument("--index", type=int, default=None, help="WIM/ESD edition index (default: auto)")
+def words(target: str, res: dict[str, Any]) -> str:
+    if target == "remove":
+        return f"removed {res['dest']}" if res["removed"] else "already absent (free icons active)"
+    if target == "status":
+        return f"installed ({res['matchedRoles']} roles)" if res["installed"] else "off (free icons, cursors and sounds)"
+    return f"imported {res['matchedRoles']} icon roles, {res['matchedCursors']} cursors, {res['matchedSounds']} sounds into {res['dest']}"
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(prog="modules/windows-icons/import", description="Import private Windows 11 icons into a local XDG theme (never inside the repo).")
+    p.add_argument("target", help="Path to Windows .iso, install.wim/.esd, mounted Windows dir, or subcommand: remove | status")
+    p.add_argument("--dest", type=Path, help="Private output directory (default: ~/.local/share/muda/private/windows-icons)")
+    p.add_argument("--mapping", type=Path, default=Path(__file__).resolve().parent / "mapping.json", help="Path to mapping.json")
+    p.add_argument("--base-dark", help="Free dark icon theme to inherit (default: Win11-dark)")
+    p.add_argument("--base-light", help="Free light icon theme to inherit (default: Win11)")
+    p.add_argument("--index", type=int, help="WIM/ESD edition index (default: auto)")
     p.add_argument("--timeout", type=int, default=1800, help="7z extraction timeout in seconds (default: 1800)")
     p.add_argument("--dry-run", action="store_true", help="Inspect source without writing files")
     p.add_argument("--json", action="store_true", help="Emit JSON output")
-    return p.parse_args(argv)
-
-
-def main(argv: list[str] | None = None) -> int:
-    args = parse_args(sys.argv[1:] if argv is None else argv)
-    dest = args.dest if args.dest is not None else default_dest_dir()
-
+    args = p.parse_args()
+    dest = args.dest or default_dest_dir()
     try:
-        if args.target == "remove":
-            res = run_remove(dest)
-            if args.json:
-                print(json.dumps(res, indent=2))
-            else:
-                print(f"windows-icons: {'removed ' + res['dest'] if res['removed'] else res['note']}")
-            return 0
-
-        if args.target == "status":
-            res = run_status(dest)
-            if args.json:
-                print(json.dumps(res, indent=2))
-            else:
-                state = f"installed ({res.get('matchedRoles', 0)} roles)" if res["installed"] else f"off ({res.get('fallback')})"
-                print(f"windows-icons: {state}")
-            return 0
-
-        res = run_import(
-            Path(args.target),
-            dest=dest,
-            mapping_path=args.mapping,
-            base_dark=args.base_dark,
-            base_light=args.base_light,
-            wim_index=args.index,
-            extract_timeout=args.timeout,
-            dry_run=args.dry_run,
-        )
-        if args.json:
-            print(json.dumps(res, indent=2))
-        else:
-            print(
-                f"windows-icons: imported {res['matchedRoles']} icon roles, "
-                f"{res.get('matchedCursorsLight', 0)} cursors, {res.get('matchedSounds', 0)} sounds "
-                f"into {res['dest']}"
-            )
-        return 0
+        res = run_remove(dest) if args.target == "remove" else run_status(dest) if args.target == "status" else run_import(args, dest)
     except Exception as exc:
         print(f"windows-icons: {exc} (free icons remain active)", file=sys.stderr)
         return 1
+    print(json.dumps(res, indent=2) if args.json else f"windows-icons: {words(args.target, res)}")
+    return 0
 
 
 if __name__ == "__main__":

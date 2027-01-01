@@ -132,10 +132,6 @@ QFuture<lib::SchemeData> resolveScheme(
 ColourPalette::ColourPalette(QObject* parent)
     : QObject(parent) {}
 
-const lib::SchemeColours& ColourPalette::colours() const {
-    return m_colours;
-}
-
 void ColourPalette::setColours(const lib::SchemeColours& colours) {
     m_colours = colours;
     emit changed();
@@ -230,20 +226,12 @@ Colours::Colours(QObject* parent)
     loadSchemes();
 }
 
-bool Colours::grey() const {
-    return m_grey;
-}
-
 void Colours::setGrey(bool grey) {
     if (m_grey == grey)
         return;
     m_grey = grey;
     emit greyChanged();
     syncPalette();
-}
-
-bool Colours::contrast() const {
-    return m_contrast;
 }
 
 void Colours::setContrast(bool contrast) {
@@ -253,10 +241,6 @@ void Colours::setContrast(bool contrast) {
     emit contrastChanged();
     syncPalette();
     emit layerNeedsUpdateChanged();
-}
-
-bool Colours::committed() const {
-    return m_committed;
 }
 
 QString Colours::scheme() const {
@@ -273,14 +257,6 @@ Colours::Mode Colours::mode() const {
 
 QList<SchemeHandle> Colours::schemes() const {
     return m_schemes;
-}
-
-ColourPalette* Colours::palette() const {
-    return m_palette;
-}
-
-ColourPalette* Colours::tPalette() const {
-    return m_tPalette;
 }
 
 bool Colours::layerNeedsUpdate() {

@@ -25,8 +25,8 @@ class VisualSource : public QObject {
     Q_PROPERTY(QSize sourceSize READ sourceSize NOTIFY sourceSizeChanged)
     // Where to draw the image or video in sizeSource, may overflow it so the texture maps 1:1 to device pixels
     Q_PROPERTY(QRectF imageRect READ imageRect NOTIFY imageRectChanged)
-    // The path to the image (source or a cached file when type is Still), or preview if type is Live.
-    // The preview is cleared when the video is ready.
+    // The stored picture of source, of its first frame when type is Live; source itself when it cannot be stored.
+    // Empty until it is made and while the video is ready
     Q_PROPERTY(QUrl imagePath READ imagePath NOTIFY imagePathChanged)
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
     Q_PROPERTY(bool playing READ playing WRITE setPlaying NOTIFY playingChanged)
@@ -57,28 +57,28 @@ public:
     explicit VisualSource(QObject* parent = nullptr);
     ~VisualSource() override;
 
-    [[nodiscard]] Type type() const;
-    [[nodiscard]] bool videoReady() const;
-    [[nodiscard]] QSize sourceSize() const;
-    [[nodiscard]] QRectF imageRect() const;
-    [[nodiscard]] QUrl imagePath() const;
+    [[nodiscard]] Type type() const { return m_type; }
+    [[nodiscard]] bool videoReady() const { return m_videoReady; }
+    [[nodiscard]] QSize sourceSize() const { return m_sourceSize; }
+    [[nodiscard]] QRectF imageRect() const { return m_imageRect; }
+    [[nodiscard]] QUrl imagePath() const { return m_imagePath; }
 
-    [[nodiscard]] QString source() const;
+    [[nodiscard]] QString source() const { return m_source; }
     void setSource(const QString& source);
 
-    [[nodiscard]] bool playing() const;
+    [[nodiscard]] bool playing() const { return m_playing; }
     void setPlaying(bool playing);
 
-    [[nodiscard]] int unloadDelay() const;
+    [[nodiscard]] int unloadDelay() const { return m_unloadDelay; }
     void setUnloadDelay(int unloadDelay);
 
-    [[nodiscard]] FillMode fillMode() const;
+    [[nodiscard]] FillMode fillMode() const { return m_fillMode; }
     void setFillMode(FillMode fillMode);
 
-    [[nodiscard]] QObject* videoOutput() const;
+    [[nodiscard]] QObject* videoOutput() const { return m_videoOutput; }
     void setVideoOutput(QObject* videoOutput);
 
-    [[nodiscard]] QQuickItem* sizeSource() const;
+    [[nodiscard]] QQuickItem* sizeSource() const { return m_sizeSource; }
     void setSizeSource(QQuickItem* sizeSource);
 
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -106,10 +106,9 @@ private:
     void setLocalPath(const QString& path);
     void scheduleRefresh();
     void refresh();
-    void loadBucket(const QSize& bucket);
+    void loadBucket();
+    void show(const QUrl& picture, const QSize& decoded = {});
     void watchWindow(QQuickWindow* window);
-    void onPictureStored();
-    void onPreviewStored();
     void onFirstVideoFrame();
     void onStreamUnloaded();
     void syncPlayer();
@@ -136,8 +135,7 @@ private:
     QQuickItem* m_sizeSource = nullptr;
     QString m_key;
     QSize m_bucket;
-    QSize m_textureSize;
-    QUrl m_preview;
+    QUrl m_picture;
     bool m_refreshQueued = false;
     QPointer<QQuickWindow> m_window;
     QMetaObject::Connection m_windowConn;

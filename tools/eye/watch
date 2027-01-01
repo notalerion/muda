@@ -22,8 +22,7 @@ TALKS = os.path.expanduser("~/.claude/projects")
 SAID, LOG = f"{MAIN}/build/eye/watch.json", f"{MAIN}/build/eye/watch.log"
 MIN = 60
 KEEP = 25 * MIN  # how far back a conversation is read
-SHARED = {"docs/goals/version-2.md"}  # everybody adds a line there
-COMMON = SHARED | {"docs/goals/walk.md", "docs/goals/security.md", "docs/goals/191-elegant-ticket.md", "docs/goals/204-better-ticket.md",
+COMMON = {"docs/goals/version-2.md", "docs/goals/walk.md", "docs/goals/security.md", "docs/goals/191-elegant-ticket.md", "docs/goals/204-better-ticket.md",
                    "docs/goals/next.md", "docs/goals/queue.md", "docs/goals/pace.md"}  # more than one writes there, each its own lines
 MANY = 8
 FREE, BIG, MACHINE = 4, 3, 7  # GB: so much stays available; more for one process of ours is a fault; a virtual machine has 6
@@ -178,7 +177,7 @@ def rules(a):
         except OSError:
             continue
         waits = waits or (re.search(r"^Waits: (\S.{9,})", text, re.M) or ["", ""])[1]
-        for q in {p, *re.findall(r"docs/goals/[a-z-]+\.md", text)} - SHARED:
+        for q in {p} | set(re.findall(r"docs/goals/[a-z-]+\.md", text)) - COMMON:
             if os.path.isfile(f"{MAIN}/{q}"):
                 n += len(re.findall(r"^- \[ \] ", open(f"{MAIN}/{q}", encoding="utf-8").read(), re.M))
     return n, waits

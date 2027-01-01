@@ -1,63 +1,21 @@
-local function logical_size(screen)
-    if not screen then
-        return nil
-    end
+local windows = require("utils.windows")
 
-    -- In Hyprland 0.57.2 Lua, screen.{width,height} are raw physical pixels
-    -- while screen.mode.{width,height} is already rotated by screen.transform.
-    -- Prefer raw width/height so odd transforms never double-swap.
-    local w, h
-    if type(screen.width) == "number" and type(screen.height) == "number"
-        and screen.width > 0 and screen.height > 0 then
-        w, h = screen.width, screen.height
-    else
-        local mode = screen.mode
-        w = mode and mode.width
-        h = mode and mode.height
-    end
-    if type(w) ~= "number" or type(h) ~= "number" or w <= 0 or h <= 0 then
-        return nil
-    end
-
-    local scale = screen.scale
-    if type(scale) ~= "number" or scale <= 0 then
-        scale = 1
-    end
-
-    local transform = screen.transform
-    if type(transform) == "number" and (math.floor(transform) % 2 == 1) then
-        w, h = h, w
-    end
-
-    return {
-        width  = math.floor(w / scale),
-        height = math.floor(h / scale),
-    }
-end
-
-local function resize_by_screen(x, y, screen)
-    screen = screen or hl.get_active_monitor()
-    local size = logical_size(screen)
-
-    if size then
-        if not (x == 0 and y == 0) then
-            local w = (x and x > 0) and math.floor(size.width * x / 100) or size.width
-            local h = (y and y > 0) and math.floor(size.height * y / 100) or size.height
-            return { x = w, y = h, relative = false }
-        end
+local function resize_by_screen(x, y, mon)
+    local screen = windows.screen(mon or hl.get_active_monitor())
+    if screen and not (x == 0 and y == 0) then
+        return {
+            x = x > 0 and math.floor(screen.w * x / 100) or screen.w,
+            y = y > 0 and math.floor(screen.h * y / 100) or screen.h,
+            relative = false,
+        }
     end
 end
 
 local function resize_active_window(x, y)
-    return function() -- returning the function so hl reloads everytime correctly
+    return function()
         local win = hl.get_active_window()
-        if win and win.size then
-            local w = (win.size.x * (x / 100)) or 800
-            local h = (win.size.y * (y / 100)) or 600
-
-            hl.dispatch(hl.dsp.window.resize({ x = w, y = h, relative = true }))
-        else
-            hl.dispatch(hl.dsp.no_op())
+        if win then
+            hl.dispatch(hl.dsp.window.resize({ x = win.size.x * x / 100, y = win.size.y * y / 100, relative = true }))
         end
     end
 end
@@ -73,35 +31,24 @@ local function resizer(window, x_percent, y_percent, actions)
     end
 end
 
+--- Picture in picture: a quarter of the height of the screen, in its lower right corner
 local function move_actions(win)
-    local screen = win and win.monitor or hl.get_active_monitor()
-    local size = logical_size(screen)
-
-    if size and win and win.size and type(win.size.x) == "number" and type(win.size.y) == "number" and win.size.y > 0 then
-        local monitor_height = size.height
-        local monitor_width  = size.width
-
-        local scale_factor   = (monitor_height / 4) / win.size.y
-
-        local target_width   = win.size.x * scale_factor
-        local target_height  = win.size.y * scale_factor
-
-        local x_resize       = math.floor(math.max(200, target_width))
-        local y_resize       = math.floor(math.max(150, target_height))
-
-        local offset         = math.min(monitor_width, monitor_height) * 0.03
-
-        local screen_x       = screen.x or (screen.position and screen.position.x) or 0
-        local screen_y       = screen.y or (screen.position and screen.position.y) or 0
-        local move_x         = math.floor(screen_x + monitor_width - x_resize - offset)
-        local move_y         = math.floor(screen_y + monitor_height - y_resize - offset)
-
-        return {
-            hl.dsp.window.resize({ x = x_resize, y = y_resize, window = win }),
-            hl.dsp.window.move({ x = move_x, y = move_y, relative = false, window = win }),
-            hl.dsp.window.set_prop({ prop = "keep_aspect_ratio", value = "true", window = win })
-        }
+    local screen = windows.screen(win.monitor or hl.get_active_monitor())
+    if not screen or win.size.y <= 0 then
+        return nil
     end
+    local factor = screen.h / 4 / win.size.y
+    local w      = math.floor(math.max(200, win.size.x * factor))
+    local h      = math.floor(math.max(150, win.size.y * factor))
+    local offset = math.min(screen.w, screen.h) * 0.03
+    return {
+        hl.dsp.window.resize({ x = w, y = h, window = win }),
+        hl.dsp.window.move({
+            x = math.floor(screen.x + screen.w - w - offset), y = math.floor(screen.y + screen.h - h - offset),
+            relative = false, window = win,
+        }),
+        hl.dsp.window.set_prop({ prop = "keep_aspect_ratio", value = "true", window = win }),
+    }
 end
 
 -- Toggle function
@@ -270,7 +217,6 @@ local function toggle(special_workspace)
 end
 
 return {
-    logical_size         = logical_size,
     resizer              = resizer,
     resize_by_screen     = resize_by_screen,
     resize_active_window = resize_active_window,

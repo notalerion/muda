@@ -10,16 +10,15 @@ namespace caelestia::shell::components {
 class LazyListViewAttached : public LazyViewAttached {
     Q_OBJECT
 
-    Q_PROPERTY(qreal visibleHeight READ visibleHeight WRITE setVisibleHeight NOTIFY visibleHeightChanged)
+    Q_PROPERTY(qreal visibleHeight MEMBER m_visibleHeight NOTIFY visibleHeightChanged)
     Q_PROPERTY(qreal layoutY READ layoutY NOTIFY layoutYChanged)
 
 public:
     explicit LazyListViewAttached(QObject* parent = nullptr);
 
-    [[nodiscard]] qreal visibleHeight() const;
-    void setVisibleHeight(qreal height);
+    [[nodiscard]] qreal visibleHeight() const { return m_visibleHeight; }
 
-    [[nodiscard]] qreal layoutY() const;
+    [[nodiscard]] qreal layoutY() const { return m_layoutY; }
     void setLayoutY(qreal y);
 
 signals:
@@ -37,15 +36,14 @@ class LazyListView : public LazyViewBase {
     QML_ELEMENT
     QML_ATTACHED(LazyListViewAttached)
 
-    Q_PROPERTY(qreal spacing READ spacing WRITE setSpacing NOTIFY spacingChanged)
+    Q_PROPERTY(qreal spacing MEMBER m_spacing NOTIFY spacingChanged)
 
 public:
     explicit LazyListView(QQuickItem* parent = nullptr);
 
     static LazyListViewAttached* qmlAttachedProperties(QObject* object);
 
-    [[nodiscard]] qreal spacing() const;
-    void setSpacing(qreal spacing);
+    [[nodiscard]] qreal spacing() const { return m_spacing; }
 
 signals:
     void spacingChanged();

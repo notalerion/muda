@@ -49,6 +49,7 @@ LazyListView {
             required property NotifGroup modelData
 
             readonly property bool closed: card.notifs.length === 0
+            property bool swept: false
 
             function toggleExpand(expand: bool): void {
                 if (expand) {
@@ -60,8 +61,8 @@ LazyListView {
             }
 
             function closeAll(): void {
-                clearTimer.leaving = [...modelData.notifs];
-                clearTimer.start();
+                swept = true;
+                Notifs.sweep(modelData.notifs);
             }
 
             Component.onDestruction: {
@@ -97,26 +98,13 @@ LazyListView {
                 to: notif.x >= 0 ? notif.width : -notif.width
             }
 
-            Timer {
-                id: clearTimer
+            Connections {
+                target: notif.swept ? Notifs : null
 
-                property var leaving: []
-
-                interval: 15
-                repeat: true
-                triggeredOnStart: true
-                onTriggered: {
-                    const notifs = notif.modelData.notifs.filter(n => leaving.includes(n));
-                    if (notifs.length === 0) {
-                        leaving = [];
-                        stop();
-                        if (!notif.closed)
-                            notif.x = 0;
-                        return;
-                    }
-
-                    for (const n of notifs.slice(0, 30))
-                        n.dismiss();
+                function onSwept(): void {
+                    notif.swept = false;
+                    if (!notif.closed)
+                        notif.x = 0;
                 }
             }
 

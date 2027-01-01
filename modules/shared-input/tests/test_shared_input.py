@@ -11,6 +11,7 @@ import tempfile
 import time
 import tomllib
 import unittest
+from pathlib import Path
 from unittest import mock
 
 MOD_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -197,7 +198,7 @@ class TestConfigAndWriter(TempEnvTestCase):
         disabled_cfg = dict(base, enabled=False)
         units.do_set(disabled_cfg, restart=False)
         self.assertFalse(config.load_settings()["enabled"])
-        parsed_off = config.read_lan_mouse_config()
+        parsed_off = tomllib.loads(Path(config.lan_mouse_config_path()).read_text())
         self.assertEqual(parsed_off.get("authorized_fingerprints"), {})
         self.assertNotIn("clients", parsed_off)
 
@@ -214,7 +215,7 @@ class TestConfigAndWriter(TempEnvTestCase):
         config.write_atomic(config.lan_mouse_config_path(), managed)
         res2, _ = units.do_sync()
         self.assertTrue(res2["changed"])
-        parsed = config.read_lan_mouse_config()
+        parsed = tomllib.loads(Path(config.lan_mouse_config_path()).read_text())
         self.assertEqual(parsed["release_bind"], ["KeyLeftCtrl", "KeyEscape"])
         self.assertEqual(parsed["authorized_fingerprints"], {FP_A: ""})
 

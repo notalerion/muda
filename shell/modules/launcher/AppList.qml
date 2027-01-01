@@ -20,7 +20,6 @@ StyledListView {
     required property ScreenState screenState
 
     property string displayText
-    property string shownText
 
     readonly property string requestedState: stateForText(search.text)
     readonly property string displayState: stateForText(displayText)
@@ -44,155 +43,56 @@ StyledListView {
         return "apps";
     }
 
-    function resultsForText(text: string): var {
-        switch (stateForText(text)) {
+    readonly property var rows: {
+        switch (root.displayState) {
         case "actions":
-            return Actions.query(text);
+            return Actions.query(root.displayText);
         case "calc":
-            return [0];
+            return [{ key: "calc" }];
         case "scheme":
-            return Schemes.query(text);
+            return Schemes.query(root.displayText);
         default:
-            return text.trim() === "" ? Apps.search(text) : root.everything(text.trim(), Apps.search(text));
+            return hits.words !== "" ? hits.rows : Apps.search("").map(p => ({ key: `apps:${p.id}`, group: "apps", id: p.id, name: p.name, entry: p }));
         }
     }
+    readonly property alias hits: hits
 
-    // Made anew only for another answer or other words, not for each file that comes in: the choice would move
-    readonly property string answer: SettingsKit.services?.search?.answer ?? ""
-    readonly property var sum: {
-        if (root.answer === "")
-            return [];
-        const finder = SettingsKit.services.search;
-        const words = root.displayText.trim();
-        const day = finder.ratesOf(words);
-        return [{
-            name: root.answer,
-            desc: Tr.tr("%1 · Enter copies the answer").arg(day === "" ? words : Tr.tr("Rates of %1").arg(day)),
-            icon: "calculate",
-            onClicked: list => {
-                finder.copyAnswer();
-                list.screenState.launcher = false;
-            }
-        }];
-    }
-    readonly property var pages: (SettingsKit.services?.pages?.search(root.displayText.trim()) ?? []).slice(0, 3).map(p => ({
-        name: p.name,
-        desc: Tr.tr("Settings"),
-        icon: p.icon,
-        onClicked: list => {
-            list.screenState.launcher = false;
-            SettingsKit.services.session.openSettings(p.page);
-        }
-    }))
-    readonly property var otherSystems: (SettingsKit.services?.session?.findOtherSystems(root.displayText) ?? []).map(o => ({
-        name: o.text,
-        desc: Tr.tr("This once, then the usual start again"),
-        icon: "swap_horiz",
-        onClicked: list => {
-            list.screenState.launcher = false;
-            o.run();
-        }
-    }))
-    readonly property var programs: SettingsKit.services?.apps ?? null
-    readonly property var closed: (root.programs?.closedFor(root.displayText.trim()) ?? []).map(c => ({
-        name: c.name,
-        desc: c.comment,
-        icon: "undo",
-        onClicked: list => {
-            list.screenState.launcher = false;
-            root.programs.launch(c.id);
-        }
-    }))
-    property var shownSum: []
-
-    function everything(words: string, apps: var): var {
-        const named = Find.find(apps, words, a => a.name);
-        const others = apps.filter(a => !named.includes(a));
-        const kinds = Find.find(others, words, a => `${a.genericName ?? ""} ${a.id}`);
-        return [...root.sum, ...named, ...root.closed, ...kinds, ...root.otherSystems, ...root.pages, ...others.filter(a => !kinds.includes(a)), ...root.files];
+    function step(by: int): void {
+        choice.step(by);
     }
 
-    readonly property var finder: SettingsKit.services?.search?.available ? SettingsKit.services.search : null
-    // Files come after the programs: a few names, then a few that have the words inside
-    readonly property var files: root.finder ? [...root.finder.names.slice(0, 8), ...root.finder.texts.slice(0, 8)] : []
-    readonly property bool finding: root.finder !== null && root.screenState.launcher && root.requestedState === "apps" && root.search.text.trim() !== ""
-
-    onFindingChanged: {
-        if (root.finding)
-            root.finder.begin();
-        else
-            SettingsKit.services?.search?.end();
-    }
-    Component.onDestruction: if (root.finding) root.finder?.end()
-
-    headerPositioning: ListView.OverlayHeader
-    header: Item {
-        width: root.width
-        height: root.finding ? picks.implicitHeight + Tokens.spacing.small : 0
-        visible: root.finding
-        z: 3
-
-        // A click goes on to the next one
-        Row {
-            id: picks
-
-            spacing: Tokens.spacing.small
-
-            FilterPill {
-                names: root.finder?.kindNames ?? []
-                chosen: Math.max(0, (root.finder?.kinds ?? []).indexOf(root.finder?.kind ?? ""))
-                onPicked: index => root.finder.kind = root.finder.kinds[index]
-            }
-
-            FilterPill {
-                names: root.finder?.ageNames ?? []
-                chosen: Math.max(0, (root.finder?.ages ?? []).indexOf(root.finder?.since ?? 0))
-                onPicked: index => root.finder.since = root.finder.ages[index]
-            }
-        }
+    function showChosen(): void {
+        root.currentIndex = choice.at;
     }
 
-    component FilterPill: StyledRect {
-        id: pill
+    onRowsChanged: Qt.callLater(root.showChosen)
+    onDisplayTextChanged: choice.best()
 
-        property var names: []
-        property int chosen: 0
+    Hits {
+        id: hits
 
-        signal picked(index: int)
-
-        implicitWidth: pillText.implicitWidth + Tokens.padding.medium * 2
-        implicitHeight: pillText.implicitHeight + Tokens.padding.small * 2
-        radius: Tokens.rounding.full
-        color: pill.chosen > 0 ? Colours.palette.primary : Colours.palette.surfaceContainerHigh
-
-        StateLayer {
-            onClicked: pill.picked((pill.chosen + 1) % pill.names.length)
-        }
-
-        StyledText {
-            id: pillText
-
-            anchors.centerIn: parent
-            text: Tr.tr(pill.names[pill.chosen] ?? "")
-            font: Tokens.font.body.small
-            color: pill.chosen > 0 ? Colours.palette.onPrimary : Colours.palette.onSurface
-        }
+        services: SettingsKit.services
+        typed: root.displayState === "apps" ? root.displayText : ""
+        shown: root.screenState.launcher
+        order: ["sum", "named", "closed", "like", "power", "settings", "far", "files", "inside"]
+        most: ({ settings: 3, files: 8, inside: 8 })
     }
 
-    model: ScriptModel {
-        values: root.resultsForText(root.displayText)
-        // Hits inside files come one after the other: the choice stays where it is
-        onValuesChanged: {
-            if (root.shownText !== root.displayText || root.shownSum !== root.sum)
-                root.currentIndex = 0;
-            root.shownText = root.displayText;
-            root.shownSum = root.sum;
-        }
+    RowChoice {
+        id: choice
+
+        rows: root.rows
+        onAtChanged: Qt.callLater(root.showChosen)
+    }
+
+    model: KeyedRows {
+        objectProp: "key"
+        rows: root.rows
     }
 
     spacing: Tokens.spacing.small
     orientation: Qt.Vertical
-    implicitHeight: (Tokens.sizes.launcher.itemHeight + spacing) * Math.min(Config.launcher.maxShown, count) - spacing + (root.finding ? root.headerItem?.height ?? 0 : 0)
+    implicitHeight: (Tokens.sizes.launcher.itemHeight + spacing) * Math.min(Config.launcher.maxShown, count) - spacing
 
     preferredHighlightBegin: 0
     preferredHighlightEnd: height
@@ -213,96 +113,81 @@ StyledListView {
         }
     }
 
-    state: screenState.launcher ? requestedState : displayState
+    readonly property var delegates: ({ apps: appItem, actions: actionItem, calc: calcItem, scheme: schemeItem })
+    readonly property string wantedState: screenState.launcher ? requestedState : displayState
+    property bool switched: false
 
-    Component.onCompleted: displayText = search.text
+    function show(): void {
+        root.delegate = null;
+        root.displayText = root.search.text;
+        root.delegate = root.delegates[root.displayState];
+    }
 
-    states: [
-        State {
-            name: "apps"
+    Component.onCompleted: show()
+    onWantedStateChanged: {
+        if (wantedState !== displayState)
+            change.restart();
+    }
 
-            PropertyChanges {
-                root.delegate: appItem
-            }
-        },
-        State {
-            name: "actions"
+    SequentialAnimation {
+        id: change
 
-            PropertyChanges {
-                root.delegate: actionItem
-            }
-        },
-        State {
-            name: "calc"
-
-            PropertyChanges {
-                root.delegate: calcItem
-            }
-        },
-        State {
-            name: "scheme"
-
-            PropertyChanges {
-                root.delegate: schemeItem
+        Turn {
+            from: 1
+            to: 0
+            easing: Tokens.anim.standardAccel
+        }
+        ScriptAction {
+            script: {
+                root.show();
+                root.switched = true;
             }
         }
-    ]
+        Turn {
+            from: 0
+            to: 1
+            easing: Tokens.anim.standardDecel
+        }
+    }
 
-    transitions: Transition {
-        SequentialAnimation {
-            ParallelAnimation {
-                Anim {
-                    target: root
-                    property: "opacity"
-                    from: 1
-                    to: 0
-                    duration: Tokens.anim.durations.small
-                    easing: Tokens.anim.standardAccel
-                }
-                Anim {
-                    target: root
-                    property: "scale"
-                    from: 1
-                    to: 0.9
-                    duration: Tokens.anim.durations.small
-                    easing: Tokens.anim.standardAccel
-                }
-            }
-            PropertyAction {
-                target: root
-                property: "delegate"
-                value: null
-            }
-            ScriptAction {
-                script: root.displayText = root.search.text
-            }
-            PropertyAction {
-                target: root
-                property: "delegate"
-            }
-            ParallelAnimation {
-                Anim {
-                    target: root
-                    property: "opacity"
-                    from: 0
-                    to: 1
-                    duration: Tokens.anim.durations.small
-                    easing: Tokens.anim.standardDecel
-                }
-                Anim {
-                    target: root
-                    property: "scale"
-                    from: 0.9
-                    to: 1
-                    duration: Tokens.anim.durations.small
-                    easing: Tokens.anim.standardDecel
-                }
-            }
-            PropertyAction {
-                targets: [root.add, root.remove]
-                property: "enabled"
-                value: true
-            }
+    component Turn: ParallelAnimation {
+        id: turn
+
+        required property real from
+        required property real to
+        required property var easing
+
+        Anim {
+            target: root
+            property: "opacity"
+            from: turn.from
+            to: turn.to
+            duration: Tokens.anim.durations.small
+            easing: turn.easing
+        }
+        Anim {
+            target: root
+            property: "scale"
+            from: 0.9 + 0.1 * turn.from
+            to: 0.9 + 0.1 * turn.to
+            duration: Tokens.anim.durations.small
+            easing: turn.easing
+        }
+    }
+
+    component Slide: Transition {
+        id: slide
+
+        property int type: Anim.DefaultSpatial
+
+        Anim {
+            property: "y"
+            type: slide.type
+        }
+        Anim {
+            type: Anim.DefaultEffects
+            property: "opacity"
+            to: 1
         }
     }
 
@@ -311,7 +196,7 @@ StyledListView {
     }
 
     add: Transition {
-        enabled: !root.state
+        enabled: root.switched
 
         Anim {
             type: Anim.DefaultEffects
@@ -322,7 +207,7 @@ StyledListView {
     }
 
     remove: Transition {
-        enabled: !root.state
+        enabled: root.switched
 
         Anim {
             type: Anim.DefaultEffects
@@ -332,38 +217,10 @@ StyledListView {
         }
     }
 
-    move: Transition {
-        Anim {
-            property: "y"
-        }
-        Anim {
-            type: Anim.DefaultEffects
-            property: "opacity"
-            to: 1
-        }
-    }
-
-    addDisplaced: Transition {
-        Anim {
-            property: "y"
-            type: Anim.StandardSmall
-        }
-        Anim {
-            type: Anim.DefaultEffects
-            property: "opacity"
-            to: 1
-        }
-    }
-
-    displaced: Transition {
-        Anim {
-            property: "y"
-        }
-        Anim {
-            type: Anim.DefaultEffects
-            property: "opacity"
-            to: 1
-        }
+    move: Slide {}
+    displaced: Slide {}
+    addDisplaced: Slide {
+        type: Anim.StandardSmall
     }
 
     function openMenu(): void {
@@ -395,14 +252,23 @@ StyledListView {
 
             anchors.left: parent?.left
             anchors.right: parent?.right
-            sourceComponent: entry.modelData?.path !== undefined ? fileEntry : typeof entry.modelData?.onClicked === "function" ? otherEntry : appEntry
+            sourceComponent: entry.modelData?.file ? fileEntry : entry.modelData?.group === "apps" && entry.modelData.near !== "closed" ? appEntry : otherEntry
 
             Component {
                 id: otherEntry
 
-                ActionItem {
-                    modelData: entry.modelData
-                    list: root
+                LauncherRow {
+                    name.text: entry.modelData?.name ?? ""
+                    desc: entry.modelData?.group === "settings" ? Tr.tr("Settings") : entry.modelData?.note ?? ""
+                    onStarted: {
+                        const row = entry.modelData;
+                        root.screenState.launcher = false;
+                        row.run();
+                    }
+
+                    RowSign {
+                        text: ({ sum: "calculate", power: "swap_horiz", apps: "undo" })[entry.modelData?.group] ?? entry.modelData?.icon ?? ""
+                    }
                 }
             }
 
@@ -415,7 +281,7 @@ StyledListView {
                     modelData: entry.modelData
                     screenState: root.screenState
                     onMenuAsked: (x, y) => {
-                        root.currentIndex = entry.index;
+                        choice.choose(entry.index);
                         appMenu.popup(program.modelData.id, program, x, y);
                     }
                 }
@@ -425,7 +291,7 @@ StyledListView {
                 id: fileEntry
 
                 FileItem {
-                    hit: entry.modelData
+                    modelData: entry.modelData
                     screenState: root.screenState
                 }
             }
@@ -459,9 +325,6 @@ StyledListView {
     Connections {
         function onTextChanged() {
             root.syncDisplayText();
-            const typed = root.requestedState === "apps" ? root.search.text : "";
-            root.finder?.ask(typed);
-            SettingsKit.services?.search?.wonder(typed);
         }
 
         target: root.search

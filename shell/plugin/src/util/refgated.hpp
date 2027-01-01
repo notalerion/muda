@@ -17,7 +17,7 @@ public:
 
 protected:
     void release();
-    [[nodiscard]] bool released() const;
+    [[nodiscard]] bool released() const { return m_released; }
 
 private:
     bool m_released = false;

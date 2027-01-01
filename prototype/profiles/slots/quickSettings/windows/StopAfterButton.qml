@@ -38,13 +38,13 @@ WBorderlessButton {
 
         WText {
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.stopAfter.on
-            text: root.stopAfter.status
+            visible: Boolean(root.stopAfter?.on)
+            text: root.stopAfter?.status ?? ""
         }
 
         FluentIcon {
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.stopAfter.on
+            visible: Boolean(root.stopAfter?.on)
             icon: "dismiss"
             implicitSize: 12
             monochrome: true

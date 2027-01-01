@@ -14,7 +14,7 @@ class BlobGroup;
 class BlobShape : public QQuickItem {
     Q_OBJECT
     Q_PROPERTY(caelestia::shell::blobs::BlobGroup* group READ group WRITE setGroup NOTIFY groupChanged)
-    Q_PROPERTY(qreal radius READ radius WRITE setRadius NOTIFY radiusChanged)
+    Q_PROPERTY(qreal radius MEMBER m_radius NOTIFY radiusChanged)
     Q_PROPERTY(QMatrix4x4 deformMatrix READ deformMatrix NOTIFY deformMatrixChanged)
     Q_PROPERTY(QMatrix4x4 rawDeformMatrix READ rawDeformMatrix NOTIFY rawDeformMatrixChanged)
 
@@ -24,14 +24,13 @@ public:
     explicit BlobShape(QQuickItem* parent = nullptr);
     ~BlobShape() override = default;
 
-    [[nodiscard]] BlobGroup* group() const;
+    [[nodiscard]] BlobGroup* group() const { return m_group; }
     void setGroup(BlobGroup* g);
 
-    [[nodiscard]] qreal radius() const;
-    void setRadius(qreal r);
+    [[nodiscard]] qreal radius() const { return m_radius; }
 
-    [[nodiscard]] QMatrix4x4 deformMatrix() const;
-    [[nodiscard]] QMatrix4x4 rawDeformMatrix() const;
+    [[nodiscard]] QMatrix4x4 deformMatrix() const { return m_centeredDeformMatrix; }
+    [[nodiscard]] QMatrix4x4 rawDeformMatrix() const { return m_deformMatrix; }
 
 signals:
     void groupChanged();

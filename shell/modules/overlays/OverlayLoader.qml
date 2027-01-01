@@ -1,8 +1,7 @@
 import QtQuick
-import Quickshell
 import qs.components
 
-LazyLoader {
+OpenedPart {
     id: root
 
     property bool open
@@ -11,13 +10,13 @@ LazyLoader {
     signal cancelled
     signal gone
 
+    asked: root.contentOpacity > 0
+    given: ({ overlay: root })
     onCancelled: open = false
     onContentOpacityChanged: {
         if (!open && contentOpacity === 0)
             gone();
     }
-
-    activeAsync: contentOpacity > 0
 
     Behavior on contentOpacity {
         Anim {

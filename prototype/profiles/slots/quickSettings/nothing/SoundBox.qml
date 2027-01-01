@@ -11,38 +11,24 @@ Box {
     id: root
 
     readonly property var audio: root.services.audio
-    readonly property var eq: root.services.equaliser ?? null
     readonly property var sinks: root.audio.sinks
     readonly property var players: root.audio.players
+    readonly property var together: sound.together
 
-    readonly property var together: root.services.together ?? null
+    SoundFacts {
+        id: sound
 
-    readonly property var headset: root.services.headset ?? null
-
-    readonly property var unheard: root.services.unheard ?? null
-
-    Component.onCompleted: {
-        root.eq?.hold(true);
-        root.unheard?.hold(true);
-        root.headset?.look();
-    }
-    Component.onDestruction: {
-        root.eq?.hold(false);
-        root.unheard?.hold(false);
+        services: root.services
     }
 
-    Lb {
-        x: 4
-        width: parent.width - 8
-        visible: text !== ""
-        wrapMode: Text.WordWrap
-        text: root.unheard?.text ?? ""
+    Note {
+        text: sound.unheard?.text ?? ""
     }
 
     Wide {
         visible: text !== ""
-        text: root.unheard?.press ?? ""
-        onTapped: root.unheard.mend()
+        text: sound.unheard?.press ?? ""
+        onTapped: sound.unheard.mend()
     }
 
     Lb {
@@ -108,34 +94,26 @@ Box {
         }
     }
 
-    Lb {
-        x: 4
-        width: parent.width - 8
-        visible: text !== ""
-        wrapMode: Text.WordWrap
+    Note {
         text: root.together?.error ?? ""
     }
 
-    Lb {
-        x: 4
-        width: parent.width - 8
-        visible: Boolean(root.headset?.worn)
-        wrapMode: Text.WordWrap
-        text: root.headset?.error || (root.headset?.state(root.headset.worn) ?? "")
+    Note {
+        text: sound.headsetText
     }
 
     Wide {
-        visible: Boolean(root.headset?.offersOther)
+        visible: Boolean(sound.headset?.offersOther)
         text: root.tr("use the microphone of this computer")
-        onTapped: root.headset.useOther()
+        onTapped: sound.headset.useOther()
     }
 
     Choice {
-        visible: Boolean(root.headset?.worn)
+        visible: sound.headset !== null
         label: root.tr("headset")
         opts: [root.tr("by itself"), root.tr("best sound"), root.tr("calls")]
-        cur: root.headset?.choices.findIndex(c => c.value === root.headset.worn?.choice) ?? -1
-        onPicked: i => root.headset.choose(root.headset.worn.card, root.headset.choices[i].value)
+        cur: sound.headset?.choices.findIndex(c => c.value === sound.headset.worn?.choice) ?? -1
+        onPicked: i => sound.headset.choose(sound.headset.worn.card, sound.headset.choices[i].value)
     }
 
     Lb {
@@ -227,16 +205,15 @@ Box {
     }
 
     Choice {
-        visible: Boolean(root.eq?.available)
+        visible: sound.eq !== null
         label: root.tr("equaliser")
-        opts: [root.tr("off"), root.eq?.presetName ?? ""]
-        cur: root.eq?.on ? 1 : 0
+        opts: [root.tr("off"), sound.eq?.presetName ?? ""]
+        cur: sound.eq?.on ? 1 : 0
         onPicked: i => {
-            const eq = root.eq;
+            const eq = sound.eq;
             if (i === 1 && eq.on) {
-                const all = Array.from(eq.presets);
-                const now = all.findIndex(p => p.id === eq.preset(eq.current));
-                eq.pick(eq.current, all[(now + 1) % all.length].id);
+                const all = eq.presets;
+                eq.pick(eq.current, all[(all.findIndex(p => p.id === sound.preset) + 1) % all.length].id);
             } else {
                 eq.setOn(eq.current, i === 1);
             }

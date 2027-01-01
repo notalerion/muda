@@ -5,7 +5,6 @@ import QtQuick
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
-import qs.components.controls
 import qs.services
 
 Column {
@@ -25,76 +24,41 @@ Column {
         text: AwakeText.status
     }
 
-    Flow {
+    Chips {
         width: parent.width
-        spacing: Tokens.spacing.small
-
-        Repeater {
-            model: [
-                ...AwakeText.times,
-                {
-                    text: Tr.tr("Off"),
-                    value: -1
-                }
-            ]
-
-            TextButton {
-                required property var modelData
-
-                type: TextButton.Tonal
-                checked: modelData.value === 0 && Power.byHand && Power.awakeUntil === 0
-                text: modelData.text
-                onClicked: Power.keepAwake(modelData.value)
+        choices: [
+            ...AwakeText.times,
+            {
+                text: Tr.tr("Off"),
+                value: -1
             }
-        }
+        ]
+        chosen: Power.awakeByHand && Power.awakeUntil === 0 ? 0 : undefined
+        onPicked: value => Power.keepAwake(value)
     }
 
     StyledText {
-        visible: Later.offered || Later.on
         text: Tr.tr("Switch off later")
         font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
     }
 
     StyledText {
         width: parent.width
-        visible: Later.offered || Later.on
         wrapMode: Text.WordWrap
         text: Later.status
     }
 
-    Flow {
+    Chips {
         width: parent.width
-        spacing: Tokens.spacing.small
-
-        Repeater {
-            model: Later.offered ? Later.actions : []
-
-            TextButton {
-                required property var modelData
-
-                type: TextButton.Tonal
-                checked: modelData.value === Later.what
-                text: modelData.text
-                onClicked: Later.chooseWhat(modelData.value)
-            }
-        }
+        choices: Later.actions
+        chosen: Later.what
+        onPicked: value => Later.chooseWhat(value)
     }
 
-    Flow {
+    Chips {
         width: parent.width
-        spacing: Tokens.spacing.small
-
-        Repeater {
-            model: Later.offered ? Later.choices() : []
-
-            TextButton {
-                required property var modelData
-
-                type: TextButton.Tonal
-                checked: modelData.value === Later.chosen
-                text: modelData.text
-                onClicked: Later.choose(modelData.value)
-            }
-        }
+        choices: Later.choices()
+        chosen: Later.chosen
+        onPicked: value => Later.choose(value)
     }
 }

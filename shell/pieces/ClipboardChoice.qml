@@ -31,8 +31,8 @@ QtObject {
         : root.past.busy ? "reading"
         : "empty"
     readonly property ScriptModel model: KeyedRows {
-        objectProp: "key"
-        rows: root.view
+        objectProp: "thing"
+        rows: root.view.map(entry => Object.assign({}, entry, { thing: root.thingOf(entry) }))
     }
 
     function start(): void {
@@ -126,6 +126,8 @@ QtObject {
     onTypedChanged: root.toTop()
     onViewChanged: root.follow()
     onAtChanged: root.list?.positionViewAtIndex(root.at, ListView.Contain)
-    Component.onCompleted: root.past.hold(true)
-    Component.onDestruction: root.past?.hold(false)
+
+    readonly property Reads reads: Reads {
+        of: root.past
+    }
 }

@@ -68,6 +68,12 @@ function M.usable_area(mon, gap, title_bar)
     return screen and zones.area(screen, gap, title_bar)
 end
 
+--- The screen of a window, or the one that is given, and the free room there below its title bar
+function M.room_of(win, mon)
+    local screen = windows.screen(mon or win.monitor)
+    return screen, screen and M.usable_area(screen, 0, M.titlebar_inset_for(win))
+end
+
 local function area_for(win, screen)
     return M.usable_area(screen, state.gap, M.titlebar_inset_for(win))
 end
@@ -94,7 +100,7 @@ local function over_maximize(win)
     end
     hl.timer(function()
         local there = state.resting == rest and windows.find(rest.key)
-        local screen = there and there.monitor and windows.screen(there.monitor)
+        local screen = there and windows.screen(there.monitor)
         if not screen then
             return
         end
@@ -219,12 +225,10 @@ end
 function M.follow_room()
     for key, entry in pairs(state.entries) do
         local win = entry.mode == "snapped" and windows.find(key)
-        local mon = win and win.monitor
-        local in_place = mon and mon.name ~= "FALLBACK" and win.floating and windows.fullscreen(win) == 0
-            and not windows.is_special(win)
-        local area = in_place and area_for(win, windows.screen(mon))
+        local in_place = win and windows.is_loose(win) and win.monitor.name ~= "FALLBACK"
+        local area = in_place and area_for(win, windows.screen(win.monitor))
         if area and not windows.near(area, entry.area, 0) then
-            entry.monitor = mon.name
+            entry.monitor = win.monitor.name
             carry(win, entry, entry.zone, entry.area, entry.target, area)
         end
     end
@@ -256,13 +260,12 @@ end
 
 local function to_free_place(win, key, entry)
     forget_snapped(win, key)
-    local screen = win.monitor and windows.screen(win.monitor)
+    local screen, area = M.room_of(win)
     if not screen then
         return
     end
-    local bar, r = M.titlebar_inset_for(win), entry.restore
-    if not r or not M.may_stay(r, bar, screen) then
-        local area = M.usable_area(screen, 0, bar)
+    local r = entry.restore
+    if not r or not M.may_stay(r, area.title_bar, screen) then
         local w, h = zones.restore_size(r, area)
         r = r and windows.into({ x = r.x, y = r.y, w = w, h = h }, area) or windows.centred(w, h, area)
     end
@@ -320,12 +323,7 @@ local function end_assist()
 end
 
 local function assist_is_drawn()
-    for _, layer in ipairs(hl.get_layers()) do
-        if layer.mapped and layer.namespace:find("snap-assist", 1, true) then
-            return true
-        end
-    end
-    return false
+    return windows.any_layer(function(layer) return layer.namespace:find("snap-assist", 1, true) end)
 end
 
 -- ── What the user asks for ────────────────────────────────────
@@ -381,7 +379,7 @@ function M.toggle_maximize(target)
 end
 
 local function beside(win, side)
-    local screen = win.monitor and windows.screen(win.monitor)
+    local screen = windows.screen(win.monitor)
     local next_screen = screen and zones.screen_beside(screen, side, windows.screens())
     return M.snap_zone_to_window(next_screen and zones.OPPOSITE[side] or side, win, next_screen)
 end

@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.pieces
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 PanelSurface {
     id: root
@@ -29,13 +30,6 @@ PanelSurface {
     overBar: true
     fresh: true
 
-    GlyphTheme {
-        id: theme
-
-        tokens: root.tokens
-        services: root.services
-    }
-
     view: PanelView {
         focus: false
         firstFocus: null
@@ -47,6 +41,10 @@ PanelSurface {
 
         AtOnce {
             id: way
+        }
+
+        Skin {
+            part: root
         }
 
         Loader {
@@ -70,10 +68,8 @@ PanelSurface {
 
             width: 260
             height: rows.height + 16
-            radius: root.tokens.plain ? 25 : 20
-            color: theme.s1
-            border.width: root.tokens.plain ? 0 : 1
-            border.color: theme.s3
+            radius: 25
+            color: Theme.s1
             focus: true
             Component.onCompleted: menu.forceActiveFocus()
 
@@ -89,13 +85,11 @@ PanelSurface {
                 width: parent.width - 16
 
                 KeyText {
-                    tokens: root.tokens
                     visible: menu.asking
                     width: parent.width
                     padding: 12
                     wrapMode: Text.WordWrap
                     text: root.tr("Clear everything that is not pinned?")
-                    color: theme.fg
                     px: 12
                 }
 
@@ -116,14 +110,12 @@ PanelSurface {
                         width: rows.width
                         height: 40
                         radius: 14
-                        color: choiceArea.containsMouse ? theme.s3 : "transparent"
+                        color: choiceArea.containsMouse ? Theme.s3 : "transparent"
 
                         KeyText {
-                            tokens: root.tokens
                             x: 12
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.tr(choice.modelData.text)
-                            color: theme.fg
                             px: 12
                         }
 
@@ -148,10 +140,8 @@ PanelSurface {
 
             width: 440
             height: Math.min(560, root.height - 80)
-            radius: root.tokens.plain ? 25 : 28
-            color: theme.s1
-            border.width: root.tokens.plain ? 0 : 1
-            border.color: theme.s3
+            radius: 25
+            color: Theme.s1
 
             focus: true
             Keys.onPressed: event => choice.press(event)
@@ -175,22 +165,19 @@ PanelSurface {
             }
 
             KeyText {
-                tokens: root.tokens
                 x: 24
                 y: 24
                 text: root.tr("Clipboard")
-                color: theme.fg
                 px: 13
             }
 
             KeyText {
-                tokens: root.tokens
                 anchors.right: parent.right
                 anchors.rightMargin: 24
                 y: 24
                 visible: choice.clearable
                 text: root.tr("Clear all")
-                color: clearArea.containsMouse ? theme.fg : theme.grey
+                color: clearArea.containsMouse ? Theme.fg : Theme.grey
 
                 MouseArea {
                     id: clearArea
@@ -203,14 +190,13 @@ PanelSurface {
             }
 
             KeyText {
-                tokens: root.tokens
                 anchors.centerIn: parent
                 width: parent.width - 64
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 visible: !["", "reading"].includes(choice.lacking)
                 text: choice.lacking === "programs" ? root.tr("The programs cliphist and wl-clipboard are missing") : choice.lacking === "off" ? root.tr("Clipboard history is off. Click to turn it on") : choice.lacking === "failed" ? root.past.error : root.tr("Nothing here")
-                color: theme.grey
+                color: Theme.grey
 
                 MouseArea {
                     anchors.fill: parent
@@ -242,7 +228,7 @@ PanelSurface {
                     width: ListView.view.width
                     height: row.image ? 116 : Math.max(48, words.height + 24)
                     radius: 16
-                    color: rowArea.containsMouse || choice.at === row.index ? theme.s3 : theme.s2
+                    color: rowArea.containsMouse || choice.at === row.index ? Theme.s3 : Theme.s2
 
                     MouseArea {
                         id: rowArea
@@ -264,8 +250,8 @@ PanelSurface {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
-                        color: theme.fg
-                        font.family: root.tokens.plain ? root.tokens.fontFamily : theme.fonts.mono
+                        color: Theme.fg
+                        font.family: Theme.words
                         font.pixelSize: 13
                     }
 
@@ -306,19 +292,10 @@ PanelSurface {
                                 Accessible.name: button.modelData.says
                                 Accessible.onPressAction: button.modelData.act()
 
-                                readonly property color ink: button.modelData.lit ? theme.accent : buttonArea.containsMouse ? theme.fg : theme.grey
-
-                                DotIcon {
-                                    anchors.centerIn: parent
-                                    visible: !root.tokens.plain
-                                    name: button.modelData.icon
-                                    size: 18
-                                    color: button.ink
-                                }
+                                readonly property color ink: button.modelData.lit ? Theme.accent : buttonArea.containsMouse ? Theme.fg : Theme.grey
 
                                 Text {
                                     anchors.centerIn: parent
-                                    visible: Boolean(root.tokens.plain)
                                     text: button.modelData.icon
                                     color: button.ink
                                     font.family: "Material Symbols Rounded"

@@ -3,13 +3,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
-import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-PageBase {
+RowsPage {
     id: root
 
     readonly property var keys: SettingsKit.services.shortcuts
@@ -22,7 +20,6 @@ PageBase {
     readonly property bool waits: root.program !== "" && root.keys.waiting === root.entry
 
     title: Tr.tr("Keys for programs")
-    isSubPage: true
 
     function begin(program: string): void {
         root.program = program;
@@ -56,81 +53,74 @@ PageBase {
             root.keys.wait("");
     }
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    Item {
+        id: ear
 
-        Item {
-            id: ear
+        onActiveFocusChanged: {
+            if (!ear.activeFocus && root.waits)
+                Qt.callLater(ear.forceActiveFocus);
+        }
+        Keys.onShortcutOverride: event => event.accepted = root.waits
+        Keys.onPressed: event => {
+            event.accepted = root.waits;
+            if (root.waits)
+                root.keys.pressed(event);
+        }
+    }
 
-            onActiveFocusChanged: {
-                if (!ear.activeFocus && root.waits)
-                    Qt.callLater(ear.forceActiveFocus);
-            }
-            Keys.onShortcutOverride: event => event.accepted = root.waits
-            Keys.onPressed: event => {
-                event.accepted = root.waits;
-                if (root.waits)
-                    root.keys.pressed(event);
-            }
+    Group {
+        first: true
+
+        PickRow {
+            page: root
+            icon: "apps"
+            label: Tr.tr("A key for a program")
+            fallbackText: Tr.tr("Choose a program")
+            choices: root.choices
+            value: root.program
+            onPicked: value => root.begin(value)
         }
 
-        Group {
-            first: true
+        RowButton {
+            visible: root.program !== ""
+            icon: root.waits ? "hourglass_top" : "keyboard_command_key"
+            text: root.waits ? root.keys.asks : Tr.tr("Press a key for %1").arg(root.nameOf(root.program))
+            subtext: !root.waits ? "" : root.keys.wantedNote || Tr.tr("Escape to stop")
+            onClicked: root.waits ? root.keys.wait("") : root.begin(root.program)
+        }
+    }
 
-            PickRow {
-                page: root
-                icon: "apps"
-                label: Tr.tr("A key for a program")
-                fallbackText: Tr.tr("Choose a program")
-                choices: root.choices
-                value: root.program
-                onPicked: value => root.begin(value)
-            }
+    Group {
+        visible: Object.keys(root.given).length > 0
+        title: Tr.tr("Your keys")
 
-            RowButton {
-                visible: root.program !== ""
-                icon: root.waits ? "hourglass_top" : "keyboard_command_key"
-                text: root.waits ? root.keys.asks : Tr.tr("Press a key for %1").arg(root.nameOf(root.program))
-                subtext: !root.waits ? "" : root.keys.wantedNote || Tr.tr("Escape to stop")
-                onClicked: root.waits ? root.keys.wait("") : root.begin(root.program)
+        Repeater {
+            model: Object.keys(root.given)
+
+            InfoRow {
+                id: row
+
+                required property string modelData
+                readonly property var about: root.given[row.modelData] ?? null
+                readonly property string twin: root.keys.list.find(e => e.id === root.keys.programMark + row.modelData)?.twin ?? ""
+
+                label: root.nameOf(row.modelData)
+                subtext: root.apps.isGone(row.modelData) ? Tr.tr("It is not there any more") : root.keys.noteOf(row.twin)
+                value: root.keys.parts(row.about?.key ?? "").join(" + ")
+                actions: [
+                    { text: Tr.tr("Change"), off: root.apps.isGone(row.modelData), run: () => root.begin(row.modelData) },
+                    { text: Tr.tr("Remove"), run: () => root.keys.setProgram(row.modelData, null) }
+                ]
             }
         }
+    }
 
-        Group {
-            visible: Object.keys(root.given).length > 0
-            title: Tr.tr("Your keys")
-
-            Repeater {
-                model: Object.keys(root.given)
-
-                InfoRow {
-                    id: row
-
-                    required property string modelData
-                    readonly property var about: root.given[row.modelData] ?? null
-                    readonly property string twin: root.keys.list.find(e => e.id === root.keys.programMark + row.modelData)?.twin ?? ""
-
-                    label: root.nameOf(row.modelData)
-                    subtext: root.apps.isGone(row.modelData) ? Tr.tr("It is not there any more") : root.keys.noteOf(row.twin)
-                    value: root.keys.parts(row.about?.key ?? "").join(" + ")
-                    actions: [
-                        { text: Tr.tr("Change"), off: root.apps.isGone(row.modelData), run: () => root.begin(row.modelData) },
-                        { text: Tr.tr("Remove"), run: () => root.keys.setProgram(row.modelData, null) }
-                    ]
-                }
-            }
-        }
-
-        Group {
-            RowButton {
-                icon: "keyboard"
-                text: Tr.tr("All shortcuts")
-                trailingIcon: "open_in_new"
-                onClicked: root.keys.show()
-            }
+    Group {
+        RowButton {
+            icon: "keyboard"
+            text: Tr.tr("All shortcuts")
+            trailingIcon: "open_in_new"
+            onClicked: root.keys.show()
         }
     }
 }

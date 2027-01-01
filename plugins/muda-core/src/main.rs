@@ -10,6 +10,7 @@
 //!   muda-core largest ...      the largest files and folders of a folder (largest.rs)
 //!   muda-core long-picture ...   one picture of a part while somebody scrolls it (long_picture/)
 //!   muda-core movein             the things of another computer or disk (movein/)
+//!   muda-core phones             the phones of KDE Connect and what they send (phones.rs)
 //!   muda-core recent [COUNT]     files opened last (recent.rs)
 //!   muda-core sizes ...        what folders take on the disk (sizes.rs)
 //!   muda-core task-monitor ...   numbers of the Task Manager (monitor/)
@@ -24,6 +25,7 @@ macro_rules! eprintln {
 }
 
 mod bins;
+mod bus;
 mod clipboard;
 mod desk;
 mod desktop;
@@ -34,6 +36,7 @@ mod long_picture;
 mod monitor;
 mod movein;
 mod openers;
+mod phones;
 mod recent;
 mod selection;
 mod sizes;
@@ -50,6 +53,7 @@ fn main() -> ExitCode {
         Some("bins") => bins::main(rest),
         Some("openers") => openers::main(),
         Some("clipboard") => clipboard::main(rest),
+        Some("phones") => phones::main(),
         Some("recent") => recent::main(rest),
         Some("desktop-files") => desk::main(),
         Some("devices") => devices::main(rest),
@@ -60,7 +64,7 @@ fn main() -> ExitCode {
         Some("task-monitor") => monitor::main(rest),
         Some("watch") => watch::main(),
         _ => {
-            eprintln!("usage: muda-core app-icons | bins | openers | clipboard | recent | desktop-files | devices | largest | long-picture | movein | sizes | task-monitor | watch ...");
+            eprintln!("usage: muda-core app-icons | bins | openers | clipboard | recent | desktop-files | devices | largest | long-picture | movein | phones | sizes | task-monitor | watch ...");
             ExitCode::from(2)
         }
     }

@@ -22,7 +22,7 @@ public:
     explicit SettingsFile(bool watch, QString path, QObject* parent = nullptr);
     ~SettingsFile() override;
 
-    [[nodiscard]] std::optional<QJsonValue> read() const;
+    [[nodiscard]] std::optional<QJsonValue> read() const { return m_lastData; }
     void write(const QJsonValue& json);
 
     LoadResult load(bool reportErrors = true);

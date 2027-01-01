@@ -5,10 +5,6 @@ namespace caelestia::shell::models {
 NotifGroupIndex::NotifGroupIndex(QObject* owner)
     : m_owner(owner) {}
 
-const QList<NotifGroup*>& NotifGroupIndex::list() const {
-    return m_list;
-}
-
 QQmlListProperty<NotifGroup> NotifGroupIndex::qmlList() {
     return { m_owner, &m_list,
         [](auto* p) {

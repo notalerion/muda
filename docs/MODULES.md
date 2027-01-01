@@ -46,7 +46,7 @@ A module is one self-contained folder that can be enabled, disabled, swapped for
 }
 ```
 
-- Required: `format` (`1`), `name`, `description`, `provides` (role string; **at most one active module per role**), `hooks` (`{ apply?, undo?, check? }`, relative paths inside the module folder).
+- Required: `format` (`1`), `name`, `description`, `provides` (role string; **at most one active module per role**), `hooks` (`{ apply?, undo?, check? }`, relative paths inside the module folder; the name of the hook is its one argument, so one file can be all three).
 - Optional: `needs` (executables on `PATH`, `./relpath` inside module dir, or `plugin:<file>.so` resolved in `$MUDA_PLUGINS_DIR` / `build/plugins/`—missing means `off` with reason, never a crash), `userFiles` (array of `{ "path": "~/.zshrc", "reason": "Add source line for prompt" }` declaring external files that need consent before enabling), `settings` (typed array: required `key`, `type` in `"bool"|"int"|"real"|"choice"|"string"`, `default`, `label`; optional `description`, `min`, `max`, `step`, `unit`, `choices: [{ value, label }]`, `profileOverride: bool`).
 - **Stale stored values**: if a stored setting no longer satisfies the manifest (type, range, or choices changed), fall back to `default` silently—never fail.
 

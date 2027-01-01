@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Quickshell
 import "../kit" as Kit
+import ".." as Tasks
 
 Item {
     id: root
@@ -25,6 +26,12 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         reuseItems: true
         model: root.rows.length
+
+        Tasks.Hold {
+            parent: list
+            monitor: root.monitor
+        }
+
         ScrollBar.vertical: Bar {
             ui: root.ui
         }

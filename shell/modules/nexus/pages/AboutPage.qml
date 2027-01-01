@@ -9,7 +9,7 @@ import qs.utils
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-PageBase {
+RowsPage {
     id: root
 
     // Plugin support is not wired up yet; always 0 for now
@@ -21,148 +21,141 @@ PageBase {
         SysInfo.readMudaVersion();
     }
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    // Hero
+    ConnectedRect {
+        Layout.fillWidth: true
+        first: true
+        last: true
+        implicitHeight: hero.implicitHeight + Tokens.padding.extraLarge * 2
 
-        // Hero
-        ConnectedRect {
-            Layout.fillWidth: true
-            first: true
-            last: true
-            implicitHeight: hero.implicitHeight + Tokens.padding.extraLarge * 2
+        ColumnLayout {
+            id: hero
 
-            ColumnLayout {
-                id: hero
+            anchors.centerIn: parent
+            width: parent.width - Tokens.padding.largeIncreased * 2
+            spacing: Tokens.spacing.small
 
-                anchors.centerIn: parent
-                width: parent.width - Tokens.padding.largeIncreased * 2
-                spacing: Tokens.spacing.small
+            AnimatedLogo {
+                visible: !SettingsKit.active
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: implicitWidth
+                Layout.preferredHeight: implicitHeight
+            }
 
-                AnimatedLogo {
-                    visible: !SettingsKit.active
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: implicitWidth
-                    Layout.preferredHeight: implicitHeight
-                }
+            StyledText {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: Tokens.spacing.small
+                text: `Muda ${SysInfo.mudaVersion}`.trim()
+                font: Tokens.font.headline.builders.large.width(110).build()
+            }
 
-                StyledText {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.topMargin: Tokens.spacing.small
-                    text: `Muda ${SysInfo.mudaVersion}`.trim()
-                    font: Tokens.font.headline.builders.large.width(110).build()
-                }
-
-                StyledText {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: Tr.tr("Built on Caelestia %1").arg(CUtils.version)
-                    color: Colours.palette.onSurfaceVariant
-                    font: Tokens.font.body.medium
-                }
+            StyledText {
+                Layout.alignment: Qt.AlignHCenter
+                text: Tr.tr("Built on Caelestia %1").arg(CUtils.version)
+                color: Colours.palette.onSurfaceVariant
+                font: Tokens.font.body.medium
             }
         }
+    }
 
-        // System
-        SectionHeader {
-            text: Tr.tr("System")
-        }
+    // System
+    SectionHeader {
+        text: Tr.tr("System")
+    }
 
-        InfoRow {
-            first: true
-            label: Tr.tr("Hostname")
-            value: SysInfo.hostname
-        }
+    InfoRow {
+        first: true
+        label: Tr.tr("Hostname")
+        value: SysInfo.hostname
+    }
 
-        InfoRow {
-            label: Tr.trCtx("Device", "system model name")
-            value: SysInfo.device
-        }
+    InfoRow {
+        label: Tr.trCtx("Device", "system model name")
+        value: SysInfo.device
+    }
 
-        InfoRow {
-            label: Tr.tr("System")
-            value: SysInfo.shownOs
-        }
+    InfoRow {
+        label: Tr.tr("System")
+        value: SysInfo.shownOs
+    }
 
-        InfoRow {
-            visible: value !== ""
-            label: Tr.tr("Kernel")
-            value: SysInfo.shownKernel
-        }
+    InfoRow {
+        visible: value !== ""
+        label: Tr.tr("Kernel")
+        value: SysInfo.shownKernel
+    }
 
-        InfoRow {
-            label: Tr.tr("Processor")
-            value: SettingsData.processor
-        }
+    InfoRow {
+        label: Tr.tr("Processor")
+        value: SettingsData.processor
+    }
 
-        InfoRow {
-            label: Tr.tr("Memory")
-            value: SettingsData.memory
-        }
+    InfoRow {
+        label: Tr.tr("Memory")
+        value: SettingsData.memory
+    }
 
-        InfoRow {
-            visible: value !== ""
-            label: Tr.tr("Graphics card")
-            value: SysInfo.graphics
-        }
+    InfoRow {
+        visible: value !== ""
+        label: Tr.tr("Graphics card")
+        value: SysInfo.graphics
+    }
 
-        ToggleRow {
-            text: Tr.tr("Show the real system")
-            subtext: Tr.tr("For support, until the next start")
-            checked: SysInfo.showReal
-            onToggled: SysInfo.showReal = checked
-        }
+    ToggleRow {
+        text: Tr.tr("Show the real system")
+        subtext: Tr.tr("For support, until the next start")
+        checked: SysInfo.showReal
+        onToggled: SysInfo.showReal = checked
+    }
 
-        InfoRow {
-            last: true
-            // TRANSLATORS: BIOS or UEFI firmware version
-            label: Tr.tr("Firmware")
-            value: SysInfo.firmware
-        }
+    InfoRow {
+        last: true
+        // TRANSLATORS: BIOS or UEFI firmware version
+        label: Tr.tr("Firmware")
+        value: SysInfo.firmware
+    }
 
-        // Software
-        SectionHeader {
-            text: Tr.tr("Software")
-        }
+    // Software
+    SectionHeader {
+        text: Tr.tr("Software")
+    }
 
-        InfoRow {
-            first: true
-            label: Tr.trCtx("Shell", "the caelestia shell itself, not a unix shell")
-            value: CUtils.version || "…"
-        }
+    InfoRow {
+        first: true
+        label: Tr.trCtx("Shell", "the caelestia shell itself, not a unix shell")
+        value: CUtils.version || "…"
+    }
 
-        InfoRow {
-            label: Tr.trCtx("CLI", "the caelestia command line tool")
-            value: CUtils.cliVersion || "…"
-        }
+    InfoRow {
+        label: Tr.trCtx("CLI", "the caelestia command line tool")
+        value: CUtils.cliVersion || "…"
+    }
 
-        InfoRow {
-            label: Tr.trCtx("Lib", "the caelestia library shared by the shell and CLI")
-            value: CUtils.libVersion || "…"
-        }
+    InfoRow {
+        label: Tr.trCtx("Lib", "the caelestia library shared by the shell and CLI")
+        value: CUtils.libVersion || "…"
+    }
 
-        InfoRow {
-            label: "Quickshell"
-            value: CUtils.quickshellVersion || "…"
-        }
+    InfoRow {
+        label: "Quickshell"
+        value: CUtils.quickshellVersion || "…"
+    }
 
-        InfoRow {
-            last: true
-            label: "Qt"
-            value: CUtils.qtVersion || "…"
-        }
+    InfoRow {
+        last: true
+        label: "Qt"
+        value: CUtils.qtVersion || "…"
+    }
 
-        // Plugins
-        SectionHeader {
-            text: Tr.tr("Plugins")
-        }
+    // Plugins
+    SectionHeader {
+        text: Tr.tr("Plugins")
+    }
 
-        InfoRow {
-            first: true
-            last: true
-            label: Tr.tr("Loaded plugins")
-            value: root.pluginCount.toString()
-        }
+    InfoRow {
+        first: true
+        last: true
+        label: Tr.tr("Loaded plugins")
+        value: root.pluginCount.toString()
     }
 }

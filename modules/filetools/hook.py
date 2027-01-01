@@ -205,5 +205,4 @@ def undo(_ask):
 
 
 if __name__ == "__main__":
-    sys.argv[1:] = sys.argv[1:] or ["apply"]
     hooks.run("filetools", apply=apply, undo=undo)

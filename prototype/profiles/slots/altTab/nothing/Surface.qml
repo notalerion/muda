@@ -13,15 +13,7 @@ SwitcherSurface {
     surfaceNamespace: "muda-proto-altTab-nothing"
 
     Skin {
-        tokens: root.tokens
-        services: root.services
-    }
-
-    GlyphTheme {
-        id: glyphTheme
-
-        tokens: root.tokens
-        services: root.services
+        part: root
     }
 
     panel: Component {
@@ -42,7 +34,6 @@ SwitcherSurface {
                 anchors.fill: parent
                 visible: root.panelActive
                 services: root.services
-                theme: glyphTheme
                 screenName: root.screenName
                 panelVisible: root.panelActive
             }

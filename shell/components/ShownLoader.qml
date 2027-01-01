@@ -5,49 +5,19 @@ Loader {
     id: root
 
     required property bool shouldBeActive
+    property int inType: Anim.DefaultEffects
+    property int outType: Anim.DefaultEffects
+    property bool made: false
 
-    active: false
-    opacity: 0
+    active: shouldBeActive || opacity > 0
+    opacity: made && shouldBeActive ? 1 : 0
+    Component.onCompleted: made = true
 
-    // Makes the loader load on the same frame shouldBeActive becomes true, which ensures size is set
-    states: State {
-        name: "active"
-        when: root.shouldBeActive
+    Behavior on opacity {
+        id: fading
 
-        PropertyChanges {
-            root.opacity: 1
-            root.active: true
+        Anim {
+            type: fading.targetValue > 0 ? root.inType : root.outType
         }
     }
-
-    transitions: [
-        Transition {
-            from: ""
-            to: "active"
-
-            SequentialAnimation {
-                PropertyAction {
-                    property: "active"
-                }
-                Anim {
-                    type: Anim.DefaultEffects
-                    property: "opacity"
-                }
-            }
-        },
-        Transition {
-            from: "active"
-            to: ""
-
-            SequentialAnimation {
-                Anim {
-                    type: Anim.DefaultEffects
-                    property: "opacity"
-                }
-                PropertyAction {
-                    property: "active"
-                }
-            }
-        }
-    ]
 }

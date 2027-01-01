@@ -20,7 +20,7 @@ Rectangle {
     Accessible.onPressAction: root.clicked()
     Keys.onPressed: event => {
         event.accepted = [Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(event.key);
-        if (event.accepted)
+        if (event.accepted && !event.isAutoRepeat)
             root.clicked();
     }
 

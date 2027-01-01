@@ -36,7 +36,7 @@ StylePages {
         { index: 1135, name: "captures", word: root.tr("Captures"), icon: "camera" },
         { index: 1132, name: "touch", word: root.tr("Gestures"), icon: "mouse" },
         { index: 1137, name: "program-keys", icon: "keyboard", parent: 1056 },
-        { index: 1093, name: "app-access", icon: "security", parent: 1010 },
+        { index: 1093, name: "app-access", icon: "security", parent: 1010, titled: true },
         { index: 1097, name: "internet", icon: "globe", parent: 1010 },
         { index: 1096, name: "diagnostics", word: root.tr("Health"), icon: "speed", category: "system" },
         { index: 1095, name: "security", icon: "lock" }

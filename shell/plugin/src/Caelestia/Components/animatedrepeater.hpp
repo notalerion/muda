@@ -20,10 +20,10 @@ class AnimatedRepeaterAttached : public QObject {
 public:
     explicit AnimatedRepeaterAttached(QObject* parent = nullptr);
 
-    [[nodiscard]] bool adding() const;
+    [[nodiscard]] bool adding() const { return m_adding; }
     void setAdding(bool adding);
 
-    [[nodiscard]] bool removing() const;
+    [[nodiscard]] bool removing() const { return m_removing; }
     void setRemoving(bool removing);
 
 signals:
@@ -44,7 +44,7 @@ class AnimatedRepeater : public QQuickItem {
     Q_PROPERTY(QVariant model READ model WRITE setModel NOTIFY modelChanged)
     Q_PROPERTY(QQmlComponent* delegate READ delegate WRITE setDelegate NOTIFY delegateChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
-    Q_PROPERTY(int removeDuration READ removeDuration WRITE setRemoveDuration NOTIFY removeDurationChanged)
+    Q_PROPERTY(int removeDuration MEMBER m_removeDuration NOTIFY removeDurationChanged)
 
 public:
     explicit AnimatedRepeater(QQuickItem* parent = nullptr);
@@ -52,16 +52,13 @@ public:
 
     static AnimatedRepeaterAttached* qmlAttachedProperties(QObject* object);
 
-    [[nodiscard]] QVariant model() const;
+    [[nodiscard]] QVariant model() const { return m_model; }
     void setModel(const QVariant& model);
 
-    [[nodiscard]] QQmlComponent* delegate() const;
+    [[nodiscard]] QQmlComponent* delegate() const { return m_delegate; }
     void setDelegate(QQmlComponent* delegate);
 
     [[nodiscard]] int count() const;
-
-    [[nodiscard]] int removeDuration() const;
-    void setRemoveDuration(int duration);
 
 signals:
     void modelChanged();

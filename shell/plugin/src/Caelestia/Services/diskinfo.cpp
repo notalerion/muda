@@ -15,10 +15,6 @@ DiskInfo::DiskInfo(QString mount, quint64 usedBytes, quint64 totalBytes, bool ha
     , m_totalBytes(totalBytes)
     , m_hasRoot(hasRoot) {}
 
-QString DiskInfo::mount() const {
-    return m_mount;
-}
-
 qreal DiskInfo::used() const {
     return static_cast<qreal>(m_usedBytes) / k_kib;
 }
@@ -34,10 +30,6 @@ qreal DiskInfo::free() const {
 
 qreal DiskInfo::perc() const {
     return m_totalBytes > 0 ? static_cast<qreal>(m_usedBytes) / static_cast<qreal>(m_totalBytes) : 0.0;
-}
-
-bool DiskInfo::hasRoot() const {
-    return m_hasRoot;
 }
 
 void DiskInfo::update(quint64 usedBytes, quint64 totalBytes, bool hasRoot) {

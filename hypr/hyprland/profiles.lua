@@ -70,7 +70,7 @@ local function profiles_dir()
 end
 
 local function state_path()
-    return os.getenv("MUDA_HYPR_PROFILE_STATE") or MUDA_HYPR_PROFILE_STATE or files.session("muda-profile.json")
+    return os.getenv("MUDA_HYPR_PROFILE_STATE") or files.session("muda-profile.json")
 end
 
 local function save(style)

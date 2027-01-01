@@ -158,7 +158,9 @@ Scope {
     }
     // The connection counts what it loads: nothing large comes by itself, a press loads anyway
     readonly property bool metered: Nmcli.metered
-    readonly property bool comesAlone: root.settings.autoMuda === true && root.mudaWaits
+    readonly property bool comesAlone: root.settings.autoMuda === true && root.mudaWaits && !root.wentBack
+    // Somebody went back from the version that waits
+    readonly property bool wentBack: root.newMuda !== null && (root.muda.left ?? []).includes(root.newMuda.to)
     readonly property bool restHeld: root.rest.state === "waiting" && root.rest.error === "metered"
     readonly property string costText: !root.metered ? "" : root.comesAlone ? Tr.tr("Muda waits for another network, this one counts what it loads") : root.count > 0 ? Tr.tr("This network counts what it loads") : ""
     // In place of "Install all"; "" where it costs nothing
@@ -267,7 +269,7 @@ Scope {
         if (root.buildsMuda)
             return Tr.tr("Building and checking the new version. This takes some minutes");
         if (root.newMuda)
-            return [Tr.tr("Version %1 is there").arg(root.newMuda.to), root.newMuda.signed === "yes" ? Tr.tr("signed") : root.newMuda.signed === "no" ? Tr.tr("the signature is wrong, it is not installed") : Tr.tr("not signed, checked by its checksums")].join(" · ");
+            return [Tr.tr("Version %1 is there").arg(root.newMuda.to), root.newMuda.signed === "yes" ? Tr.tr("signed") : root.newMuda.signed === "no" ? Tr.tr("the signature is wrong, it is not installed") : Tr.tr("not signed, checked by its checksums"), root.wentBack ? Tr.tr("you went back from it, so it does not come by itself") : ""].filter(Boolean).join(" · ");
         return Tr.tr("Version %1").arg(muda.version || muda.release);
     }
 

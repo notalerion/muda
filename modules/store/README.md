@@ -6,7 +6,6 @@ Role `store`. Find, install, update and remove programs. A window of its own (`q
 |File|What|
 |---|---|
 |`PROTOCOL.md`|What the window and the engine (`plugins/muda-store`) say to each other|
-|`sample.py`, `sample.jsonl`|A stand-in with made-up programs. It installs nothing: `MUDA_STORE_ENGINE="python3 $PWD/sample.py" qs -p .`|
 |`Store.qml`|All the window knows and does, shared by the styles, draws nothing. Its head lists what a face may use|
 |`shell.qml`|The window (`kit/FaceWindow`); loads `<style>/Face.qml` with `model` (Store.qml) and `look` (`kit/Look`)|
 |`default/`, `nothing/`, `windows/`|The faces|

@@ -17,5 +17,5 @@ Forge {
     }
     implicitWidth: 130
     implicitHeight: 196
-    kind: "gem"
+    fragmentShader: Qt.resolvedUrl("shaders/hex-gem.frag.qsb")
 }

@@ -40,13 +40,13 @@ function warnOfUnknown(value, known, where) {
 
 function slotMeta(text, slot) {
     const where = `slots/${slot}/slot.json`;
-    const usual = { scope: "perMonitor", mustMap: false, engineHosted: false };
+    const usual = { scope: "perMonitor", mustMap: false, engineHosted: false, whenOpened: false };
     const said = parse(text, where);
     for (const key of Object.keys(said))
         must(key in usual, `unknown key "${key}" in ${where}`);
     const meta = Object.assign(usual, said);
     must(["perMonitor", "global"].includes(meta.scope), `invalid scope "${meta.scope}" in ${where}`);
-    for (const key of ["mustMap", "engineHosted"])
+    for (const key of ["mustMap", "engineHosted", "whenOpened"])
         must(typeof meta[key] === "boolean", `${key} must be boolean in ${where}`);
     return meta;
 }

@@ -82,11 +82,12 @@ Item {
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Control)
             moveModifier = true;
-        if (annotation.handleKey(event) || event.key !== Qt.Key_Escape)
+        if (picking) {
+            if (event.key === Qt.Key_Escape)
+                submenu.leavePicker();
             return;
-        if (picking)
-            submenu.leavePicker();
-        else
+        }
+        if (!annotation.handleKey(event) && event.key === Qt.Key_Escape)
             cState.cancelled();
     }
     Keys.onReleased: event => {

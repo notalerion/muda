@@ -1,17 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// From: the dialog in modules/signin/SignInHost.qml
 import QtQuick
 import Quickshell
 import qs.services
 
 Scope {
-    id: root
-
-    function show(): void {
-        if (FilePick.asked)
-            dialog.open();
-    }
-
     FileDialog {
         id: dialog
 
@@ -27,8 +19,8 @@ Scope {
 
         function onAskedChanged(): void {
             // Who asks while a window is open gets a fresh one, with nothing chosen for somebody else
-            dialog.activeAsync = false;
-            Qt.callLater(root.show);
+            dialog.open = false;
+            dialog.open = FilePick.asked !== null;
         }
     }
 }

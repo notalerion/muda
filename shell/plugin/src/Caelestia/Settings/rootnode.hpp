@@ -14,7 +14,7 @@ class RootNode : public ObjectNode {
 public:
     explicit RootNode(bool watch, const QString& path, RootNode* fallback, QObject* parent = nullptr);
 
-    [[nodiscard]] QList<Diagnostic> diagnostics() const;
+    [[nodiscard]] QList<Diagnostic> diagnostics() const { return m_diagnostics; }
 
     void load();
 

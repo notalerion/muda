@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """qml-check TREE [FILE...]: what keeps a QML file from loading and can be read without starting it, a line each, then status 1:
-a name whose import is missing, a file hidden by an import that has the same name, an import of a folder or file that is not there, several objects where a type takes one, a file under shell/ that its qmldir does not name, and what the compiler of Qt refuses. Without FILE all of shell, prototype and modules.
+a name whose import is missing, a file hidden by an import that has the same name, an import of a folder or file that is not there, a shader that is not there, several objects where a type takes one, an object where a type takes none, a file under shell/ that its qmldir does not name, a Connections that hears nothing, a script of data alone, a folder under shell/ that nothing imports though its files need each other, and what the compiler of Qt refuses. Without FILE all of shell, prototype and modules.
     --gone NAME,NAME   names that this change took away: who still uses one is told too
 Asked by tools/tree give and tools/eye/hook.py. An unknown name that no module offers is let through: it may be compiled later.
 From: qmlcachegen of Qt for what Qt refuses in a file by itself. New: the import warnings of qmllint are drowned in false ones about qs.*, so names are looked up here"""
@@ -19,6 +19,7 @@ OWN = re.compile(r"\b(?:component|enum|const|let|var|function|class|as)\s+([A-Z]
 TEMPLATE = re.compile(TEXT_OR_NOTE.pattern + r"|`(?:\\.|[^`\\])*`", re.S)
 MARK = re.compile(r"\bdefault\s+(?:(?:required|readonly)\s+)*property\s+(?P<default>[\w.]+(?:\s*<)?)"
                   r"|(?:\bcomponent\s+(?P<inline>\w+)\s*:\s*)?(?:\b(?P<alias>\w+)\.)?(?<!\w)(?P<name>[A-Z]\w*)\s*\{|[][{}]")
+SHADER = re.compile(r'Shader:\s*Qt\.resolvedUrl\("([^"\n]+\.qsb)"\)')
 MANY = {"alias", "var"}  # an alias leads to the data of an item here
 LANGUAGE = set("Math JSON Date Object Array String Number Boolean Qt Promise Map Set RegExp Error Symbol Intl Reflect Proxy Locale "
                "Infinity NaN Component".split())
@@ -129,6 +130,13 @@ def lost_paths(tree, file):
                 yield text.count("\n", 0, found.start()) + 1, path, folder
 
 
+def lost_shaders(file):
+    text = read(file)
+    for found in SHADER.finditer(text):
+        if not (file.parent / found[1]).is_file():
+            yield text.count("\n", 0, found.start()) + 1, f"the shader {found[1]} is not there"
+
+
 @dataclasses.dataclass
 class Object:
     name: str
@@ -212,6 +220,18 @@ def too_many(tree, file):
             yield thing.children[min(1, len(thing.children) - 1)].line, f"{thing.name} takes one {place[0]}, here are {place[1] + len(thing.children)}: the file does not load"
 
 
+def no_place(tree, file):
+    """an object written into one that has no default property: the whole file does not load"""
+    for thing in objects(file):
+        if not thing.children:
+            continue
+        at, base = file, thing
+        while base and not base.default and (made := written_in(tree, at, base)):
+            at, base = made
+        if base and not base.default and not base.alias and base.name in BARE:
+            yield thing.children[0].line, f"{thing.name} is a {base.name} and has no place for a {thing.children[0].name}: give it a property, `readonly property {thing.children[0].name} NAME: {thing.children[0].name} {{`. The file does not load"
+
+
 def offered(tree):
     """{name: the modules that have it}, of all modules that some file of the tree imports"""
     lines = subprocess.run(["git", "-C", tree, "grep", "-hoE", r"^\s*import +[A-Za-z][A-Za-z0-9_.]*", "--", "*.qml"], capture_output=True, text=True).stdout
@@ -256,11 +276,85 @@ def unlisted(tree, file):
             yield body.count("\n", 0, use.start()) + 1, f"{use[1]}.qml is not in {folder.name}/qmldir: add the line `{use[1]} 1.0 {use[1]}.qml`"
 
 
+def deaf(file):
+    """`onName:` in a Connections is taken for its target: when it is not there, or beside `function onName`, Qt connects none of the functions"""
+    text = TEMPLATE.sub(blank, IMPORT.sub(blank, read(file)))
+    for begin in re.finditer(r"\bConnections\s*\{", text):
+        depth, own = 1, []
+        for mark in re.finditer(r"[{}]|(?<![\w.])(?:function\s+on[A-Z]\w*|property\s+[\w.<>]+\s+\w+|on[A-Z]\w*(?=\s*:))", text[begin.end():]):
+            depth += (mark[0] == "{") - (mark[0] == "}")
+            if not depth:
+                break
+            if depth == 1 and mark[0] not in "{}":
+                own.append((mark[0].split(), begin.end() + mark.start()))
+        others = {words[0] for words, _ in own if len(words) > 1}
+        for words, at in own:
+            if len(words) == 1 and others:
+                yield text.count("\n", 0, at) + 1, f"{words[0]}: in a Connections is a handler of its target, and beside it no `function on...` is connected: move the property out, or write `function {words[0]}()`"
+
+
+def strangers(tree):
+    """A file under shell/ that is opened by address knows its neighbours only when some import, followed from shell.qml, leads to its folder"""
+    shell = tree / "shell"
+    folders = {}
+    for top, below, names in os.walk(shell):
+        below[:] = [b for b in below if b not in ("build", "plugin")]  # compiled ones are modules of their own
+        if own := [Path(top, n) for n in names if n.endswith(".qml")]:
+            folders[Path(top)] = own
+    parts = (module for file in (tree / "prototype").rglob("*.qml") for _, module, _ in imports(file) if module.startswith("qs."))
+    known, todo = set(), [shell, *{shell.joinpath(*m.split(".")[1:]) for m in parts}]
+    while todo:
+        folder = todo.pop()
+        if folder in known or folder not in folders:
+            continue
+        known.add(folder)
+        for file in folders[folder]:
+            for path, module, _ in imports(file):
+                if module.startswith("qs."):
+                    todo.append(shell.joinpath(*module.split(".")[1:]))
+                elif path and ":" not in path:
+                    todo.append(Path(os.path.normpath(folder / path)))
+    for folder in folders.keys() - known:
+        if (folder / "qmldir").exists():  # its own list says who the neighbours are
+            continue
+        names = {f.stem for f in folders[folder]}
+        for file in sorted(folders[folder]):
+            body = TEXT_OR_NOTE.sub(blank, IMPORT.sub(blank, read(file)))
+            own = set(re.findall(r"\bcomponent\s+([A-Z]\w*)", body)) | {file.stem}
+            if use := next((u for u in USE.finditer(body) if u[1] in names - own), None):
+                yield file, body.count("\n", 0, use.start()) + 1, f"{use[1]} is not found when this file is opened by address: nothing imports its folder. Whoever opens it: import qs.{'.'.join(folder.relative_to(shell).parts)}"
+                break
+
+
+# Types of Qt without a default property
+BARE = {"QtObject", "Timer", "Connections", "Binding", "FontMetrics", "TextMetrics", "GradientStop"}
+
+
+@functools.cache
+def only_data(script):
+    """Qt 6.12 frees a script when the engine tidies up, unless a function made from it is still held: the next read of its data falls.
+    A function used up while the script loads does not hold it, one with a name of its own does; what decimal.js hands out is full of its own functions"""
+    text = read(script)
+    if text and script.name != "decimal.js" and not re.search(r"^function ", text, re.M):
+        return script
+    further = re.findall(r'^\s*\.import\s+"([^"]+\.js)"', text or "", re.M)
+    return next((found for path in further if (found := only_data((script.parent / path).resolve()))), None)
+
+
+def freed(file):
+    text = read(file)
+    for found in IMPORT.finditer(text):
+        if (found[1] or "").endswith(".js") and ":" not in found[1] and (script := only_data((file.parent / found[1]).resolve())):
+            yield text.count("\n", 0, found.start(1)) + 1, f"{script.name} has no function with a name of its own: Qt frees it when windows close and the shell falls at the next read. Give it a function that hands the data out, and call that"
+
+
 def check(tree, files, gone=()):
+    if any(tree / "shell" in f.parents for f in files):
+        yield from strangers(tree)
     for file in files:
         for line, path, folder in lost_paths(tree, file):
             yield file, line, f"import of {path}, which is not there{'' if folder == file.parent else f' for who comes through {folder.relative_to(tree)}'}"
-        for line, text in itertools.chain(hidden(tree, file), too_many(tree, file), unlisted(tree, file)):
+        for line, text in itertools.chain(hidden(tree, file), too_many(tree, file), no_place(tree, file), unlisted(tree, file), deaf(file), freed(file), lost_shaders(file)):
             yield file, line, text
     missing = {f: names for f in files if (names := without_import(tree, f))}
     known = offered(tree) if missing else {}

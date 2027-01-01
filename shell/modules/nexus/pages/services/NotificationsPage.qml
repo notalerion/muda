@@ -9,37 +9,8 @@ import qs.pieces
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-PageBase {
+RowsPage {
     id: root
-
-    // Notification fullscreen visibility, ordered to match config::NotifsFullscreen (On, Off)
-    readonly property list<MenuItem> notifFullscreenItems: [
-        MenuItem {
-            text: Tr.trCtx("On", "show notifications over fullscreen apps")
-            icon: "notifications"
-        },
-        MenuItem {
-            text: Tr.trCtx("Off", "show notifications over fullscreen apps")
-            icon: "notifications_off"
-        }
-    ]
-
-    // Toast fullscreen visibility, mapped to GlobalConfig.utilities.toasts.fullscreen
-    readonly property list<MenuItem> toastFullscreenItems: [
-        MenuItem {
-            text: Tr.trCtx("Off", "show toasts over fullscreen apps")
-            icon: "notifications_off"
-        },
-        MenuItem {
-            text: Tr.trCtx("Important", "show toasts over fullscreen apps: important ones only")
-            icon: "priority_high"
-        },
-        MenuItem {
-            text: Tr.trCtx("On", "show toasts over fullscreen apps")
-            icon: "notifications"
-        }
-    ]
-    readonly property list<string> toastFullscreenValues: ["off", "important", "all"]
 
     readonly property var notices: SettingsKit.services?.notifications ?? null
     readonly property bool popupsOfShell: root.notices?.toastsAreDrawn ?? true
@@ -55,75 +26,29 @@ PageBase {
     }
 
     title: Tr.tr("Notifications")
-    isSubPage: true
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    Group {
+        first: true
+        title: Tr.tr("Notifications")
 
-        // Notifications
-        SectionHeader {
-            first: true
-            text: Tr.tr("Notifications")
-        }
-
-        ToggleRow {
-            first: true
-            icon.name: "notifications_off"
-            text: Tr.tr("Do not disturb")
-            subtext: Tr.tr("Notifications go straight to the list")
-            checked: Boolean(root.notices?.dnd)
-            onToggled: root.notices.toggleDnd()
-        }
-
-        SelectRow {
-            icon: "expand_content"
-            label: Tr.tr("Show in fullscreen")
-            subtext: Tr.tr("Whether notifications appear over fullscreen apps")
-            menuItems: root.notifFullscreenItems
-            active: root.notifFullscreenItems[GlobalConfig.notifs.fullscreen]
-            onSelected: item => GlobalConfig.notifs.fullscreen = root.notifFullscreenItems.indexOf(item)
-        }
-
-        ToggleRow {
-            icon.name: "tv"
-            text: Tr.tr("Quiet while the screen is shared")
-            subtext: Tr.tr("Ends by itself. Alarms, calls and warnings still come")
-            checked: Boolean(SettingsKit.services?.notifications?.quietWhile?.share)
-            onToggled: SettingsKit.services?.notifications?.setQuietWhile("share", checked)
-        }
-
-        ToggleRow {
-            icon.name: "videocam"
-            text: Tr.tr("Quiet while the screen is recorded")
-            checked: Boolean(SettingsKit.services?.notifications?.quietWhile?.record)
-            onToggled: SettingsKit.services?.notifications?.setQuietWhile("record", checked)
-        }
-
-        ToggleRow {
-            icon.name: "schedule"
-            text: Tr.tr("Quiet at these times")
-            subtext: root.times?.note ?? ""
-            checked: Boolean(root.times?.planned)
-            onToggled: root.times?.setOn(checked)
-        }
-
-        ChoiceRow {
-            visible: Boolean(root.times?.planned)
-            label: Tr.tr("From")
-            choices: root.times?.fromChoices ?? []
-            value: root.times?.from ?? null
-            onPicked: value => root.times.setHours(value, root.times.to)
-        }
-
-        ChoiceRow {
-            visible: Boolean(root.times?.planned)
-            label: Tr.tr("To")
-            choices: root.times?.toChoices ?? []
-            value: root.times?.to ?? null
-            onPicked: value => root.times.setHours(root.times.from, value)
+        RowTable {
+            table: [
+                { text: Tr.tr("Do not disturb"), about: Tr.tr("Notifications go straight to the list"), icon: "notifications_off", get: () => root.notices?.dnd, set: () => root.notices.toggleDnd() },
+                // The values are those of config::NotifsFullscreen
+                {
+                    key: "notifs.fullscreen", text: Tr.tr("Show in fullscreen"), about: Tr.tr("Whether notifications appear over fullscreen apps"), icon: "expand_content",
+                    choices: [
+                        { text: Tr.trCtx("On", "show notifications over fullscreen apps"), value: 0, icon: "notifications" },
+                        { text: Tr.trCtx("Off", "show notifications over fullscreen apps"), value: 1, icon: "notifications_off" }
+                    ]
+                },
+                { text: Tr.tr("Quiet while the screen is shared"), about: Tr.tr("Ends by itself. Alarms, calls and warnings still come"), icon: "tv", get: () => root.notices?.quietWhile?.share, set: on => root.notices?.setQuietWhile("share", on) },
+                { text: Tr.tr("Quiet while the screen is recorded"), icon: "videocam", get: () => root.notices?.quietWhile?.record, set: on => root.notices?.setQuietWhile("record", on) },
+                { text: Tr.tr("Quiet at these times"), about: () => root.times?.note, icon: "schedule", get: () => root.times?.planned, set: on => root.times?.setOn(on) },
+                { text: Tr.tr("From"), shown: () => root.times?.planned, choices: () => root.times?.fromChoices, get: () => root.times?.from, set: value => root.times.setHours(value, root.times.to) },
+                { text: Tr.tr("To"), shown: () => root.times?.planned, choices: () => root.times?.toChoices, get: () => root.times?.to, set: value => root.times.setHours(root.times.from, value) }
+            ]
+            everywhere: true
         }
 
         FoldRow {
@@ -137,21 +62,16 @@ PageBase {
             ColumnLayout {
                 spacing: Tokens.spacing.extraSmall / 2
 
-                Repeater {
-                    model: root.times?.dayChoices ?? []
-
-                    ToggleRow {
-                        id: day
-
-                        required property var modelData
-                        readonly property bool on: root.times.days.includes(day.modelData.value)
-                        readonly property bool lastOne: day.on && root.times.days.length === 1
-
-                        text: day.modelData.text
-                        disabled: day.lastOne
-                        checked: day.on
-                        onToggled: root.times.setDay(day.modelData.value, checked)
-                    }
+                RowTable {
+                    table: [
+                        {
+                            each: () => root.times?.dayChoices,
+                            row: day => ({
+                                id: day.value, text: day.text, off: () => root.times.days.length === 1 && root.times.days.includes(day.value),
+                                get: () => root.times.days.includes(day.value), set: on => root.times.setDay(day.value, on)
+                            })
+                        }
+                    ]
                 }
             }
         }
@@ -167,263 +87,142 @@ PageBase {
             ColumnLayout {
                 spacing: Tokens.spacing.extraSmall / 2
 
-                NoteText {
-                    visible: root.notices.sendersThrough.length === 0
-                    text: Tr.tr("No program may do that yet")
-                }
-
-                Repeater {
-                    model: KeyedRows {
-                        objectProp: "id"
-                        rows: root.notices.sendersThrough
-                    }
-
-                    ToggleRow {
-                        id: through
-
-                        required property var modelData
-
-                        text: through.modelData.name
-                        subtext: through.modelData.within
-                        checked: through.modelData.through
-                        onToggled: root.notices.chooseSender(through.modelData.id, { through: checked })
-                    }
+                RowTable {
+                    table: [
+                        { note: Tr.tr("No program may do that yet"), shown: () => root.notices.sendersThrough.length === 0 },
+                        {
+                            each: () => root.notices.sendersThrough,
+                            row: sender => ({
+                                id: sender.id, text: sender.name, about: sender.within,
+                                get: () => sender.through, set: on => root.notices.chooseSender(sender.id, { through: on })
+                            })
+                        }
+                    ]
                 }
             }
         }
 
-        ChoiceRow {
-            visible: !root.popupsOfShell
-            last: true
-            icon: "schedule"
-            label: Tr.tr("Dismiss notifications after")
-            fallbackText: root.timeText(SettingsData.notificationTime)
-            choices: [5, 7, 15, 30, 60, 0].map(s => ({ text: root.timeText(s), value: s }))
-            value: SettingsData.notificationTime
-            onPicked: value => SettingsData.setNotificationTime(value)
+        RowTable {
+            everywhere: true
+            table: [
+                {
+                    text: Tr.tr("Dismiss notifications after"), icon: "schedule", shown: () => !root.popupsOfShell,
+                    choices: [5, 7, 15, 30, 60, 0].map(s => ({ text: root.timeText(s), value: s })), otherwise: () => root.timeText(SettingsData.notificationTime),
+                    get: () => SettingsData.notificationTime, set: value => SettingsData.setNotificationTime(value)
+                },
+                { key: "notifs.expire", text: Tr.tr("Expire automatically"), about: Tr.tr("Dismiss notifications after their timeout"), shown: () => root.popupsOfShell },
+                { key: "notifs.openExpanded", text: Tr.tr("Open expanded"), about: Tr.tr("Show notifications expanded by default"), shown: () => root.popupsOfShell },
+                // TRANSLATORS: ms is the millisecond unit, leave it untranslated
+                { key: "notifs.defaultExpireTimeout", text: Tr.tr("Default timeout"), about: Tr.tr("Time before a notification dismisses (ms)"), from: 1000, to: 60000, step: 500, shown: () => root.popupsOfShell },
+                { key: "notifs.groupPreviewNum", text: Tr.tr("Group preview count"), about: Tr.tr("Notifications shown per group before collapsing"), from: 1, to: 10, shown: () => root.popupsOfShell }
+            ]
         }
+    }
 
-        ToggleRow {
-            visible: root.popupsOfShell
-            text: Tr.tr("Expire automatically")
-            subtext: Tr.tr("Dismiss notifications after their timeout")
-            checked: GlobalConfig.notifs.expire
-            onToggled: GlobalConfig.notifs.expire = checked
-        }
+    SectionHeader {
+        text: Tr.tr("Programs")
+    }
 
-        ToggleRow {
-            visible: root.popupsOfShell
-            text: Tr.tr("Open expanded")
-            subtext: Tr.tr("Show notifications expanded by default")
-            checked: GlobalConfig.notifs.openExpanded
-            onToggled: GlobalConfig.notifs.openExpanded = checked
-        }
+    NoteText {
+        text: root.senders.length > 0 ? root.notices.sendersNote : Tr.tr("No program has sent a notification yet")
+    }
 
-        StepperRow {
-            visible: root.popupsOfShell
-            label: Tr.tr("Default timeout")
-            // TRANSLATORS: ms is the millisecond unit, leave it untranslated
-            subtext: Tr.tr("Time before a notification dismisses (ms)")
-            value: GlobalConfig.notifs.defaultExpireTimeout
-            from: 1000
-            to: 60000
-            stepSize: 500
-            onMoved: v => GlobalConfig.notifs.defaultExpireTimeout = Math.round(v)
-        }
+    Group {
+        first: true
 
-        StepperRow {
-            visible: root.popupsOfShell
-            last: true
-            label: Tr.tr("Group preview count")
-            subtext: Tr.tr("Notifications shown per group before collapsing")
-            value: GlobalConfig.notifs.groupPreviewNum
-            from: 1
-            to: 10
-            stepSize: 1
-            onMoved: v => GlobalConfig.notifs.groupPreviewNum = Math.round(v)
-        }
+        Repeater {
+            model: KeyedRows {
+                objectProp: "id"
+                rows: root.senders.slice(0, root.shown)
+            }
 
-        SectionHeader {
-            text: Tr.tr("Programs")
-        }
+            FoldRow {
+                id: row
 
-        NoteText {
-            text: root.senders.length > 0 ? root.notices.sendersNote : Tr.tr("No program has sent a notification yet")
-        }
+                required property var modelData
 
-        Group {
-            first: true
+                icon: row.modelData.on ? "notifications" : "notifications_off"
+                picture: SettingsKit.services?.apps?.iconForAny([row.modelData.icon, row.modelData.name]) ?? ""
+                text: row.modelData.name
+                subtext: row.modelData.within
+                value: root.notices.senderState(row.modelData)
+                open: root.openSender === row.modelData.id
+                onClicked: root.openSender = row.open ? "" : row.modelData.id
 
-            Repeater {
-                model: KeyedRows {
-                    objectProp: "id"
-                    rows: root.senders.slice(0, root.shown)
-                }
+                ColumnLayout {
+                    spacing: Tokens.spacing.extraSmall / 2
 
-                FoldRow {
-                    id: row
-
-                    required property var modelData
-
-                    icon: row.modelData.on ? "notifications" : "notifications_off"
-                    picture: SettingsKit.services?.apps?.iconForAny([row.modelData.icon, row.modelData.name]) ?? ""
-                    text: row.modelData.name
-                    subtext: row.modelData.within
-                    value: root.notices.senderState(row.modelData)
-                    open: root.openSender === row.modelData.id
-                    onClicked: root.openSender = row.open ? "" : row.modelData.id
-
-                    ColumnLayout {
-                        spacing: Tokens.spacing.extraSmall / 2
-
-                        ToggleRow {
-                            icon.name: "notifications"
-                            text: Tr.tr("Show notifications")
-                            checked: row.modelData.on
-                            onToggled: root.notices.chooseSender(row.modelData.id, { on: checked })
-                        }
-
-                        ToggleRow {
-                            icon.name: "volume_up"
-                            text: Tr.tr("Play a sound")
-                            disabled: !row.modelData.on
-                            checked: row.modelData.sound
-                            onToggled: root.notices.chooseSender(row.modelData.id, { sound: checked })
-                        }
-
-                        ToggleRow {
-                            icon.name: "priority_high"
-                            text: Tr.tr("May disturb even when it is quiet")
-                            disabled: !row.modelData.on
-                            checked: row.modelData.through
-                            onToggled: root.notices.chooseSender(row.modelData.id, { through: checked })
-                        }
-
-                        ToggleRow {
-                            visible: !SettingsKit.active
-                            icon.name: "lock"
-                            text: Tr.tr("Show its text on the lock screen")
-                            checked: row.modelData.lock
-                            onToggled: root.notices.chooseSender(row.modelData.id, { lock: checked })
-                        }
+                    RowTable {
+                        table: [
+                            { icon: "notifications", text: Tr.tr("Show notifications"), get: () => row.modelData.on, set: on => root.notices.chooseSender(row.modelData.id, { on }) },
+                            {
+                                icon: "volume_up", text: Tr.tr("Play a sound"), off: () => !row.modelData.on,
+                                get: () => row.modelData.sound, set: on => root.notices.chooseSender(row.modelData.id, { sound: on })
+                            },
+                            {
+                                icon: "priority_high", text: Tr.tr("May disturb even when it is quiet"), off: () => !row.modelData.on,
+                                get: () => row.modelData.through, set: on => root.notices.chooseSender(row.modelData.id, { through: on })
+                            },
+                            {
+                                icon: "lock", text: Tr.tr("Show its text on the lock screen"), shown: () => !SettingsKit.active,
+                                get: () => row.modelData.lock, set: on => root.notices.chooseSender(row.modelData.id, { lock: on })
+                            }
+                        ]
                     }
                 }
             }
-
-            RowButton {
-                visible: root.senders.length > root.shown
-                text: Tr.tr("Show all")
-                onClicked: root.shown = root.senders.length
-            }
         }
 
-        NavRow {
-            visible: SettingsKit.pageIndex("focus") >= 0
-            Layout.topMargin: Tokens.spacing.large
-            first: true
-            last: true
-            icon: "focus"
-            text: Tr.tr("Focus")
-            subtext: Tr.tr("Reduce distractions")
-            onClicked: root.nState.go(SettingsKit.pageIndex("focus"))
+        RowButton {
+            visible: root.senders.length > root.shown
+            text: Tr.tr("Show all")
+            onClicked: root.shown = root.senders.length
         }
+    }
 
-        ColumnLayout {
-            visible: root.popupsOfShell
-            Layout.fillWidth: true
-            spacing: Tokens.spacing.extraSmall / 2
+    NavRow {
+        visible: SettingsKit.pageIndex("focus") >= 0
+        Layout.topMargin: Tokens.spacing.large
+        first: true
+        last: true
+        icon: "focus"
+        text: Tr.tr("Focus")
+        subtext: Tr.tr("Reduce distractions")
+        onClicked: root.nState.go(SettingsKit.pageIndex("focus"))
+    }
 
-            // Toasts
-            SectionHeader {
-                text: Tr.tr("Toasts")
-            }
+    SettingRows {
+        visible: root.popupsOfShell
+        title: Tr.tr("Toasts")
+        everywhere: true
+        table: [
+            {
+                key: "utilities.toasts.fullscreen", text: Tr.tr("Show in fullscreen"), about: Tr.tr("Whether toasts appear over fullscreen apps"),
+                choices: [
+                    { text: Tr.trCtx("Off", "show toasts over fullscreen apps"), value: "off", icon: "notifications_off" },
+                    { text: Tr.trCtx("Important", "show toasts over fullscreen apps: important ones only"), value: "important", icon: "priority_high" },
+                    { text: Tr.trCtx("On", "show toasts over fullscreen apps"), value: "all", icon: "notifications" }
+                ]
+            },
+            { key: "utilities.maxToasts", text: Tr.tr("Visible toasts"), about: Tr.tr("Maximum number of toasts shown at once"), from: 1, to: 10 }
+        ]
+    }
 
-            SelectRow {
-                first: true
-                label: Tr.tr("Show in fullscreen")
-                subtext: Tr.tr("Whether toasts appear over fullscreen apps")
-                menuItems: root.toastFullscreenItems
-                active: root.toastFullscreenItems[Math.max(0, root.toastFullscreenValues.indexOf(GlobalConfig.utilities.toasts.fullscreen))]
-                onSelected: item => GlobalConfig.utilities.toasts.fullscreen = root.toastFullscreenValues[root.toastFullscreenItems.indexOf(item)]
-            }
-
-            StepperRow {
-                last: true
-                label: Tr.tr("Visible toasts")
-                subtext: Tr.tr("Maximum number of toasts shown at once")
-                value: GlobalConfig.utilities.maxToasts
-                from: 1
-                to: 10
-                stepSize: 1
-                onMoved: v => GlobalConfig.utilities.maxToasts = Math.round(v)
-            }
-
-            // Toast events
-            SectionHeader {
-                text: Tr.tr("Toast events")
-            }
-
-            ToggleRow {
-                first: true
-                text: Tr.tr("Charging changes")
-                checked: GlobalConfig.utilities.toasts.chargingChanged
-                onToggled: GlobalConfig.utilities.toasts.chargingChanged = checked
-            }
-
-            ToggleRow {
-                text: Tr.tr("Game mode changes")
-                checked: GlobalConfig.utilities.toasts.gameModeChanged
-                onToggled: GlobalConfig.utilities.toasts.gameModeChanged = checked
-            }
-
-            ToggleRow {
-                text: Tr.tr("Do not disturb changes")
-                checked: GlobalConfig.utilities.toasts.dndChanged
-                onToggled: GlobalConfig.utilities.toasts.dndChanged = checked
-            }
-
-            ToggleRow {
-                text: Tr.tr("Audio output changes")
-                checked: GlobalConfig.utilities.toasts.audioOutputChanged
-                onToggled: GlobalConfig.utilities.toasts.audioOutputChanged = checked
-            }
-
-            ToggleRow {
-                text: Tr.tr("Audio input changes")
-                checked: GlobalConfig.utilities.toasts.audioInputChanged
-                onToggled: GlobalConfig.utilities.toasts.audioInputChanged = checked
-            }
-
-            ToggleRow {
-                text: Tr.tr("Caps lock changes")
-                checked: GlobalConfig.utilities.toasts.capsLockChanged
-                onToggled: GlobalConfig.utilities.toasts.capsLockChanged = checked
-            }
-
-            ToggleRow {
-                text: Tr.tr("Num lock changes")
-                checked: GlobalConfig.utilities.toasts.numLockChanged
-                onToggled: GlobalConfig.utilities.toasts.numLockChanged = checked
-            }
-
-            ToggleRow {
-                text: Tr.tr("Keyboard layout changes")
-                checked: GlobalConfig.utilities.toasts.kbLayoutChanged
-                onToggled: GlobalConfig.utilities.toasts.kbLayoutChanged = checked
-            }
-
-            ToggleRow {
-                text: Tr.tr("VPN changes")
-                checked: GlobalConfig.utilities.toasts.vpnChanged
-                onToggled: GlobalConfig.utilities.toasts.vpnChanged = checked
-            }
-
-            ToggleRow {
-                last: true
-                text: Tr.tr("Now playing")
-                checked: GlobalConfig.utilities.toasts.nowPlaying
-                onToggled: GlobalConfig.utilities.toasts.nowPlaying = checked
-            }
-        }
+    SettingRows {
+        visible: root.popupsOfShell
+        title: Tr.tr("Toast events")
+        everywhere: true
+        table: [
+            { key: "utilities.toasts.chargingChanged", text: Tr.tr("Charging changes") },
+            { key: "utilities.toasts.gameModeChanged", text: Tr.tr("Game mode changes") },
+            { key: "utilities.toasts.dndChanged", text: Tr.tr("Do not disturb changes") },
+            { key: "utilities.toasts.audioOutputChanged", text: Tr.tr("Audio output changes") },
+            { key: "utilities.toasts.audioInputChanged", text: Tr.tr("Audio input changes") },
+            { key: "utilities.toasts.capsLockChanged", text: Tr.tr("Caps lock changes") },
+            { key: "utilities.toasts.numLockChanged", text: Tr.tr("Num lock changes") },
+            { key: "utilities.toasts.kbLayoutChanged", text: Tr.tr("Keyboard layout changes") },
+            { key: "utilities.toasts.vpnChanged", text: Tr.tr("VPN changes") },
+            { key: "utilities.toasts.nowPlaying", text: Tr.tr("Now playing") }
+        ]
     }
 }

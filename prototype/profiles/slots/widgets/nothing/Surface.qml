@@ -9,16 +9,8 @@ GlyphPanel {
     staysBesideNewWindow: true
     overBar: false
 
-    GlyphTheme {
-        id: glyphTheme
-
-        tokens: root.tokens
-        services: root.services
-    }
-
     view: WidgetsContent {
         services: root.services
-        theme: glyphTheme
         screenName: root.screenName
         barAtBottom: root.tokens?.barAtBottom === true
     }

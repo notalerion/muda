@@ -75,7 +75,8 @@ void main() {
         vec4 near = (near1 + near2 * 0.5 + near3 * (1.0 / 3.0)) / (8.0 * (1.0 + 0.5 + 1.0 / 3.0));
         c.rgb += near.rgb * glow * (1.0 - 0.88 * c.a);
         c.a = max(c.a, min(1.0, near.a * glow));
-        c += vec4(shade.rgb, 1.0) * near.a * shadow * (1.0 - c.a);
+        float edge = glow > 0.0 ? near.a : 1.0 - pow(1.0 - near.a, 3.0);
+        c += vec4(shade.rgb, 1.0) * edge * shadow * (1.0 - c.a);
     }
 
     if (lines > 0.0)

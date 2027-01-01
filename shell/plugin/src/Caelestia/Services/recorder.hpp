@@ -20,9 +20,9 @@ class Recorder : public TickingService {
 public:
     explicit Recorder(QObject* parent = nullptr);
 
-    [[nodiscard]] bool running() const;
-    [[nodiscard]] bool paused() const;
-    [[nodiscard]] qint64 elapsed() const;
+    [[nodiscard]] bool running() const { return m_running; }
+    [[nodiscard]] bool paused() const { return m_paused; }
+    [[nodiscard]] qint64 elapsed() const { return m_elapsed; }
 
 signals:
     void runningChanged();

@@ -40,16 +40,16 @@ public:
     explicit VirtualKeyboard(QObject* parent = nullptr);
     ~VirtualKeyboard() override;
 
-    [[nodiscard]] QString layout() const;
+    [[nodiscard]] QString layout() const { return m_layout; }
     void setLayout(const QString& layout);
-    [[nodiscard]] QString variant() const;
+    [[nodiscard]] QString variant() const { return m_variant; }
     void setVariant(const QString& variant);
-    [[nodiscard]] QVariantMap labels() const;
-    [[nodiscard]] bool ready() const;
-    [[nodiscard]] bool capsLock() const;
-    [[nodiscard]] bool watching() const;
+    [[nodiscard]] QVariantMap labels() const { return m_labels; }
+    [[nodiscard]] bool ready() const { return m_ready; }
+    [[nodiscard]] bool capsLock() const { return m_capsLock; }
+    [[nodiscard]] bool watching() const { return m_watching; }
     void setWatching(bool watching);
-    [[nodiscard]] bool fieldActive() const;
+    [[nodiscard]] bool fieldActive() const { return m_fieldActive; }
 
     Q_INVOKABLE void press(int code);
     Q_INVOKABLE void release(int code);

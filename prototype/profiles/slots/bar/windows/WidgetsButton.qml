@@ -36,23 +36,14 @@ AppButton {
     }
 
     contentItem: Item {
-        anchors {
-            verticalCenter: parent.verticalCenter
-            left: root.expandedForm ? parent.left : undefined
-            horizontalCenter: root.expandedForm ? undefined : parent.horizontalCenter
-        }
         implicitHeight: widgetRow.implicitHeight
         implicitWidth: widgetRow.implicitWidth
 
         Row {
             id: widgetRow
 
-            anchors {
-                verticalCenter: parent.verticalCenter
-                left: root.expandedForm ? parent.left : undefined
-                horizontalCenter: root.expandedForm ? undefined : parent.horizontalCenter
-                leftMargin: root.expandedForm ? 8 + root.leftInset : 0
-            }
+            anchors.centerIn: parent
+            anchors.horizontalCenterOffset: root.expandedForm ? (root.leftInset - root.rightInset) / 2 : 0
             spacing: 8
 
             Item {

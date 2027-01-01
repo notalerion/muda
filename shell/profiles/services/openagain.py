@@ -39,8 +39,7 @@ SECRET = re.compile(r"pass(word|wd|phrase)?|token|secret|api[-_]?key", re.I)
 
 
 def hypr(*args):
-    done = subprocess.run(["hyprctl", *args], capture_output=True, text=True, timeout=5)
-    return done.stdout
+    return hooks.asked(["hyprctl", *args], 5)[1]
 
 
 def ask(what):
@@ -69,13 +68,20 @@ def proc(pid, what):
         return "" if what in ("cwd", "exe") else b""
 
 
+def is_shell(pid):
+    """It leads the session of its own terminal; a helper of the window does not (kitten __watch_conf__)"""
+    words = proc(pid, "stat").rpartition(b")")[2].split()
+    return len(words) > 4 and int(words[3]) == int(pid) and words[4] != b"0"
+
+
 def folder_of(pid):
     """Where the shell of a terminal is: its youngest child that is a shell"""
     here = proc(pid, "cwd")
     for task in pathlib.Path(f"/proc/{pid}/task").glob("*/children"):
         try:
             for child in task.read_text().split():
-                here = proc(child, "cwd") or here
+                if is_shell(child):
+                    here = proc(child, "cwd") or here
         except OSError:
             pass
     return here

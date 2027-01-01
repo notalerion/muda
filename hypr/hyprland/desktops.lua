@@ -24,7 +24,7 @@ local usable, screens, named = windows.usable, windows.monitors, windows.monitor
 
 local M     = {}
 local BLOCK = 10000
-local state = { top = 1, screens = {}, names = {}, shown = {}, homes = {}, closed = {}, originals = {},
+local state = { top = 1, screens = {}, names = {}, shown = {}, homes = {}, closed = {},
     owners = {}, sticky = {}, places = {}, ahead = {} }
 local WAYS   = { separate = true, linked = true, shared = true, main = true }
 local way    = "separate"
@@ -34,7 +34,7 @@ local busy   = false
 -- ── State: lives as long as this Hyprland, through reloads ────
 
 local function state_path()
-    return MUDA_DESKTOPS_STATE or files.session("muda-desktops.json")
+    return files.session("muda-desktops.json")
 end
 
 local saved
@@ -101,12 +101,15 @@ local function owner(id)
     return name and named(name)
 end
 
+local function is_numbered(ws)
+    return ws and not ws.special and type(ws.id) == "number" and ws.id > 0
+end
+
 --- Numbered workspaces of a screen, or of all
 local function workspaces(mon)
     local out = {}
     for _, ws in ipairs(hl.get_workspaces() or {}) do
-        if not ws.special and type(ws.id) == "number" and ws.id > 0
-            and (not mon or ws.monitor and ws.monitor.name == mon.name) then
+        if is_numbered(ws) and (not mon or ws.monitor and ws.monitor.name == mon.name) then
             out[#out + 1] = ws
         end
     end
@@ -115,7 +118,7 @@ end
 
 local function active_id(mon)
     local ws = mon.active_workspace
-    return ws and type(ws.id) == "number" and ws.id > 0 and ws.id or nil
+    return is_numbered(ws) and ws.id or nil
 end
 
 --- Ids of the desktops of a screen, in order: its own, then those of unplugged screens
@@ -494,7 +497,6 @@ local function adopt(mon)
         if block_of(ws.id) ~= base then
             local id = base + offset_of(ws.id)
             for _, win in ipairs(windows_of(ws.id)) do
-                state.originals[tostring(id)] = ws.id
                 move_window(win, id, mon)
             end
             if ws.id == now and hl.get_workspace(tostring(id)) then state.shown[mon.name] = id end
@@ -586,16 +588,6 @@ function M.read_options()
     save()
 end
 
---- Back to the plain numbers of Hyprland, for a session that is not ours (tools/live)
-function M.restore()
-    for id, old in pairs(state.originals) do
-        for _, win in ipairs(windows_of(id)) do
-            windows.to_workspace(win, tostring(old), false)
-        end
-    end
-    os.remove(state_path())
-end
-
 load()
 M.read_options()
 
@@ -608,7 +600,7 @@ hl.on("monitor.removed", function(mon)
     M.start()
 end)
 hl.on("workspace.move_to_monitor", function(ws)
-    if ws and not ws.special and type(ws.id) == "number" and ws.id > 0 then guests.desktop_leaves(ws) end
+    if is_numbered(ws) then guests.desktop_leaves(ws) end
 end)
 hl.on("config.reloaded", function() M.start() end)
 hl.on("window.open", function(win)
@@ -618,7 +610,7 @@ hl.on("window.open", function(win)
     end
 end)
 hl.on("workspace.active", function(ws)
-    if not ws or ws.special or type(ws.id) ~= "number" or ws.id < 1 then return end
+    if not is_numbered(ws) then return end
     local mon = ws.monitor
     if not usable(mon) or not state.screens[mon.name] then return end
     if owner_name(ws.id) == mon.name then state.shown[mon.name] = ws.id end

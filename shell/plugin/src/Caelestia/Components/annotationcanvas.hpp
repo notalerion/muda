@@ -36,19 +36,19 @@ public:
 
     void paint(QPainter* painter) override;
 
-    [[nodiscard]] AnnotationDocument* document() const;
+    [[nodiscard]] AnnotationDocument* document() const { return m_document; }
     void setDocument(AnnotationDocument* document);
 
-    [[nodiscard]] QImage base() const;
+    [[nodiscard]] QImage base() const { return m_base; }
     void setBase(const QImage& base);
 
-    [[nodiscard]] QPointF origin() const;
+    [[nodiscard]] QPointF origin() const { return m_origin; }
     void setOrigin(const QPointF& origin);
 
-    [[nodiscard]] QRectF baseRect() const;
+    [[nodiscard]] QRectF baseRect() const { return m_baseRect; }
     void setBaseRect(const QRectF& baseRect);
 
-    [[nodiscard]] qreal zoom() const;
+    [[nodiscard]] qreal zoom() const { return m_zoom; }
     void setZoom(qreal zoom);
 
     void applyView(QPainter& painter) const;
@@ -58,8 +58,8 @@ public:
 
     Q_INVOKABLE [[nodiscard]] QImage composite(const QRectF& part = {}) const;
 
-    [[nodiscard]] const QImage& layer() const;
-    [[nodiscard]] const QImage& previewImage() const;
+    [[nodiscard]] const QImage& layer() const { return m_layer; }
+    [[nodiscard]] const QImage& previewImage() const { return m_previewImage; }
     [[nodiscard]] QImage& scratchLayer();
     [[nodiscard]] const QImage& effectBase();
 

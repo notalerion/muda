@@ -29,18 +29,13 @@ Item {
     readonly property var pad: root.game?.pad ?? null
     readonly property var now: root.game?.now ?? null
     readonly property var down: root.game?.down ?? []
-    property var held: null
 
     implicitWidth: childrenRect.width
     implicitHeight: childrenRect.height
 
-    onGameChanged: {
-        if (root.game && !root.held) {
-            root.held = root.game;
-            root.held.hold(true);
-        }
+    Reads {
+        of: root.game
     }
-    Component.onDestruction: root.held?.hold(false)
 
     Row {
         spacing: 24

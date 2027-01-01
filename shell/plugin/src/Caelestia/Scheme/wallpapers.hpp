@@ -37,23 +37,23 @@ public:
     static Wallpapers* instance();
     static Wallpapers* create(QQmlEngine* engine, QJSEngine* jsEngine);
 
-    [[nodiscard]] bool committed() const;
+    [[nodiscard]] bool committed() const { return m_committed; }
 
-    [[nodiscard]] QString current() const;
+    [[nodiscard]] QString current() const { return m_current; }
 
-    [[nodiscard]] QString currentCommitted() const;
+    [[nodiscard]] QString currentCommitted() const { return m_currentCommitted; }
 
-    [[nodiscard]] QString activeProfile() const;
+    [[nodiscard]] QString activeProfile() const { return m_activeProfile; }
     void setActiveProfile(const QString& profile);
 
     [[nodiscard]] QVariantMap screenWallpapers() const;
 
-    [[nodiscard]] bool newcomer() const;
+    [[nodiscard]] bool newcomer() const { return m_newcomer; }
 
     [[nodiscard]] QList<QColor> colours() const;
-    [[nodiscard]] const media::Analysis& analysis() const;
+    [[nodiscard]] const media::Analysis& analysis() const { return m_analysis; }
 
-    [[nodiscard]] models::FileSystemModel* model() const;
+    [[nodiscard]] models::FileSystemModel* model() const { return m_model; }
 
     /// Pictures a style brings along: DIR/STYLE-MODE-landscape.webp and -portrait.webp.
     /// Shown while the user has not picked one for that style.

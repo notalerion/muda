@@ -165,8 +165,11 @@ int main(int argc, char **argv) {
         fail("no virtual pointer support", NULL);
     pointer = zwlr_virtual_pointer_manager_v1_create_virtual_pointer(manager, NULL);
     wl_display_roundtrip(display);
-    x = width / 2;
-    y = height / 2;
+    const char *at = getenv("POINTER_AT");
+    if (!at || sscanf(at, "%d, %d", &x, &y) != 2) {
+        x = width / 2;
+        y = height / 2;
+    }
 
     while (*step) {
         const char *name = *step++;

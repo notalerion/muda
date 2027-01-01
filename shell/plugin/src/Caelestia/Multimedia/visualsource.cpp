@@ -101,6 +101,8 @@ public:
         sync();
     }
 
+    bool hasFrame() const { return m_lastFrame.isValid(); }
+
     void refreshSink(VisualSource* watcher) {
         if (!m_active.contains(watcher) || !m_lastFrame.isValid())
             return;
@@ -264,35 +266,12 @@ VisualSource::~VisualSource() {
     detachStream();
 }
 
-VisualSource::Type VisualSource::type() const {
-    return m_type;
-}
-
-bool VisualSource::videoReady() const {
-    return m_videoReady;
-}
-
-QSize VisualSource::sourceSize() const {
-    return m_sourceSize;
-}
-
-QRectF VisualSource::imageRect() const {
-    return m_imageRect;
-}
-
-QUrl VisualSource::imagePath() const {
-    return m_imagePath;
-}
-
-QString VisualSource::source() const {
-    return m_source;
-}
-
 void VisualSource::setSource(const QString& source) {
     if (m_source == source)
         return;
 
     m_source = source;
+    setImagePath({});
     emit sourceChanged();
 
     const QUrl url(m_source);
@@ -337,14 +316,10 @@ void VisualSource::load() {
     detachStream();
     setVideoReady(false);
     m_key.clear();
-    m_textureSize = {};
-    m_preview.clear();
+    m_bucket = {};
+    m_picture.clear();
     refresh();
     syncPlayer();
-}
-
-bool VisualSource::playing() const {
-    return m_playing;
 }
 
 void VisualSource::setPlaying(bool playing) {
@@ -354,10 +329,6 @@ void VisualSource::setPlaying(bool playing) {
     m_playing = playing;
     emit playingChanged();
     syncPlayer();
-}
-
-int VisualSource::unloadDelay() const {
-    return m_unloadDelay;
 }
 
 void VisualSource::setUnloadDelay(int unloadDelay) {
@@ -370,10 +341,6 @@ void VisualSource::setUnloadDelay(int unloadDelay) {
         m_stream->sync();
 }
 
-VisualSource::FillMode VisualSource::fillMode() const {
-    return m_fillMode;
-}
-
 void VisualSource::setFillMode(FillMode fillMode) {
     if (m_fillMode == fillMode)
         return;
@@ -381,10 +348,6 @@ void VisualSource::setFillMode(FillMode fillMode) {
     m_fillMode = fillMode;
     emit fillModeChanged();
     refresh();
-}
-
-QObject* VisualSource::videoOutput() const {
-    return m_videoOutput;
 }
 
 void VisualSource::setVideoOutput(QObject* videoOutput) {
@@ -397,10 +360,6 @@ void VisualSource::setVideoOutput(QObject* videoOutput) {
 
     if (m_stream)
         m_stream->refreshSink(this);
-}
-
-QQuickItem* VisualSource::sizeSource() const {
-    return m_sizeSource;
 }
 
 void VisualSource::setSizeSource(QQuickItem* sizeSource) {
@@ -459,14 +418,11 @@ void VisualSource::updateImageRect() {
         const auto* window = m_sizeSource->window();
         rect.setSize(size);
 
-        if (window && !m_textureSize.isEmpty() && m_fillMode == FillMode::PreserveAspectCrop) {
+        if (window && !m_bucket.isEmpty() && m_fillMode == FillMode::PreserveAspectCrop) {
             const auto dpr = window->devicePixelRatio();
-            // Truncate the overflow like the cached crop does
-            const QPoint origin(
-                qRound((size.width() * dpr - m_bucket.width()) / 2) - (m_textureSize.width() - m_bucket.width()) / 2,
-                qRound((size.height() * dpr - m_bucket.height()) / 2) -
-                    (m_textureSize.height() - m_bucket.height()) / 2);
-            rect = QRectF(QPointF(origin) / dpr, QSizeF(m_textureSize) / dpr);
+            const QPoint origin(qRound((size.width() * dpr - m_bucket.width()) / 2),
+                qRound((size.height() * dpr - m_bucket.height()) / 2));
+            rect = QRectF(QPointF(origin) / dpr, QSizeF(m_bucket) / dpr);
         }
     }
 
@@ -521,90 +477,50 @@ void VisualSource::refresh() {
         updateImageRect();
     });
 
-    const auto& path = m_localPath;
-    if (path.isEmpty()) {
-        setImagePath({});
-        return;
-    }
-
-    if (!m_sizeSource) {
-        setSourceSize({});
-        setImagePath(m_type == Type::Live ? QUrl() : rawUrl());
-        return;
-    }
-
-    const auto* window = m_sizeSource->window();
-    if (!window || m_sizeSource->size().isEmpty())
+    const auto* window = m_sizeSource ? m_sizeSource->window() : nullptr;
+    if (m_localPath.isEmpty() || !window || m_sizeSource->size().isEmpty())
         return;
 
     if (m_scalable || m_type == Type::Unknown) {
-        setSourceSize(m_scalable ? m_sizeSource->size().toSize() : QSize());
-        setImagePath(rawUrl());
+        show(rawUrl(), m_scalable ? m_sizeSource->size().toSize() : QSize());
         return;
     }
 
     const auto bucket = ImageCache::bucketFor((m_sizeSource->size() * window->devicePixelRatio()).toSize());
-    const auto key = ImageCache::keyFor(path, bucket, aspectMode());
-    if (key != m_key) {
+    const auto key = ImageCache::keyFor(m_localPath, bucket, aspectMode());
+    if (!key.isEmpty() && key != m_key) {
         m_key = key;
         m_bucket = bucket;
-        loadBucket(bucket);
+        loadBucket();
     }
 }
 
-void VisualSource::loadBucket(const QSize& bucket) {
+void VisualSource::loadBucket() {
     auto* const cache = ImageCache::instance();
-    const auto& path = m_localPath;
-    const auto cached = storedPicture(qmlEngine(this), cache->lookupSync(m_key));
-
-    m_textureSize = bucket;
-
-    if (m_type == Type::Live) {
-        setSourceSize(bucket);
-        m_preview = cached;
-        setImagePath(m_videoReady ? QUrl() : cached);
-
-        if (cached.isEmpty() && !m_videoReady)
-            cache->storeVideo(m_key, path, bucket, aspectMode()).then(this, [this, key = m_key](bool stored) {
-                if (stored && key == m_key)
-                    onPreviewStored();
-            });
-
-        syncPlayer();
+    const auto stored = cache->lookupSync(m_key);
+    if (!stored.isEmpty()) {
+        show(storedPicture(qmlEngine(this), stored));
         return;
     }
 
-    if (cached.isEmpty()) {
-        cache->store(m_key, path, bucket, aspectMode()).then(this, [this, key = m_key](bool stored) {
-            if (stored && key == m_key)
-                onPictureStored();
-        });
-        // Qt decodes the whole image, and scales before it transforms
-        const auto cover = ktx::coverFor(path, bucket);
-        if (m_fillMode == FillMode::PreserveAspectCrop && cover.size.isValid())
-            m_textureSize = cover.size;
-        setSourceSize(cover.transposed ? bucket.transposed() : bucket);
-        setImagePath(QUrl::fromLocalFile(path));
-    } else {
-        setSourceSize(bucket);
-        setImagePath(cached);
-    }
+    const auto read = m_type == Type::Live ? ktx::firstFrameFitted : ktx::readFitted;
+    cache->store(m_key, m_localPath, m_bucket, aspectMode(), read).then(this, [this, key = m_key](bool made) {
+        if (key != m_key)
+            return;
+        if (made)
+            show(storedPicture(qmlEngine(this), ImageCache::instance()->lookupSync(key)));
+        else if (m_type == Type::Still)
+            show(rawUrl(), m_bucket);
+    });
 }
 
-// Qt keeps a decoded picture in memory for as long as it shows: 8 MB for a full screen. The stored one goes to the graphics card
-void VisualSource::onPictureStored() {
-    const auto cached = storedPicture(qmlEngine(this), ImageCache::instance()->lookupSync(m_key));
-    if (cached.isEmpty())
-        return;
-    m_textureSize = m_bucket;
-    setImagePath(cached);
-    updateImageRect();
-}
-
-void VisualSource::onPreviewStored() {
-    m_preview = storedPicture(qmlEngine(this), ImageCache::instance()->lookupSync(m_key));
+void VisualSource::show(const QUrl& picture, const QSize& decoded) {
+    setSourceSize(decoded);
+    m_picture = picture;
     if (!m_videoReady)
-        setImagePath(m_preview);
+        setImagePath(picture);
+    else if (!m_stream || !m_stream->hasFrame())
+        onStreamUnloaded();
 }
 
 void VisualSource::onFirstVideoFrame() {
@@ -616,8 +532,8 @@ void VisualSource::onFirstVideoFrame() {
 }
 
 void VisualSource::onStreamUnloaded() {
-    if (!m_preview.isEmpty()) {
-        setImagePath(m_preview);
+    if (!m_picture.isEmpty()) {
+        setImagePath(m_picture);
         setVideoReady(false);
         if (m_targetSink)
             m_targetSink->setVideoFrame({});

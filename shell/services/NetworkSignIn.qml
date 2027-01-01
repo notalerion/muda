@@ -190,23 +190,6 @@ Singleton {
         });
     }
 
-    // ---- One saved network: compatibility, card address, proxy, share ----
-    function read(uuid: string, done: var): void {
-        root.ask({
-            do: "read",
-            uuid: uuid
-        }, r => done(r.profile ?? null));
-    }
-
-    // changes: { compatibility, tls, mac, frames, wpa2, hidden, proxy, proxyUrl }; done(profile or null)
-    function change(uuid: string, changes: var, done: var): void {
-        root.ask({
-            do: "change",
-            uuid: uuid,
-            set: changes
-        }, r => done?.(r.profile ?? null));
-    }
-
     // Another password for a saved Wi-Fi; one that does not work leaves the profile as it was. done(kind)
     function renew(uuid: string, password: string, done: var): void {
         root.ask({
@@ -214,45 +197,6 @@ Singleton {
             uuid: uuid,
             password: password
         }, r => done(r.kind));
-    }
-
-    // done({ rows, error })
-    function share(uuid: string, done: var): void {
-        root.ask({
-            do: "share",
-            uuid: uuid
-        }, r => done({
-                rows: r.rows ?? [],
-                error: root.errorOf(r.kind)
-            }));
-    }
-
-    readonly property var importErrors: ({
-            file: Tr.tr("This is not a WireGuard or OpenVPN file."),
-            plugin: Tr.tr("The OpenVPN part of NetworkManager is not installed (networkmanager-openvpn)."),
-            name: Tr.tr("The name of a WireGuard file may have 15 letters and no spaces. Rename the file and try again.")
-        })
-
-    // done({ success, name, error })
-    function importVpn(path: string, done: var): void {
-        root.ask({
-            do: "import",
-            path: path
-        }, r => done?.({
-                success: r.kind === "",
-                name: r.name ?? "",
-                error: root.importErrors[r.kind] ?? root.errorOf(r.kind)
-            }));
-    }
-
-    // data: { type: pppoe | gsm, card, apn, user, password, pin, name }; done({ success, error })
-    function dial(data: var, done: var): void {
-        root.ask(Object.assign({}, data, {
-            do: "dial"
-        }), r => done?.({
-                success: r.kind === "",
-                error: root.errorOf(r.kind)
-            }));
     }
 
     // ---- Failures of the lists ----
@@ -263,11 +207,6 @@ Singleton {
             since: since,
             reason: parseInt(/\((\d+)\)/.exec(said)?.[1] ?? "0", 10)
         }, r => done(r.kind));
-    }
-
-    // For a list that has no room for it
-    function tellFailure(ssid: string, kind: string): void {
-        notices.tell(ssid, root.describe(kind), "network-wireless");
     }
 
     function rescue(uuid: string, kind: string, done: var): void {
@@ -418,10 +357,10 @@ Singleton {
             portalWait.restart();
         else
             portalWait.stop();
-        if (!Nmcli.isConnected || Nmcli.connectivity === "full")
+        if (!Nmcli.isConnected || Nmcli.connectivity === "full") {
             root.hiddenPortal = false;
-        if (!Nmcli.isConnected || Nmcli.connectivity === "full")
             root.told = "";
+        }
     }
 
     onPortalChanged: {

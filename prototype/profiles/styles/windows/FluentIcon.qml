@@ -71,22 +71,33 @@ Item {
         }
     }
 
-    Text {
+    Loader {
         anchors.centerIn: parent
-        visible: root.glyph !== ""
-        text: root.glyph
-        color: root.color
-        renderType: Text.NativeRendering
-        font.family: Glyphs.family
-        font.pixelSize: root.implicitSize
+        sourceComponent: root.glyph !== "" ? letter : root.isMask && img.status === Image.Ready ? tint : null
     }
 
-    MultiEffect {
-        anchors.fill: img
-        visible: root.isMask && root.glyph === "" && img.status === Image.Ready
-        source: img
-        brightness: 1
-        colorization: 1
-        colorizationColor: root.color
+    Component {
+        id: letter
+
+        Text {
+            text: root.glyph
+            color: root.color
+            renderType: Text.NativeRendering
+            font.family: Glyphs.family
+            font.pixelSize: root.implicitSize
+        }
+    }
+
+    Component {
+        id: tint
+
+        MultiEffect {
+            width: img.width
+            height: img.height
+            source: img
+            brightness: 1
+            colorization: 1
+            colorizationColor: root.color
+        }
     }
 }

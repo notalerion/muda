@@ -26,6 +26,7 @@ DEFAULT_MANAGED_FILES = [
     "logos/muda.txt",
     "logos/nothing.txt",
 ]
+LINES = ("title", "os", "kernel", "uptime", "shell", "terminal", "de", "wm", "resolution", "cpu", "gpu", "memory", "disk", "colors")
 
 
 def one_line(text: object) -> str:
@@ -46,38 +47,12 @@ def cmd_apply(payload: dict) -> None:
         hooks.write(fetch_dst / name, source.read_bytes(), executable=name == "run.sh")
         managed_files.add(name)
 
-    line_toggles = {
-        "title": "showTitle",
-        "os": "showOs",
-        "kernel": "showKernel",
-        "uptime": "showUptime",
-        "shell": "showShell",
-        "terminal": "showTerminal",
-        "de": "showDe",
-        "wm": "showWm",
-        "resolution": "showResolution",
-        "cpu": "showCpu",
-        "gpu": "showGpu",
-        "memory": "showMemory",
-        "disk": "showDisk",
-        "colors": "showColors",
-    }
-    line_texts = {
-        "title": "titleText",
-        "os": "osText",
-        "kernel": "kernelText",
-        "shell": "shellText",
-        "terminal": "terminalText",
-        "de": "deText",
-        "wm": "wmText",
-    }
-
     lines_out = {}
-    for mod_id, toggle_key in line_toggles.items():
+    for mod_id in LINES:
         entry = {}
-        if settings.get(toggle_key, True) is False:
+        if settings.get(f"show{mod_id.capitalize()}", True) is False:
             entry["enabled"] = False
-        text = one_line(settings.get(line_texts.get(mod_id)))
+        text = one_line(settings.get(f"{mod_id}Text"))
         if text:
             entry["text"] = text
         if entry:
@@ -99,7 +74,7 @@ def cmd_undo(payload: dict) -> None:
     listed = (hooks.read_json(state_file) or {}).get("managedFiles")
     hooks.take_away(hooks.config_dir(payload) / "fetch", listed if isinstance(listed, list) else DEFAULT_MANAGED_FILES)
     cache = hooks.xdg("CACHE") / "muda" / "fetch"
-    hooks.take_away(cache, [f.name for ending in ("*.json", "*.stamp") for f in cache.glob(ending)])
+    hooks.take_away(cache, [f.name for ending in ("*.json", ".*.has-settings") for f in cache.glob(ending)])
     state_file.unlink(missing_ok=True)
 
 

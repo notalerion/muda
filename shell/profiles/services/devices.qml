@@ -11,6 +11,7 @@ import Caelestia.Services
 import Caelestia.I18n
 import qs.services
 import qs.utils
+import "known.js" as Tables
 
 Scope {
     id: root
@@ -165,7 +166,7 @@ Scope {
 
     function gone(drive: var): void {
         const lost = drive.nodes.some(n => Date.now() - (root.lostWrites[n] ?? 0) < afterwards.interval);
-        root.lostWrites = Object.fromEntries(Object.entries(root.lostWrites).filter(([n]) => !drive.nodes.includes(n)));
+        root.lostWrites = Tables.gather(Object.entries(root.lostWrites).filter(([n]) => !drive.nodes.includes(n)));
         if (lost)
             root.tellTooEarly(drive);
         else
@@ -283,7 +284,7 @@ Scope {
         helper.call(["devices", "undriven", ...places], said => {
             if (!said.ok || said.names.length === 0 || kept.values.restartTold === said.boot)
                 return;
-            root.keep({ restartTold: said.boot });
+            kept.change({ restartTold: said.boot });
             autoplay.tell(Tr.tr("It works after a restart"), Tr.tr("The system was updated. Until the computer is restarted, %1 cannot be used.").arg(said.names[0]), "system-reboot", root.afterRestart);
         }, null);
     }
@@ -500,19 +501,15 @@ Scope {
     }
 
     function setAutoPlay(what: string): void {
-        root.keep({ autoPlay: what });
+        kept.change({ autoPlay: what });
     }
 
     function setOnDesktop(on: bool): void {
-        root.keep({ onDesktop: on });
+        kept.change({ onDesktop: on });
     }
 
     function setPcOnDesktop(on: bool): void {
-        root.keep({ pcOnDesktop: on });
-    }
-
-    function keep(part: var): void {
-        kept.change(part);
+        kept.change({ pcOnDesktop: on });
     }
 
     Kept {

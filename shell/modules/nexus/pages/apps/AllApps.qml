@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Caelestia.Models
 import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
@@ -16,7 +17,6 @@ PageBase {
     id: root
 
     title: Tr.tr("All apps")
-    isSubPage: true
 
     LazyListView {
         id: list
@@ -33,13 +33,13 @@ PageBase {
         viewport: Qt.rect(0, Math.max(0, root.flickable.contentY), width, Math.max(200, root.flickable.height))
 
         model: ScriptModel {
-            values: [...Programs.list].sort((a, b) => a.name.localeCompare(b.name))
+            values: [...ProgramFiles.list].sort((a, b) => a.name.localeCompare(b.name))
         }
 
         delegate: ConnectedRect {
             id: appItem
 
-            required property DesktopEntry modelData
+            required property Program modelData
             required property int index
 
             first: index === 0

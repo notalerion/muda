@@ -8,6 +8,7 @@ Process {
     id: root
 
     required property list<string> kinds
+    property list<string> events: ["add", "remove"]
     property int calm: 500
 
     signal changed
@@ -15,7 +16,7 @@ Process {
     command: ["setpriv", "--pdeathsig", "TERM", "udevadm", "monitor", "--udev", ...root.kinds.map(kind => `--subsystem-match=${kind}`)]
     stdout: SplitParser {
         onRead: line => {
-            if (/ (add|remove) /.test(line))
+            if (root.events.some(event => line.includes(` ${event} `)))
                 soon.restart();
         }
     }

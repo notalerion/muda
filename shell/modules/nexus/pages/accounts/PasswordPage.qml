@@ -2,14 +2,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus
 import qs.modules.nexus.common
 
 // Old, new, again. The fields are emptied after every answer
-PageBase {
+RowsPage {
     id: root
 
     readonly property var accounts: SettingsKit.services?.accounts ?? null
@@ -34,63 +33,57 @@ PageBase {
     }
 
     title: Tr.tr("Change your password")
-    isSubPage: true
+    firstField: old
+    pageSpacing: Tokens.spacing.large
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.large
+    Group {
+        first: true
 
-        Group {
-            first: true
+        TextFieldRow {
+            id: old
 
-            TextFieldRow {
-                id: old
-
-                enabled: !root.accounts?.busy
-                secret: true
-                label: Tr.tr("Current password")
-                onAccepted: next.takeKeys()
-            }
-
-            TextFieldRow {
-                id: next
-
-                enabled: !root.accounts?.busy
-                secret: true
-                label: Tr.tr("New password")
-                onAccepted: again.takeKeys()
-            }
-
-            TextFieldRow {
-                id: again
-
-                enabled: !root.accounts?.busy
-                secret: true
-                label: Tr.tr("New password again")
-                onAccepted: root.send()
-            }
-
-            ToggleRow {
-                id: disk
-
-                visible: Boolean(root.accounts?.login.disk)
-                text: Tr.tr("Change the password of the disk too (asks for the new one)")
-                checked: true
-            }
+            enabled: !root.accounts?.busy
+            secret: true
+            label: Tr.tr("Current password")
+            onAccepted: next.takeKeys()
         }
 
-        NoteText {
-            bad: root.problem !== ""
-            text: root.problem || (root.done ? Tr.tr("Your password was changed. Use the new one the next time you sign in.") : root.accounts?.busy ? Tr.tr("One moment...") : "")
+        TextFieldRow {
+            id: next
+
+            enabled: !root.accounts?.busy
+            secret: true
+            label: Tr.tr("New password")
+            onAccepted: again.takeKeys()
         }
 
-        FormButtons {
-            nState: root.nState
-            accept: Tr.tr("Change")
-            ready: root.ready
+        TextFieldRow {
+            id: again
+
+            enabled: !root.accounts?.busy
+            secret: true
+            label: Tr.tr("New password again")
             onAccepted: root.send()
         }
+
+        ToggleRow {
+            id: disk
+
+            visible: Boolean(root.accounts?.login.disk)
+            text: Tr.tr("Change the password of the disk too (asks for the new one)")
+            checked: true
+        }
+    }
+
+    NoteText {
+        bad: root.problem !== ""
+        text: root.problem || (root.done ? Tr.tr("Your password was changed. Use the new one the next time you sign in.") : root.accounts?.busy ? Tr.tr("One moment...") : "")
+    }
+
+    FormButtons {
+        nState: root.nState
+        accept: Tr.tr("Change")
+        ready: root.ready
+        onAccepted: root.send()
     }
 }

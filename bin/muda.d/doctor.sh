@@ -63,9 +63,7 @@ LIST
         echo "  nothing installed"
         release=$tree
     fi
-    if [[ -e $release/shell/profiles/modules_engine.py ]]; then
-        echo "Modules"
-        python3 "$release/shell/profiles/modules_engine.py" doctor 2>&1 | sed 's/^/  /' || true
-    fi
+    echo "Modules"
+    python3 "$release/shell/profiles/modules_engine.py" doctor 2>&1 | sed 's/^/  /' || true
     return "$bad"
 }

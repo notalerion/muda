@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.Models
 import Caelestia.Blobs
 import Caelestia.Config
 import Caelestia.Scheme
@@ -35,7 +36,7 @@ Item {
         return rep >= 0 ? rep : idx;
     }
 
-    function show(idx: int, inner: string, program: DesktopEntry): void {
+    function show(idx: int, inner: string, program: Program): void {
         if (program)
             nState.selectedApp = program;
         const page = root.pageFor(idx);

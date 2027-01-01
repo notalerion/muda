@@ -9,6 +9,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Models
 import qs.pieces
 import qs.services
 
@@ -42,7 +43,7 @@ Scope {
 
     // Only the exact entry: a program with a similar name must not get the face of another
     function programOf(id: string): var {
-        const entry = id === "" ? null : DesktopEntries.byId(id);
+        const entry = id === "" ? null : ProgramFiles.byId(id);
         return {
             id: root.plain(id, 80),
             name: root.plain(entry?.name ?? id, 60),

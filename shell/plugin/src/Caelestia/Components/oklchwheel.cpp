@@ -12,47 +12,14 @@ using Qt::StringLiterals::operator""_s;
 
 OklchWheel::OklchWheel(QQuickItem* parent)
     : QQuickItem(parent) {
+    for (const auto signal : {
+             &OklchWheel::ringWidthChanged, &OklchWheel::gapChanged, &OklchWheel::hueChanged,
+             &OklchWheel::cornerRadiusChanged
+         })
+        connect(this, signal, this, [this] {
+            update();
+        });
     setFlag(ItemHasContents);
-}
-
-qreal OklchWheel::ringWidth() const {
-    return m_ringWidth;
-}
-
-void OklchWheel::setRingWidth(qreal ringWidth) {
-    if (updateReal(m_ringWidth, ringWidth))
-        emit ringWidthChanged();
-}
-
-qreal OklchWheel::gap() const {
-    return m_gap;
-}
-
-void OklchWheel::setGap(qreal gap) {
-    if (updateReal(m_gap, gap))
-        emit gapChanged();
-}
-
-qreal OklchWheel::hue() const {
-    return m_hue;
-}
-
-void OklchWheel::setHue(qreal hue) {
-    if (updateReal(m_hue, hue))
-        emit hueChanged();
-}
-
-qreal OklchWheel::cornerRadius() const {
-    return m_cornerRadius;
-}
-
-void OklchWheel::setCornerRadius(qreal cornerRadius) {
-    if (updateReal(m_cornerRadius, cornerRadius))
-        emit cornerRadiusChanged();
-}
-
-qreal OklchWheel::outerRadius() const {
-    return m_outerRadius;
 }
 
 qreal OklchWheel::ringLightness() {
@@ -61,15 +28,6 @@ qreal OklchWheel::ringLightness() {
 
 qreal OklchWheel::ringChroma() {
     return k_ringChroma;
-}
-
-bool OklchWheel::updateReal(qreal& member, qreal value) {
-    if (qFuzzyCompare(member + 1.0, value + 1.0))
-        return false;
-
-    member = value;
-    update();
-    return true;
 }
 
 void OklchWheel::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {

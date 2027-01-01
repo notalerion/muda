@@ -57,8 +57,6 @@ root_copy() { # stable|dev
         wanted=$(git -C "$share/repo" rev-parse -q --verify "refs/heads/$branch") && break
     done
     [[ $wanted ]] || die "the published repository could not be reached, nothing changed"
-    [[ $(git -C "$share/repo" cat-file blob "$wanted:modules/updates/system/muda-update" 2>/dev/null) == *helpers-only* ]] ||
-        die "the published Muda ($way) is still too old for this, nothing changed; try again after the next release"
     old=$(current) || old=''
     [[ ! $old ]] || must_be_signed "$wanted"
     echo "$way" >"$share/channel"

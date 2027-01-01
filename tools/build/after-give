@@ -10,14 +10,19 @@ flock 7
 is_built() { git diff --quiet "$(cat build/obj/tree/built 2>/dev/null || echo none)" "$1" -- shell/plugin shell/CMakeLists.txt 2>/dev/null; }
 free_mb() { awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo; }
 
-while (($(free_mb) < ENOUGH_MB)); do sleep 15; done
+measured() { [[ -n $(find .agents-out/measuring -mmin -20 2>/dev/null) ]]; }
+
+while (($(free_mb) < ENOUGH_MB)) || measured; do sleep 15; done
 head=$(git log -1 --format=%H -- shell/plugin shell/CMakeLists.txt)
 ! is_built "$head" || exit 0
 [[ $(cat build/obj/tree/failed 2>/dev/null) != "$head" ]] || exit 0
-if tools/build/build.sh --shell >"$LOG" 2>&1; then
+before=$(cat build/obj/tree/built 2>/dev/null || true)
+compiled() { [[ -n $(find -L build/prefix -name 'libcaelestia-*.so' -newermt "@$(git log -1 --format=%ct "$head")" -print -quit) ]]; }
+if MUDA_EXPLAIN=1 tools/build/build.sh --shell >"$LOG" 2>&1 && { compiled || { echo "error: built without a word, and no library is newer than $head" >>"$LOG"; false; }; }; then
     rm -f build/obj/tree/failed
 else
     echo "$head" >build/obj/tree/failed
-    hcom send -b --intent inform @fix- @guard- -- "after-give: the shell does not build, the last given with compiled code: $(git log -1 --format="%h %s" "$head"). $(grep -m1 -E 'error:|FAILED|Error' "$LOG" | cut -c1-250) Log: $LOG"
+    [[ -z $before ]] || echo "$before" >build/obj/tree/built
+    hcom send -b --intent inform @fix- @guard- -- "after-give: the shell is not built, the last given with compiled code: $(git log -1 --format="%h %s" "$head"). $(grep -v '^ninja explain' "$LOG" | grep -m1 -E 'error:|FAILED|Error' | cut -c1-250) Log: $LOG"
     exit 1
 fi

@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.UPower
+import Caelestia.Models
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
@@ -20,20 +21,26 @@ Singleton {
 
     readonly property bool hasBattery: UPower.displayDevice.isLaptopBattery
     readonly property bool onBattery: hasBattery && UPower.onBattery
-    readonly property bool charging: [UPowerDeviceState.Charging, UPowerDeviceState.FullyCharged, UPowerDeviceState.PendingCharge].includes(UPower.displayDevice.state)
+    readonly property bool charging: !UPower.onBattery
+    readonly property bool low: !root.charging && root.batteryPercent < 15
+    // Seconds until empty or full, 0: not known; leftText says it short, "2:10" or ""
+    readonly property real secondsLeft: Reserve.secondsLeft
+    readonly property string leftText: root.shortTime(Math.round(root.secondsLeft / 60) || -1)
+    // The battery itself, which may also wait at its limit with the cable in
+    readonly property bool filling: [UPowerDeviceState.Charging, UPowerDeviceState.FullyCharged, UPowerDeviceState.PendingCharge].includes(UPower.displayDevice.state)
     // As everybody shows it, without the backup power; realPercent is what the battery has (Reserve.qml)
-    readonly property int percent: Reserve.percent
+    readonly property int batteryPercent: Reserve.percent
     readonly property int realPercent: Reserve.realPercent
     readonly property bool canSuspend: PowerManager.canSuspend
     readonly property bool canHibernate: PowerManager.canHibernate
     readonly property bool hasLid: PowerManager.hasLid
     // PowerProfiles stands still until power-profiles-daemon answers, at a first start 25 s: touch it only while this is true
     // https://github.com/quickshell-mirror/quickshell/blob/v0.3.2/src/services/upower/powerprofiles.cpp#L74
-    property bool hasProfiles: false
+    property bool daemonRuns: false
 
     readonly property BusWatch profilesWatch: BusWatch {
         service: "org.freedesktop.UPower.PowerProfiles"
-        onRunningChanged: root.hasProfiles = running
+        onRunningChanged: root.daemonRuns = running
     }
 
     readonly property Process profilesStart: Process {
@@ -41,36 +48,50 @@ Singleton {
         command: ["sh", "-c", 'ask() { busctl --system --quiet call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus "$@"; }; ask StartServiceByName su "$1" 0 || ask GetNameOwner s "$1"', "sh", root.profilesWatch.service]
         onExited: code => {
             if (code === 0)
-                root.hasProfiles = true;
+                root.daemonRuns = true;
         }
     }
 
     // hardware.qml. A computer with fan modes of its own is set there too
     property var hardware: null
     readonly property bool ownModes: Boolean(root.hardware?.fans?.own)
-    readonly property bool hasModes: root.hasProfiles || root.ownModes
-    readonly property bool canPerform: (root.hasProfiles && PowerProfiles.hasPerformanceProfile) || (root.ownModes && root.hardware.fans.modes.includes("performance"))
+    readonly property bool hasProfiles: root.daemonRuns || root.ownModes
+    readonly property bool hasPerformanceProfile: (root.daemonRuns && PowerProfiles.hasPerformanceProfile) || (root.ownModes && root.hardware.fans.modes.includes("performance"))
     // power-saver, balanced or performance
-    readonly property string mode: {
+    readonly property string profile: {
         const own = root.ownModes ? root.hardware.fans.mode : "";
         if (own !== "")
             return own === "quiet" ? "power-saver" : own;
-        return root.hasProfiles ? root.modeOf(PowerProfiles.profile) : "balanced";
+        return root.daemonRuns ? root.modeOf(PowerProfiles.profile) : "balanced";
     }
 
-    readonly property var modeWay: root.hasModes ? { mode: { now: () => root.mode, set: mode => root.setMode(mode) } } : ({})
+    readonly property var modeWay: root.hasProfiles ? { mode: { now: () => root.profile, set: mode => root.setProfile(mode) } } : ({})
 
     function modeOf(profile: int): string {
         return profile === PowerProfile.PowerSaver ? "power-saver" : profile === PowerProfile.Performance ? "performance" : "balanced";
     }
 
-    function setMode(mode: string): void {
-        if (mode === "performance" && !root.canPerform)
+    function setProfile(mode: string): void {
+        if (mode === "performance" && !root.hasPerformanceProfile)
             return;
         if (root.ownModes)
             root.hardware.setFanMode(mode === "power-saver" ? "quiet" : mode);
-        if (root.hasProfiles)
+        if (root.daemonRuns)
             PowerProfiles.profile = mode === "power-saver" ? PowerProfile.PowerSaver : mode === "performance" ? PowerProfile.Performance : PowerProfile.Balanced;
+    }
+
+    // What a style reads beside this: Reserve.qml, Saver.qml, Later.qml, and the words for it all
+    readonly property var reserve: root.hasBattery ? Reserve : null
+    readonly property bool hasSaver: Saver.available
+    readonly property bool saver: Saver.on
+    readonly property var later: Later
+    property var clock: null
+    readonly property PowerChoices choices: PowerChoices {
+        power: root
+    }
+
+    function setSaver(on: bool): void {
+        Saver.set(on);
     }
 
     // Settings
@@ -83,6 +104,7 @@ Singleton {
             battery: read(GlobalConfig.general.power.battery)
         })
     readonly property var plan: onBattery ? plans.battery : plans.ac
+    // Below this many percent the energy saver comes by itself; 0 never, 100 without the charger
     readonly property int saverBelow: GlobalConfig.general.power.saverBelow
 
     function read(node: var): var {
@@ -147,9 +169,9 @@ Singleton {
     // from a list runs. Sleeping stops either way; the screen goes on being dimmed, darkened and
     // locked as set, unless it has to stay on too
 
-    readonly property bool byHand: RuntimeState.inhibitIdle
-    readonly property bool awake: byHand || awakeProgram !== ""
-    readonly property real awakeUntil: byHand ? RuntimeState.inhibitIdleUntil : 0
+    readonly property bool awakeByHand: RuntimeState.inhibitIdle
+    readonly property bool awake: awakeByHand || awakeProgram !== ""
+    readonly property real awakeUntil: awakeByHand ? RuntimeState.inhibitIdleUntil : 0
     // Whole minutes left, -1 without an end. Changes once a minute
     property int awakeMinutes: -1
     readonly property string awakeLeft: shortTime(awakeMinutes)
@@ -172,7 +194,7 @@ Singleton {
     readonly property var awakePrograms: Array.isArray(stored.programs) ? programNames(stored.programs.join(",")) : []
     readonly property alias stored: awakeFile.stored
 
-    readonly property bool tooLow: Charge.falling && percent <= awakeFloor
+    readonly property bool tooLow: Charge.falling && batteryPercent <= awakeFloor
 
     // As pgrep knows them: at most 15 characters, nothing that reads as an option or a pattern
     function programNames(text: string): list<string> {
@@ -234,7 +256,7 @@ Singleton {
     }
 
     function tellLow(): void {
-        notices.tell(Tr.tr("Keep awake is off"), Tr.tr("The battery is at %1%. Below %2% this computer may sleep again.").arg(percent).arg(awakeFloor), "battery-low");
+        notices.tell(Tr.tr("Keep awake is off"), Tr.tr("The battery is at %1%. Below %2% this computer may sleep again.").arg(batteryPercent).arg(awakeFloor), "battery-low");
     }
 
     Notices {
@@ -245,7 +267,7 @@ Singleton {
 
     onAwakeUntilChanged: checkAwake()
     onTooLowChanged: {
-        if (!tooLow || (!byHand && runningProgram === ""))
+        if (!tooLow || (!awakeByHand && runningProgram === ""))
             return;
         RuntimeState.inhibitIdle = false;
         tellLow();
@@ -291,9 +313,11 @@ Singleton {
     }
 
     function lookForPrograms(): void {
-        programLook.call(["-c", 'for n; do pgrep -x -- "$n" >/dev/null && { echo "$n"; exit; }; done', "sh", ...root.awakePrograms], said => {
-            const name = said.text.trim();
-            root.runningProgram = root.awakePrograms.length > 0 ? name : "";
+        const names = root.awakePrograms.map(n => n.replace(/[.+]/g, "\\$&")).join("|");
+        programLook.call(["-xl", "--", `(${names})`], said => {
+            const there = said.text.split("\n").map(line => line.slice(line.indexOf(" ") + 1));
+            const name = root.awakePrograms.find(n => there.includes(n)) ?? "";
+            root.runningProgram = name;
             if (root.passedOver !== name)
                 root.passedOver = "";
         });
@@ -302,7 +326,7 @@ Singleton {
     HelperProcess {
         id: programLook
 
-        script: "sh"
+        script: "pgrep"
         text: true
     }
 
@@ -348,15 +372,12 @@ Singleton {
         waiting = then;
     }
 
-    function goOn(): void {
+    onHeldChanged: {
+        if (held)
+            return;
         const then = waiting;
         waiting = null;
         then?.();
-    }
-
-    onHeldChanged: {
-        if (!held)
-            goOn();
     }
 
     // A command of the session menu: ["suspend"], ["systemctl", "hibernate"], ["poweroff"]...
@@ -422,7 +443,7 @@ Singleton {
             }, more);
         const windows = reasonHolders > 0 ? Object.values(Hypr.windowFacts).filter(fact => fact.ipc?.inhibitingIdle) : [];
         return [
-            ...(byHand ? [reason("user", "", "", { since: Math.max(0, RuntimeState.inhibitingIdleSince) })] : []),
+            ...(awakeByHand ? [reason("user", "", "", { since: Math.max(0, RuntimeState.inhibitingIdleSince) })] : []),
             ...(Later.on ? [reason("later", Tr.tr("Switch off later"), Later.status)] : []),
             ...(recording ? [reason("recording", Tr.tr("Screen recorder"))] : []),
             ...(awakeProgram !== "" ? [reason("program", awakeProgram)] : []),
@@ -447,7 +468,7 @@ Singleton {
 
     function programName(id: var): string {
         const word = String(id ?? "").split("/").pop();
-        return ["", "muda"].includes(word.toLowerCase()) ? word : DesktopEntries.heuristicLookup(word)?.name || word;
+        return ["", "muda"].includes(word.toLowerCase()) ? word : ProgramFiles.heuristicLookup(word)?.name || word;
     }
 
     readonly property bool recording: Recording.running && !tooLow

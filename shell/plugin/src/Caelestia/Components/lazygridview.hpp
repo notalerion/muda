@@ -21,7 +21,7 @@ class LazyGridView : public LazyViewBase {
     // Layout
     Q_PROPERTY(int columns READ columns WRITE setColumns NOTIFY columnsChanged)
     Q_PROPERTY(qreal cellWidth READ cellWidth WRITE setCellWidth NOTIFY cellWidthChanged)
-    Q_PROPERTY(qreal rowSpacing READ rowSpacing WRITE setRowSpacing NOTIFY rowSpacingChanged)
+    Q_PROPERTY(qreal rowSpacing MEMBER m_rowSpacing NOTIFY rowSpacingChanged)
     Q_PROPERTY(qreal columnSpacing READ columnSpacing WRITE setColumnSpacing NOTIFY columnSpacingChanged)
 
     // Resolved layout (read-only)
@@ -36,22 +36,19 @@ public:
 
     static LazyViewAttached* qmlAttachedProperties(QObject* object);
 
-    [[nodiscard]] int columns() const;
+    [[nodiscard]] int columns() const { return m_columns; }
     void setColumns(int columns);
 
-    [[nodiscard]] qreal cellWidth() const;
+    [[nodiscard]] qreal cellWidth() const { return m_cellWidth; }
     void setCellWidth(qreal width);
 
-    [[nodiscard]] qreal rowSpacing() const;
-    void setRowSpacing(qreal spacing);
-
-    [[nodiscard]] qreal columnSpacing() const;
+    [[nodiscard]] qreal columnSpacing() const { return m_columnSpacing; }
     void setColumnSpacing(qreal spacing);
 
-    [[nodiscard]] int resolvedColumns() const;
-    [[nodiscard]] qreal resolvedCellWidth() const;
+    [[nodiscard]] int resolvedColumns() const { return m_resolvedColumns; }
+    [[nodiscard]] qreal resolvedCellWidth() const { return m_resolvedCellWidth; }
 
-    [[nodiscard]] bool animating() const;
+    [[nodiscard]] bool animating() const { return m_animating; }
 
     // Advances all active springs by dt seconds
     Q_INVOKABLE void step(qreal dt);
@@ -68,7 +65,7 @@ signals:
 protected:
     void relayout() override;
     [[nodiscard]] std::pair<int, int> itemsForSpans(int first, int last) const override;
-    [[nodiscard]] qreal delegateWidth() const override;
+    [[nodiscard]] qreal delegateWidth() const override { return m_resolvedCellWidth; }
     [[nodiscard]] qreal visibleHeightOf(QQuickItem* item) const override;
     void placeCreatedDelegate(DelegateEntry& entry) override;
     void positionDelegate(DelegateEntry& entry) override;

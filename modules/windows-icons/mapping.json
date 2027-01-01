@@ -1024,11 +1024,7 @@
   },
   "cursors": {
     "default": {
-      "light": [
-        "Windows/Cursors/aero_arrow.cur",
-        "Windows/Cursors/aero_arrow_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_arrow.cur",
         "Windows/Cursors/aero_arrow_l.cur"
       ],
@@ -1039,11 +1035,7 @@
       ]
     },
     "pointer": {
-      "light": [
-        "Windows/Cursors/aero_link.cur",
-        "Windows/Cursors/aero_link_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_link.cur",
         "Windows/Cursors/aero_link_l.cur"
       ],
@@ -1055,11 +1047,7 @@
       ]
     },
     "text": {
-      "light": [
-        "Windows/Cursors/beam_r.cur",
-        "Windows/Cursors/beam_rm.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/beam_r.cur",
         "Windows/Cursors/beam_rm.cur"
       ],
@@ -1070,11 +1058,7 @@
       ]
     },
     "progress": {
-      "light": [
-        "Windows/Cursors/aero_working.ani",
-        "Windows/Cursors/aero_working_l.ani"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_working.ani",
         "Windows/Cursors/aero_working_l.ani"
       ],
@@ -1084,11 +1068,7 @@
       ]
     },
     "wait": {
-      "light": [
-        "Windows/Cursors/aero_busy.ani",
-        "Windows/Cursors/aero_busy_l.ani"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_busy.ani",
         "Windows/Cursors/aero_busy_l.ani"
       ],
@@ -1097,11 +1077,7 @@
       ]
     },
     "crosshair": {
-      "light": [
-        "Windows/Cursors/cross_r.cur",
-        "Windows/Cursors/cross_rm.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/cross_r.cur",
         "Windows/Cursors/cross_rm.cur"
       ],
@@ -1112,11 +1088,7 @@
       ]
     },
     "move": {
-      "light": [
-        "Windows/Cursors/aero_move.cur",
-        "Windows/Cursors/aero_move_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_move.cur",
         "Windows/Cursors/aero_move_l.cur"
       ],
@@ -1127,11 +1099,7 @@
       ]
     },
     "not-allowed": {
-      "light": [
-        "Windows/Cursors/aero_unavail.cur",
-        "Windows/Cursors/aero_unavail_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_unavail.cur",
         "Windows/Cursors/aero_unavail_l.cur"
       ],
@@ -1143,11 +1111,7 @@
       ]
     },
     "ns-resize": {
-      "light": [
-        "Windows/Cursors/aero_ns.cur",
-        "Windows/Cursors/aero_ns_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_ns.cur",
         "Windows/Cursors/aero_ns_l.cur"
       ],
@@ -1162,11 +1126,7 @@
       ]
     },
     "ew-resize": {
-      "light": [
-        "Windows/Cursors/aero_ew.cur",
-        "Windows/Cursors/aero_ew_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_ew.cur",
         "Windows/Cursors/aero_ew_l.cur"
       ],
@@ -1181,11 +1141,7 @@
       ]
     },
     "nwse-resize": {
-      "light": [
-        "Windows/Cursors/aero_nwse.cur",
-        "Windows/Cursors/aero_nwse_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_nwse.cur",
         "Windows/Cursors/aero_nwse_l.cur"
       ],
@@ -1199,11 +1155,7 @@
       ]
     },
     "nesw-resize": {
-      "light": [
-        "Windows/Cursors/aero_nesw.cur",
-        "Windows/Cursors/aero_nesw_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_nesw.cur",
         "Windows/Cursors/aero_nesw_l.cur"
       ],
@@ -1217,11 +1169,7 @@
       ]
     },
     "help": {
-      "light": [
-        "Windows/Cursors/aero_helpsel.cur",
-        "Windows/Cursors/aero_helpsel_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_helpsel.cur",
         "Windows/Cursors/aero_helpsel_l.cur"
       ],
@@ -1231,11 +1179,7 @@
       ]
     },
     "pencil": {
-      "light": [
-        "Windows/Cursors/aero_pen.cur",
-        "Windows/Cursors/aero_pen_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_pen.cur",
         "Windows/Cursors/aero_pen_l.cur"
       ],
@@ -1245,11 +1189,7 @@
       ]
     },
     "up-arrow": {
-      "light": [
-        "Windows/Cursors/aero_up.cur",
-        "Windows/Cursors/aero_up_l.cur"
-      ],
-      "dark": [
+      "files": [
         "Windows/Cursors/aero_up.cur",
         "Windows/Cursors/aero_up_l.cur"
       ],

@@ -11,14 +11,10 @@ Item {
     id: root
 
     required property var services
-    required property var finder
-    property int index: 0
-    property string chosenKey: ""
-    readonly property var hits: {
-        const under = (list, head) => (list ?? []).map(f => ({ key: `${head}:${f.path}:${f.line ?? ""}`, file: f, head: head }));
-        return under(root.finder?.names, "names").concat(under(root.finder?.texts, "inside"));
-    }
-    readonly property var current: root.hits[Math.min(root.index, root.hits.length - 1)]?.file ?? null
+    required property Hits source
+    readonly property var finder: root.source.finder
+    readonly property var rows: [...root.source.files, ...root.source.inside]
+    readonly property var current: choice.current
 
     signal opened()
 
@@ -26,32 +22,24 @@ Item {
         return root.services.i18n.tr(text);
     }
 
-    onHitsChanged: {
-        if (root.chosenKey === "")
-            return;
-        const at = root.hits.findIndex(h => h.key === root.chosenKey);
-        root.index = Math.max(0, at);
-        if (at < 0)
-            root.chosenKey = "";
-    }
+    RowChoice {
+        id: choice
 
-    function choose(at: int): void {
-        root.index = at;
-        root.chosenKey = root.hits[at]?.key ?? "";
+        rows: root.rows
     }
 
     function move(by: int): void {
-        root.choose(Math.max(0, Math.min(root.hits.length - 1, root.index + by)));
-        list.positionViewAtIndex(root.index, ListView.Contain);
+        choice.step(by);
+        list.positionViewAtIndex(choice.at, ListView.Contain);
     }
 
-    function start(file: var, folder: bool): void {
-        if (!file)
+    function start(hit: var, folder: bool): void {
+        if (!hit)
             return;
         if (folder)
-            root.finder.show(file);
+            root.finder.show(hit.file);
         else
-            root.finder.open(file);
+            hit.run();
         root.opened();
     }
 
@@ -99,7 +87,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         model: KeyedRows {
             objectProp: "key"
-            rows: root.hits
+            rows: root.rows
         }
 
         delegate: Column {
@@ -107,20 +95,20 @@ Item {
 
             required property var modelData
             required property int index
-            readonly property string head: entry.modelData.head
+            readonly property string group: entry.modelData.group
 
             Lb {
-                visible: root.hits[entry.index - 1]?.head !== entry.head
+                visible: root.rows[entry.index - 1]?.group !== entry.group
                 height: 34
                 verticalAlignment: Text.AlignVCenter
-                text: entry.head === "inside" ? root.tr("inside files") : root.tr("names")
+                text: entry.group === "inside" ? root.tr("inside files") : root.tr("names")
             }
 
             Rectangle {
                 id: row
 
                 readonly property var file: entry.modelData.file
-                readonly property bool on: root.index === entry.index
+                readonly property bool on: choice.at === entry.index
 
                 width: list.width
                 height: 64
@@ -133,7 +121,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.start(row.file, false)
+                    onClicked: root.start(entry.modelData, false)
                 }
 
                 Rectangle {
@@ -172,7 +160,7 @@ Item {
 
                     Text {
                         width: parent.width
-                        text: row.file.line || root.finder?.place(row.file) || ""
+                        text: entry.modelData.note
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: row.on ? Theme.ink : Theme.grey
@@ -202,7 +190,7 @@ Item {
                         id: folderTap
 
                         activeFocusOnTab: false
-                        onTapped: root.start(row.file, true)
+                        onTapped: root.start(entry.modelData, true)
                     }
                 }
             }
@@ -210,7 +198,7 @@ Item {
     }
 
     Lb {
-        visible: root.hits.length === 0
+        visible: root.rows.length === 0
         anchors.centerIn: list
         text: root.finder?.busy ? root.tr("looking inside files") : (root.finder?.words ?? "").length < 2 ? root.tr("type two letters") : root.tr("no matches")
     }

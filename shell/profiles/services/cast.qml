@@ -169,20 +169,13 @@ Scope {
         onTriggered: root.waited = true
     }
 
-    Process {
+    Talker {
         id: program
 
-        function tell(wish: var): void {
-            if (program.running)
-                program.write(JSON.stringify(wish) + "\n");
-        }
-
+        who: "cast"
         running: root.step === "ready" && (root.looking || root.sending)
         command: ["python3", `${Paths.modules}/cast/cast.py`, "serve"]
-        stdinEnabled: true
-        stdout: SplitParser {
-            onRead: line => root.heard(JSON.parse(line))
-        }
+        onHeard: said => root.heard(said)
         onStarted: program.tell({ do: "find", on: root.looking })
         onExited: { // qmllint disable signal-handler-parameters
             root.found = [];

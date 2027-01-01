@@ -14,11 +14,14 @@ Scope {
     id: root
 
     // In use: { layout, variant, name, mark ("ENG"), language ("English") }
-    property var list: []
+    readonly property var list: root.chosen.map(c => root.describe(c.layout, c.variant))
     property int current: 0
     readonly property var active: root.list[root.current] ?? null
     // Every one there is: { layout, variant, name, lang }; after load()
     property var all: []
+    // Of those the ones in use, for their names
+    property var named: []
+    property string namesAsked: ""
     readonly property bool full: root.chosen.length >= 4 // XKB takes four
     property string error: ""
     // Under a field for a password: what the keyboard says of itself, never what is typed. "" when there is nothing to say
@@ -159,11 +162,19 @@ Scope {
     function load(): void {
         root.wantsFree = true;
         root.askFree();
-        if (root.all.length === 0 && !lister.busy)
+        if (root.all.length === 0)
             lister.call(["list"], said => {
                 root.error = said.ok ? root.error : said.error;
                 root.all = said.all ?? [];
             });
+    }
+
+    function askNames(): void {
+        const ids = root.chosen.map(root.idOf);
+        if (ids.length === 0 || ids.join() === root.namesAsked)
+            return;
+        root.namesAsked = ids.join();
+        lister.call(["list", ...ids], said => root.named = said.all ?? []);
     }
 
     function has(layout: string, variant: string): bool {
@@ -206,7 +217,7 @@ Scope {
 
     // Three letters of the language's own name, as Windows writes them: ENG, ESP, POR
     function describe(layout: string, variant: string): var {
-        const known = root.all.find(e => e.layout === layout && e.variant === variant);
+        const known = [...root.named, ...root.all].find(e => e.layout === layout && e.variant === variant);
         const lang = known?.lang || ({ us: "en", gb: "en", latam: "es", br: "pt" })[layout] || layout;
         const locale = Qt.locale(lang);
         const own = locale.name === "C" ? "" : locale.nativeLanguageName.replace(/ de España$/, "").replace(/^(American|British) /, "");
@@ -218,13 +229,6 @@ Scope {
             mark: (own || lang).slice(0, 3).toUpperCase()
         };
     }
-
-    function build(): void {
-        root.list = root.chosen.map(c => root.describe(c.layout, c.variant));
-    }
-
-    onAllChanged: root.build()
-    onChosenChanged: root.build()
 
     function read(): void {
         const asked = root.switches;
@@ -250,7 +254,7 @@ Scope {
                 root.giveBack();
             }
             if (next.length > 1)
-                root.load();
+                root.askNames();
         });
     }
 

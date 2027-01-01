@@ -55,12 +55,12 @@ Scope {
         if (!root.installed)
             return;
         root.failed = "";
-        const line = JSON.stringify({ "do": what, name: name, folder: root.folder, usual: root.usualFolder });
+        const wish = { "do": what, name: name, folder: root.folder, usual: root.usualFolder };
         if (link.running && root.connected) {
-            link.write(line + "\n");
+            link.tell(wish);
             return;
         }
-        root.waiting = [...root.waiting, line];
+        root.waiting = [...root.waiting, wish];
         if (!link.running)
             link.running = true;
         else
@@ -75,8 +75,7 @@ Scope {
     property var waiting: []
 
     function flush(): void {
-        for (const line of root.waiting)
-            link.write(line + "\n");
+        root.waiting.forEach(link.tell);
         root.waiting = [];
     }
 
@@ -85,39 +84,34 @@ Scope {
             link.running = true;
     }
 
-    Process {
+    Talker {
         id: link
 
+        who: "obs"
         command: ["python3", Qt.resolvedUrl("obs.py").toString().replace(/^file:\/\//, "")]
-        stdinEnabled: true
         onStarted: root.flush()
         onExited: { // qmllint disable signal-handler-parameters
             if (root.state === "on" || root.state === "starting")
                 root.state = "off";
             root.now = {};
         }
-        stdout: SplitParser {
-            onRead: text => {
-                const said = Json.read(text, null, "obs");
-                if (!said)
-                    return;
-                if (said.setup) {
-                    root.setupResult = said.setup;
-                } else if (said.instead) {
-                    root.savesInstead();
-                } else if (said.failed) {
-                    root.failed = said.failed;
-                } else if (said.state === "start") {
-                    AppRun.start(["obs", "--minimize-to-tray"], "");
-                } else {
-                    if (said.state === "on") {
-                        root.recordedBefore = said.recordMs;
-                        root.recordedSince = Date.now();
-                        root.streamedSince = Date.now() - said.streamMs;
-                    }
-                    root.now = said;
-                    root.state = said.state;
+        onHeard: said => {
+            if (said.setup) {
+                root.setupResult = said.setup;
+            } else if (said.instead) {
+                root.savesInstead();
+            } else if (said.failed) {
+                root.failed = said.failed;
+            } else if (said.state === "start") {
+                AppRun.start(["obs", "--minimize-to-tray"], "");
+            } else {
+                if (said.state === "on") {
+                    root.recordedBefore = said.recordMs;
+                    root.recordedSince = Date.now();
+                    root.streamedSince = Date.now() - said.streamMs;
                 }
+                root.now = said;
+                root.state = said.state;
             }
         }
     }
@@ -142,7 +136,6 @@ Scope {
 
     // Only on the user's yes
     function chooseTheme(): void {
-        root.themed = true;
         themes.call(["theme-use"], said => root.themeChosen(said.ok, said.error ?? ""), null);
     }
 

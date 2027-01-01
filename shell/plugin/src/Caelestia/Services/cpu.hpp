@@ -18,9 +18,9 @@ class Cpu : public TickingService {
 public:
     explicit Cpu(QObject* parent = nullptr);
 
-    [[nodiscard]] QString name() const;
-    [[nodiscard]] qreal percentage() const;
-    [[nodiscard]] qreal temperature() const;
+    [[nodiscard]] QString name() const { return m_name; }
+    [[nodiscard]] qreal percentage() const { return m_percentage; }
+    [[nodiscard]] qreal temperature() const { return m_temperature; }
 
 signals:
     void nameChanged();

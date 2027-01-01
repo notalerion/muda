@@ -134,32 +134,24 @@ QtObject {
     }
 
     function press(key: int, columns: int, cursorAtStart: bool, cursorAtEnd: bool): bool {
-        switch (key) {
-        case Qt.Key_Escape:
-            root.back();
-            return true;
-        case Qt.Key_Return:
-        case Qt.Key_Enter:
-            root.take();
-            return true;
-        case Qt.Key_Down:
-            root.choose(root.index + columns);
-            return true;
-        case Qt.Key_Up:
-            root.choose(root.index - columns);
-            return true;
-        case Qt.Key_Right:
-            if (cursorAtEnd)
-                root.choose(root.index + 1);
-            return cursorAtEnd;
-        case Qt.Key_Left:
-            if (cursorAtStart)
-                root.choose(root.index - 1);
-            return cursorAtStart;
-        case Qt.Key_Tab:
-            root.onlyHere = !root.onlyHere;
-            return true;
-        }
-        return false;
+        const step = (by, allowed) => () => {
+            if (allowed)
+                root.choose(root.index + by);
+            return allowed;
+        };
+        const take = () => root.take();
+        const act = ({
+            [Qt.Key_Escape]: () => root.back(),
+            [Qt.Key_Return]: take,
+            [Qt.Key_Enter]: take,
+            [Qt.Key_Down]: step(columns, true),
+            [Qt.Key_Up]: step(-columns, true),
+            [Qt.Key_Right]: step(1, cursorAtEnd),
+            [Qt.Key_Left]: step(-1, cursorAtStart),
+            [Qt.Key_Tab]: () => {
+                root.onlyHere = !root.onlyHere;
+            }
+        })[key];
+        return act ? act() !== false : false;
     }
 }

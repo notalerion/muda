@@ -103,10 +103,6 @@ ColourMatrix::ColourMatrix(QObject* parent)
 
 ColourMatrix::~ColourMatrix() = default;
 
-QVariantMap ColourMatrix::levels() const {
-    return m_levels;
-}
-
 void ColourMatrix::setLevels(const QVariantMap& levels) {
     if (m_levels == levels)
         return;
@@ -115,20 +111,12 @@ void ColourMatrix::setLevels(const QVariantMap& levels) {
     send();
 }
 
-int ColourMatrix::warmth() const {
-    return m_warmth;
-}
-
 void ColourMatrix::setWarmth(int warmth) {
     if (m_warmth == warmth)
         return;
     m_warmth = warmth;
     emit warmthChanged();
     send();
-}
-
-bool ColourMatrix::refused() const {
-    return m_refused;
 }
 
 qreal ColourMatrix::levelOf(const QString& screen) const {

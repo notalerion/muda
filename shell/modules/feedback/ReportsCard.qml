@@ -2,16 +2,17 @@
 import QtQuick
 import Caelestia.I18n
 import qs.modules.look
+import qs.modules.nexus
 
 CornerCard {
     id: root
 
-    required property var diag
+    readonly property var diag: SettingsKit.services?.diagnostics ?? null
 
-    wanted: Boolean(root.diag?.telling && root.diag.aloneKnown)
     name: "muda-reports"
     title: root.diag?.agreed(Tr.tr("Help to repair Muda")) ?? ""
     lasts: 120000
+    waits: SettingsKit.services?.whatsNew?.open ?? false
     onClosed: root.diag.telling = false
 
     body: Column {

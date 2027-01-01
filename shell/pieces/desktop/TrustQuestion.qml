@@ -18,11 +18,10 @@ Question {
     title: root.tr("Untrusted application shortcut")
     onDismissed: root.done()
     actions: [
-        { label: root.tr("Cancel"), run: () => root.done() },
+        { label: root.tr("Cancel"), primary: true, run: () => root.done() },
         { label: root.tr("Open as text"), run: () => root.close(() => root.services.files.openAsText(root.shortcut.path)) },
         {
             label: root.tr("Trust and launch"),
-            primary: true,
             enabled: Boolean(root.shortcut.path && root.shortcut.execPreview && root.shortcut.sha256),
             run: () => root.close(() => root.services.files.trustAndOpen(root.shortcut.path, root.shortcut.execPreview, root.shortcut.sha256))
         }

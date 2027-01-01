@@ -245,7 +245,7 @@ Parts.Skin {
             }
         }
 
-        Bar {
+        Parts.Runner {
             visible: place.working
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
@@ -387,7 +387,7 @@ Parts.Skin {
             height: parent.height - y
 
             // Something is on its way
-            Bar {
+            Parts.Runner {
                 z: 1
                 visible: root.model?.loading ?? false
                 width: parent.width
@@ -435,8 +435,8 @@ Parts.Skin {
                 anchors.centerIn: parent
                 ui: root
                 glyph: "home"
-                text: root.model?.error ? root.model.tr("The store cannot be shown") : root.model?.tooOld ? root.model.tr("The programs come with the first updates") : root.model?.tr("Opening the store...") ?? ""
-                more: root.model?.error || (root.model?.tooOld ? root.model.tr("This computer has no list of programs yet. Update all gets it.") : "")
+                text: root.model?.homeText ?? ""
+                more: root.model?.tooOld ? root.model.tr("This computer has no list of programs yet. Update all gets it.") : root.model?.homeIs === "failed" ? root.model.error : ""
             }
         }
 
@@ -517,7 +517,6 @@ Parts.Skin {
                 fill: false
                 backdrop: false
                 color: "transparent"
-                onIndexChanged: load()
             }
         }
 
@@ -582,7 +581,7 @@ Parts.Skin {
             ui: root
             on: root.model?.asking?.chosen ?? false
             text: root.model?.asking?.option ?? ""
-            onToggled: root.model.choose(!on)
+            onToggled: root.model.chooseOption(!on)
         }
     }
 
@@ -621,10 +620,11 @@ Parts.Skin {
         }
     }
 
-    Parts.Flyout {
+    Kit.Menu {
         id: flyout
 
         parent: root
+        focus: true
         ui: root
         modal: true             // no hints of what is under it
         dim: false

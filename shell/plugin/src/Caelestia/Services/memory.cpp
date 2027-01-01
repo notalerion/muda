@@ -32,14 +32,6 @@ bool parseMemLine(QByteArrayView line, QByteArrayView prefix, quint64& out) {
 Memory::Memory(QObject* parent)
     : TickingService(parent) {}
 
-qreal Memory::used() const {
-    return m_used;
-}
-
-qreal Memory::total() const {
-    return m_total;
-}
-
 qreal Memory::percentage() const {
     return m_total > 0.0 ? m_used / m_total : 0.0;
 }

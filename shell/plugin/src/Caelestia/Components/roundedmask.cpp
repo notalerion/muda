@@ -13,6 +13,14 @@ using Qt::StringLiterals::operator""_s;
 
 RoundedMask::RoundedMask(QQuickItem* parent)
     : QQuickItem(parent) {
+    for (const auto signal : {
+             &RoundedMask::topLeftRadiusChanged, &RoundedMask::topRightRadiusChanged,
+             &RoundedMask::bottomRightRadiusChanged, &RoundedMask::bottomLeftRadiusChanged,
+             &RoundedMask::colorChanged
+         })
+        connect(this, signal, this, [this] {
+            update();
+        });
     setFlag(ItemHasContents);
 }
 
@@ -26,64 +34,6 @@ void RoundedMask::setSource(QQuickItem* source) {
 
     m_source = source;
     emit sourceChanged();
-    update();
-}
-
-qreal RoundedMask::topLeftRadius() const {
-    return m_topLeftRadius;
-}
-
-void RoundedMask::setTopLeftRadius(qreal radius) {
-    if (updateRadius(m_topLeftRadius, radius))
-        emit topLeftRadiusChanged();
-}
-
-qreal RoundedMask::topRightRadius() const {
-    return m_topRightRadius;
-}
-
-void RoundedMask::setTopRightRadius(qreal radius) {
-    if (updateRadius(m_topRightRadius, radius))
-        emit topRightRadiusChanged();
-}
-
-qreal RoundedMask::bottomRightRadius() const {
-    return m_bottomRightRadius;
-}
-
-void RoundedMask::setBottomRightRadius(qreal radius) {
-    if (updateRadius(m_bottomRightRadius, radius))
-        emit bottomRightRadiusChanged();
-}
-
-qreal RoundedMask::bottomLeftRadius() const {
-    return m_bottomLeftRadius;
-}
-
-void RoundedMask::setBottomLeftRadius(qreal radius) {
-    if (updateRadius(m_bottomLeftRadius, radius))
-        emit bottomLeftRadiusChanged();
-}
-
-bool RoundedMask::updateRadius(qreal& member, qreal radius) {
-    if (qFuzzyCompare(member + 1.0, radius + 1.0))
-        return false;
-
-    member = radius;
-    update();
-    return true;
-}
-
-QColor RoundedMask::color() const {
-    return m_color;
-}
-
-void RoundedMask::setColor(const QColor& color) {
-    if (m_color == color)
-        return;
-
-    m_color = color;
-    emit colorChanged();
     update();
 }
 

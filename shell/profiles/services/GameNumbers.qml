@@ -20,6 +20,7 @@ Scope {
     property bool there: false
     property bool both: true
     property bool asked: false
+    property bool toldOn: false
 
     readonly property var stored: root.games.stored.numbers ?? {}
     readonly property string show: root.shows.some(s => s.id === root.stored.show) ? root.stored.show : "off"
@@ -105,6 +106,7 @@ Scope {
     function tell(): void {
         if (!root.games.settled)
             return;
+        root.toldOn = root.wanted;
         writer.call(["write"], said => {
             if (!said.ok)
                 return;
@@ -113,6 +115,11 @@ Scope {
             root.both = said.both;
             Cards.games = said.ids;
         }, null, root.wish);
+    }
+
+    function tellIfUsed(): void {
+        if (root.wanted || root.toldOn)
+            Qt.callLater(root.tell);
     }
 
     function gameOf(key: string): string {
@@ -156,7 +163,7 @@ Scope {
             root.now = root.gameOf(key);
     }
 
-    onWishChanged: Qt.callLater(root.tell)
+    onWishChanged: root.tellIfUsed()
     onUsedWindowChanged: Qt.callLater(root.lookAtWindow)
     onLimitsChanged: Qt.callLater(root.lookAtWindow)
     onOnChanged: {
@@ -168,7 +175,7 @@ Scope {
         target: root.games
 
         function onSettledChanged(): void {
-            Qt.callLater(root.tell);
+            root.tellIfUsed();
         }
 
         function onFoundChanged(): void {

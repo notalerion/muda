@@ -16,7 +16,6 @@ return {
         },
     },
 
-    -- The grey steps of prototype/profiles/styles/nothing/GlyphPalette.qml
     frame = {
         style       = "nothing",
         names_only  = true,

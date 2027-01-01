@@ -7,7 +7,8 @@ StyledListView {
     orientation: ListView.Vertical
     flickableDirection: Flickable.VerticalFlick
 
-    layer.enabled: true
+    clip: !layer.enabled
+    layer.enabled: !(atYBeginning && atYEnd)
     layer.effect: VerticalFade {
         view: root
     }

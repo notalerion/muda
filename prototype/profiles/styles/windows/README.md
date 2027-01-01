@@ -10,16 +10,11 @@ All QML files in `styles/windows/` use only the modules that `prototype/profiles
 
 ## Connecting `tokens`, `services`, and `bus`
 
-In each `slots/<slot>/windows/Surface.qml`, sync the style singletons (`Looks` and `WIcons`) to the slot inputs:
+Once in each `slots/<slot>/windows/Surface.qml`; `WPanel` and `WKeyPanel` have it:
 
 ```qml
-Component.onCompleted: Looks.sync(root.tokens, root.services, root.bus)
-onTokensChanged: Looks.sync(root.tokens, root.services, root.bus)
-Connections {
-    target: root.services?.profile ?? null
-    function onModeChanged(): void {
-        Looks.sync(root.tokens, root.services, root.bus);
-    }
+Skin {
+    part: root
 }
 ```
 

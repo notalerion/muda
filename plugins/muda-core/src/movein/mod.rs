@@ -15,7 +15,6 @@
 //! The end of stdin closes everything. The work is in a process of its own, so that a shell that is killed leaves no disk mounted.
 // New: looked at modules/care/backup.py (its own copies only), Mission Center's importer and KDE Backup (none reads a foreign home)
 
-mod bus;
 mod copy;
 mod dconf;
 mod disk;

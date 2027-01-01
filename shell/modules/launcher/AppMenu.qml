@@ -13,7 +13,7 @@ Item {
     required property Item search
     required property ScreenState screenState
 
-    readonly property var signs: ({ open: "open_in_new", action: "chevron_right", favourite: "keep", key: "keyboard_command_key", properties: "info", uninstall: "delete" })
+    readonly property var signs: ({ open: "open_in_new", action: "chevron_right", strong: "bolt", favourite: "keep", key: "keyboard_command_key", properties: "info", uninstall: "delete" })
     property var entries: []
 
     function popup(appId: string, item: Item, x: real, y: real): void {

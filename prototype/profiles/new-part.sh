@@ -31,7 +31,7 @@ if [[ -f "$META_FILE" ]]; then
         ENGINE_HOSTED="$(jq -r '.engineHosted // false' "$META_FILE")"
         MUST_MAP="$(jq -r '.mustMap // false' "$META_FILE")"
     elif command -v python3 >/dev/null 2>&1; then
-        read -r ENGINE_HOSTED MUST_MAP < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(str(bool(d.get("engineHosted",False))).lower(), str(bool(d.get("mustMap",False))).lower())' "$META_FILE")
+        read -r ENGINE_HOSTED MUST_MAP < <(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(str(bool(d.get("engineHosted",False))).lower(), str(bool(d.get("mustMap",False))).lower())' "$META_FILE")
     fi
 fi
 
@@ -122,9 +122,7 @@ PanelWindow {
 
     property bool open: false
     readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
     readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
 
     visible: root.committed && root.open
     color: "transparent"

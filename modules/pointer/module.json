@@ -56,8 +56,8 @@
   ],
   "independent": true,
   "hooks": {
-    "apply": "apply.sh",
-    "undo": "undo.sh",
-    "check": "check.sh"
+    "apply": "hook.py",
+    "undo": "hook.py",
+    "check": "hook.py"
   }
 }

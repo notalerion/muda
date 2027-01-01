@@ -140,23 +140,12 @@ Scope {
         GlobalConfig.utilities.toasts.numLockChanged = on;
     }
 
-    Instantiator {
-        model: Hypr.devices.keyboards
+    Connections {
+        target: Hypr.extras
 
-        Connections {
-            required property var modelData
-
-            target: modelData
-
-            function onCapsLockChanged(): void {
-                if (modelData.main && GlobalConfig.utilities.toasts.capsLockChanged)
-                    root.lockKey("caps", modelData.capsLock);
-            }
-
-            function onNumLockChanged(): void {
-                if (modelData.main && GlobalConfig.utilities.toasts.numLockChanged)
-                    root.lockKey("num", modelData.numLock);
-            }
+        function onLockKeyChanged(key: string, on: bool): void {
+            if (GlobalConfig.utilities.toasts[`${key}LockChanged`])
+                root.lockKey(key, on);
         }
     }
 

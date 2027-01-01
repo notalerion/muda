@@ -2,7 +2,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Controls
 import QtQuick.Layouts
 import qs.pieces
@@ -121,77 +120,22 @@ WMouseAreaButton {
             }
         }
 
-        Item {
-            id: previewArea
-
-            readonly property bool hasPreview: livePreview.hasContent
+        WindowFace {
+            id: face
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-            implicitWidth: Math.round(winCard.previewSize.width)
-            implicitHeight: Math.round(winCard.previewSize.height)
+            color: face.hasContent ? "transparent" : Looks.colors.bg1
+            radius: face.hasContent ? 0 : Looks.radius.large
             opacity: winCard.win.minimized ? 0.72 : 1.0
-
-            // Round bottom corners, as the card
-            layer.enabled: winCard.panelVisible && winCard.visible && width > 0 && height > 0 && hasPreview
-            layer.effect: MultiEffect {
-                maskEnabled: true
-                maskSource: previewMask
-                maskThresholdMin: 0.5
-                maskSpreadAtMin: 1
-            }
-
-            Item {
-                id: previewMask
-
-                anchors.fill: parent
-                visible: false
-                layer.enabled: previewArea.layer.enabled
-
-                Rectangle {
-                    anchors.fill: parent
-                    bottomLeftRadius: winCard.radius - 1
-                    bottomRightRadius: winCard.radius - 1
-                }
-            }
-
-            WindowPicture {
-                id: livePreview
-
-                anchors.fill: parent
-                window: winCard.toplevel
-                shown: winCard.panelVisible
-                live: Boolean(winCard.services?.wm?.liveWindows)
-            }
-
-            Rectangle {
-                anchors.fill: parent
-                visible: !livePreview.hasContent
-                color: Looks.colors.bg1
-                radius: Math.max(0, Looks.radius.large)
-
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 8
-
-                    WAppIcon {
-                        tryCustomIcon: false
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        iconName: winCard.win.appId
-                        services: winCard.services
-                        implicitSize: 40
-                    }
-
-                    WText {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(implicitWidth, Math.max(80, previewArea.width - 24))
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                        text: winCard.displayTitle
-                        color: Looks.colors.subfg
-                    }
-                }
-            }
+            services: winCard.services
+            window: winCard.toplevel
+            appId: winCard.win.appId
+            title: winCard.displayTitle
+            shown: winCard.panelVisible
+            corner: winCard.radius - 1
+            iconSize: 40
+            edge: 24
         }
     }
 

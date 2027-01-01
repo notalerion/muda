@@ -30,11 +30,11 @@ public:
     ~ColourMatrix() override;
     Q_DISABLE_COPY_MOVE(ColourMatrix)
 
-    [[nodiscard]] QVariantMap levels() const;
+    [[nodiscard]] QVariantMap levels() const { return m_levels; }
     void setLevels(const QVariantMap& levels);
-    [[nodiscard]] int warmth() const;
+    [[nodiscard]] int warmth() const { return m_warmth; }
     void setWarmth(int warmth);
-    [[nodiscard]] bool refused() const;
+    [[nodiscard]] bool refused() const { return m_refused; }
 
 signals:
     void levelsChanged();

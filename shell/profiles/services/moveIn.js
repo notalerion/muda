@@ -11,6 +11,10 @@ function words(value, most) {
     return String(value ?? "").replace(/[\u0000-\u001f\u007f\u2028-\u202e\u2066-\u2069]/g, " ").trim().slice(0, most);
 }
 
+function isText(value, rule) {
+    return typeof value === "string" && rule.test(value);
+}
+
 function isObject(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -52,7 +56,8 @@ function setting(rule, value, id) {
 
 function widget(item, catalog) {
     const known = isObject(item) ? catalog.find(w => w.id === item.id && !w.user) : null;
-    if (!known || !/^[\w.-]{1,80}$/.test(String(item.key)))
+    const key = String(item?.key);
+    if (!known || !/^[\w.-]{1,80}$/.test(key))
         return null;
     const settings = {};
     for (const rule of known.settings ?? []) {
@@ -60,10 +65,10 @@ function widget(item, catalog) {
         if (value !== undefined)
             settings[rule.key] = value;
     }
-    const out = { key: item.key, id: item.id, size: known.sizes.includes(item.size) ? item.size : known.sizes[0], settings, board: item.board === true, desktop: null };
-    if (isObject(item.desktop) && typeof item.desktop.screen === "string" && isFinite(item.desktop.x) && isFinite(item.desktop.y))
+    const out = { key, id: item.id, size: known.sizes.includes(item.size) ? item.size : known.sizes[0], settings, board: item.board === true, desktop: null };
+    if (isObject(item.desktop) && typeof item.desktop.screen === "string" && Number.isFinite(item.desktop.x) && Number.isFinite(item.desktop.y))
         out.desktop = simple(item.desktop, 4);
-    if (/^[\w-]{1,40}$/.test(item.of ?? ""))
+    if (isText(item.of, /^[\w-]{1,40}$/))
         out.of = item.of;
     return out;
 }
@@ -89,13 +94,13 @@ function setup(raw, known) {
         }
     }
     if (isObject(from.wallpaper))
-        kept.wallpaper = { all: /^pictures\/\d{1,3}\.[a-z0-9]{1,5}$/.test(from.wallpaper.all) ? from.wallpaper.all : "", screens: {} };
+        kept.wallpaper = { all: isText(from.wallpaper.all, /^pictures\/\d{1,3}\.[a-z0-9]{1,5}$/) ? from.wallpaper.all : "", screens: {} };
     if (isObject(from.colours) && isObject(from.colours.accent)) {
         const accent = simple(from.colours.accent, 4);
-        if (accent.accent !== undefined && !/^(#[0-9a-f]{6})?$/i.test(accent.accent))
+        if (accent.accent !== undefined && !isText(accent.accent, /^(#[0-9a-f]{6})?$/i))
             accent.accent = "";
         kept.colours = { mode: from.colours.mode === "light" ? "light" : "dark", accent };
-        if (Array.isArray(from.colours.scheme) && from.colours.scheme.length === 2 && from.colours.scheme.every(s => /^[\w-]{1,40}$/.test(s)))
+        if (Array.isArray(from.colours.scheme) && from.colours.scheme.length === 2 && from.colours.scheme.every(s => isText(s, /^[\w-]{1,40}$/)))
             kept.colours.scheme = from.colours.scheme;
     }
     if (isObject(from.pointer)) {
@@ -152,7 +157,7 @@ function withPictures(list, paths) {
 }
 
 function pins(raw) {
-    return Array.isArray(raw) ? raw.filter(p => typeof p === "string" && /^[\w.@+ -]{1,200}$/.test(p)).slice(0, 200) : [];
+    return Array.isArray(raw) ? raw.filter(p => isText(p, /^[\w.@+ -]{1,200}$/)).slice(0, 200) : [];
 }
 
 function movesWithoutLoss(wishes, list, own, sort, hasUnnamedUse) {
@@ -185,7 +190,7 @@ function shortcuts(raw, list, own, sort, hasUnnamedUse) {
 }
 
 function programs(raw) {
-    return (Array.isArray(raw) ? raw : []).filter(p => isObject(p) && /^[\w.@+-]{1,128}$/.test(p.id) && ["here", "store", "missing"].includes(p.state)).slice(0, 500).map(p => ({ id: p.id, state: p.state }));
+    return (Array.isArray(raw) ? raw : []).filter(p => isObject(p) && isText(p.id, /^[\w.@+-]{1,128}$/) && ["here", "store", "missing"].includes(p.state)).slice(0, 500).map(p => ({ id: p.id, state: p.state }));
 }
 
 function toSave(list, ownPicture, ofThisPc) {

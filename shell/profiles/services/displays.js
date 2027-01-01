@@ -54,6 +54,13 @@ function millimetres(o) {
     return o.transform % 2 ? { w: h, h: w } : { w, h };
 }
 
+const FIELDS = ["name", "description", "model", "width", "height", "refreshRate", "availableModes", "x", "y", "scale", "transform", "physicalWidth", "physicalHeight",
+    "hardwareDetails", "vrrCapable", "hdr", "bt2020"];
+
+function told(outputs) {
+    return JSON.stringify(outputs, (name, value) => !isNaN(name) || FIELDS.includes(name) ? value : undefined);
+}
+
 function listOf(outputs, sums) {
     const named = keys(outputs, sums);
     return outputs.map((o, i) => ({

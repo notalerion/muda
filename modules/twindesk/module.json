@@ -35,8 +35,8 @@
   ],
   "independent": true,
   "hooks": {
-    "apply": "apply.sh",
-    "undo": "undo.sh",
-    "check": "check.sh"
+    "apply": "twindesk.py",
+    "undo": "twindesk.py",
+    "check": "twindesk.py"
   }
 }

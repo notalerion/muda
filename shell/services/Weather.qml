@@ -14,7 +14,7 @@ Singleton {
     property string city
     property string loc
     property var cc
-    property list<var> forecast
+    property list<var> days
     property list<var> hourlyForecast
 
     property bool ipApiRequestPending: false
@@ -32,6 +32,29 @@ Singleton {
     readonly property real windSpeed: cc?.windSpeed ?? 0
     readonly property string sunrise: cc ? Tr.formatDateTime(new Date(cc.sunrise), Units.twelveHourClock ? "h:mm A" : "h:mm") : "--:--"
     readonly property string sunset: cc ? Tr.formatDateTime(new Date(cc.sunset), Units.twelveHourClock ? "h:mm A" : "h:mm") : "--:--"
+
+    readonly property bool off: !Internet.weather
+    // Minutes of the day, -1: not known
+    readonly property int rises: minuteOf(cc?.sunrise)
+    readonly property int sets: minuteOf(cc?.sunset)
+    readonly property var hours: hourlyForecast.slice(0, 8).map(h => ({ hour: h.hour, temp: formatTemp(h.tempC), rain: h.precipChance ?? 0, icon: h.icon }))
+    readonly property var forecast: days.map(d => Object.assign({ maxTemp: formatTemp(d.maxTempC), minTemp: formatTemp(d.minTempC) }, d))
+
+    function minuteOf(moment: var): int {
+        const time = /(\d+):(\d+)$/.exec(moment ?? "");
+        return time ? Number(time[1]) * 60 + Number(time[2]) : -1;
+    }
+
+    // 0 at sunrise, 1 at sunset, below and above it is night. NaN: not known
+    function daylight(date: date): real {
+        return rises >= 0 && sets > rises ? (date.getHours() * 60 + date.getMinutes() - rises) / (sets - rises) : NaN;
+    }
+
+    // "9°C" as "9°" where there is little room, "" when it is not known
+    function degrees(text: string): string {
+        const value = parseInt(text);
+        return isNaN(value) ? "" : `${value}°`;
+    }
 
     function formatTemp(temp: var, compact = false): string {
         const unit = GlobalConfig.services.weatherUnits;
@@ -73,7 +96,8 @@ Singleton {
 
     function reload(pressed = false): void {
         asked = true;
-        if (!pressed && !Internet.weather)
+        const fresh = loc !== "" && Date.now() - readAt < 900000;
+        if (!pressed && (fresh || !Internet.weather))
             return;
         const configLocation = GlobalConfig.services.weatherLocation;
 
@@ -98,6 +122,7 @@ Singleton {
                 const lon = Number(said.longitude ?? NaN);
                 if (said.success !== true || !Number.isFinite(lat) || !Number.isFinite(lon)) {
                     console.warn(lc, `ipwho.is: ${said.message ?? "invalid response"}`);
+                    failed = true;
                     return;
                 }
 
@@ -221,7 +246,7 @@ Singleton {
             };
 
             const daily = json.daily;
-            forecast = daily.time.map((date, i) => ({
+            days = daily.time.map((date, i) => ({
                         date: date.replace(/-/g, "/"),
                         maxTempC: daily.temperature_2m_max[i],
                         minTempC: daily.temperature_2m_min[i],
@@ -304,8 +329,7 @@ Singleton {
 
     Connections {
         function onWeatherLocationChanged(): void {
-            if (!GlobalConfig.services.weatherLocation)
-                root.loc = ""; // found by itself again, not the place typed before
+            root.loc = "";
             root.reload();
         }
 

@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "../../../styles/windows"
+import "Zones.js" as Zones
 
 Item {
     id: root
@@ -23,110 +24,13 @@ Item {
         const thumb = layoutGrid.childAt(at.x, at.y);
         const inThumb = thumb ? layoutGrid.mapToItem(thumb, at.x, at.y) : null;
         root.cellUnderDrag = thumb ? thumb.childAt(inThumb.x, inThumb.y) : null;
-        root.hoveredZone = String(root.cellUnderDrag?.modelData?.zone ?? "");
+        root.hoveredZone = String(root.cellUnderDrag?.modelData ?? "");
     }
 
     signal zoneSelected(zone: string)
     signal closeRequested()
 
-    readonly property var landscapeLayouts: [
-        {
-            name: "50 / 50",
-            cells: [
-                { zone: "left", x: 0.0, y: 0.0, w: 0.5, h: 1.0 },
-                { zone: "right", x: 0.5, y: 0.0, w: 0.5, h: 1.0 }
-            ]
-        },
-        {
-            name: "65 / 35",
-            cells: [
-                { zone: "left-65", x: 0.0, y: 0.0, w: 0.65, h: 1.0 },
-                { zone: "right-35", x: 0.65, y: 0.0, w: 0.35, h: 1.0 }
-            ]
-        },
-        {
-            name: "Thirds",
-            cells: [
-                { zone: "third-left", x: 0.0, y: 0.0, w: 0.333, h: 1.0 },
-                { zone: "third-center", x: 0.333, y: 0.0, w: 0.334, h: 1.0 },
-                { zone: "third-right", x: 0.667, y: 0.0, w: 0.333, h: 1.0 }
-            ]
-        },
-        {
-            name: "Half + Quarters",
-            cells: [
-                { zone: "left", x: 0.0, y: 0.0, w: 0.5, h: 1.0 },
-                { zone: "top-right", x: 0.5, y: 0.0, w: 0.5, h: 0.5 },
-                { zone: "bottom-right", x: 0.5, y: 0.5, w: 0.5, h: 0.5 }
-            ]
-        },
-        {
-            name: "Quarters",
-            cells: [
-                { zone: "top-left", x: 0.0, y: 0.0, w: 0.5, h: 0.5 },
-                { zone: "top-right", x: 0.5, y: 0.0, w: 0.5, h: 0.5 },
-                { zone: "bottom-left", x: 0.0, y: 0.5, w: 0.5, h: 0.5 },
-                { zone: "bottom-right", x: 0.5, y: 0.5, w: 0.5, h: 0.5 }
-            ]
-        },
-        {
-            name: "25 / 50 / 25",
-            cells: [
-                { zone: "quarter-25-left", x: 0.0, y: 0.0, w: 0.25, h: 1.0 },
-                { zone: "center-50", x: 0.25, y: 0.0, w: 0.50, h: 1.0 },
-                { zone: "quarter-25-right", x: 0.75, y: 0.0, w: 0.25, h: 1.0 }
-            ]
-        }
-    ]
-
-    readonly property var portraitLayouts: [
-        {
-            name: "50 / 50",
-            cells: [
-                { zone: "top", x: 0.0, y: 0.0, w: 1.0, h: 0.5 },
-                { zone: "bottom", x: 0.0, y: 0.5, w: 1.0, h: 0.5 }
-            ]
-        },
-        {
-            name: "65 / 35",
-            cells: [
-                { zone: "top-65", x: 0.0, y: 0.0, w: 1.0, h: 0.65 },
-                { zone: "bottom-35", x: 0.0, y: 0.65, w: 1.0, h: 0.35 }
-            ]
-        },
-        {
-            name: "Thirds",
-            cells: [
-                { zone: "vthird-top", x: 0.0, y: 0.0, w: 1.0, h: 0.333 },
-                { zone: "vthird-middle", x: 0.0, y: 0.333, w: 1.0, h: 0.334 },
-                { zone: "vthird-bottom", x: 0.0, y: 0.667, w: 1.0, h: 0.333 }
-            ]
-        },
-        {
-            name: "Quarters",
-            cells: [
-                { zone: "top-left", x: 0.0, y: 0.0, w: 0.5, h: 0.5 },
-                { zone: "top-right", x: 0.5, y: 0.0, w: 0.5, h: 0.5 },
-                { zone: "bottom-left", x: 0.0, y: 0.5, w: 0.5, h: 0.5 },
-                { zone: "bottom-right", x: 0.5, y: 0.5, w: 0.5, h: 0.5 }
-            ]
-        },
-        {
-            name: "Side by Side",
-            cells: [
-                { zone: "left", x: 0.0, y: 0.0, w: 0.5, h: 1.0 },
-                { zone: "right", x: 0.5, y: 0.0, w: 0.5, h: 1.0 }
-            ]
-        },
-        {
-            name: "Maximize",
-            cells: [
-                { zone: "maximize", x: 0.0, y: 0.0, w: 1.0, h: 1.0 }
-            ]
-        }
-    ]
-
-    readonly property var layouts: root.portrait ? root.portraitLayouts : root.landscapeLayouts
+    readonly property var layouts: root.portrait ? Zones.PORTRAIT : Zones.LANDSCAPE
     readonly property real thumbW: root.portrait ? 74 : 108
     readonly property real thumbH: root.portrait ? 96 : 64
     readonly property int gridColumns: root.dragged ? root.layouts.length : 3
@@ -210,25 +114,20 @@ Item {
                         implicitHeight: root.thumbH
 
                         Repeater {
-                            model: layoutThumb.modelData.cells
+                            model: layoutThumb.modelData
 
                             delegate: Rectangle {
                                 id: cellRect
 
-                                required property var modelData
-
-                                readonly property real cellGap: 3
+                                required property string modelData
+                                readonly property rect place: Zones.rect(cellRect.modelData, root.thumbW, root.thumbH, 0, 3)
                                 readonly property bool cellHovered: cellMouse.containsMouse || root.cellUnderDrag === cellRect
 
-                                x: Math.round(cellRect.modelData.x * layoutThumb.implicitWidth) + (cellRect.modelData.x > 0 ? cellGap / 2 : 0)
-                                y: Math.round(cellRect.modelData.y * layoutThumb.implicitHeight) + (cellRect.modelData.y > 0 ? cellGap / 2 : 0)
-                                width: Math.max(8, Math.round(cellRect.modelData.w * layoutThumb.implicitWidth)
-                                    - (cellRect.modelData.x > 0 ? cellGap / 2 : 0)
-                                    - (cellRect.modelData.x + cellRect.modelData.w < 0.99 ? cellGap / 2 : 0))
-                                height: Math.max(8, Math.round(cellRect.modelData.h * layoutThumb.implicitHeight)
-                                    - (cellRect.modelData.y > 0 ? cellGap / 2 : 0)
-                                    - (cellRect.modelData.y + cellRect.modelData.h < 0.99 ? cellGap / 2 : 0))
-                                radius: 4
+                                x: cellRect.place.x
+                                y: cellRect.place.y
+                                width: cellRect.place.width
+                                height: cellRect.place.height
+                                radius: Looks.radius.medium
                                 color: cellRect.cellHovered
                                     ? Looks.colors.accent
                                     : (Looks.dark ? Looks.colors.bg2 : Looks.colors.bgPanelBody)
@@ -247,12 +146,12 @@ Item {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onEntered: root.hoveredZone = String(cellRect.modelData.zone ?? "")
+                                    onEntered: root.hoveredZone = cellRect.modelData
                                     onExited: {
-                                        if (root.hoveredZone === String(cellRect.modelData.zone ?? ""))
+                                        if (root.hoveredZone === cellRect.modelData)
                                             root.hoveredZone = "";
                                     }
-                                    onClicked: root.zoneSelected(String(cellRect.modelData.zone ?? ""))
+                                    onClicked: root.zoneSelected(cellRect.modelData)
                                 }
                             }
                         }

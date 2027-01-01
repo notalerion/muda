@@ -18,18 +18,11 @@ ControlPage {
     settingsPage: "security"
     fills: false
 
-    Repeater {
-        model: root.security?.modes ?? []
-
-        delegate: WChoiceButton {
-            required property var modelData
-
-            Layout.fillWidth: true
-            enabled: !root.security?.busy
-            text: modelData.title
-            checked: modelData.name === root.security?.mode
-            onClicked: root.security.setMode(modelData.name)
-        }
+    Choices {
+        enabled: !root.security?.busy
+        model: (root.security?.modes ?? []).map(m => ({ text: m.title, value: m.name }))
+        chosen: root.security?.mode
+        onPicked: value => root.security.setMode(value)
     }
 
     WText {

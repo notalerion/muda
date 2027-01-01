@@ -32,30 +32,11 @@ using Qt::StringLiterals::operator""_s;
 LazyViewAttached::LazyViewAttached(QObject* parent)
     : QObject(parent) {}
 
-qreal LazyViewAttached::preferredHeight() const {
-    return m_preferredHeight;
-}
-
-void LazyViewAttached::setPreferredHeight(qreal height) {
-    if (qFuzzyCompare(m_preferredHeight + 1.0, height + 1.0))
-        return;
-    m_preferredHeight = height;
-    emit preferredHeightChanged();
-}
-
-bool LazyViewAttached::ready() const {
-    return m_ready;
-}
-
 void LazyViewAttached::setReady(bool ready) {
     if (m_ready == ready)
         return;
     m_ready = ready;
     emit readyChanged();
-}
-
-bool LazyViewAttached::adding() const {
-    return m_adding;
 }
 
 void LazyViewAttached::setAdding(bool adding) {
@@ -65,10 +46,6 @@ void LazyViewAttached::setAdding(bool adding) {
     emit addingChanged();
 }
 
-bool LazyViewAttached::removing() const {
-    return m_removing;
-}
-
 void LazyViewAttached::setRemoving(bool removing) {
     if (m_removing == removing)
         return;
@@ -76,21 +53,17 @@ void LazyViewAttached::setRemoving(bool removing) {
     emit removingChanged();
 }
 
-bool LazyViewAttached::trackViewport() const {
-    return m_trackViewport;
-}
-
-void LazyViewAttached::setTrackViewport(bool track) {
-    if (m_trackViewport == track)
-        return;
-    m_trackViewport = track;
-    emit trackViewportChanged();
-}
-
 // --- LazyViewBase ---
 
 LazyViewBase::LazyViewBase(QQuickItem* parent)
     : QQuickItem(parent) {
+    for (const auto signal : {
+             &LazyViewBase::useCustomViewportChanged, &LazyViewBase::cacheBufferChanged,
+             &LazyViewBase::cullDelegatesChanged
+         })
+        connect(this, signal, this, [this] {
+            polish();
+        });
     setFlag(ItemHasContents, false);
 }
 
@@ -102,10 +75,6 @@ LazyViewBase::~LazyViewBase() {
 }
 
 // --- Model & Delegate ---
-
-QAbstractItemModel* LazyViewBase::model() const {
-    return m_model;
-}
 
 void LazyViewBase::setModel(QAbstractItemModel* model) {
     if (m_model == model)
@@ -123,10 +92,6 @@ void LazyViewBase::setModel(QAbstractItemModel* model) {
     emit modelChanged();
 }
 
-QQmlComponent* LazyViewBase::delegate() const {
-    return m_delegate;
-}
-
 void LazyViewBase::setDelegate(QQmlComponent* delegate) {
     if (m_delegate == delegate)
         return;
@@ -138,19 +103,11 @@ void LazyViewBase::setDelegate(QQmlComponent* delegate) {
 
 // --- Layout ---
 
-qreal LazyViewBase::layoutHeight() const {
-    return m_layoutHeight;
-}
-
 void LazyViewBase::setLayoutHeight(qreal height) {
     if (qFuzzyCompare(m_layoutHeight + 1.0, height + 1.0))
         return;
     m_layoutHeight = height;
     emit layoutHeightChanged();
-}
-
-qreal LazyViewBase::contentHeight() const {
-    return m_contentHeight;
 }
 
 void LazyViewBase::setContentHeight(qreal height) {
@@ -191,10 +148,6 @@ void LazyViewBase::layOut() {
 
 // --- Viewport ---
 
-QRectF LazyViewBase::viewport() const {
-    return m_viewport;
-}
-
 void LazyViewBase::setViewport(const QRectF& viewport) {
     if (m_viewport == viewport)
         return;
@@ -204,47 +157,7 @@ void LazyViewBase::setViewport(const QRectF& viewport) {
         polish();
 }
 
-bool LazyViewBase::useCustomViewport() const {
-    return m_useCustomViewport;
-}
-
-void LazyViewBase::setUseCustomViewport(bool use) {
-    if (m_useCustomViewport == use)
-        return;
-    m_useCustomViewport = use;
-    emit useCustomViewportChanged();
-    polish();
-}
-
-qreal LazyViewBase::cacheBuffer() const {
-    return m_cacheBuffer;
-}
-
-void LazyViewBase::setCacheBuffer(qreal buffer) {
-    if (qFuzzyCompare(m_cacheBuffer, buffer))
-        return;
-    m_cacheBuffer = buffer;
-    emit cacheBufferChanged();
-    polish();
-}
-
-bool LazyViewBase::cullDelegates() const {
-    return m_cullDelegates;
-}
-
-void LazyViewBase::setCullDelegates(bool cull) {
-    if (m_cullDelegates == cull)
-        return;
-    m_cullDelegates = cull;
-    emit cullDelegatesChanged();
-    polish();
-}
-
 // --- Sizing ---
-
-qreal LazyViewBase::estimatedItemHeight() const {
-    return m_estimatedItemHeight;
-}
 
 void LazyViewBase::setEstimatedItemHeight(qreal height) {
     if (qFuzzyCompare(m_estimatedItemHeight, height))
@@ -252,17 +165,6 @@ void LazyViewBase::setEstimatedItemHeight(qreal height) {
     m_estimatedItemHeight = height;
     emit estimatedItemHeightChanged();
     requestLayout();
-}
-
-bool LazyViewBase::asynchronous() const {
-    return m_asynchronous;
-}
-
-void LazyViewBase::setAsynchronous(bool async) {
-    if (m_asynchronous == async)
-        return;
-    m_asynchronous = async;
-    emit asynchronousChanged();
 }
 
 qreal LazyViewBase::effectiveEstimatedHeight() const {
@@ -342,28 +244,6 @@ qreal LazyViewBase::delegateHeight(QQuickItem* item) const {
 }
 
 // --- Animation Durations ---
-
-int LazyViewBase::removeDuration() const {
-    return m_removeDuration;
-}
-
-void LazyViewBase::setRemoveDuration(int duration) {
-    if (m_removeDuration == duration)
-        return;
-    m_removeDuration = duration;
-    emit removeDurationChanged();
-}
-
-int LazyViewBase::readyDelay() const {
-    return m_readyDelay;
-}
-
-void LazyViewBase::setReadyDelay(int delay) {
-    if (m_readyDelay == delay)
-        return;
-    m_readyDelay = delay;
-    emit readyDelayChanged();
-}
 
 // --- State ---
 
@@ -488,6 +368,23 @@ void LazyViewBase::updatePolish() {
         if (!entry.item || entry.pendingRemoval || entry.pendingInsert)
             continue;
         positionDelegate(entry);
+    }
+
+    if (m_tabInOrder)
+        stackInOrder();
+}
+
+void LazyViewBase::stackInOrder() {
+    auto indices = m_delegates.keys();
+    std::ranges::sort(indices);
+    QQuickItem* before = nullptr;
+    for (const int index : std::as_const(indices)) {
+        auto* const item = itemAtIndex(index);
+        if (!item)
+            continue;
+        if (before)
+            item->stackAfter(before);
+        before = item;
     }
 }
 

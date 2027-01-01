@@ -28,6 +28,7 @@
       "stroke": ["#41484d", "#c1c7ce", "scheme.outlineVariant"],
       "line": ["#41484d", "#c1c7ce", "scheme.outlineVariant"],
       "menu": ["#262b2f", "#e6e8f1", "scheme.surfaceContainerHigh"],
+      "menuShadow": ["#00000000", "#00000000"],
       "text": ["#e0e3e8", "#181c20", "scheme.onSurface"],
       "dim": ["#c1c7ce", "#41484d", "scheme.onSurfaceVariant"],
       "off": ["#8b9198", "#71787e", "scheme.outline"],

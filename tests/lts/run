@@ -75,7 +75,7 @@ chmod +x "$T"/bin/*
 
 # A source with our command and a build that takes no time
 src=$T/src
-mkdir -p "$src"/{bin,tools/build,plugins/broken,hypr,themes,modules,prototype/profiles}
+mkdir -p "$src"/{bin,tools/{build,nested},plugins/broken,hypr,themes,modules,prototype/profiles,shell/{assets,rescue}}
 cp -r "$root"/bin/muda{,.d} "$src/bin/"
 cp -r "$root"/themes/{*.py,profiles} "$src/themes/"
 cp "$root"/modules/{hooks,ini}.py "$src/modules/"
@@ -90,7 +90,9 @@ mkdir -p "$root/build/prefix/etc/xdg/quickshell/caelestia" "$root/build/obj"
 cp "$root/name" "$root/build/prefix/etc/xdg/quickshell/caelestia/shell.qml"
 S
 printf '#!/usr/bin/env bash\n[[ $1 == --release && ! -e $(dirname "$0")/../no-check ]]\n' >"$src/tools/check-all"
-chmod +x "$src"/tools/check-all "$src"/tools/build/build.sh
+printf '#!/bin/sh\nexec "$@"\n' | tee "$src/tools/nested/session" >"$src/shell/assets/run-app.sh"
+: >"$src/tools/build/warm-qmlc.sh"
+chmod +x "$src"/tools/{check-all,build/build.sh,nested/session} "$src/shell/assets/run-app.sh"
 git -C "$src" init -q -b main
 release() { # name [extra file]
     rm -f "$src"/no-*
@@ -143,12 +145,12 @@ release two no-build
 says "a failed build is reported" "the build failed, nothing changed" muda update
 ok "and the old release stays" is "$(now)" one
 ok "without its leftovers" bash -c '! compgen -G "$share/releases/*/build/obj"'
-mkdir -p "$src/tools/nested"; printf '#!/bin/sh\necho no vgem; exit 1\n' >"$src/tools/nested/session"; chmod +x "$src/tools/nested/session"
+printf '#!/bin/sh\necho no vgem; exit 1\n' >"$src/tools/nested/session"
 release nobox
 says "without a sandbox nothing is built" "does not run here, nothing changed" muda update
 ok "and the old release stays" is "$(now)" one
 
-rm -r "$src/tools/nested"
+cp "$src/shell/assets/run-app.sh" "$src/tools/nested/session"
 release three no-check
 says "failed checks are reported" "the checks failed, nothing changed" muda update
 ok "and the old release stays" is "$(now)" one
@@ -167,8 +169,11 @@ ok "rollback" muda rollback
 ok "goes back one" is "$(now)" five
 ok "a second rollback" muda rollback
 ok "goes back further" is "$(now)" four
+ok "what comes by itself passes over the one that was left" muda update --alone
+ok "and the older one stays" is "$(now)" four
 muda update >/dev/null 2>&1
 ok "update returns to the newest" is "$(now)" six
+ok "and forgets what was left" test ! -e "$XDG_STATE_HOME/muda/left"
 
 export HYPRLAND_INSTANCE_SIGNATURE=s1
 says "plugins fit" yes muda session

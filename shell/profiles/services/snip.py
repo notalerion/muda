@@ -62,7 +62,7 @@ def open_editor(file):
 
 
 def note(title, text, *more):
-    return subprocess.run(["notify-send", "-a", "Snipping Tool", "-i", "camera-photo", "-h", "boolean:x-muda:true", *more, title, text], capture_output=True, text=True).stdout.strip()
+    return hooks.asked(["notify-send", "-a", "Snipping Tool", "-i", "camera-photo", "-h", "boolean:x-muda:true", *more, title, text], 30)[1].strip()
 
 
 def become_clipboard(file):
@@ -217,7 +217,7 @@ TESSERACT = {"en": "eng", "es": "spa", "pt": "por", "fr": "fra", "de": "deu", "i
 
 
 def languages():
-    found = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout.split("\n")[1:]
+    found = hooks.asked(["tesseract", "--list-langs"], 10)[1].split("\n")[1:]
     mine = next((os.environ[k] for k in ("LC_ALL", "LC_MESSAGES", "LANG") if os.environ.get(k)), "")
     first = TESSERACT.get(mine[:2].lower())
     return sorted((v.strip() for v in found if v.strip() and v.strip() != "osd"), key=lambda v: v != first)

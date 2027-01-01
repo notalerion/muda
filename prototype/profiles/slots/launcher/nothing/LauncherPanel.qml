@@ -12,8 +12,6 @@ ViewPanel {
     id: root
 
     property string mode: "apps"
-    property int sel: 0
-    property string selKey: ""
     property Item hotCell: null
     property var peek: null
     property bool menuOpen: false
@@ -21,11 +19,9 @@ ViewPanel {
     readonly property bool appMenuOpen: root.menuOpen && Boolean(root.peek?.entries)
 
     readonly property var finder: root.services.search ?? null
-    readonly property bool finds: Boolean(root.finder?.available)
-    readonly property var modes: root.finds ? ["apps", "files", "style", "tray", "calc"] : ["apps", "style", "tray", "calc"]
+    readonly property var modes: hits.finder ? ["apps", "files", "style", "tray", "calc"] : ["apps", "style", "tray", "calc"]
     readonly property string query: search.text.trim()
     readonly property string words: Find.plain(root.query)
-    readonly property bool finding: root.finds && root.visible && root.query !== "" && ["apps", "files"].includes(root.mode)
     readonly property int cols: Math.max(3, Math.min(6, Math.floor((panel.width - 68) / 120)))
     readonly property var hints: ({
         apps: root.tr("Search apps"),
@@ -48,10 +44,6 @@ ViewPanel {
             uses: Number(e.frequency) || 0,
             run: () => root.services.apps.launch(e.id)
         };
-    }
-
-    function blockOfClosed(closed: var): var {
-        return { head: `${closed.name} · ${closed.comment}`, items: root.marking([root.cellOf(closed)], root.words) };
     }
 
     readonly property var first: {
@@ -113,37 +105,22 @@ ViewPanel {
         } else if (root.mode === "tray") {
             blocks = [{ head: root.tr("tray"), items: root.filter(root.tray, q), count: true }];
         } else if (root.mode === "apps" && q) {
-            const files = Array.from(root.finds ? root.finder.names : []).slice(0, root.cols).map(f => ({
-                key: f.path,
-                name: f.name,
-                picture: root.services.apps.iconForAny(root.finder.icons(f)),
-                run: () => root.finder.open(f)
-            }));
-            const found = root.marking(root.services.apps.search(q).map(e => root.apps.find(a => a.id === e.id)).filter(a => a), q);
-            const programs = { head: root.tr("results"), items: found, count: true };
-            const pages = {
-                head: root.tr("settings"),
-                items: Array.from(root.services.pages?.search(root.query) ?? []).slice(0, root.cols).map(p => ({
-                    key: p.page,
-                    name: p.name,
-                    role: "settings",
-                    run: () => root.services.session.openSettings(p.page)
-                }))
-            };
-            const others = {
-                head: root.tr("power"),
-                items: root.services.session.findOtherSystems(root.query).map(o => ({ key: o.system, name: o.text, role: "restart", run: o.run }))
-            };
-            const answer = root.finder?.answer ?? "";
-            const sum = {
-                head: `↵ ${root.tr("copy")}${root.rates}`,
-                items: answer === "" ? [] : [{ key: "sum", name: answer, sum: true, keep: true, run: () => {
-                    root.finder.copyAnswer();
-                    root.closeRequested();
-                } }]
-            };
-            const closed = root.services.apps.closedFor(root.query.trim()).map(root.blockOfClosed);
-            blocks = [sum, ...(Find.find(found, q, a => a.name).length > 0 ? [programs, ...closed, others, pages] : [...closed, others, pages, programs]), { head: root.tr("files"), items: files }];
+            const found = hits.groups;
+            const cell = (row, more) => Object.assign({ key: row.key, name: row.name, run: row.run }, more);
+            const program = row => root.marking([root.cellOf(row.entry)], q)[0];
+            const fileCells = rows => rows.slice(0, root.cols).map(r => cell(r, { picture: hits.pictureOf(r) }));
+            const programs = { head: root.tr("results"), items: found.apps.filter(r => r.near !== "closed").map(program), count: true };
+            const others = [
+                ...found.closed.map(r => ({ head: `${r.name} · ${r.note}`, items: [program(r)] })),
+                { head: root.tr("power"), items: found.power.map(r => cell(r, { role: "restart" })) },
+                { head: root.tr("settings"), items: found.settings.slice(0, root.cols).map(r => cell(r, { role: "settings" })) }
+            ];
+            blocks = [
+                { head: `↵ ${root.tr("copy")}${root.rates}`, items: found.sum.map(r => cell(r, { sum: true })) },
+                ...(found.named.length > 0 ? [programs, ...others] : [...others, programs]),
+                { head: root.tr("files"), items: fileCells(found.files) },
+                { head: root.tr("inside files"), items: fileCells(found.inside.filter(r => !found.files.some(f => f.id === r.id))) }
+            ];
         } else if (root.mode === "apps") {
             blocks = [{ head: root.tr("recent"), items: root.first }, { head: root.tr("all apps"), items: root.apps, count: true, all: true }];
         }
@@ -182,7 +159,6 @@ ViewPanel {
         return whole;
     }
     readonly property var flat: root.plan.flat
-    readonly property var cur: root.flat[root.sel] ?? null
     readonly property var all: root.mode === "apps" && !root.words ? root.flat.slice(root.flat.length - root.apps.length) : []
 
     readonly property string range: {
@@ -221,53 +197,36 @@ ViewPanel {
         root.mode = root.modes[(root.modes.indexOf(root.mode) + by + root.modes.length) % root.modes.length];
     }
 
-    function choose(k: int): void {
-        root.sel = k;
-        root.selKey = root.flat[k]?.key ?? "";
-    }
-
-    function chooseBest(): void {
-        root.sel = 0;
-        root.selKey = "";
-    }
-
-    function chooseAgain(): void {
-        if (root.selKey === "")
-            return;
-        const at = root.flat.findIndex(c => c.key === root.selKey);
-        at < 0 ? root.chooseBest() : root.choose(at);
-    }
-
     function showChosen(): void {
-        if (root.cur)
-            list.positionViewAtIndex(root.sel < root.cols ? 0 : root.plan.rowAt[root.cur.row], ListView.Contain);
+        if (choice.current)
+            list.positionViewAtIndex(choice.at < root.cols ? 0 : root.plan.rowAt[choice.current.row], ListView.Contain);
     }
 
     function move(dr: int, dc: int): void {
         if (root.mode === "files")
-            return hits.item?.move(dr);
-        if (!root.cur)
+            return fileList.item?.move(dr);
+        if (!choice.current)
             return;
         if (dc) {
-            root.choose((root.sel + dc + root.flat.length) % root.flat.length);
+            choice.choose((choice.at + dc + root.flat.length) % root.flat.length);
             return;
         }
-        const cells = root.plan.rows[root.plan.rowAt[root.cur.row + dr]]?.cells;
+        const cells = root.plan.rows[root.plan.rowAt[choice.current.row + dr]]?.cells;
         if (cells)
-            root.choose(cells[Math.min(root.cur.col, cells.length - 1)].k);
+            choice.choose(cells[Math.min(choice.current.col, cells.length - 1)].k);
     }
 
     function launch(): void {
         if (!root.open)
             return;
         if (root.mode === "files")
-            return hits.item?.start(hits.item.current, false);
+            return fileList.item?.start(fileList.item.current, false);
         if (root.mode === "calc") {
             if (root.finder?.sum)
                 Quickshell.clipboardText = root.finder.sum;
             return root.closeRequested();
         }
-        const it = root.cur;
+        const it = choice.current;
         if (!it)
             return;
         if (it.tray && it.keep)
@@ -282,7 +241,7 @@ ViewPanel {
         if (!row)
             return;
         const at = row.mapToItem(stage, (item.col + 0.5) * list.width / root.cols, 0);
-        root.choose(item.k);
+        choice.choose(item.k);
         root.peek = {
             x: at.x,
             top: at.y,
@@ -311,19 +270,14 @@ ViewPanel {
         const app = root.all.find(a => root.letter(a) >= letter);
         if (!app)
             return;
-        root.choose(app.k);
+        choice.choose(app.k);
         list.positionViewAtIndex(root.plan.rowAt[app.row], ListView.Beginning);
-    }
-
-    function wonder(): void {
-        root.finder?.wonder(root.mode === "apps" ? root.query : "");
-        reckon.restart();
     }
 
     function start(): void {
         search.text = "";
         root.mode = "apps";
-        root.chooseBest();
+        choice.best();
         list.contentY = 0;
     }
 
@@ -331,21 +285,31 @@ ViewPanel {
     onOpening: root.start()
     onOpenChanged: root.menuOpen = false
     onQueryChanged: {
-        root.chooseBest();
+        choice.best();
         list.contentY = 0;
-        root.finder?.ask?.(root.query);
-        root.wonder();
+        reckon.restart();
     }
-    onFindingChanged: root.finding ? root.finder.begin() : root.finder?.end()
-    Component.onDestruction: if (root.finding) root.finder?.end()
     onModeChanged: {
-        root.chooseBest();
+        choice.best();
         list.contentY = 0;
         root.menuOpen = false;
-        root.wonder();
+        reckon.restart();
     }
-    onFlatChanged: root.chooseAgain()
-    onSelChanged: Qt.callLater(root.showChosen)
+
+    Hits {
+        id: hits
+
+        services: root.services
+        typed: ["apps", "files"].includes(root.mode) ? root.query : ""
+        shown: root.visible
+    }
+
+    RowChoice {
+        id: choice
+
+        rows: root.flat
+        onAtChanged: Qt.callLater(root.showChosen)
+    }
 
     Timer {
         id: reckon
@@ -389,7 +353,7 @@ ViewPanel {
                     if (root.menuKey(key))
                         return event.accepted = true;
                     if (key === Qt.Key_Menu)
-                        root.openMenu(root.cur);
+                        root.openMenu(choice.current);
                     else if (key === Qt.Key_Escape && root.menuOpen)
                         root.menuOpen = false;
                     else if (key === Qt.Key_Escape)
@@ -436,17 +400,17 @@ ViewPanel {
             Lb {
                 visible: root.inCells && root.flat.length === 0
                 anchors.centerIn: list
-                text: root.mode === "tray" && !root.words ? root.tr("no background tray items") : root.tr("no matches")
+                text: root.mode === "tray" && !root.words ? root.tr("no background tray items") : hits.finding && hits.finder?.busy ? root.tr("looking inside files") : root.tr("no matches")
             }
 
             Loader {
-                id: hits
+                id: fileList
 
                 active: root.mode === "files"
                 anchors.fill: list
                 sourceComponent: FileHits {
                     services: root.services
-                    finder: root.finder
+                    source: hits
                     onOpened: root.closeRequested()
                 }
             }
@@ -564,7 +528,7 @@ ViewPanel {
         id: cell
 
         required property var modelData
-        readonly property bool on: root.sel === cell.modelData.k
+        readonly property bool on: choice.at === cell.modelData.k
         readonly property var hl: cell.modelData.hl ?? []
         readonly property bool isNew: Boolean(cell.modelData.id) && root.services.apps.isNew(cell.modelData.id)
 
@@ -652,7 +616,8 @@ ViewPanel {
             width: parent.width - 8
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
-            maximumLineCount: 1
+            wrapMode: Text.Wrap
+            maximumLineCount: cell.modelData.place ? 1 : 2
             textFormat: cell.hl.length ? Text.StyledText : Text.PlainText
             text: cell.hl.length ? root.marked(cell.modelData.name, cell.hl) : cell.modelData.name
             font { family: Theme.ui; pixelSize: 14 }
@@ -662,7 +627,7 @@ ViewPanel {
         Text {
             visible: text !== ""
             anchors { horizontalCenter: parent.horizontalCenter; top: label.bottom }
-            text: [cell.isNew ? root.tr("New") : "", cell.modelData.place].filter(Boolean).join(" · ")
+            text: [cell.isNew && label.lineCount < 2 ? root.tr("New") : "", cell.modelData.place].filter(Boolean).join(" · ")
             font { family: Theme.mono; pixelSize: 11 }
             color: Theme.grey
         }
@@ -677,7 +642,7 @@ ViewPanel {
             onClicked: event => {
                 if (event.button === Qt.RightButton && !cell.modelData.tray)
                     return root.openMenu(cell.modelData);
-                root.choose(cell.modelData.k);
+                choice.choose(cell.modelData.k);
                 root.launch();
             }
             onContainsMouseChanged: {
@@ -689,7 +654,7 @@ ViewPanel {
                     return;
                 }
                 root.hotCell = cell;
-                root.choose(cell.modelData.k);
+                choice.choose(cell.modelData.k);
                 if (cell.modelData.tray.hasMenu)
                     root.openMenu(cell.modelData);
                 else

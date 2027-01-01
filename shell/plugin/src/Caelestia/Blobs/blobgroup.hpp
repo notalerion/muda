@@ -13,22 +13,19 @@ class BlobInvertedRect;
 class BlobGroup : public QObject {
     Q_OBJECT
     QML_ELEMENT
-    Q_PROPERTY(qreal smoothing READ smoothing WRITE setSmoothing NOTIFY smoothingChanged)
-    Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)
-    Q_PROPERTY(bool cornerFill READ cornerFill WRITE setCornerFill NOTIFY cornerFillChanged)
+    Q_PROPERTY(qreal smoothing MEMBER m_smoothing NOTIFY smoothingChanged)
+    Q_PROPERTY(QColor color MEMBER m_color NOTIFY colorChanged)
+    Q_PROPERTY(bool cornerFill MEMBER m_cornerFill NOTIFY cornerFillChanged)
 
 public:
     explicit BlobGroup(QObject* parent = nullptr);
     ~BlobGroup() override;
 
-    [[nodiscard]] qreal smoothing() const;
-    void setSmoothing(qreal s);
+    [[nodiscard]] qreal smoothing() const { return m_smoothing; }
 
-    [[nodiscard]] QColor color() const;
-    void setColor(const QColor& c);
+    [[nodiscard]] QColor color() const { return m_color; }
 
-    [[nodiscard]] bool cornerFill() const;
-    void setCornerFill(bool e);
+    [[nodiscard]] bool cornerFill() const { return m_cornerFill; }
 
     void addShape(BlobShape* shape);
     void removeShape(BlobShape* shape);
@@ -36,8 +33,8 @@ public:
     void setInvertedRect(BlobInvertedRect* rect);
     void clearInvertedRect(BlobInvertedRect* rect);
 
-    [[nodiscard]] const QList<BlobShape*>& shapes() const;
-    [[nodiscard]] BlobInvertedRect* invertedRect() const;
+    [[nodiscard]] const QList<BlobShape*>& shapes() const { return m_shapes; }
+    [[nodiscard]] BlobInvertedRect* invertedRect() const { return m_invertedRect; }
 
     void markDirty();
     void markShapeDirty(BlobShape* source);

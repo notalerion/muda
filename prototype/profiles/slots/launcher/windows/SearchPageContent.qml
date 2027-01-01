@@ -13,57 +13,19 @@ BodyRectangle {
 
     required property string searchQuery
     required property StartPins pins
-    property int currentIndex: 0
-    property string currentKey: ""
     property string activeFilter: "all"
 
     readonly property var services: root.pins.services
-    readonly property var finder: root.services.search?.available ? root.services.search : null
-    readonly property string query: root.searchQuery.trim()
-    readonly property bool searching: root.query !== "" && root.visible
-
-    readonly property var none: []
-    readonly property var sums: {
-        const answer = root.query !== "" ? root.services.search?.answer ?? "" : "";
-        if (answer === "")
-            return root.none;
-        const day = root.services.search.ratesOf(root.query);
-        const about = day === "" ? root.query : root.tr("Rates of %1").arg(day);
-        return [{ group: "sum", id: "muda-sum", name: answer, about: about, note: `${about} · ${root.tr("Enter copies the answer")}`, run: () => root.services.search.copyAnswer() }];
-    }
-
-    function appsFor(query: string): var {
-        return root.services.apps.search(query).map(e => ({
-            group: "apps", id: e.id, name: e.name, picture: root.services.apps.iconFor(e.id),
-            about: e.role === "closed" ? e.comment : [root.tr("App"), root.services.twice.wordOf(e.id)].filter(Boolean).join(" · "),
-            note: e.role === "closed" ? e.comment : root.services.twice.wordOf(e.id),
-            run: () => root.services.apps.launch(e.id)
-        }));
-    }
-
-    function pagesFor(query: string): var {
-        return (root.services.pages?.search(query) ?? []).map(p => ({
-            group: "settings", id: p.id, page: p.page, name: p.name, picture: root.services.apps.iconFor(p.id), about: root.tr("System settings"),
-            run: () => root.services.session.openSettings(p.page)
-        }));
-    }
-
-    readonly property var otherSystems: root.services.session.findOtherSystems(root.query).map(o => ({
-        group: "power", id: o.system, name: o.text, sign: "arrow-sync", about: root.tr("Power"), note: root.tr("This once, then the usual start again"), run: o.run
-    }))
-
-    readonly property var found: root.query === "" ? { apps: [], pages: [] } : { apps: root.appsFor(root.query), pages: root.pagesFor(root.query) }
-    readonly property var results: {
-        const lists = ({
-            all: () => root.sums.concat(root.found.apps, root.otherSystems, root.found.pages, root.files(6)),
-            apps: () => root.found.apps,
-            files: () => root.files(60),
-            settings: () => root.found.pages,
-            pinned: () => root.found.apps.filter(e => root.pins.has(e.id))
-        });
-        return lists[root.activeFilter]().map(e => Object.assign({ key: `${e.group}:${e.id}:${e.page ?? e.file?.line ?? ""}` }, e));
-    }
-    readonly property var selected: root.results[Math.max(0, Math.min(root.currentIndex, root.results.length - 1))] ?? null
+    readonly property var finder: hits.finder
+    readonly property var wanted: ({
+        all: () => true,
+        apps: r => r.group === "apps",
+        files: r => r.file !== undefined,
+        settings: r => r.group === "settings",
+        pinned: r => r.group === "apps" && root.pins.has(r.id)
+    })
+    readonly property var results: hits.rows.filter(root.wanted[root.activeFilter])
+    readonly property var selected: choice.current
     readonly property bool showPreview: root.width >= 540 && root.selected !== null
     readonly property var deeds: root.showPreview ? root.deedsOf(root.selected) : []
 
@@ -74,17 +36,22 @@ BodyRectangle {
         return root.services.i18n.tr(text);
     }
 
-    function files(most: int): var {
-        const rows = (list, group) => (list ?? []).slice(0, most).map(f => ({
-            group: group, id: f.path, file: f, name: f.name, picture: root.services.apps.iconForAny(root.finder.icons(f)),
-            note: String(f.line || root.finder.place(f) || ""), run: () => root.finder.open(f)
-        }));
-        return rows(root.finder?.names, "files").concat(rows(root.finder?.texts, "inside"));
-    }
-
     function whenOf(file: var): string {
         const size = file.dir ? "" : ` · ${Size.words(file.size)}`;
         return new Date(file.time).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + size;
+    }
+
+    function signOf(row: var): string {
+        return row?.group === "power" ? "arrow-sync" : "calculator";
+    }
+
+    function aboutOf(row: var): string {
+        return ({
+            sum: row.about,
+            apps: row.near === "closed" ? row.note : [root.tr("App"), row.note].filter(Boolean).join(" · "),
+            settings: root.tr("System settings"),
+            power: root.tr("Power")
+        })[row.group] ?? root.whenOf(row.file);
     }
 
     function deedsOf(result: var): var {
@@ -115,47 +82,33 @@ BodyRectangle {
             root.press({ run: root.selected.run, leaves: true });
     }
 
-    function choose(at: int): void {
-        root.currentIndex = at;
-        root.currentKey = root.results[at]?.key ?? "";
-    }
-
-    function chooseAgain(): void {
-        if (root.currentKey === "")
-            return;
-        const at = root.results.findIndex(e => e.key === root.currentKey);
-        at < 0 ? root.chooseBest() : root.choose(at);
-    }
-
-    function chooseBest(): void {
-        root.currentIndex = 0;
-        root.currentKey = "";
-    }
-
     function moveSelection(by: int): void {
-        root.choose(Math.max(0, Math.min(root.results.length - 1, root.currentIndex + by)));
-        resultsList.positionViewAtIndex(root.currentIndex, ListView.Contain);
+        choice.step(by);
+        resultsList.positionViewAtIndex(choice.at, ListView.Contain);
     }
 
     function toTop(): void {
-        root.chooseBest();
+        choice.best();
         resultsList.contentY = 0;
     }
 
-    function find(): void {
-        root.services.search?.ask(root.query);
-        root.services.search?.wonder(root.query);
+    onActiveFilterChanged: root.toTop()
+
+    Hits {
+        id: hits
+
+        services: root.services
+        typed: root.searchQuery
+        shown: root.visible
+        most: root.activeFilter === "files" ? ({}) : ({ files: 6, inside: 6 })
+        onWordsChanged: root.toTop()
     }
 
-    onSearchingChanged: root.searching ? root.services.search?.begin() : root.services.search?.end()
-    Component.onCompleted: root.find()
-    Component.onDestruction: if (root.searching) root.services.search?.end()
-    onResultsChanged: root.chooseAgain()
-    onQueryChanged: {
-        root.find();
-        root.toTop();
+    RowChoice {
+        id: choice
+
+        rows: root.results
     }
-    onActiveFilterChanged: root.toTop()
 
     ColumnLayout {
         anchors {
@@ -289,7 +242,7 @@ BodyRectangle {
                         readonly property bool first: resultRow.index === 0
 
                         width: resultsList.width
-                        checked: root.currentIndex === resultRow.index
+                        checked: choice.at === resultRow.index
                         animateChoiceHighlight: false
                         implicitHeight: resultRow.first || resultRow.note !== "" ? 54 : 40
                         horizontalPadding: 10
@@ -299,7 +252,7 @@ BodyRectangle {
                         altAction: () => {
                             if (resultRow.group !== "apps")
                                 return;
-                            root.choose(resultRow.index);
+                            choice.choose(resultRow.index);
                             rowMenu.popup();
                         }
 
@@ -314,8 +267,8 @@ BodyRectangle {
                             spacing: 10
 
                             Picture {
-                                picture: resultRow.modelData.picture ?? ""
-                                sign: resultRow.modelData.sign ?? "calculator"
+                                picture: hits.pictureOf(resultRow.modelData)
+                                sign: root.signOf(resultRow.modelData)
                                 size: resultRow.first ? 28 : 22
                                 signSize: resultRow.first ? 22 : 18
                             }
@@ -349,7 +302,7 @@ BodyRectangle {
                                 visible: !resultRow.checked && root.showPreview
                                 implicitWidth: 28
                                 implicitHeight: 28
-                                onClicked: root.choose(resultRow.index)
+                                onClicked: choice.choose(resultRow.index)
 
                                 contentItem: Item {
                                     FluentIcon {
@@ -395,8 +348,8 @@ BodyRectangle {
                     Picture {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.topMargin: 8
-                        picture: root.selected?.picture ?? ""
-                        sign: root.selected?.sign ?? "calculator"
+                        picture: root.selected ? hits.pictureOf(root.selected) : ""
+                        sign: root.signOf(root.selected)
                         size: 56
                         signSize: 32
                         plate: true
@@ -415,7 +368,7 @@ BodyRectangle {
 
                     WText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: previewPane.file ? root.whenOf(previewPane.file) : root.selected?.about ?? ""
+                        text: root.selected ? root.aboutOf(root.selected) : ""
                         color: Looks.colors.subfg
                     }
 

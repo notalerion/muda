@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Models
 import Caelestia.I18n
 import qs.pieces
 import qs.profiles.services
@@ -43,7 +44,7 @@ Scope {
             // In the words of earlyoom: Notifs makes the message people understand
             notices.tell("Low memory", `process 1 "${name}"`, "", { app: "earlyoom", options: ["-u", "critical"] });
         } else if (said.what === "memory") {
-            const entry = name ? DesktopEntries.heuristicLookup(name)?.name || name : "";
+            const entry = name ? ProgramFiles.heuristicLookup(name)?.name || name : "";
             const most = entry ? Tr.tr("%1 uses the most: %2 GB.").arg(entry.replace(/[<>&]/g, "")).arg((said.mb / 1024).toFixed(1)) + " " : "";
             root.warn(["-t", "30000"], Tr.tr("The memory is almost full"), most + Tr.tr("Close what you do not need, or the computer will close something by itself."), "memory", {
                 buttons: [["default", Tr.tr("Open Task Manager")]],

@@ -25,10 +25,10 @@ public:
     explicit NotifPopups(QObject* parent = nullptr);
     ~NotifPopups() override;
 
-    [[nodiscard]] NotifStore* store() const;
+    [[nodiscard]] NotifStore* store() const { return m_store; }
     void setStore(NotifStore* store);
 
-    [[nodiscard]] bool fullscreen() const;
+    [[nodiscard]] bool fullscreen() const { return m_fullscreen; }
     void setFullscreen(bool fullscreen);
 
     [[nodiscard]] QQmlListProperty<NotifGroup> groups();

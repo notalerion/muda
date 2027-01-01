@@ -11,8 +11,7 @@ DesktopIcons {
     id: root
 
     readonly property Glyph.Skin glyphs: Glyph.Skin {
-        tokens: root.tokens
-        services: root.services
+        part: root
     }
 
     readonly property string picture: String(root.services?.wallpaper?.forScreen?.(root.screenName) ?? "")

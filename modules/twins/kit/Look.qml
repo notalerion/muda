@@ -71,6 +71,7 @@ Item {
     readonly property color stroke: root.colour("stroke")
     readonly property color line: root.colour("line")
     readonly property color menu: root.colour("menu")
+    readonly property color menuShadow: root.colour("menuShadow")
     readonly property color text: root.colour("text")
     readonly property color dim: root.colour("dim")
     readonly property color off: root.colour("off")
@@ -244,6 +245,13 @@ Item {
         }
     }
 
+    component Followed: FileView {
+        blockLoading: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+    }
+
     component FontFile: FontLoader {
         property string path: ""
 
@@ -260,12 +268,8 @@ Item {
     FontFile { id: cardFile; path: root.fontFile("cards") }
     FontFile { id: monoFile; path: root.fontFile("mono") }
 
-    FileView {
+    Followed {
         path: root.statePath
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
         onLoaded: {
             try {
                 root.state = JSON.parse(text()) ?? {};
@@ -273,12 +277,8 @@ Item {
         }
     }
 
-    FileView {
+    Followed {
         path: root.contrastPath
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
         onLoaded: {
             try {
                 root.highContrast = JSON.parse(text()).on === true;
@@ -286,24 +286,16 @@ Item {
         }
     }
 
-    FileView {
+    Followed {
         path: root.pacePath
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
         onLoaded: {
             const said = parseFloat(text());
             root.pace = said >= 0 ? said : 1;
         }
     }
 
-    FileView {
+    Followed {
         path: root.fromScheme ? root.schemePath : ""
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
         onLoaded: {
             try {
                 const said = JSON.parse(text());

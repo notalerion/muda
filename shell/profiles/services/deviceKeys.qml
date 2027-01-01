@@ -10,6 +10,7 @@ import qs.services
 import qs.utils
 import Quickshell.Hyprland
 import Quickshell.Io
+import Caelestia.Models
 import Caelestia.I18n
 
 Scope {
@@ -254,7 +255,7 @@ Scope {
     }
 
     // Programs to choose from: { id, name }
-    readonly property var installed: (root.apps?.entries ?? []).length > 0 ? root.apps.entries : Programs.list
+    readonly property var installed: (root.apps?.entries ?? []).length > 0 ? root.apps.entries : ProgramFiles.list
     readonly property var programs: root.asked !== "program" ? [] : root.installed.filter(e => e?.id && e.name && !e.noDisplay).map(e => ({ id: String(e.id), name: String(e.name) })).sort((a, b) => a.name.localeCompare(b.name))
 
     // "Press the key". learning: "key" or "shortcut" while it waits; heard: { board, code, name, known } once a key came

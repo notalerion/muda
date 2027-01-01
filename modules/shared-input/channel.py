@@ -250,10 +250,6 @@ class Channel:
         self.probing.clear()
         self.probe(now)
 
-    def retry_now(self):
-        self.key.again.clear()
-        self.again.clear()
-
     def read_socket(self, now):
         for _ in range(256):
             try:

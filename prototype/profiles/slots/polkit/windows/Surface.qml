@@ -9,21 +9,11 @@ import "../../../styles/windows"
 Pieces.PasswordSurface {
     id: root
 
-    function syncTheme(): void {
-        Looks.sync(root.tokens, root.services, root.bus);
-    }
-
     surfaceNamespace: "muda-polkit-windows"
     leaveTime: Motion.panelOut + 50
-    Component.onCompleted: root.syncTheme()
-    onTokensChanged: root.syncTheme()
 
-    Connections {
-        target: root.services?.profile ?? null
-
-        function onModeChanged(): void {
-            root.syncTheme();
-        }
+    Skin {
+        part: root
     }
 
     content: Component {

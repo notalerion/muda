@@ -27,6 +27,8 @@ Slider {
     implicitHeight: handleCircle.implicitHeight
 
     Behavior on value {
+        enabled: root.visible
+
         SmoothedAnimation {
             velocity: Motion.velocity
         }

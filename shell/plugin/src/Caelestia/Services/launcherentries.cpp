@@ -79,10 +79,6 @@ LauncherEntries::LauncherEntries(QObject* parent)
     bus.asyncCall(name);
 }
 
-QVariantMap LauncherEntries::entries() const {
-    return m_entries;
-}
-
 void LauncherEntries::hear(const QDBusMessage& message) {
     if (message.signature() != u"sa{sv}"_s)
         return;

@@ -106,7 +106,7 @@ Parts.Skin {
                     values: root.model.deeds
                 }
 
-                Parts.Key {
+                Dots.Key {
                     required property string modelData
                     readonly property var deed: root.model.deed(modelData)
 
@@ -133,7 +133,7 @@ Parts.Skin {
                 text: root.model.tr("Update first, then you can install new programs.")
             }
 
-            Parts.Key {
+            Dots.Key {
                 id: first
 
                 anchors.right: parent.right
@@ -200,7 +200,7 @@ Parts.Skin {
                     height: visible ? 72 : 0
                     visible: root.model.offersAur
 
-                    Parts.Key {
+                    Dots.Key {
                         anchors.centerIn: parent
                         ui: root
                         text: root.model.tr("Look among programs made by other users")
@@ -277,7 +277,7 @@ Parts.Skin {
                             under: list.m.tr("Look at its build file first")
                             onClicked: list.m.visit("app", ident)
 
-                            Parts.Key {
+                            Dots.Key {
                                 ui: root
                                 text: list.m.tr("See details")
                                 onClicked: list.m.visit("app", alone.ident)
@@ -302,7 +302,7 @@ Parts.Skin {
                     under: row.under
                     onClicked: list.m.useRow(modelData)
 
-                    Parts.Key {
+                    Dots.Key {
                         visible: list.kind === "library" && list.m.canRemove(line.ident)
                         ui: root
                         text: list.m.tr("Remove")
@@ -329,7 +329,7 @@ Parts.Skin {
                         }
                     }
 
-                    Parts.Key {
+                    Dots.Key {
                         visible: line.row.way !== ""
                         ui: root
                         text: line.row.way === "again" ? list.m.tr("Try again") : list.m.tr("Cancel")
@@ -380,7 +380,7 @@ Parts.Skin {
                 ui: root
                 onDone: root.takeKeys()
             },
-            Parts.Ask {
+            Dots.Ask {
                 anchors.fill: parent
                 ui: root
                 onDone: root.takeKeys()

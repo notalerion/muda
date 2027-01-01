@@ -14,9 +14,8 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import Caelestia.Services
 import qs.components
-import qs.components.annotation
-import qs.modules.look
 import qs.modules.overlays
+// RecorderPanel is opened by address: without the import its files do not know each other
 import qs.modules.recorder
 import qs.pieces
 import qs.services
@@ -84,8 +83,8 @@ Scope {
     Connections {
         target: root.capture
 
-        function onAsked(mode: string, sound: bool): void {
-            root.ask(mode, sound);
+        function onAsked(mode: string): void {
+            root.ask(mode, false);
         }
         function onFrozen(): void {
             root.openPicker();
@@ -93,7 +92,7 @@ Scope {
         function onDrawingAsked(file: string, screen: string): void {
             if (screen !== "" && screen !== Hypr.focusedMonitor?.name)
                 Hypr.dispatch(`hl.dsp.focus({ monitor = ${Hypr.luaString(screen)} })`);
-            drawing.createObject(root, { file: file });
+            Parts.made(Qt.resolvedUrl("DrawingWindow.qml"), root, { file, capture: root.capture });
         }
         function onChooseMark(): void {
             if (root.hasRecorder)
@@ -101,62 +100,6 @@ Scope {
             else if (!own.wanted)
                 own.toggle();
         }
-    }
-
-    Component {
-        id: drawing
-
-        AnnotationWindow {
-            id: paper
-
-            look: Look.own ? caelestiaLook : styleLook
-            onSaved: path => root.capture.keepPicture(path, kept => {
-                if (!paper)
-                    return;
-                if (kept)
-                    paper.destroy();
-                else
-                    paper.busy = false;
-            })
-            onCopied: path => {
-                CUtils.deleteFile(Paths.address(path));
-                paper.destroy();
-            }
-            onFailed: root.capture.sayNotDrawn(Tr.tr("The picture could not be saved. Is the disk full?"))
-            onUnreadable: {
-                root.capture.sayNotDrawn(Tr.tr("The picture is not there any more"));
-                paper.destroy();
-            }
-            onCancelled: paper.destroy()
-            Component.onDestruction: Broom.sweep()
-        }
-    }
-
-    AnnotationLook {
-        id: caelestiaLook
-    }
-
-    AnnotationLook {
-        id: styleLook
-
-        soft: false
-        ground: Look.windowBg
-        bar: Look.bg
-        ink: Look.fg
-        quietInk: Look.subfg
-        plate: Look.cardHover
-        button: Look.quiet
-        buttonInk: Look.quietFg
-        strong: Look.button
-        strongInk: Look.buttonFg
-        buttonRadius: Look.buttonRadius
-        sheetRadius: Look.radius
-        words: Qt.font({ family: Look.smallFont, pixelSize: Look.text })
-        letters: Qt.font({ family: Look.font, pointSize: Tokens.font.body.medium.pointSize })
-        pen: Look.bad
-        behindLetters: Look.bg
-        pens: [Look.bad, Qt.color("#f5c518"), Qt.color("#2f7de1"), Qt.color("#ffffff"), Qt.color("#000000")]
-        grounds: [Look.bg, Look.fg, Qt.color("#f5c518"), Look.bad]
     }
 
     // Colours for a panel and for OBS: of the style, else of Caelestia
@@ -212,12 +155,6 @@ Scope {
         }
     }
 
-    Component {
-        id: recorder
-
-        RecorderPanel {}
-    }
-
     QtObject {
         id: own
 
@@ -227,7 +164,7 @@ Scope {
 
         function make(): void {
             const screen = Screens.screens.find(s => s.name === (own.screenName || root.capture.recordScreen)) ?? Screens.screens[0];
-            own.panel = recorder.createObject(root, { screen: screen, committed: true, bus: ownBus, services: root.services, tokens: root.colours });
+            own.panel = Parts.made(Qt.resolvedUrl("../modules/recorder/RecorderPanel.qml"), root, { screen: screen, committed: true, bus: ownBus, services: root.services, tokens: root.colours });
             if (own.wanted)
                 ownBus.open("recorder", screen.name);
         }
@@ -355,12 +292,16 @@ Scope {
         onUnsupported: root.capture.sayNotTaken()
     }
 
-    LongPictureCard {
-        longPicture: root.capture.longPicture
+    OpenedPart {
+        asked: root.capture.longPicture.running
+        file: Qt.resolvedUrl("../modules/overlays/LongPictureCard.qml")
+        given: ({ longPicture: root.capture.longPicture })
     }
 
-    CodesCard {
-        codes: root.services.codes
+    OpenedPart {
+        asked: root.services.codes.found.length > 0
+        file: Qt.resolvedUrl("../modules/overlays/CodesCard.qml")
+        given: ({ codes: root.services.codes })
     }
 
     RegionSelectOverlay {
@@ -373,7 +314,7 @@ Scope {
             const region = area.chosen;
             area.chosen = null;
             if (region)
-                root.capture.recordArea(region.x, region.y, region.width, region.height, false);
+                root.capture.recordArea(region.x, region.y, region.width, region.height);
         }
     }
 
@@ -383,31 +324,41 @@ Scope {
         app: Tr.tr("Color picker")
     }
 
-    LazyLoader {
-        active: root.picking
+    OpenedPart {
+        id: picker
 
-        ColorPick {
-            look: {
-                const c = Colours.palette;
-                const t = root.tokens;
-                if (!t)
-                    return { bg: c.surfaceContainer, fg: c.onSurface, border: c.outlineVariant, font: Tokens.font.mono.small.family, radius: 16 };
-                const light = root.services.profile.mode === "light";
-                return {
+        asked: root.picking
+        file: Qt.resolvedUrl("ColorPick.qml")
+        given: {
+            const c = Colours.palette;
+            const t = root.tokens;
+            if (!t)
+                return { look: { bg: c.surfaceContainer, fg: c.onSurface, border: c.outlineVariant, font: Tokens.font.mono.small.family, radius: 16 } };
+            const light = root.services.profile.mode === "light";
+            return {
+                look: {
                     bg: light ? "#f9f9f9" : t.surface,
                     fg: light ? "#1a1a1a" : t.fg,
                     border: light ? "#d0d0d0" : t.border,
                     font: t.fontFamily ?? "Space Mono",
                     radius: 8
-                };
-            }
-            onCancelled: root.picking = false
-            onPicked: colour => {
-                root.capture.copyText(colour);
-                root.capture.colorPicked(colour);
-                root.picking = false;
-                notices.tell(Tr.tr("Color copied"), String(colour), "color-picker");
-            }
+                }
+            };
+        }
+    }
+
+    Connections {
+        target: picker.item
+
+        function onCancelled(): void {
+            root.picking = false;
+        }
+
+        function onPicked(colour: string): void {
+            root.capture.copyText(colour);
+            root.capture.colorPicked(colour);
+            root.picking = false;
+            notices.tell(Tr.tr("Color copied"), colour, "color-picker");
         }
     }
 }

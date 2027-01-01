@@ -10,7 +10,6 @@ AppButton {
     id: root
 
     required property var appEntry
-    property bool nested: false
     readonly property var windows: root.appEntry?.windows ?? []
     readonly property int windowCount: root.windows.length
     readonly property int minimizedCount: root.appEntry?.minimized ?? 0
@@ -77,9 +76,9 @@ AppButton {
     altAction: () => {
         root.hoverPreviewDismissed();
         root.hoverTimer.stop();
-        if (!root.menu.active)
+        if (!root.menuOpen)
             root.services.files?.loadRecent?.();
-        root.menu.toggle();
+        root.toggleMenu();
     }
 
     DragHold {
@@ -95,40 +94,44 @@ AppButton {
     }
 
     // On the corner of the icon, in the accent colour
-    Rectangle {
-        visible: root.unread > 0
+    Loader {
+        active: root.unread > 0
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: 7
         x: root.label !== "" ? root.iconSize - 2 : parent.width / 2 + 1
-        width: Math.max(16, badgeText.implicitWidth + 8)
-        height: 16
-        radius: 8
-        color: Looks.colors.accent
+        sourceComponent: Rectangle {
+            implicitWidth: Math.max(16, badgeText.implicitWidth + 8)
+            implicitHeight: 16
+            radius: 8
+            color: Looks.colors.accent
 
-        WText {
-            id: badgeText
+            WText {
+                id: badgeText
 
-            anchors.centerIn: parent
-            text: root.unread > 99 ? "99+" : String(root.unread)
-            font.pixelSize: 11
-            color: Looks.colors.accentFg
+                anchors.centerIn: parent
+                text: root.unread > 99 ? "99+" : String(root.unread)
+                font.pixelSize: 11
+                color: Looks.colors.accentFg
+            }
         }
     }
 
-    Rectangle {
-        visible: root.sound === "muted"
+    Loader {
+        active: root.sound === "muted"
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -8
         x: root.label !== "" ? root.iconSize - 2 : parent.width / 2 + 3
-        width: 16
-        height: 16
-        radius: 8
-        color: Looks.colors.bg1Base
+        sourceComponent: Rectangle {
+            implicitWidth: 16
+            implicitHeight: 16
+            radius: 8
+            color: Looks.colors.bg1Base
 
-        FluentIcon {
-            anchors.centerIn: parent
-            icon: "speaker-mute"
-            implicitSize: 12
+            FluentIcon {
+                anchors.centerIn: parent
+                icon: "speaker-mute"
+                implicitSize: 12
+            }
         }
     }
 
@@ -183,10 +186,9 @@ AppButton {
     }
 
     // The jump list: files opened last, what the app offers, the app, pin, close
-    menu.nested: root.nested
-    menu.minimumWidth: 256
+    menuWidth: 256
     rows: {
-        if (!root.menu.active)
+        if (!root.menuOpen)
             return [];
         const tr = text => root.services.i18n.tr(text);
         const own = root.appEntry;

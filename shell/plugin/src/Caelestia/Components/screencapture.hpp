@@ -29,7 +29,7 @@ public:
     Q_INVOKABLE void save(const QRect& region);
     Q_INVOKABLE void copy(const QRect& region);
 
-    [[nodiscard]] AnnotationDocument* document() const;
+    [[nodiscard]] AnnotationDocument* document() const { return m_document; }
 
 signals:
     void unsupported();
@@ -66,10 +66,10 @@ public:
 
     void paint(QPainter* painter) override;
 
-    [[nodiscard]] CaptureSession* session() const;
+    [[nodiscard]] CaptureSession* session() const { return m_session; }
     void setSession(CaptureSession* session);
 
-    [[nodiscard]] QImage image() const;
+    [[nodiscard]] QImage image() const { return m_image; }
 
 signals:
     void sessionChanged();

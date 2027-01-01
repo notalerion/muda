@@ -10,6 +10,7 @@ StyledSwitch {
     id: root
 
     property string subtext
+    property bool ticks: false
     property string picture // of an app; a style may show it
     property alias first: bg.first
     property alias last: bg.last
@@ -28,7 +29,7 @@ StyledSwitch {
     implicitHeight: root.useKit ? kitLoader.implicitHeight : (Math.max(implicitContentHeight, implicitIndicatorHeight) + verticalPadding * 2)
     cLayer: 2
 
-    indicator.visible: !root.useKit
+    indicator.visible: !root.useKit && !root.ticks
     indicator.anchors.verticalCenter: verticalCenter
     indicator.anchors.right: right
     indicator.anchors.rightMargin: root.horizontalPadding
@@ -105,10 +106,21 @@ StyledSwitch {
         implicitWidth: words.implicitWidth
         implicitHeight: words.implicitHeight
 
+        MaterialIcon {
+            id: box
+
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.ticks
+            text: root.checked ? "check_box" : "check_box_outline_blank"
+            color: root.checked ? Colours.palette.primary : Colours.palette.onSurfaceVariant
+            opacity: root.disabled ? 0.38 : 1
+        }
+
         RowWords {
             id: words
 
-            anchors.left: parent.left
+            anchors.left: root.ticks ? box.right : parent.left
+            anchors.leftMargin: root.ticks ? Tokens.spacing.medium : 0
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: root.text

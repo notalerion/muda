@@ -37,12 +37,10 @@ Scope {
     property var machine: ({ kind: "desktop", name: "", battery: false, models: [] })
     // [{ id, name, level: model, family, maker or generic, tried, note, source: muda or user, path }], the most exact first
     property var drivers: []
-    property var keys: []
-    property var keyboards: []
     // [{ id, name, kind, steps, now, hasLevel, scaled, zones: [{ id, name }], effects: [{ id, name, colors, speed, zones }], usable, why }]
     property var lights: []
-    // { modes, mode, own: more than the power mode, curves: modes that have one, points, floor, fans: [{ name, rpm }], temps: [{ name, degrees }] }
-    property var fans: ({ modes: [], mode: "", own: false, curves: [], points: 0, floor: [], fans: [], temps: [] })
+    // { modes, mode, own: more than the power mode, curves: modes that have one, floor, fans: [{ name, rpm }], temps: [{ name, degrees }] }
+    property var fans: ({ modes: [], mode: "", own: false, curves: [], floor: [], fans: [], temps: [] })
     readonly property string fanModes: root.fans.modes.join("\n")
     readonly property var fanChoices: root.fanModes.split("\n").filter(Boolean).map(m => ({ text: root.modeNames[m], value: m }))
 
@@ -63,9 +61,6 @@ Scope {
     // The last answer of add, check, share or use: { ok, text, path }
     property var answer: null
     readonly property bool asking: people.busy
-
-    signal modeChanged(mode: string)
-    signal lightChanged(level: real)
 
     readonly property var modeNames: ({ quiet: Tr.tr("Quiet"), balanced: Tr.tr("Balanced"), performance: Tr.tr("Performance") })
     readonly property string modeName: root.modeNames[root.fans.mode] ?? ""
@@ -153,10 +148,6 @@ Scope {
         return Array(count).fill(root.shownColor(look));
     }
 
-    function change(part: var): void {
-        file.change(part);
-    }
-
     // With the lights nobody has touched, as they are now
     function allLooks(): var {
         const out = Object.assign({}, root.looks);
@@ -167,9 +158,9 @@ Scope {
 
     function keepLooks(looks: var): void {
         if (root.perStyle)
-            root.change({ styles: Object.assign({}, root.stored.styles, { [root.style]: looks }) });
+            file.change({ styles: Object.assign({}, root.stored.styles, { [root.style]: looks }) });
         else
-            root.change({ looks });
+            file.change({ looks });
     }
 
     function wearAgain(id: string, look: var): void {
@@ -227,7 +218,7 @@ Scope {
             part.styles = Object.assign({}, root.stored.styles, { [root.style]: root.stored.styles?.[root.style] ?? before });
         else if (!root.perStyle)
             part.looks = before;
-        root.change(part);
+        file.change(part);
     }
 
     // --- Drawn effects: glow.py draws them, for the device and for the picture on the page
@@ -294,7 +285,8 @@ Scope {
     ]
 
     function presetChoices(id: string): var {
-        return root.presetsFor(id).map(p => ({ text: p.name, value: p }));
+        const effects = root.lightOf(id)?.effects ?? [];
+        return root.presets.filter(p => effects.some(e => e.id === p.effect)).map(p => ({ text: p.name, value: p }));
     }
 
     function effectChoices(id: string): var {
@@ -345,7 +337,7 @@ Scope {
         const light = root.keyLight() ?? root.lights.find(l => l.draws);
         if (value === true && light && root.look(light.id).effect === "")
             root.setLook(light.id, { effect: "static", on: true });
-        root.change({ react: Object.assign({}, root.stored.react, { [key]: value }) });
+        file.change({ react: Object.assign({}, root.stored.react, { [key]: value }) });
         root.show(Object.keys(root.looks));
     }
 
@@ -358,11 +350,6 @@ Scope {
         { name: Tr.tr("Red"), effect: "static", color: "#ff0000", color2: "#000000" },
         { name: Tr.tr("White"), effect: "static", color: "#ffffff", color2: "#000000" }
     ]
-
-    function presetsFor(id: string): var {
-        const effects = root.lightOf(id)?.effects ?? [];
-        return root.presets.filter(p => effects.some(e => e.id === p.effect));
-    }
 
     function usePreset(id: string, preset: var): void {
         root.setLook(id, { effect: preset.effect, color: preset.color, color2: preset.color2, zones: ({}), accent: false, palette: false, on: true });
@@ -379,7 +366,7 @@ Scope {
         const looks = root.allLooks();
         root.keepLooks(looks);
         const entry = { name: called, looks };
-        root.change({ profiles: root.profiles.some(p => p.name === called) ? root.profiles.map(p => p.name === called ? entry : p) : [...root.profiles, entry] });
+        file.change({ profiles: root.profiles.some(p => p.name === called) ? root.profiles.map(p => p.name === called ? entry : p) : [...root.profiles, entry] });
     }
 
     function useProfile(name: string): void {
@@ -390,7 +377,7 @@ Scope {
     }
 
     function dropProfile(name: string): void {
-        root.change({ profiles: root.profiles.filter(p => p.name !== name) });
+        file.change({ profiles: root.profiles.filter(p => p.name !== name) });
     }
 
     function nextProfile(): void {
@@ -562,7 +549,7 @@ Scope {
     function refuse(id: string, effect: string): void {
         const all = Object.assign({}, root.stored.unsupported);
         all[id] = [...new Set([...(all[id] ?? []), effect])];
-        root.change({ unsupported: all });
+        file.change({ unsupported: all });
         root.trim();
         root.error = Tr.tr("This device does not have that effect.");
         root.setLook(id, { effect: "static" });
@@ -599,7 +586,7 @@ Scope {
         if (!root.started || !root.perStyle)
             return;
         root.lights.forEach(l => delete root.untaken[l.id]);
-        root.restore();
+        Qt.callLater(root.restore);
     }
 
     // For a key: the first keyboard, else the first light with steps
@@ -642,7 +629,6 @@ Scope {
     }
 
     function sayLight(level: real): void {
-        root.lightChanged(level);
         root.tell(Tr.tr("Keyboard light"), level > 0 ? `${Math.round(level)} %` : Tr.tr("Off"), "keyboard-brightness");
     }
 
@@ -679,7 +665,6 @@ Scope {
     }
 
     function sayMode(mode: string): void {
-        root.modeChanged(mode);
         root.tell(Tr.tr("Fan mode"), root.modeNames[mode] ?? mode, "power-profile-" + (mode === "quiet" ? "power-saver" : mode));
     }
 
@@ -738,10 +723,10 @@ Scope {
     function keepCurves(curves: var): void {
         const before = root.curves;
         root.changing("curves", () => {
-            root.change({ curves: before });
+            file.change({ curves: before });
             root.holdCurves();
         });
-        root.change({ curves });
+        file.change({ curves });
         root.holdCurves();
     }
 
@@ -773,8 +758,6 @@ Scope {
             }
             root.machine = said.machine;
             root.drivers = said.drivers;
-            root.keys = said.keys;
-            root.keyboards = said.keyboards;
             root.fans = said.fans;
             root.catalogue = said.effects;
             root.board = said.board;

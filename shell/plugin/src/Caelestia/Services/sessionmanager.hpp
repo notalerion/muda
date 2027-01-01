@@ -23,7 +23,7 @@ class SessionManager : public QObject {
 public:
     explicit SessionManager(QObject* parent = nullptr);
 
-    [[nodiscard]] bool locked() const;
+    [[nodiscard]] bool locked() const { return m_locked; }
     void setLocked(bool locked);
 
     Q_INVOKABLE void logout();

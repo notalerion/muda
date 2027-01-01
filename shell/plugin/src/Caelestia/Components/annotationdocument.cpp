@@ -16,10 +16,6 @@ AnnotationDocument::AnnotationDocument(QObject* parent)
     connect(this, &AnnotationDocument::previewChanged, this, &AnnotationDocument::selectedBoundsChanged);
 }
 
-AnnotationDocument::Tool AnnotationDocument::tool() const {
-    return m_tool;
-}
-
 void AnnotationDocument::setTool(Tool tool) {
     if (m_tool == tool)
         return;
@@ -30,112 +26,12 @@ void AnnotationDocument::setTool(Tool tool) {
     emit toolChanged();
 }
 
-QColor AnnotationDocument::color() const {
-    return m_color;
-}
-
-void AnnotationDocument::setColor(const QColor& color) {
-    if (m_color == color)
-        return;
-
-    m_color = color;
-    emit colorChanged();
-}
-
-qreal AnnotationDocument::strokeWidth() const {
-    return m_strokeWidth;
-}
-
-void AnnotationDocument::setStrokeWidth(qreal width) {
-    if (qFuzzyCompare(m_strokeWidth, width))
-        return;
-
-    m_strokeWidth = width;
-    emit strokeWidthChanged();
-}
-
-bool AnnotationDocument::fill() const {
-    return m_fill;
-}
-
-void AnnotationDocument::setFill(bool fill) {
-    if (m_fill == fill)
-        return;
-
-    m_fill = fill;
-    emit fillChanged();
-}
-
-QFont AnnotationDocument::font() const {
-    return m_font;
-}
-
 void AnnotationDocument::setFont(const QFont& font) {
     if (m_font == font)
         return;
 
     m_font = font;
     emit fontChanged();
-}
-
-bool AnnotationDocument::textBackground() const {
-    return m_textBackground;
-}
-
-void AnnotationDocument::setTextBackground(bool background) {
-    if (m_textBackground == background)
-        return;
-
-    m_textBackground = background;
-    emit textBackgroundChanged();
-}
-
-QColor AnnotationDocument::backgroundColor() const {
-    return m_backgroundColor;
-}
-
-void AnnotationDocument::setBackgroundColor(const QColor& color) {
-    if (m_backgroundColor == color)
-        return;
-
-    m_backgroundColor = color;
-    emit backgroundColorChanged();
-}
-
-qreal AnnotationDocument::textPadding() const {
-    return m_textPadding;
-}
-
-void AnnotationDocument::setTextPadding(qreal padding) {
-    if (qFuzzyCompare(m_textPadding, padding))
-        return;
-
-    m_textPadding = padding;
-    emit textPaddingChanged();
-}
-
-qreal AnnotationDocument::radius() const {
-    return m_radius;
-}
-
-void AnnotationDocument::setRadius(qreal radius) {
-    if (qFuzzyCompare(m_radius, radius))
-        return;
-
-    m_radius = radius;
-    emit radiusChanged();
-}
-
-qreal AnnotationDocument::effectStrength() const {
-    return m_effectStrength;
-}
-
-void AnnotationDocument::setEffectStrength(qreal strength) {
-    if (qFuzzyCompare(m_effectStrength, strength))
-        return;
-
-    m_effectStrength = strength;
-    emit effectStrengthChanged();
 }
 
 bool AnnotationDocument::canUndo() const {
@@ -156,10 +52,6 @@ int AnnotationDocument::nextCounter() const {
         if (const auto* counter = dynamic_cast<const Counter*>(shape.get()))
             next = std::max(next, counter->number() + 1);
     return next;
-}
-
-int AnnotationDocument::selected() const {
-    return m_selected;
 }
 
 void AnnotationDocument::undo() {

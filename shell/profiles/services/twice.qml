@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Models
 import Caelestia.I18n
 import qs.services
 import qs.utils
@@ -16,7 +17,7 @@ Scope {
     // [{ key, name, copies: [{ source, id, entries }] }] of `muda-store twice`
     property var programs: []
     // An exported entry of a Flatpak always starts with it; without one nothing can be here twice
-    readonly property bool mayBe: Programs.list.some(e => String(e.execString).includes("flatpak run"))
+    readonly property bool mayBe: ProgramFiles.list.some(e => String(e.execString).includes("flatpak run"))
     readonly property var programByEntry: root.table(root.flat(root.programs.map(p => root.entriesOf(p).map(entry => [entry, p]))))
     readonly property var wordByEntry: root.table(root.flat(root.programs.map(root.toldApart)))
 
@@ -93,7 +94,7 @@ Scope {
     Component.onCompleted: root.look()
 
     Connections {
-        target: Programs
+        target: ProgramFiles
 
         function onRevisionChanged(): void {
             root.look();

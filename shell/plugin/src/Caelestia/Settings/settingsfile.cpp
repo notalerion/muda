@@ -56,10 +56,6 @@ SettingsFile::~SettingsFile() {
     writeNow();
 }
 
-std::optional<QJsonValue> SettingsFile::read() const {
-    return m_lastData;
-}
-
 void SettingsFile::write(const QJsonValue& json) {
     m_pendingWrite = json;
     save();

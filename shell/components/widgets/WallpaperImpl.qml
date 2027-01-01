@@ -26,8 +26,27 @@ Item {
     property ShaderEffectSource transitionFrom: null
     property real transitionProgress: 1
     readonly property bool arrived: live.ready && live.source === root.source
+    readonly property bool atRest: live.ready && transitionProgress === 1
+    property int framesLeft: 0
 
     onSourceChanged: change()
+
+    // Qt frees what a change leaves behind, and the bytes it gave to the graphics card, only when the next frame begins, and a
+    // still wallpaper draws none: https://github.com/qt/qtbase/blob/v6.12.1/src/gui/rhi/qrhigles2.cpp, beginFrame
+    onAtRestChanged: {
+        root.framesLeft = root.atRest ? 3 : 0;
+        root.Window.window?.update();
+    }
+
+    Connections {
+        target: root.framesLeft > 0 ? root.Window.window : null
+
+        function onFrameSwapped(): void {
+            root.framesLeft -= 1;
+            if (root.framesLeft > 0)
+                root.Window.window.update();
+        }
+    }
 
     // Never a copy of the effect that shows a copy: the two hold each other's window and Qt hangs when a screen goes.
     // https://github.com/qt/qtdeclarative/blob/v6.12.1/src/quick/items/qquickitem.cpp (derefWindow)

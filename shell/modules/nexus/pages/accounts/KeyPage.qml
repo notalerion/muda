@@ -3,13 +3,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.pieces
 
-PageBase {
+RowsPage {
     id: root
 
     readonly property var accounts: SettingsKit.services?.accounts ?? null
@@ -33,61 +33,56 @@ PageBase {
     onPlugChanged: number.clear()
 
     title: Tr.tr("Add a security key")
-    isSubPage: true
-    Component.onCompleted: root.accounts?.watchKeys(true)
-    Component.onDestruction: {
-        root.accounts?.stopLearning();
-        root.accounts?.watchKeys(false);
+    firstField: name
+    Component.onDestruction: root.accounts?.stopLearning()
+    pageSpacing: Tokens.spacing.large
+
+    Reads {
+        of: root.accounts
+        by: "watchKeys"
     }
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.large
+    NoteText {
+        text: root.accounts?.keyWarning ?? ""
+    }
 
-        NoteText {
-            text: root.accounts?.keyWarning ?? ""
+    Group {
+        first: true
+
+        TextFieldRow {
+            id: name
+
+            enabled: !root.accounts?.busy
+            label: Tr.tr("Name of the key")
+            maximumLength: 40
+            value: Tr.tr("Security key")
+            onAccepted: number.visible ? number.takeKeys() : root.send()
         }
 
-        Group {
-            first: true
+        TextFieldRow {
+            id: number
 
-            TextFieldRow {
-                id: name
-
-                enabled: !root.accounts?.busy
-                label: Tr.tr("Name of the key")
-                maximumLength: 40
-                value: Tr.tr("Security key")
-                onAccepted: number.visible ? number.takeKeys() : root.send()
-            }
-
-            TextFieldRow {
-                id: number
-
-                visible: Boolean(root.accounts?.keys?.number)
-                enabled: !root.accounts?.busy
-                secret: true
-                label: Tr.tr("PIN of the key")
-                onAccepted: root.send()
-            }
-        }
-
-        NoteText {
-            text: root.accounts?.keyWaits ? Tr.tr("Touch your security key") : ""
-        }
-
-        NoteText {
-            bad: true
-            text: root.problem || (root.accounts?.keyWaits ? "" : root.accounts?.keyTrouble ?? "")
-        }
-
-        FormButtons {
-            nState: root.nState
-            accept: Tr.tr("Add")
-            ready: root.ready
+            visible: Boolean(root.accounts?.keys?.number)
+            enabled: !root.accounts?.busy
+            secret: true
+            label: Tr.tr("PIN of the key")
             onAccepted: root.send()
         }
+    }
+
+    NoteText {
+        text: root.accounts?.keyWaits ? Tr.tr("Touch your security key") : ""
+    }
+
+    NoteText {
+        bad: true
+        text: root.problem || (root.accounts?.keyWaits ? "" : root.accounts?.keyTrouble ?? "")
+    }
+
+    FormButtons {
+        nState: root.nState
+        accept: Tr.tr("Add")
+        ready: root.ready
+        onAccepted: root.send()
     }
 }

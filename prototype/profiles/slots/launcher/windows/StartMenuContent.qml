@@ -54,17 +54,10 @@ WPane {
             event.accepted = true;
             return;
         }
-        if (root.searching) {
-            if (event.key === Qt.Key_Down) {
-                (searchLoader.item as SearchPageContent)?.moveSelection(1);
-                event.accepted = true;
-                return;
-            }
-            if (event.key === Qt.Key_Up) {
-                (searchLoader.item as SearchPageContent)?.moveSelection(-1);
-                event.accepted = true;
-                return;
-            }
+        if (root.searching && [Qt.Key_Down, Qt.Key_Up].includes(event.key)) {
+            (searchLoader.item as SearchPageContent)?.moveSelection(event.key === Qt.Key_Down ? 1 : -1);
+            event.accepted = true;
+            return;
         }
         if (!searchBar.searchInput.activeFocus && event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 0x20) {
             searchBar.forceFocus();

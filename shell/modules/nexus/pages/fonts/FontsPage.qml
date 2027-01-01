@@ -24,7 +24,6 @@ PageBase {
     onFoundChanged: root.shown = 30
 
     title: Tr.tr("Fonts")
-    isSubPage: true
     Component.onCompleted: {
         if (!root.fonts)
             return;
@@ -61,16 +60,11 @@ PageBase {
                 }
             }
 
-            ToggleRow {
-                icon.name: "person"
-                text: Tr.tr("Only those I installed")
-                checked: root.own
-                onToggled: root.own = checked
-            }
-
-            NoteText {
-                bad: Boolean(root.fonts?.error)
-                text: root.fonts?.error || root.fonts?.message || ""
+            RowTable {
+                table: [
+                    { icon: "person", text: Tr.tr("Only those I installed"), get: () => root.own, set: on => root.own = on },
+                    { note: () => root.fonts?.error || root.fonts?.message || "", bad: () => Boolean(root.fonts?.error) }
+                ]
             }
         }
 

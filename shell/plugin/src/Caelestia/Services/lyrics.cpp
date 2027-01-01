@@ -34,10 +34,6 @@ Lyrics::Lyrics(QObject* parent)
     });
 }
 
-Lyrics::State Lyrics::state() const {
-    return m_state;
-}
-
 bool Lyrics::loading() const {
     return m_state == State::Looking;
 }
@@ -55,24 +51,12 @@ QStringList Lyrics::lyrics() const {
     return texts;
 }
 
-LyricsBackend Lyrics::backend() const {
-    return m_backend;
-}
-
 LyricsBackend Lyrics::preferredBackend() const {
     return serviceConfig()->lyricsBackend();
 }
 
 void Lyrics::setPreferredBackend(LyricsBackend value) {
     serviceConfig()->set_lyricsBackend(value);
-}
-
-LyricCandidate Lyrics::selectedCandidate() const {
-    return m_selected;
-}
-
-qreal Lyrics::offset() const {
-    return m_offset;
 }
 
 int Lyrics::indexForTime(qreal time) const {

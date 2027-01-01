@@ -14,8 +14,7 @@ Item {
     id: root
 
     required property Item wallpaper
-    required property real absX
-    required property real absY
+    required property Item place
 
     property real clockScale: Config.background.desktopClock.scale
     readonly property bool bgEnabled: Config.background.desktopClock.background.enabled
@@ -64,7 +63,7 @@ Item {
                     anchors.fill: parent
                     visible: false
                     sourceItem: root.wallpaper
-                    sourceRect: Qt.rect(root.absX, root.absY, root.width, root.height)
+                    sourceRect: Qt.rect(root.place.x, root.place.y, root.width, root.height)
                 }
             }
         }

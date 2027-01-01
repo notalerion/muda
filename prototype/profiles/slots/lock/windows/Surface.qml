@@ -19,15 +19,9 @@ LockPart {
     readonly property var signs: ({ suspend: "sleep", hibernate: "hibernate", poweroff: "power", reboot: "arrow-counterclockwise", rebootInto: "arrow-sync" })
 
     view: signIn
-    Component.onCompleted: Looks.sync(root.tokens, root.services, root.bus)
-    onTokensChanged: Looks.sync(root.tokens, root.services, root.bus)
 
-    Connections {
-        target: root.services.profile ?? null
-
-        function onModeChanged(): void {
-            Looks.sync(root.tokens, root.services, root.bus);
-        }
+    Skin {
+        part: root
     }
 
     SignIn {

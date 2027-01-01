@@ -18,18 +18,6 @@ Recorder::Recorder(QObject* parent)
     refresh();
 }
 
-bool Recorder::running() const {
-    return m_running;
-}
-
-bool Recorder::paused() const {
-    return m_paused;
-}
-
-qint64 Recorder::elapsed() const {
-    return m_elapsed;
-}
-
 void Recorder::tick() {
     refresh();
 }

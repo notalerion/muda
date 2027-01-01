@@ -6,6 +6,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Caelestia.Models
 import qs.utils
 
 Singleton {
@@ -56,7 +57,7 @@ Singleton {
 
     function look(): void {
         const here = {};
-        for (const entry of Programs.list.filter(e => !root.isPartOfAStyle(e.id)))
+        for (const entry of ProgramFiles.list.filter(e => !root.isPartOfAStyle(e.id)))
             here[entry.id] = entry.name;
         if (!store.settled || Object.keys(here).length === 0)
             return;
@@ -75,7 +76,7 @@ Singleton {
     }
 
     Connections {
-        target: Programs
+        target: ProgramFiles
 
         function onRevisionChanged(): void {
             root.look();

@@ -43,10 +43,6 @@ void AppEntry::watch() {
     });
 }
 
-QObject* AppEntry::entry() const {
-    return m_entry;
-}
-
 void AppEntry::setEntry(QObject* entry) {
     if (m_entry == entry)
         return;
@@ -74,10 +70,6 @@ void AppEntry::setEntry(QObject* entry) {
     }
 }
 
-quint32 AppEntry::frequency() const {
-    return m_frequency;
-}
-
 void AppEntry::setFrequency(unsigned int frequency) {
     if (m_frequency != frequency) {
         m_frequency = frequency;
@@ -88,62 +80,6 @@ void AppEntry::setFrequency(unsigned int frequency) {
 void AppEntry::incrementFrequency() {
     m_frequency++;
     emit frequencyChanged();
-}
-
-QString AppEntry::id() const {
-    if (!m_entry) {
-        return {};
-    }
-    return m_entry->property("id").toString();
-}
-
-QString AppEntry::name() const {
-    if (!m_entry) {
-        return {};
-    }
-    return m_entry->property("name").toString();
-}
-
-QString AppEntry::comment() const {
-    if (!m_entry) {
-        return {};
-    }
-    return m_entry->property("comment").toString();
-}
-
-QString AppEntry::execString() const {
-    if (!m_entry) {
-        return {};
-    }
-    return m_entry->property("execString").toString();
-}
-
-QString AppEntry::startupClass() const {
-    if (!m_entry) {
-        return {};
-    }
-    return m_entry->property("startupClass").toString();
-}
-
-QString AppEntry::genericName() const {
-    if (!m_entry) {
-        return {};
-    }
-    return m_entry->property("genericName").toString();
-}
-
-QString AppEntry::categories() const {
-    if (!m_entry) {
-        return {};
-    }
-    return m_entry->property("categories").toStringList().join(u" "_s);
-}
-
-QString AppEntry::keywords() const {
-    if (!m_entry) {
-        return {};
-    }
-    return m_entry->property("keywords").toStringList().join(u" "_s);
 }
 
 AppDb::AppDb(QObject* parent)
@@ -160,14 +96,6 @@ AppDb::AppDb(QObject* parent)
 
     QSqlQuery query(db);
     query.exec(u"CREATE TABLE IF NOT EXISTS frequencies (id TEXT PRIMARY KEY, frequency INTEGER)"_s);
-}
-
-QString AppDb::uuid() const {
-    return m_uuid;
-}
-
-QString AppDb::path() const {
-    return m_path;
 }
 
 void AppDb::setPath(const QString& path) {
@@ -195,10 +123,6 @@ void AppDb::setPath(const QString& path) {
     updateAppFrequencies();
 }
 
-QObjectList AppDb::entries() const {
-    return m_entries;
-}
-
 void AppDb::setEntries(const QObjectList& entries) {
     if (m_entries == entries) {
         return;
@@ -213,10 +137,6 @@ void AppDb::setEntries(const QObjectList& entries) {
     emit entriesChanged();
 
     m_timer->start();
-}
-
-QStringList AppDb::favouriteApps() const {
-    return m_favouriteApps;
 }
 
 void AppDb::setFavouriteApps(const QStringList& favApps) {

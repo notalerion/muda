@@ -5,6 +5,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Caelestia.Models
 import Caelestia.Services
 
 Singleton {
@@ -25,7 +26,7 @@ Singleton {
     signal broke
 
     function isFileManager(id: string): bool {
-        return id === "org.kde.dolphin" || Boolean(DesktopEntries.heuristicLookup(id)?.categories.includes("FileManager"));
+        return id === "org.kde.dolphin" || Boolean(ProgramFiles.heuristicLookup(id)?.categories.includes("FileManager"));
     }
 
     onBusyChanged: {

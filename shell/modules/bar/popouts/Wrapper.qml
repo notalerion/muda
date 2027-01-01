@@ -73,13 +73,6 @@ Item {
             close();
     }
 
-    Keys.onPressed: event => {
-        // Don't intercept keys when password popout is active - let it handle them
-        if (currentName === "wirelesspassword") {
-            event.accepted = false;
-        }
-    }
-
     PopoutState {
         id: popoutState
 

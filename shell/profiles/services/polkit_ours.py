@@ -141,6 +141,14 @@ def accounts(args):
     match args:
         case ["guest", ("on" | "off") as way]:
             return {"what": f"guest-{way}"}
+        case ["add"]:
+            return {"what": "account-add"}
+        case ["add", "admin"]:
+            return {"what": "admin-add"}
+        case ["login", "on", session] if re.fullmatch(r"[A-Za-z0-9_.-]+", session):
+            return {"what": "sign-in-on"}
+        case ["login", "off"]:
+            return {"what": "sign-in-off"}
     return None
 
 

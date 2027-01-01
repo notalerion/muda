@@ -35,11 +35,5 @@ RadioPage {
         return [...titled(paired, root.tr("Paired devices")), ...titled(found, root.tr("Not paired"))];
     }
     rowKey: "id"
-    row: BluetoothDeviceItem {
-        required property var modelData
-
-        width: ListView.view?.width ?? 0
-        device: modelData
-        services: root.services
-    }
+    row: BluetoothDeviceItem {}
 }

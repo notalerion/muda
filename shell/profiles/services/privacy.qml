@@ -7,6 +7,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Pam
 import Quickshell.Services.Pipewire
 import Caelestia.I18n
@@ -195,6 +196,27 @@ Scope {
         reader.stop();
         root.shownId = "";
         root.shownText = "";
+    }
+
+    function copyMarked(words: string): void {
+        if (words === "" || copier.running)
+            return;
+        copier.words = words;
+        copier.stdinEnabled = true;
+        copier.running = true;
+    }
+
+    Process {
+        id: copier
+
+        property string words: ""
+
+        command: ["wl-copy", "--sensitive", "--type", "text/plain;charset=utf-8"]
+        onStarted: {
+            write(words);
+            words = "";
+            stdinEnabled = false;
+        }
     }
 
     // The user's password first, then the secret for 15 seconds

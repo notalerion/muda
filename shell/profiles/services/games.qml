@@ -70,6 +70,7 @@ Scope {
     function show(): void {
         root.open = true;
         root.refresh();
+        numbers.tell();
     }
 
     function refresh(): void {
@@ -125,7 +126,7 @@ Scope {
 
     readonly property var ways: Object.assign({
             gameMode: { now: () => RuntimeState.gameMode, set: on => RuntimeState.gameMode = on },
-            awake: { now: () => Power.awakeUntil || Power.byHand, set: on => Power.keepAwake(on ? 0 : -1) }
+            awake: { now: () => Power.awakeUntil || Power.awakeByHand, set: on => Power.keepAwake(on ? 0 : -1) }
         }, Power.modeWay)
 
     function begin(): void {
@@ -133,7 +134,7 @@ Scope {
             return;
         Holds.hold("games", root.ways, Object.assign({},
             root.during.effects && !RuntimeState.gameMode ? { gameMode: true } : {},
-            root.during.fast && Power.canPerform && Power.mode !== "performance" ? { mode: "performance" } : {},
+            root.during.fast && Power.hasPerformanceProfile && Power.profile !== "performance" ? { mode: "performance" } : {},
             root.during.awake && !Power.awake ? { awake: true } : {}));
     }
 
@@ -179,7 +180,7 @@ Scope {
     Connections {
         target: Power
 
-        function onHasModesChanged(): void {
+        function onHasProfilesChanged(): void {
             steady.restart();
         }
     }

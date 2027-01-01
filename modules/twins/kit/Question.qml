@@ -41,6 +41,7 @@ Rectangle {
     anchors.fill: parent
     visible: asked !== null
     color: "#4d000000"
+    Keys.onPressed: event => event.accepted = root.asked !== null
 
     MouseArea {
         anchors.fill: parent
@@ -58,8 +59,8 @@ Rectangle {
         color: root.ui.menu
         border.color: root.ui.stroke
         Keys.onEscapePressed: root.answer(root.asked.answers.length - 1)
-        Keys.onReturnPressed: root.answer(root.at)
-        Keys.onEnterPressed: root.answer(root.at)
+        Keys.onReturnPressed: event => event.isAutoRepeat || root.answer(root.at)
+        Keys.onEnterPressed: event => event.isAutoRepeat || root.answer(root.at)
         Keys.onTabPressed: root.move(1)
         Keys.onRightPressed: root.move(1)
         Keys.onBacktabPressed: root.move(-1)

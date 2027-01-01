@@ -148,7 +148,6 @@ FocusScope {
 
             ScrollBar.vertical: Scroller {
                 look: root.look
-                onPressedChanged: if (!pressed) lines.follow = lines.atYEnd
             }
         }
 
@@ -171,17 +170,5 @@ FocusScope {
             text: root.model.tr("Newest")
             onClicked: lines.follow = true
         }
-    }
-
-    // The wheel does not count as a movement
-    WheelHandler {
-        onWheel: event => {
-            if (event.angleDelta.y > 0)
-                lines.follow = false;
-            else
-                Qt.callLater(() => lines.follow = lines.atYEnd);
-        }
-        blocking: false
-        target: null
     }
 }

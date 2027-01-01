@@ -150,31 +150,6 @@ Item {
         }
     }
 
-    Timer {
-        id: clearTimer
-
-        property var leaving: []
-
-        repeat: true
-        triggeredOnStart: true
-        interval: Math.max(15, Math.min(80, 69.8 - 12.3 * Math.log(Notifs.list.length)))
-        onTriggered: {
-            leaving = leaving.filter(n => Notifs.list.includes(n));
-            const group = Notifs.groups.find(g => g.notifs.some(n => leaving.includes(n)));
-            if (!group) {
-                leaving = [];
-                stop();
-                return;
-            }
-
-            const notifs = group.notifs.filter(n => leaving.includes(n));
-            for (const n of notifs.slice(0, 30))
-                n.dismiss();
-            if (notifs.length > 30)
-                interval = 5;
-        }
-    }
-
     Loader {
         asynchronous: true
         anchors.right: parent.right
@@ -192,8 +167,7 @@ Item {
             font: Tokens.font.icon.large
             onClicked: {
                 Notifs.cleared();
-                clearTimer.leaving = [...Notifs.list];
-                clearTimer.start();
+                Notifs.sweep(Notifs.list);
             }
 
             Elevation {

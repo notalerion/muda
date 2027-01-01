@@ -35,28 +35,12 @@ LibConfig* LibConfig::create(QQmlEngine* engine, QJSEngine* jsEngine) {
     return instance();
 }
 
-QString LibConfig::wallpapersDir() const {
-    return m_wallpapersDir;
-}
-
-QString LibConfig::recordingsDir() const {
-    return m_recordingsDir;
-}
-
-bool LibConfig::smartMode() const {
-    return m_smartMode;
-}
-
 void LibConfig::setSmartMode(bool enabled) {
     const auto& scheme = caelestia::config::Config::instance().scheme();
     auto opts = scheme.smart();
     opts.mode = enabled;
     scheme.setSmart(opts);
     update();
-}
-
-bool LibConfig::smartFlavour() const {
-    return m_smartFlavour;
 }
 
 void LibConfig::setSmartFlavour(bool enabled) {

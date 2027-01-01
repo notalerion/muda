@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
@@ -10,7 +9,7 @@ import qs.utils
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-PageBase {
+RowsPage {
     id: root
 
     readonly property var audio: SettingsKit.services?.audio ?? null
@@ -19,8 +18,7 @@ PageBase {
     readonly property var together: SettingsKit.services?.together ?? null
 
     title: Tr.tr("Audio")
-    Component.onCompleted: root.eq?.hold(true)
-    Component.onDestruction: root.eq?.hold(false)
+    reads: root.eq
 
     component Devices: Repeater {
         id: devices
@@ -43,167 +41,96 @@ PageBase {
         }
     }
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    Group {
+        first: true
+        title: Tr.trCtx("Output", "audio output")
 
-        Group {
-            first: true
-            title: Tr.trCtx("Output", "audio output")
-
-            SliderRow {
-                visible: Audio.sinks.length > 0
-                icon: Icons.getVolumeIcon(Audio.volume, Audio.muted)
-                label: Tr.tr("Volume")
-                valueLabel: Strings.percentOne(value)
-                to: Audio.loudest
-                value: Audio.volume
-                enabled: !Audio.muted
-                onMoved: v => Audio.setVolume(v)
-            }
-
-            ToggleRow {
-                visible: Audio.sinks.length > 0
-                text: Tr.trCtx("Muted", "audio output muted")
-                checked: Audio.muted
-                onToggled: Audio.setStreamMuted(Audio.sink, checked)
-            }
-
-            InfoRow {
-                visible: Audio.sinks.length === 0
-                icon: "speaker"
-                label: Tr.trCtx("No output devices", "no audio outputs")
-            }
-
-            Devices {
-                list: root.audio?.sinks ?? []
-                sign: "speaker"
-            }
+        RowTable {
+            table: [
+                {
+                    icon: () => Icons.getVolumeIcon(Audio.volume, Audio.muted), text: Tr.tr("Volume"),
+                    shown: () => Audio.sinks.length > 0, off: () => Audio.muted, low: 0, high: 1, beyond: () => Audio.loudest,
+                    get: () => Audio.volume, set: v => Audio.setVolume(v)
+                },
+                { text: Tr.trCtx("Muted", "audio output muted"), shown: () => Audio.sinks.length > 0, get: () => Audio.muted, set: on => Audio.setStreamMuted(Audio.sink, on) },
+                { icon: "speaker", text: Tr.trCtx("No output devices", "no audio outputs"), shown: () => Audio.sinks.length === 0, value: "" }
+            ]
         }
 
-        Group {
-            visible: alsoOn.count > 0
-            title: Tr.tr("Play together")
+        Devices {
+            list: root.audio?.sinks ?? []
+            sign: "speaker"
+        }
+    }
 
-            Repeater {
-                id: alsoOn
+    SettingRows {
+        visible: (root.together?.others.length ?? 0) > 0
+        title: Tr.tr("Play together")
+        table: [
+            {
+                each: () => root.together?.others,
+                row: one => ({
+                    text: root.together?.title(one?.name ?? ""), about: Tr.tr("In step with the first one, at its own volume"),
+                    get: () => root.together?.isOn(one?.id ?? ""), set: on => root.together.setOn(one.id, on)
+                })
+            },
+            {
+                each: () => root.together?.alongside,
+                row: one => ({
+                    icon: "speaker", text: one?.name,
+                    off: () => one?.muted, low: 0, high: 1, beyond: Audio.loudest,
+                    get: () => one?.volume ?? 0, set: v => one.setVolume(v)
+                })
+            },
+            { note: () => root.together?.error, bad: true }
+        ]
+    }
 
-                model: ScriptModel {
-                    values: root.together?.others ?? []
-                }
+    Group {
+        title: Tr.trCtx("Input", "audio input")
 
-                ToggleRow {
-                    required property var modelData
-
-                    text: root.together?.title(modelData?.name ?? "") ?? ""
-                    subtext: Tr.tr("In step with the first one, at its own volume")
-                    checked: root.together?.isOn(modelData?.id ?? "") ?? false
-                    onToggled: root.together.setOn(modelData.id, checked)
-                }
-            }
-
-            Repeater {
-                model: ScriptModel {
-                    values: root.together?.alongside ?? []
-                }
-
-                SliderRow {
-                    required property var modelData
-
-                    icon: "speaker"
-                    label: modelData?.name ?? ""
-                    valueLabel: Strings.percentOne(value)
-                    value: modelData?.volume ?? 0
-                    to: Audio.loudest
-                    enabled: !modelData?.muted
-                    onMoved: v => modelData.setVolume(v)
-                }
-            }
-
-            NoteText {
-                bad: true
-                visible: text !== ""
-                text: root.together?.error ?? ""
-            }
+        RowTable {
+            table: [
+                {
+                    icon: () => Icons.getMicVolumeIcon(Audio.sourceVolume, Audio.sourceMuted), text: Tr.tr("Volume"),
+                    shown: () => Audio.sources.length > 0, off: () => Audio.sourceMuted, low: 0, high: 1, beyond: () => Audio.loudest,
+                    get: () => Audio.sourceVolume, set: v => Audio.setSourceVolume(v)
+                },
+                { text: Tr.trCtx("Muted", "audio input muted"), shown: () => Audio.sources.length > 0, get: () => Audio.sourceMuted, set: on => Audio.setStreamMuted(Audio.source, on) },
+                { icon: "mic_off", text: Tr.trCtx("No input devices", "no audio inputs"), shown: () => Audio.sources.length === 0, value: "" }
+            ]
         }
 
-        Group {
-            title: Tr.trCtx("Input", "audio input")
-
-            SliderRow {
-                visible: Audio.sources.length > 0
-                icon: Icons.getMicVolumeIcon(Audio.sourceVolume, Audio.sourceMuted)
-                label: Tr.tr("Volume")
-                valueLabel: Strings.percentOne(value)
-                to: Audio.loudest
-                value: Audio.sourceVolume
-                enabled: !Audio.sourceMuted
-                onMoved: v => Audio.setSourceVolume(v)
-            }
-
-            ToggleRow {
-                visible: Audio.sources.length > 0
-                text: Tr.trCtx("Muted", "audio input muted")
-                checked: Audio.sourceMuted
-                onToggled: Audio.setStreamMuted(Audio.source, checked)
-            }
-
-            InfoRow {
-                visible: Audio.sources.length === 0
-                icon: "mic_off"
-                label: Tr.trCtx("No input devices", "no audio inputs")
-            }
-
-            Devices {
-                list: root.audio?.sources ?? []
-                sign: "mic"
-            }
+        Devices {
+            list: root.audio?.sources ?? []
+            sign: "mic"
         }
+    }
 
-        Group {
-            title: Tr.tr("More")
-
-            NavRow {
-                icon: "tune"
-                text: Tr.tr("App volumes")
-                subtext: Audio.streams.length === 0 ? Tr.tr("No apps playing audio") : Tr.trN("%n app playing audio", "%n apps playing audio", Audio.streams.length)
-                onClicked: root.nState.openSubPage("audio/AppVolumes.qml")
+    SettingRows {
+        title: Tr.tr("More")
+        nState: root.nState
+        table: [
+            {
+                icon: "tune", text: Tr.tr("App volumes"),
+                about: () => Audio.streams.length === 0 ? Tr.tr("No apps playing audio") : Tr.trN("%n app playing audio", "%n apps playing audio", Audio.streams.length),
+                page: "audio/AppVolumes.qml"
+            },
+            {
+                icon: "graphic_eq", text: Tr.tr("Equaliser"),
+                about: () => !root.eq?.available ? (root.eq?.problem ?? "") : root.eq.on ? Tr.tr("On: %1").arg(root.eq.presetName) : Tr.tr("Off"),
+                page: "audio/EqualiserPage.qml"
+            },
+            { icon: "speaker", text: Tr.tr("Sound devices"), about: Tr.tr("Balance, format, test, which ones to use"), page: "audio/DevicePage.qml" },
+            {
+                icon: "volume_up", text: Tr.tr("Only one plays at a time"),
+                about: Tr.tr("What you start, or a call, pauses what played before. Afterwards that goes on"),
+                get: () => Players.oneAtATime.on, set: on => Players.oneAtATime.setOn(on)
+            },
+            {
+                icon: "volume_up", text: Tr.tr("Max volume"), about: Tr.tr("Above 100 % the sound may be distorted"),
+                get: () => Math.round(GlobalConfig.services.maxVolume * 100), set: v => GlobalConfig.services.maxVolume = v / 100, from: 50, to: 200, step: 5
             }
-
-            NavRow {
-                icon: "graphic_eq"
-                text: Tr.tr("Equaliser")
-                subtext: !root.eq?.available ? (root.eq?.problem ?? "") : root.eq.on ? Tr.tr("On: %1").arg(root.eq.presetName) : Tr.tr("Off")
-                onClicked: root.nState.openSubPage("audio/EqualiserPage.qml")
-            }
-
-            NavRow {
-                icon: "speaker"
-                text: Tr.tr("Sound devices")
-                subtext: Tr.tr("Balance, format, test, which ones to use")
-                onClicked: root.nState.openSubPage("audio/DevicePage.qml")
-            }
-
-            ToggleRow {
-                icon.name: "volume_up"
-                text: Tr.tr("Only one plays at a time")
-                subtext: Tr.tr("What you start, or a call, pauses what played before. Afterwards that goes on")
-                checked: Players.oneAtATime.on
-                onToggled: Players.oneAtATime.setOn(checked)
-            }
-
-            StepperRow {
-                icon: "volume_up"
-                label: Tr.tr("Max volume")
-                subtext: Tr.tr("Above 100 % the sound may be distorted")
-                value: Math.round(GlobalConfig.services.maxVolume * 100)
-                from: 50
-                to: 200
-                stepSize: 5
-                onMoved: v => GlobalConfig.services.maxVolume = v / 100
-            }
-        }
+        ]
     }
 }

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-3.0-or-later
 """TwinDesk as a provider of the shared desk (docs/MODULES.md).
 
@@ -9,7 +9,9 @@
   twindesk.py window                open TwinDesk's own window: pairing, phones, looking for updates
   twindesk.py access                TwinDesk's Fix: its helper alone may read mouse and keyboard; asks for the password
   twindesk.py noaccess              takes that right away again; asks for the password
-  twindesk.py run                   what the service runs: waits for the compositor, then starts it
+  twindesk.py run                   what the service runs: waits for the compositor, then listens (listen.py) or starts it
+  twindesk.py awake                 becomes TwinDesk; a timer asks from then on whether it is still needed
+  twindesk.py rest                  what that timer runs: nobody near and nobody looking, listen.py takes its place again
   twindesk.py forget                delete its data, pairings, keys, settings, and take the right away
 
 The program is built by `build` next to this file and runs as a transient unit of the user's
@@ -29,18 +31,22 @@ import stat
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import hooks  # noqa: E402
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import listen  # noqa: E402
+
 HERE = pathlib.Path(__file__).resolve().parent
 UNIT = "muda-twindesk.service"
+REST = "muda-twindesk-rest"
+REST_EVERY = 300
+ONLY_WAITED_FOR = ("waiting", "connecting", "reconnecting")
 SWITCHES = {"pointer": True, "clipboard": True, "files": True, "phone": False}
 HELPER = "macshare-linuxhelper"
 SCOPED = pathlib.Path("/usr/local/libexec/twindesk")
-PORTS = {"tcp": 47800, "udp": 47801}
+PORTS = {"tcp": listen.TCP, "udp": listen.UDP}
 WALL = pathlib.Path("/run/muda-net/status.json")
 # Switch -> what TwinDesk calls it in its pairs. Off here stays off, whatever a paired computer says
 # (patches/off-is-off.patch)
@@ -49,7 +55,6 @@ WITHOUT_SWITCH = ("notifs", "apps", "audio", "mic", "rezume", "terminal")
 FLAGS = {"pointer": ("kvm", ("mouse", "keyboard", "driveOther", "beDriven")), "clipboard": ("clipboard", ("enabled", "send", "receive", "images")),
          "files": ("files", ("shortcuts", "dropToMac", "acceptFromMac", "edgeDrag"))}
 PAGES = {"pointer": {"cursor", "keyboard"}, "clipboard": {"clipboard"}, "files": {"files"}}
-PHONES = ("android", "ios")
 # Pages of TwinDesk that belong to what we use; every other module of it is off and not loaded
 KEEP = {"cursor", "keyboard", "clipboard", "files", "multi"}
 ALL = ("home explore share receive apps cursor keyboard remote activity clipboard notifications files edgeflick "
@@ -59,6 +64,10 @@ ALL = ("home explore share receive apps cursor keyboard remote activity clipboar
 
 class Problem(Exception):
     pass
+
+
+class Asleep(Problem):
+    """It has not said yet where it can be asked."""
 
 
 def app_dir():
@@ -73,11 +82,7 @@ def data_dir():
 
 
 def read(name, default):
-    try:
-        value = json.loads((data_dir() / name).read_text(encoding="utf-8"))
-        return value if isinstance(value, type(default)) else default
-    except (OSError, ValueError):
-        return default
+    return listen.read(data_dir(), name, default)
 
 
 def is_damaged(path):
@@ -166,7 +171,18 @@ def running():
         return False
 
 
+def alone():
+    """Of stopping and resting one at a time: what was switched off must not be started again."""
+    return hooks.locked(data_dir().with_name("twindesk.lock"))
+
+
 def stop():
+    with alone():
+        end()
+
+
+def end():
+    systemctl("stop", REST + ".timer")
     if running():
         systemctl("stop", UNIT)
     systemctl("reset-failed", UNIT)
@@ -192,8 +208,8 @@ def own_pid():
     return pid if ("--user-data-dir=%s" % data_dir()).encode() in words and state != "Z" else 0
 
 
-def compositor_answers():
-    """True or False; None when this is not Hyprland, which has no such question."""
+def hyprland(question):
+    """Its answer, '' when it gives none; None when this is not Hyprland."""
     sign, folder = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"), os.environ.get("XDG_RUNTIME_DIR")
     if not sign or not folder:
         return None
@@ -201,10 +217,10 @@ def compositor_answers():
         with socket.socket(socket.AF_UNIX) as s:
             s.settimeout(2)
             s.connect("%s/hypr/%s/.socket.sock" % (folder, sign))
-            s.sendall(b"j/monitors")
-            return s.recv(1) == b"["
+            s.sendall(question.encode())
+            return b"".join(iter(lambda: s.recv(65536), b"")).decode("utf-8", "replace")
     except OSError:
-        return False
+        return ""
 
 
 def lets_in(ranges, port):
@@ -287,26 +303,35 @@ def command():
             "--twindesk-gpu-fallback"]
 
 
-def start():
+def transient(unit, options, todo):
     keep = ("WAYLAND_DISPLAY", "DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE",
             "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "MUDA_STATE_DIR", "MUDA_TWINDESK_DIR", "PATH")
     env = ["--setenv=%s=%s" % (k, os.environ[k]) for k in keep if os.environ.get(k)]
     # Without it TwinDesk takes the session for X11 and gets the monitors and the pointer wrong
     if os.environ.get("WAYLAND_DISPLAY"):
         env.append("--setenv=XDG_SESSION_TYPE=wayland")
-    done = subprocess.run(
-        ["systemd-run", "--user", "--quiet", "--collect", "--unit=" + UNIT, "--description=Shared desk (TwinDesk)",
-         "--property=Restart=on-failure", "--property=RestartSec=2", "--property=StartLimitIntervalSec=60",
-         "--property=StartLimitBurst=5", "--property=TimeoutStopSec=5", "--property=KillMode=mixed", *env,
-         "--", sys.executable, "-I", str(pathlib.Path(__file__).resolve()), "run"],
-        capture_output=True, text=True, timeout=8)
+    return subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "--unit=" + unit, *options, *env, "--", *ourselves(todo)],
+                          capture_output=True, text=True, timeout=8)
+
+
+def ourselves(todo):
+    return [sys.executable, "-I", str(pathlib.Path(__file__).resolve()), todo]
+
+
+def start():
+    done = transient(UNIT, ["--description=Shared desk (TwinDesk)", "--property=Restart=on-failure", "--property=RestartSec=2",
+                            "--property=StartLimitIntervalSec=60", "--property=StartLimitBurst=5", "--property=TimeoutStopSec=5",
+                            "--property=KillMode=mixed"], "run")
     if done.returncode:
         raise Problem((done.stderr.strip().splitlines() or ["systemd-run failed"])[0])
 
 
+def with_phone():
+    return (read("settings.json", {}).get("remote") or {}).get("allow") is True
+
+
 def off_in_pairs():
-    phone = (read("settings.json", {}).get("remote") or {}).get("allow") is True
-    return [*read("off.json", []), *WITHOUT_SWITCH, *([] if phone else ["remote"])]
+    return [*read("off.json", []), *WITHOUT_SWITCH, *([] if with_phone() else ["remote"])]
 
 
 def environment():
@@ -316,20 +341,90 @@ def environment():
 
 def run():
     until = time.monotonic() + 60
-    while compositor_answers() is False:
+    while hyprland("j/monitors") == "":
         if time.monotonic() > until:
             return 0
         time.sleep(0.25)
+    for left in (data_dir() / "local-api.json", idle_before()):
+        left.unlink(missing_ok=True)
+    if can_rest():
+        os.execv(sys.executable, [sys.executable, "-I", listen.__file__, str(data_dir()), *ourselves("awake")])
+    awake()
+
+
+def can_rest():
+    """Not before its first start, which makes the key of this computer, and not with a phone, which comes over Bluetooth."""
+    return listen.introduction(data_dir()) is not None and not with_phone()
+
+
+def awake():
+    if not with_phone():
+        transient(REST, ["--on-active=%d" % REST_EVERY, "--on-unit-active=%d" % REST_EVERY, "--timer-property=AccuracySec=30"], "rest")
     for ignored in (signal.SIGPIPE, signal.SIGXFSZ):
         signal.signal(ignored, signal.SIG_DFL)
     words = command() + ["--hidden"]
     os.execve(words[0], words, environment())
 
 
+def in_use(pid):
+    """A computer is connected or told to stay away, a window of TwinDesk is open, or a page of ours was open a moment ago."""
+    try:
+        clients = json.loads(hyprland("j/clients") or "null")
+        states = [d.get("state") for d in api("debug/devices") if d.get("id") in listen.paired(data_dir())]
+    except (Problem, ValueError):
+        return True
+    return clients is None or looked_ago() < REST_EVERY or any(c["pid"] == pid for c in clients) or any(s not in ONLY_WAITED_FOR for s in states)
+
+
+def looked_ago():
+    try:
+        return time.time() - (data_dir() / "looked").stat().st_mtime
+    except OSError:
+        return float("inf")
+
+
+def idle_before():
+    """There when the last look found nobody. One look may fall into a moment without a network; the second comes REST_EVERY later."""
+    return data_dir() / "idle"
+
+
+def rest():
+    pid = own_pid()
+    if not pid:
+        systemctl("stop", REST + ".timer")
+        return
+    if in_use(pid) or not can_rest():
+        idle_before().unlink(missing_ok=True)
+        return
+    if not idle_before().exists():
+        idle_before().touch()
+        return
+    if listen.near(data_dir(), listen.GONE_AFTER):
+        idle_before().unlink(missing_ok=True)
+        return
+    with alone():
+        if pid == own_pid() and not in_use(pid):
+            try:
+                end()
+            finally:
+                start()
+
+
+def wake():
+    """A connection is what the listener gives its place for; to TwinDesk itself it is nothing."""
+    try:
+        socket.create_connection(("127.0.0.1", listen.ports(data_dir())[0]), timeout=1).close()
+    except OSError:
+        pass
+
+
 def api(path, body=None):
+    import urllib.error
+    import urllib.request
+
     door = read("local-api.json", {})
     if not door:
-        raise Problem("TwinDesk is not running")
+        raise Asleep("TwinDesk is not running")
     request = urllib.request.Request(
         "http://127.0.0.1:%d/v1/%s" % (int(door["port"]), path), None if body is None else json.dumps(body).encode(),
         {"Authorization": "Bearer " + door["key"], "Content-Type": "application/json"})
@@ -402,14 +497,8 @@ def check():
 
 def devices():
     """Paired devices: from its files, so they show while it is off too."""
-    found = {}
-    for entry in read("pairings.json", []) + read("paired-mesh.json", []):
-        if isinstance(entry, dict):
-            known = entry.get("macId") or entry.get("id")
-            if isinstance(known, str) and known:
-                found[known] = {"id": known, "name": str(entry.get("macName") or entry.get("name") or known[:8]),
-                                "phone": entry.get("os") in PHONES, "connected": False}
-    return found
+    return {known: {"id": known, "name": str(e.get("macName") or e.get("name") or known[:8]), "phone": e.get("os") in listen.PHONES,
+                    "connected": False} for known, e in listen.paired(data_dir()).items()}
 
 
 def size_text(screen):
@@ -435,6 +524,10 @@ def status():
     out = {"built": (app_dir() / "twindesk").is_file(), "running": running(), "problem": "", "access": True, "given": given(), "wall": "", "old": False,
            "devices": [], "computers": [], "ways": []}
     if out["running"]:
+        if looked_ago() > REST_EVERY / 5:
+            (data_dir() / "looked").touch()
+        if not own_pid():
+            wake()
         try:
             told = api("layout").get("map")
             seen = [d for d in api("debug/devices") if isinstance(d.get("id"), str)]
@@ -445,6 +538,8 @@ def status():
             if told:
                 out["computers"], out["ways"] = computers(told, names, me, connected), told["ways"]
             out["old"] = not told
+        except Asleep:
+            pass
         except Problem as e:
             out["problem"] = str(e)
         closed = input_problem()
@@ -472,6 +567,11 @@ def remove(device):
 def window():
     if not running():
         raise Problem("switch the shared desk on first")
+    if not own_pid():
+        wake()
+        until = time.monotonic() + 20
+        while not read("local-api.json", {}) and time.monotonic() < until:
+            time.sleep(0.1)
     # A second start only tells the first one to show its window. Without a first one it would itself be the
     # program, outside our unit, and "off" would not stop it: the unit may still wait or start again
     api("layout")
@@ -523,8 +623,8 @@ def main(args):
     try:
         if todo in ("apply", "undo", "check") and len(args) == 1:
             {"apply": apply, "undo": undo, "check": check}[todo]()
-        elif todo == "run" and len(args) == 1:
-            return run()
+        elif todo in ("run", "awake", "rest") and len(args) == 1:
+            return {"run": run, "awake": awake, "rest": rest}[todo]()
         elif todo == "status" and len(args) == 1:
             print(json.dumps(status()))
         elif todo == "move" and len(args) == 4:

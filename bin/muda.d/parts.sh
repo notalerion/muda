@@ -95,7 +95,7 @@ ready_part() { # release part
 
 within_memory() { # command, on as many processors as there are free GB
     local processors
-    processors=$(python3 -c 'import os, re
+    processors=$(python3 -I -c 'import os, re
 free = int(re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read())[1]) // 1_000_000
 print(*sorted(os.sched_getaffinity(0))[:max(1, free)], sep=",")') || return 1
     nice taskset -c "$processors" "$@"
@@ -107,10 +107,7 @@ strip_libs() { find "$1/build/prefix" -name '*.so*' -type f -exec strip -g {} + 
 compile() { # release
     local plugin part mark=$1/build/part.mark
     local -a make
-    if ! grep -q -- '--qml)' "$1/tools/build/build.sh"; then # a release from before
-        within_memory "$1/tools/build/build.sh" || return 1
-        strip_libs "$1"
-    elif ready_part "$1" shell/plugin; then
+    if ready_part "$1" shell/plugin; then
         within_memory "$1/tools/build/build.sh" --qml || return 1
     else
         within_memory "$1/tools/build/build.sh" --shell || return 1

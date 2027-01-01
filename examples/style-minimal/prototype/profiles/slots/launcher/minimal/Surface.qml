@@ -17,9 +17,7 @@ PanelWindow {
 
     property bool open: false
     readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
     readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
 
     function close(): void {

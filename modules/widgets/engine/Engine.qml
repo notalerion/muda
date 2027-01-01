@@ -18,6 +18,7 @@ Scope {
     // Colours of Caelestia's own look; null: the ones of the prototype
     property var palette: null
     property bool locked: false
+    readonly property bool asleep: root.locked || root.services?.power?.screensOn === false
     // Energy saver: nothing on the desktop moves or asks; with glances for two seconds of each minute
     property bool still: false
     property bool glances: false
@@ -182,7 +183,7 @@ Scope {
         root.before = root.before.slice(0, -1);
     }
 
-    readonly property var layouts: Layouts.all
+    readonly property var layouts: Layouts.every()
 
     function fit(info: var, zoom: real): real {
         return Places.fit(info, zoom);
@@ -215,7 +216,7 @@ Scope {
     Timer {
         interval: root.glance ? 2000 : 58000
         repeat: true
-        running: root.still && root.glances
+        running: root.still && root.glances && !root.asleep && root.desktopKeys.length > 0
         onTriggered: root.glance = !root.glance
         onRunningChanged: root.glance = false
     }

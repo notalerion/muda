@@ -13,9 +13,11 @@ PillRow {
     property alias input: input
     property alias text: input.text
 
-    readonly property real headWidth: Math.min(root.title === "" ? 6 : root.span(root.title) + 48, Math.max(6, root.room - root.fieldWidth - 6))
+    readonly property real titleWidth: root.title === "" ? 6 : root.span(root.title) + 48
+    readonly property real boxWidth: Math.min(root.fieldWidth, Math.max(160, root.room - root.titleWidth - 6))
+    readonly property real headWidth: Math.min(root.titleWidth, Math.max(6, root.room - root.boxWidth - 6))
 
-    pillWidth: root.headWidth + root.fieldWidth + 6
+    pillWidth: root.headWidth + root.boxWidth + 6
     focused: input.activeFocus
 
     GlyphLabel {

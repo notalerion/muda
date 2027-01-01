@@ -23,7 +23,7 @@ class VisualAnalyser : public QObject, public QQmlParserStatus {
 public:
     explicit VisualAnalyser(QObject* parent = nullptr);
 
-    [[nodiscard]] QString source() const;
+    [[nodiscard]] QString source() const { return m_source; }
     void setSource(const QString& source);
 
     [[nodiscard]] QColor dominantColour() const;

@@ -26,6 +26,13 @@ Skin {
     // Which services the search and the groups leave in, for the dots
     readonly property var lit: (ports ? model.services.map(s => s.id) : model.shown).reduce((all, id) => { all[id] = true; return all; }, {})
 
+    Binding {
+        target: root.model
+        property: "lineOpen"
+        value: root.opened !== ""
+        Component.onDestruction: if (root.model) root.model.lineOpen = false
+    }
+
     function takeKeys(): void {
         search.release();
         list.forceActiveFocus();
@@ -65,7 +72,7 @@ Skin {
             root.opened = "";
         else if (event.key === Qt.Key_Escape)
             root.look.frame.askClose();
-        else if (event.key === Qt.Key_Down)
+        else if (event.key === Qt.Key_Down && !root.logOpen)
             root.takeKeys();
         else if (!root.logOpen && form.typed(event))
             search.begin(event.text);
@@ -327,7 +334,7 @@ Skin {
             mark: root.model.ready ? "0" : "..."
             says: root.model.emptyText
 
-            Key {
+            Parts.Key {
                 visible: root.model.ready && root.model.narrowed
                 anchors.horizontalCenter: parent.horizontalCenter
                 ui: root
@@ -351,7 +358,7 @@ Skin {
             Notice {
                 ui: root
             },
-            Ask {
+            Parts.Ask {
                 anchors.fill: parent
                 ui: root
                 onDone: root.takeKeys()

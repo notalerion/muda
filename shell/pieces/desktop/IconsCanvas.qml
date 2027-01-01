@@ -59,18 +59,27 @@ Item {
         anchors.fill: parent
         onWidthChanged: root.files.setCanvas(root.icons.screenName, width, height)
         onHeightChanged: root.files.setCanvas(root.icons.screenName, width, height)
-        Keys.onPressed: event => event.accepted = root.icons.key(event.key, event.modifiers)
+        Keys.onPressed: event => {
+            const walks = [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].includes(event.key);
+            event.accepted = event.isAutoRepeat && !walks || root.icons.key(event.key, event.modifiers);
+        }
 
         DropArea {
             anchors.fill: parent
+            function point(drag: var): void {
+                root.icons.dropId = root.icons.takerAt(drag.x, drag.y, root.icons.ownDrag(drag))?.id ?? "";
+            }
+
             onEntered: drag => {
-                if (root.icons.ownDrag(drag) || Dragged.isTaken(drag))
+                if (root.icons.ownDrag(drag) || Dragged.isTaken(drag)) {
+                    point(drag);
                     drag.accept(root.icons.dropAction(drag));
-                else
+                } else {
                     drag.accepted = false;
+                }
             }
             onPositionChanged: drag => {
-                root.icons.dropId = root.icons.takerAt(drag.x, drag.y, root.icons.ownDrag(drag))?.id ?? "";
+                point(drag);
                 drag.accept(root.icons.dropAction(drag));
             }
             onExited: root.icons.dropId = ""

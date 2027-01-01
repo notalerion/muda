@@ -288,22 +288,6 @@ void Wallpapers::syncCommittedFlag() {
     }
 }
 
-bool Wallpapers::committed() const {
-    return m_committed;
-}
-
-QString Wallpapers::current() const {
-    return m_current;
-}
-
-QString Wallpapers::currentCommitted() const {
-    return m_currentCommitted;
-}
-
-QString Wallpapers::activeProfile() const {
-    return m_activeProfile;
-}
-
 void Wallpapers::setActiveProfile(const QString& profile) {
     const auto oldKey = profileKey(m_activeProfile);
     const auto newKey = profileKey(profile);
@@ -358,20 +342,8 @@ QVariantMap Wallpapers::screenWallpapers() const {
     return out;
 }
 
-bool Wallpapers::newcomer() const {
-    return m_newcomer;
-}
-
 QList<QColor> Wallpapers::colours() const {
     return m_analysis.colours;
-}
-
-const media::Analysis& Wallpapers::analysis() const {
-    return m_analysis;
-}
-
-models::FileSystemModel* Wallpapers::model() const {
-    return m_model;
 }
 
 void Wallpapers::commit() {

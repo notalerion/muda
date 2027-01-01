@@ -13,9 +13,9 @@ import qs.services
 Singleton {
     id: root
 
-    // Set while the first start is open: plain grays and the shapes of Windows in every style, as no
+    // While the first start is open: plain grays and the shapes of Windows in every style, as no
     // style is chosen yet. Only the accent is the real one
-    property bool neutral: false
+    readonly property bool neutral: SettingsKit.services?.firstStart?.open ?? false
     readonly property var kit: root.neutral ? null : SettingsKit.kit
     readonly property var values: root.neutral ? ({ borders: true, shape: { row: 6, small: 4, button: 4, title: 28 } }) : SettingsKit.services?.profile?.look ?? ({})
     readonly property bool nothing: !root.own && root.values.dots === true

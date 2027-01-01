@@ -7,12 +7,9 @@ import "../../../styles/windows"
 DesktopIcons {
     id: root
 
-    function syncTheme(): void {
-        Looks.sync(root.tokens, root.services, root.bus);
+    Skin {
+        part: root
     }
-
-    Component.onCompleted: root.syncTheme()
-    onTokensChanged: root.syncTheme()
 
     skin: DeskSkin {}
 }

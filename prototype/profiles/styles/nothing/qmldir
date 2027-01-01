@@ -6,12 +6,9 @@ GlyphWindowCard 1.0 GlyphWindowCard.qml
 GlyphAppIcon 1.0 GlyphAppIcon.qml
 GlyphAppImage 1.0 GlyphAppImage.qml
 GlyphDotAvatar 1.0 GlyphDotAvatar.qml
-GlyphFonts 1.0 GlyphFonts.qml
 GlyphMenu 1.0 GlyphMenu.qml
 GlyphLabel 1.0 GlyphLabel.qml
 GlyphNum 1.0 GlyphNum.qml
-GlyphPalette 1.0 GlyphPalette.qml
-GlyphSegments 1.0 GlyphSegments.qml
 GlyphTheme 1.0 GlyphTheme.qml
 KeyPanel 1.0 KeyPanel.qml
 KeyText 1.0 KeyText.qml
@@ -24,3 +21,4 @@ ViewPanel 1.0 ViewPanel.qml
 PanelStage 1.0 PanelStage.qml
 WindowHead 1.0 WindowHead.qml
 KeyChoice 1.0 KeyChoice.qml
+WindowFace 1.0 WindowFace.qml

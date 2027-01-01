@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Module lifecycle hooks (apply, undo, check) for modules/shared-input (docs/MODULES.md)."""
 
@@ -11,7 +11,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+sys.path.insert(1, os.path.dirname(HERE))
+
 import config  # noqa: E402
+import hooks  # noqa: E402
 import units  # noqa: E402
 
 SETTING_KEYS = (
@@ -28,22 +31,6 @@ SETTING_KEYS = (
     "announce",
     "guard",
 )
-
-
-def _fail(msg):
-    print(str(msg), file=sys.stderr)
-    return 1
-
-
-def _read_payload():
-    raw = sys.stdin.read() or "{}"
-    try:
-        data = json.loads(raw)
-    except ValueError as exc:
-        raise config.Invalid("invalid hook payload JSON: %s" % exc)
-    if not isinstance(data, dict):
-        raise config.Invalid("hook payload must be a JSON object")
-    return data
 
 
 def _resolve_paths(payload):
@@ -89,14 +76,14 @@ def do_hook_apply(payload):
         if s_before.get("enabled"):
             s_off = dict(s, enabled=False)
             config.write_atomic(cfg_path, config.render_module_config(s_off))
-        return _fail("no confirmed peer configured in shared-input.toml")
+        raise config.Invalid("no confirmed peer configured in shared-input.toml")
 
     if units.foreign_lan_mouse_running():
-        return _fail("refusing to start while unmanaged %s is active" % units.FOREIGN_LAN_UNIT)
+        raise config.Invalid("refusing to start while unmanaged %s is active" % units.FOREIGN_LAN_UNIT)
 
     managed, keep, cur, err = config.check_lan_mouse_managed()
     if not managed:
-        return _fail(err)
+        raise config.Invalid(err)
 
     config.ensure_private_mode(config.pem_path())
 
@@ -110,7 +97,7 @@ def do_hook_apply(payload):
         and units.unit_state(config.COMPANION_UNIT)[1]
     ):
         units._mark_started(cfg_path)
-        return 0
+        return
 
     # Stage merged settings (preserving peers and prior enabled state) before do_on verifies and starts units.
     s_staged = dict(s, enabled=bool(s_before.get("enabled")))
@@ -119,22 +106,20 @@ def do_hook_apply(payload):
 
     res, code = units.do_on(cfg_path=cfg_path, verify_active=True, require_compositor=True)
     if not res.get("ok") or code != 0:
-        return _fail(res.get("message") or "failed to enable shared-input")
-    return 0
+        raise config.Invalid(res.get("message") or "failed to enable shared-input")
 
 
 def do_hook_undo(payload):
     _config_dir, cfg_path = _resolve_paths(payload)
     res, code = units.do_off(cfg_path=cfg_path, verify_inactive=True, only_if_started=True)
     if not res.get("ok") or code != 0:
-        return _fail(res.get("message") or "failed to stop shared-input units")
-    return 0
+        raise config.Invalid(res.get("message") or "failed to stop shared-input units")
 
 
 def do_hook_check(payload):
     config_dir, cfg_path = _resolve_paths(payload)
     if not config.have("systemctl"):
-        return _fail("systemctl not found")
+        raise config.Invalid("systemctl not found")
 
     s = config.load_settings(cfg_path)
     module_name = str(payload.get("module") or "shared-input")
@@ -145,55 +130,39 @@ def do_hook_check(payload):
 
     if want_on:
         if not s.get("enabled"):
-            return _fail("shared-input.toml has enabled = false while module switch is on")
+            raise config.Invalid("shared-input.toml has enabled = false while module switch is on")
         confirmed = [p for p in s.get("peers", []) if p.get("confirmed") is True]
         if not confirmed:
-            return _fail("no confirmed peer configured in shared-input.toml")
+            raise config.Invalid("no confirmed peer configured in shared-input.toml")
         expected = payload.get("settings")
         if isinstance(expected, dict):
             for k in SETTING_KEYS:
                 if k in expected and s.get(k) != expected[k]:
-                    return _fail("shared-input.toml %s=%r does not match module setting %r" % (k, s.get(k), expected[k]))
+                    raise config.Invalid("shared-input.toml %s=%r does not match module setting %r" % (k, s.get(k), expected[k]))
         managed, keep, cur, err = config.check_lan_mouse_managed()
         if not managed:
-            return _fail(err)
+            raise config.Invalid(err)
         if not config.says_the_same(config.render_lan_mouse_config(s, keep), cur):
-            return _fail("lan-mouse/config.toml is out of sync with shared-input.toml")
+            raise config.Invalid("lan-mouse/config.toml is out of sync with shared-input.toml")
         if not units.units_installed():
-            return _fail("managed systemd units are not installed")
+            raise config.Invalid("managed systemd units are not installed")
         if not lan_active:
-            return _fail("%s is not active" % config.LAN_UNIT)
+            raise config.Invalid("%s is not active" % config.LAN_UNIT)
         if not comp_active:
-            return _fail("%s is not active" % config.COMPANION_UNIT)
-        return 0
+            raise config.Invalid("%s is not active" % config.COMPANION_UNIT)
+        return
 
     active_units = [
         u for u, act in ((config.LAN_UNIT, lan_active), (config.COMPANION_UNIT, comp_active)) if act
     ]
     if active_units:
-        return _fail("unit still active while module switch is off: %s" % ", ".join(active_units))
+        raise config.Invalid("unit still active while module switch is off: %s" % ", ".join(active_units))
     if s.get("enabled"):
-        return _fail("shared-input.toml has enabled = true while module switch is off")
-    return 0
-
-
-def main(argv=None):
-    args = list(sys.argv[1:] if argv is None else argv)
-    action = args[0] if args else ""
-    try:
-        payload = _read_payload()
-        if action == "apply":
-            return do_hook_apply(payload)
-        if action == "undo":
-            return do_hook_undo(payload)
-        if action == "check":
-            return do_hook_check(payload)
-    except config.Invalid as exc:
-        return _fail(exc)
-    except OSError as exc:
-        return _fail(exc)
-    return _fail("usage: hook.py apply|undo|check")
+        raise config.Invalid("shared-input.toml has enabled = true while module switch is off")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        {"apply": do_hook_apply, "undo": do_hook_undo, "check": do_hook_check}[sys.argv[1]](hooks.asked_on_stdin())
+    except (OSError, ValueError) as error:
+        raise SystemExit(str(error)) from None

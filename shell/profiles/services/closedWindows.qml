@@ -7,6 +7,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Caelestia.Models
 import Caelestia.I18n
 import qs.services
 import qs.utils
@@ -38,7 +39,7 @@ Scope {
     }
 
     function kindOf(windowClass: string): string {
-        const entry = DesktopEntries.byId(root.apps.desktopId(windowClass));
+        const entry = ProgramFiles.byId(root.apps.desktopId(windowClass));
         if (!entry || root.asksForSecrets.test(windowClass))
             return "";
         if (entry.id === root.filesId)
@@ -65,7 +66,7 @@ Scope {
     }
 
     function isPrivate(windowClass: string, title: string): bool {
-        const isBrowser = DesktopEntries.byId(root.apps.desktopId(windowClass)).categories.includes("WebBrowser");
+        const isBrowser = ProgramFiles.byId(root.apps.desktopId(windowClass)).categories.includes("WebBrowser");
         return isBrowser && root.privately.test(title.split(/ [-–—] /).pop());
     }
 
@@ -139,7 +140,10 @@ Scope {
                 root.inUse = event.data;
             else if (event.name !== "windowtitlev2" || root.inUse === "" || !event.data.startsWith(root.inUse))
                 return;
-            titleRests.restart();
+            if (root.inUse === "" || root.work[root.inUse]?.kind === "program")
+                titleRests.stop();
+            else
+                titleRests.restart();
         }
     }
 

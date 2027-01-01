@@ -38,37 +38,29 @@ Stage {
         return root.services?.i18n?.tr(text) ?? text;
     }
 
-    function setMarkup(on: bool): void {
-        root.markup = on;
-        root.letters = root.letters && !on;
-    }
-
-    function setLetters(on: bool): void {
-        root.letters = on;
-        root.markup = root.markup && !on;
-        root.scrolls = root.scrolls && !on;
-    }
-
-    function setScrolls(on: bool): void {
-        root.scrolls = on;
-        root.letters = root.letters && !on;
+    // "markup", "scrolls" or "letters", which goes with none of the others
+    function flip(name: string): void {
+        const on = !root[name];
+        for (const other of on ? name === "letters" ? ["markup", "scrolls"] : ["letters"] : [])
+            root[other] = false;
+        root[name] = on;
     }
 
     function fire(): void {
         const r = root.sel.width > 2 && root.sel.height > 2 ? root.sel : root.whole;
         const { x, y, width, height } = Snip.onDesktop(Snip.scaled(r, root.s), root.screen);
-        const capture = root.capture, markup = root.markup;
+        const markup = root.markup;
         if (root.recording)
-            return root.fired(() => capture.recordArea(x, y, width, height, false));
+            return root.fired(capture => capture.recordArea(x, y, width, height));
         if (root.scrolls)
-            return root.fired(() => capture.longArea(x, y, width, height, markup));
-        const stills = capture.takeStills();
-        root.fired(root.letters ? () => capture.copyTextArea(x, y, width, height, stills) : () => capture.screenshotArea(x, y, width, height, markup, null, stills));
+            return root.fired(capture => capture.longArea(x, y, width, height, markup));
+        const stills = root.capture.takeStills();
+        root.fired(root.letters ? capture => capture.copyTextArea(x, y, width, height, stills) : capture => capture.screenshotArea(x, y, width, height, markup, null, stills));
     }
 
     function wait(seconds: int): void {
-        const capture = root.capture, name = root.screen.name;
-        root.fired(() => capture.wait(seconds, name));
+        const name = root.screen.name;
+        root.fired(capture => capture.wait(seconds, name));
     }
 
     focus: true
@@ -87,7 +79,7 @@ Stage {
         else if (event.key === Qt.Key_T && !root.recording)
             root.wait(root.capture.secondsToWait[0]);
         else if (event.key === Qt.Key_E && !root.recording)
-            root.setMarkup(!root.markup);
+            root.flip("markup");
         else if (event.key === Qt.Key_S && root.recording)
             root.capture.set("sound", !root.capture.sound);
         else
@@ -338,23 +330,16 @@ Stage {
                     onTapped: root.wait(modelData)
                 }
             }
-            Chip {
-                visible: !root.recording
-                text: root.tr("markup")
-                on: root.markup
-                onTapped: root.setMarkup(!root.markup)
-            }
-            Chip {
-                visible: !root.recording
-                text: root.tr("long")
-                on: root.scrolls
-                onTapped: root.setScrolls(!root.scrolls)
-            }
-            Chip {
-                visible: !root.recording && root.capture?.canReadText === true
-                text: root.tr("copy text")
-                on: root.letters
-                onTapped: root.setLetters(!root.letters)
+            Repeater {
+                model: root.recording ? [] : [["markup", root.tr("markup")], ["scrolls", root.tr("long")], ...(root.capture?.canReadText ? [["letters", root.tr("copy text")]] : [])]
+
+                Chip {
+                    required property var modelData
+
+                    text: modelData[1]
+                    on: root[modelData[0]]
+                    onTapped: root.flip(modelData[0])
+                }
             }
             Chip {
                 visible: root.recording
@@ -364,10 +349,7 @@ Stage {
             }
             Chip {
                 text: root.tr("pick")
-                onTapped: {
-                    const capture = root.capture;
-                    root.fired(() => capture.colorPicker());
-                }
+                onTapped: root.fired(capture => capture.colorPicker())
             }
         }
         Pill {

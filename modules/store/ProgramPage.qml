@@ -24,6 +24,8 @@ FocusScope {
         scroller.contentY = 0;
     }
 
+    onLargeChanged: if (large >= 0) forceActiveFocus()
+
     Keys.onPressed: event => {
         const down = ({ [Qt.Key_Down]: 80, [Qt.Key_Up]: -80, [Qt.Key_PageDown]: 400, [Qt.Key_PageUp]: -400 })[event.key];
         if (root.large >= 0 && event.key === Qt.Key_Escape)

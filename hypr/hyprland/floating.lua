@@ -30,17 +30,17 @@ local state = {
     subscriptions = {},
     float_rule    = nil,
     positions     = {},  -- program -> { x_rel, y_rel, w, h, monitor }
-    newer_file    = false,
+    may_write     = true,
     just_placed   = {},  -- window -> { x, y }
     session       = nil, -- { parked, left, snapped }
 }
 
 local function positions_path()
-    return MUDA_FLOATING_STATE or files.lasting("window-positions.json")
+    return files.lasting("window-positions.json")
 end
 
 local function session_path()
-    return MUDA_DESKTOP_STATE or files.session("muda-desktop.json")
+    return files.session("muda-desktop.json")
 end
 
 local function program(win)
@@ -53,9 +53,7 @@ local function same_desktop(a, b)
 end
 
 local function screen_and_area(win)
-    local mon = win.monitor or hl.get_active_monitor()
-    local screen = mon and windows.screen(mon)
-    return screen, screen and snap.usable_area(screen, 0, snap.titlebar_inset_for(win))
+    return snap.room_of(win, win.monitor or hl.get_active_monitor())
 end
 
 local function is_place(p)
@@ -64,9 +62,9 @@ local function is_place(p)
 end
 
 local function load_positions()
-    local read = files.read(positions_path())
-    state.newer_file = read.version ~= nil and read.version ~= VERSION
-    for name, place in pairs(read.version == VERSION and type(read.positions) == "table" and read.positions or {}) do
+    local read
+    read, state.may_write = files.versioned(positions_path(), VERSION)
+    for name, place in pairs(type(read.positions) == "table" and read.positions or {}) do
         if is_place(place) then
             state.positions[name] = place
         end
@@ -77,16 +75,14 @@ end
 local writing = require("utils.countdown")()
 
 local function write_positions()
-    if not state.newer_file then
+    if state.may_write then
         files.write(positions_path(), { version = VERSION, positions = state.positions })
     end
 end
 
 local function session()
     if not state.session then
-        local read = files.read(session_path())
-        read = read.version == VERSION and read or {}
-        local parked = {}
+        local read, parked = files.versioned(session_path(), VERSION), {}
         for _, item in ipairs(read.parked or {}) do
             parked[item.key] = item
         end
@@ -397,7 +393,7 @@ end
 -- ── Another style and back ────────────────────────────────────
 
 function M.place_of(win)
-    local screen = win.monitor and windows.screen(win.monitor)
+    local screen = windows.screen(win.monitor)
     local r = screen and snap.restore_geometry_for(win)
     if not r then
         return nil
@@ -417,8 +413,7 @@ function M.place_of(win)
 end
 
 function M.stand_inside(win, mon, place)
-    local screen = windows.screen(mon)
-    local area = snap.usable_area(screen, 0, snap.titlebar_inset_for(win))
+    local screen, area = snap.room_of(win, mon)
     windows.put(win, M.fit_single_screen(windows.rect(screen.x + place.x, screen.y + place.y, place.w, place.h), area))
 end
 
@@ -433,14 +428,13 @@ function M.keep_places()
 end
 
 function M.put_back(win, was)
-    local screen = win.monitor and windows.screen(win.monitor)
+    local screen, area = snap.room_of(win)
     if not screen then
         return
     end
-    local bar = snap.titlebar_inset_for(win)
     local free = windows.rect(screen.x + was.x, screen.y + was.y, was.w, was.h)
-    if not snap.may_stay(free, bar, screen) then
-        free = M.fit_single_screen(free, snap.usable_area(screen, 0, bar))
+    if not snap.may_stay(free, area.title_bar, screen) then
+        free = M.fit_single_screen(free, area)
     end
     snap.put_back(win, free, was)
 end

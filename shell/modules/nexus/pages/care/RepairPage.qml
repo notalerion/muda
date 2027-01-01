@@ -2,102 +2,92 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
-import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.modules.nexus
 import qs.modules.nexus.common
 
 // Looks step by step, repairs with one click, says what it did
-PageBase {
+RowsPage {
     id: root
 
     readonly property var care: SettingsKit.services?.care ?? null
     readonly property bool busy: Boolean(root.care?.busy)
 
     title: root.care?.current?.title ?? Tr.tr("Something is wrong")
-    isSubPage: true
     Component.onDestruction: root.care?.leave()
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    Lead {
+        text: root.care?.verdict ?? ""
+    }
 
-        Lead {
-            text: root.care?.verdict ?? ""
+    Group {
+        first: true
+        visible: Boolean(root.care?.mendable)
+
+        RowButton {
+            icon: "build"
+            text: Tr.tr("Repair")
+            subtext: root.care?.repairable.map(s => s.title).join(", ") ?? ""
+            onClicked: root.care.repair(null)
         }
+    }
 
-        Group {
-            first: true
-            visible: Boolean(root.care?.mendable)
+    Group {
+        visible: (root.care?.did.length ?? 0) > 0
+        title: Tr.tr("Done")
 
-            RowButton {
-                icon: "build"
-                text: Tr.tr("Repair")
-                subtext: root.care?.repairable.map(s => s.title).join(", ") ?? ""
-                onClicked: root.care.repair(null)
+        Repeater {
+            model: root.care?.did ?? []
+
+            InfoRow {
+                required property var modelData
+
+                icon: modelData.good ? "build_circle" : "error"
+                iconColour: modelData.good ? Colours.palette.success : Colours.palette.error
+                label: modelData.text
             }
         }
+    }
 
-        Group {
-            visible: (root.care?.did.length ?? 0) > 0
-            title: Tr.tr("Done")
+    Group {
+        title: Tr.tr("What was looked at")
 
-            Repeater {
-                model: root.care?.did ?? []
+        Repeater {
+            model: root.care?.steps ?? []
 
-                InfoRow {
-                    required property var modelData
+            InfoRow {
+                id: step
 
-                    icon: modelData.good ? "build_circle" : "error"
-                    iconColour: modelData.good ? Colours.palette.success : Colours.palette.error
-                    label: modelData.text
-                }
+                required property var modelData
+
+                icon: ({ good: "check_circle", bad: "error" })[step.modelData.state] ?? "info"
+                iconColour: step.modelData.state === "good" ? Colours.palette.success : step.modelData.state === "bad" ? Colours.palette.error : Colours.palette.onSurfaceVariant
+                label: step.modelData.title
+                subtext: step.modelData.sub
+                actions: step.modelData.button ? [{ text: step.modelData.button, off: root.busy, run: () => root.care.press(step.modelData) }] : []
             }
         }
+    }
 
-        Group {
-            title: Tr.tr("What was looked at")
+    Group {
+        title: Tr.tr("Go on by hand")
 
-            Repeater {
-                model: root.care?.steps ?? []
-
-                InfoRow {
-                    id: step
-
-                    required property var modelData
-
-                    icon: ({ good: "check_circle", bad: "error" })[step.modelData.state] ?? "info"
-                    iconColour: step.modelData.state === "good" ? Colours.palette.success : step.modelData.state === "bad" ? Colours.palette.error : Colours.palette.onSurfaceVariant
-                    label: step.modelData.title
-                    subtext: step.modelData.sub
-                    actions: step.modelData.button ? [{ text: step.modelData.button, off: root.busy, run: () => root.care.press(step.modelData) }] : []
-                }
-            }
+        RowButton {
+            icon: "refresh"
+            text: Tr.tr("Look again")
+            disabled: root.busy
+            onClicked: root.care.look(root.care.area)
         }
 
-        Group {
-            title: Tr.tr("Go on by hand")
-
-            RowButton {
-                icon: "refresh"
-                text: Tr.tr("Look again")
-                disabled: root.busy
-                onClicked: root.care.look(root.care.area)
-            }
-
-            NavRow {
-                icon: root.care?.current?.icon ?? "settings"
-                text: root.care?.area === "slow" ? Tr.tr("Task Manager") : Tr.tr("Settings: %1").arg(root.care?.current?.title ?? "")
-                onClicked: {
-                    if (root.care.area === "slow")
-                        SettingsKit.services.session.execApp("taskManager");
-                    else
-                        root.nState.go(WindowFactory.findPageOrFirst(root.care.current.page), WindowFactory.innerPage(root.care.current.page)?.file ?? -1);
-                }
+        NavRow {
+            icon: root.care?.current?.icon ?? "settings"
+            text: root.care?.area === "slow" ? Tr.tr("Task Manager") : Tr.tr("Settings: %1").arg(root.care?.current?.title ?? "")
+            onClicked: {
+                if (root.care.area === "slow")
+                    SettingsKit.services.session.execApp("taskManager");
+                else
+                    root.nState.go(WindowFactory.findPageOrFirst(root.care.current.page), WindowFactory.innerPage(root.care.current.page)?.file ?? -1);
             }
         }
     }

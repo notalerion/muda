@@ -32,12 +32,12 @@ public:
 
     explicit Toast(QString title, QString message, QString icon, Type type, int timeout, QObject* parent = nullptr);
 
-    [[nodiscard]] bool closed() const;
-    [[nodiscard]] QString title() const;
-    [[nodiscard]] QString message() const;
-    [[nodiscard]] QString icon() const;
-    [[nodiscard]] int timeout() const;
-    [[nodiscard]] Type type() const;
+    [[nodiscard]] bool closed() const { return m_closed; }
+    [[nodiscard]] QString title() const { return m_title; }
+    [[nodiscard]] QString message() const { return m_message; }
+    [[nodiscard]] QString icon() const { return m_icon; }
+    [[nodiscard]] int timeout() const { return m_timeout; }
+    [[nodiscard]] Type type() const { return m_type; }
 
     Q_INVOKABLE void close();
     Q_INVOKABLE void lock(QObject* sender);

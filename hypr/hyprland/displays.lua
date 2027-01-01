@@ -177,8 +177,9 @@ local function opened(win)
 end
 
 local writing = countdown()
+local may_write_closed = true
 local function write_closed()
-    files.write(closed_path, { version = 1, screens = closed })
+    if may_write_closed then files.write(closed_path, { version = 1, screens = closed }) end
 end
 
 local function closing(win)
@@ -209,13 +210,9 @@ end
 
 local function fit(win)
     local mon = win.monitor
-    if not win.floating or not mon or mon.name == "FALLBACK" or win.mapped == false or windows.fullscreen(win) ~= 0
-        or windows.is_special(win) then
-        return
-    end
-    local bar   = snap.titlebar_inset_for(win)
-    local rect  = windows.rect_of(win)
-    local screen, area = windows.screen(mon), snap.usable_area(mon, 0, bar)
+    if not windows.is_loose(win) or mon.name == "FALLBACK" then return end
+    local rect = windows.rect_of(win)
+    local screen, area = snap.room_of(win)
     if not screen then return end
     local before = last[win.address]
     local moved  = before and before.monitor ~= mon.name
@@ -237,7 +234,7 @@ local function fit(win)
     if M.stands(win, rect) then
         if not moved then return end
         -- Dragged here: it stays under the hand
-        local hand = hl.get_cursor_pos()
+        local hand, bar = hl.get_cursor_pos(), area.title_bar
         if hand and windows.contains({ x = rect.x, y = rect.y - bar, w = rect.w, h = rect.h + bar }, hand.x, hand.y) then return end
     end
     local to = floating.fit_single_screen(rect, area)
@@ -401,7 +398,7 @@ local function was_fast_before(mon)
 end
 
 local function read_fast_before_trials()
-    local saved = files.read(rates_path)
+    local saved, may_write = files.versioned(rates_path, 1)
     if type(saved.fast) == "table" then
         fast_before_trials = saved.fast
         return
@@ -410,7 +407,7 @@ local function read_fast_before_trials()
     for key in pairs(type(known) == "table" and known or {}) do
         fast_before_trials[#fast_before_trials + 1] = key
     end
-    files.write(rates_path, { version = 1, fast = fast_before_trials })
+    if may_write then files.write(rates_path, { version = 1, fast = fast_before_trials }) end
 end
 
 local DPI_AT_100 = 112
@@ -551,8 +548,9 @@ local function changed()
 end
 
 function M.start()
-    local saved = files.read(closed_path)
-    if saved.version == 1 and type(saved.screens) == "table" then closed = saved.screens end
+    local saved
+    saved, may_write_closed = files.versioned(closed_path, 1)
+    if type(saved.screens) == "table" then closed = saved.screens end
     active = hl.get_active_window() ~= nil
     M.read()
     read_fast_before_trials()

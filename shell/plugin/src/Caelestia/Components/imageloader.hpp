@@ -18,12 +18,12 @@ class ImageLoader : public QQuickItem {
 public:
     explicit ImageLoader(QQuickItem* parent = nullptr);
 
-    [[nodiscard]] QString source() const;
+    [[nodiscard]] QString source() const { return m_source; }
     void setSource(const QString& source);
 
-    [[nodiscard]] QImage image() const;
+    [[nodiscard]] QImage image() const { return m_image; }
 
-    [[nodiscard]] QRectF sourceRect() const;
+    [[nodiscard]] QRectF sourceRect() const { return m_sourceRect; }
     void setSourceRect(const QRectF& sourceRect);
 
 signals:

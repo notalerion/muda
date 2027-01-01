@@ -6,116 +6,74 @@
 
 #include "settings/objectnode.hpp"
 #include "common.hpp"
+#include "tokens.hpp"
 
 namespace caelestia::shell::config {
 
 using Qt::StringLiterals::operator""_s;
 
-// Forward declare token types from tokens.hpp
-class RoundingTokens;
-class SpacingTokens;
-class PaddingTokens;
-class AnimDurationTokens;
+#define SCALED_TOKEN(name)                                                                                             \
+    Q_PROPERTY(int name READ name NOTIFY valuesChanged)                                                                \
+                                                                                                                       \
+public:                                                                                                                \
+    [[nodiscard]] int name() const {                                                                                   \
+        return m_tokens ? scaled(m_tokens->name()) : 0;                                                                \
+    }                                                                                                                  \
+                                                                                                                       \
+private:
 
 class AppearanceRounding : public settings::ObjectNode {
     CONFIG_NODE(AppearanceRounding, settings::ObjectNode)
 
     CONFIG_PROPERTY(qreal, scale, 1)
-
-    Q_PROPERTY(int extraSmall READ extraSmall NOTIFY valuesChanged)
-    Q_PROPERTY(int small READ small NOTIFY valuesChanged)
-    Q_PROPERTY(int medium READ medium NOTIFY valuesChanged)
-    Q_PROPERTY(int large READ large NOTIFY valuesChanged)
-    Q_PROPERTY(int largeIncreased READ largeIncreased NOTIFY valuesChanged)
-    Q_PROPERTY(int extraLarge READ extraLarge NOTIFY valuesChanged)
-    Q_PROPERTY(int extraLargeIncreased READ extraLargeIncreased NOTIFY valuesChanged)
-    Q_PROPERTY(int extraExtraLarge READ extraExtraLarge NOTIFY valuesChanged)
     Q_PROPERTY(int full READ full NOTIFY valuesChanged)
+
+    SCALED_TOKEN(extraSmall)
+    SCALED_TOKEN(small)
+    SCALED_TOKEN(medium)
+    SCALED_TOKEN(large)
+    SCALED_TOKEN(largeIncreased)
+    SCALED_TOKEN(extraLarge)
+    SCALED_TOKEN(extraLargeIncreased)
+    SCALED_TOKEN(extraExtraLarge)
 
 public:
     void bindTokens(RoundingTokens* tokens);
-
-    [[nodiscard]] int extraSmall() const;
-    [[nodiscard]] int small() const;
-    [[nodiscard]] int medium() const;
-    [[nodiscard]] int large() const;
-    [[nodiscard]] int largeIncreased() const;
-    [[nodiscard]] int extraLarge() const;
-    [[nodiscard]] int extraLargeIncreased() const;
-    [[nodiscard]] int extraExtraLarge() const;
-    [[nodiscard]] int full() const;
+    [[nodiscard]] int full() const { return m_tokens ? m_tokens->full() : 0; }
 
 signals:
     void valuesChanged();
 
 private:
+    [[nodiscard]] int scaled(int value) const { return static_cast<int>(value * m_scale); }
+
     RoundingTokens* m_tokens = nullptr;
 };
 
-class AppearanceSpacing : public settings::ObjectNode {
-    CONFIG_NODE(AppearanceSpacing, settings::ObjectNode)
+class AppearanceSteps : public settings::ObjectNode {
+    CONFIG_NODE(AppearanceSteps, settings::ObjectNode)
 
     CONFIG_PROPERTY(qreal, scale, 1)
 
-    Q_PROPERTY(int extraSmall READ extraSmall NOTIFY valuesChanged)
-    Q_PROPERTY(int small READ small NOTIFY valuesChanged)
-    Q_PROPERTY(int medium READ medium NOTIFY valuesChanged)
-    Q_PROPERTY(int large READ large NOTIFY valuesChanged)
-    Q_PROPERTY(int largeIncreased READ largeIncreased NOTIFY valuesChanged)
-    Q_PROPERTY(int extraLarge READ extraLarge NOTIFY valuesChanged)
-    Q_PROPERTY(int extraLargeIncreased READ extraLargeIncreased NOTIFY valuesChanged)
-    Q_PROPERTY(int extraExtraLarge READ extraExtraLarge NOTIFY valuesChanged)
+    SCALED_TOKEN(extraSmall)
+    SCALED_TOKEN(small)
+    SCALED_TOKEN(medium)
+    SCALED_TOKEN(large)
+    SCALED_TOKEN(largeIncreased)
+    SCALED_TOKEN(extraLarge)
+    SCALED_TOKEN(extraLargeIncreased)
+    SCALED_TOKEN(extraExtraLarge)
 
 public:
-    void bindTokens(SpacingTokens* tokens);
-
-    [[nodiscard]] int extraSmall() const;
-    [[nodiscard]] int small() const;
-    [[nodiscard]] int medium() const;
-    [[nodiscard]] int large() const;
-    [[nodiscard]] int largeIncreased() const;
-    [[nodiscard]] int extraLarge() const;
-    [[nodiscard]] int extraLargeIncreased() const;
-    [[nodiscard]] int extraExtraLarge() const;
+    void bindTokens(StepTokens* tokens);
 
 signals:
     void valuesChanged();
 
 private:
-    SpacingTokens* m_tokens = nullptr;
-};
+    [[nodiscard]] int scaled(int value) const { return static_cast<int>(value * m_scale); }
 
-class AppearancePadding : public settings::ObjectNode {
-    CONFIG_NODE(AppearancePadding, settings::ObjectNode)
-
-    CONFIG_PROPERTY(qreal, scale, 1)
-
-    Q_PROPERTY(int extraSmall READ extraSmall NOTIFY valuesChanged)
-    Q_PROPERTY(int small READ small NOTIFY valuesChanged)
-    Q_PROPERTY(int medium READ medium NOTIFY valuesChanged)
-    Q_PROPERTY(int large READ large NOTIFY valuesChanged)
-    Q_PROPERTY(int largeIncreased READ largeIncreased NOTIFY valuesChanged)
-    Q_PROPERTY(int extraLarge READ extraLarge NOTIFY valuesChanged)
-    Q_PROPERTY(int extraLargeIncreased READ extraLargeIncreased NOTIFY valuesChanged)
-    Q_PROPERTY(int extraExtraLarge READ extraExtraLarge NOTIFY valuesChanged)
-
-public:
-    void bindTokens(PaddingTokens* tokens);
-
-    [[nodiscard]] int extraSmall() const;
-    [[nodiscard]] int small() const;
-    [[nodiscard]] int medium() const;
-    [[nodiscard]] int large() const;
-    [[nodiscard]] int largeIncreased() const;
-    [[nodiscard]] int extraLarge() const;
-    [[nodiscard]] int extraLargeIncreased() const;
-    [[nodiscard]] int extraExtraLarge() const;
-
-signals:
-    void valuesChanged();
-
-private:
-    PaddingTokens* m_tokens = nullptr;
+    StepTokens* m_tokens = nullptr;
 };
 
 namespace detail {
@@ -224,39 +182,32 @@ class AnimDurations : public settings::ObjectNode {
 
     CONFIG_PROPERTY(qreal, scale, 1)
 
-    Q_PROPERTY(int small READ small NOTIFY valuesChanged)
-    Q_PROPERTY(int normal READ normal NOTIFY valuesChanged)
-    Q_PROPERTY(int large READ large NOTIFY valuesChanged)
-    Q_PROPERTY(int extraLarge READ extraLarge NOTIFY valuesChanged)
-    Q_PROPERTY(int expressiveFastSpatial READ expressiveFastSpatial NOTIFY valuesChanged)
-    Q_PROPERTY(int expressiveDefaultSpatial READ expressiveDefaultSpatial NOTIFY valuesChanged)
-    Q_PROPERTY(int expressiveSlowSpatial READ expressiveSlowSpatial NOTIFY valuesChanged)
-    Q_PROPERTY(int expressiveFastEffects READ expressiveFastEffects NOTIFY valuesChanged)
-    Q_PROPERTY(int expressiveDefaultEffects READ expressiveDefaultEffects NOTIFY valuesChanged)
-    Q_PROPERTY(int expressiveSlowEffects READ expressiveSlowEffects NOTIFY valuesChanged)
+    SCALED_TOKEN(small)
+    SCALED_TOKEN(normal)
+    SCALED_TOKEN(large)
+    SCALED_TOKEN(extraLarge)
+    SCALED_TOKEN(expressiveFastSpatial)
+    SCALED_TOKEN(expressiveDefaultSpatial)
+    SCALED_TOKEN(expressiveSlowSpatial)
+    SCALED_TOKEN(expressiveFastEffects)
+    SCALED_TOKEN(expressiveDefaultEffects)
+    SCALED_TOKEN(expressiveSlowEffects)
 
 public:
     void bindTokens(AnimDurationTokens* tokens);
     void setPace(qreal pace);
 
-    [[nodiscard]] int small() const;
-    [[nodiscard]] int normal() const;
-    [[nodiscard]] int large() const;
-    [[nodiscard]] int extraLarge() const;
-    [[nodiscard]] int expressiveFastSpatial() const;
-    [[nodiscard]] int expressiveDefaultSpatial() const;
-    [[nodiscard]] int expressiveSlowSpatial() const;
-    [[nodiscard]] int expressiveFastEffects() const;
-    [[nodiscard]] int expressiveDefaultEffects() const;
-    [[nodiscard]] int expressiveSlowEffects() const;
-
 signals:
     void valuesChanged();
 
 private:
+    [[nodiscard]] int scaled(int value) const { return static_cast<int>(value * m_scale * m_pace); }
+
     AnimDurationTokens* m_tokens = nullptr;
     qreal m_pace = 1;
 };
+
+#undef SCALED_TOKEN
 
 class AppearanceAnim : public settings::ObjectNode {
     CONFIG_NODE(AppearanceAnim, settings::ObjectNode)
@@ -278,8 +229,8 @@ class AppearanceConfig : public settings::ObjectNode {
 
     CONFIG_PROPERTY(qreal, deformScale, 1)
     CONFIG_SUBOBJECT(AppearanceRounding, rounding)
-    CONFIG_SUBOBJECT(AppearanceSpacing, spacing)
-    CONFIG_SUBOBJECT(AppearancePadding, padding)
+    CONFIG_SUBOBJECT(AppearanceSteps, spacing)
+    CONFIG_SUBOBJECT(AppearanceSteps, padding)
     CONFIG_SUBOBJECT(AppearanceFont, font)
     CONFIG_GLOBAL_SUBOBJECT(AppearanceAnim, anim)
     CONFIG_GLOBAL_SUBOBJECT(AppearanceTransparency, transparency)

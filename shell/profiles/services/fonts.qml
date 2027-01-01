@@ -23,10 +23,12 @@ Scope {
     property string error: ""
     property string message: ""
     readonly property bool busy: helper.busy
-    // Fonts this program knew when it started; a newer one is read from its file
-    readonly property var loaded: Qt.fontFamilies()
+    // Fonts this program knows, once a page asked; a newer one is read from its file
+    property var loaded: []
 
     function load(): void {
+        if (root.loaded.length === 0)
+            root.loaded = Qt.fontFamilies();
         helper.call(["list"], said => {
             // Without fontconfig's programs: the names at least
             root.list = said.ok && said.fonts.length > 0 ? said.fonts : root.loaded.map(f => ({ family: f, faces: 0, own: false, file: "" }));
@@ -41,7 +43,10 @@ Scope {
         root.details = null;
         root.error = "";
         root.message = "";
-        helper.call(["info", family], said => root.details = said.ok ? said : { family, faces: [] }, null);
+        helper.call(["info", family], said => {
+            if (family === root.opened)
+                root.details = said.ok ? said : { family, faces: [] };
+        }, null);
     }
 
     function look(path: string, ink: color): void {

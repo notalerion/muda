@@ -9,20 +9,12 @@ NotifGroup::NotifGroup(QString appName, QObject* parent)
     : util::RefGated(parent)
     , m_appName(std::move(appName)) {}
 
-QString NotifGroup::appName() const {
-    return m_appName;
-}
-
 QString NotifGroup::image() const {
     return m_imageSource ? m_imageSource->image() : QString();
 }
 
 QString NotifGroup::icon() const {
     return m_iconSource ? m_iconSource->appIcon() : QString();
-}
-
-NotifData::Urgency NotifGroup::urgency() const {
-    return m_urgency;
 }
 
 QQmlListProperty<NotifData> NotifGroup::notifs() {

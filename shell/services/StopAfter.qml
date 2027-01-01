@@ -27,7 +27,7 @@ Singleton {
     readonly property bool on: root.wish.session !== undefined
     readonly property MprisPlayer player: root.wish.piece ? Players.list.find(p => p.dbusName === root.wish.piece) ?? null : null
     readonly property var heard: Players.heardHere.filter(p => p.canPause)
-    readonly property bool offered: root.on
+    readonly property bool offered: root.on || root.heard.length > 0
 
     // "starting", "", "softer" in the last seconds, "ending" until the players are silent
     property string state: "starting"
@@ -79,7 +79,7 @@ Singleton {
 
     function look(): void {
         next.stop();
-        if (!root.on || ["starting", "ending"].includes(root.state))
+        if (root.wish.session === undefined || ["starting", "ending"].includes(root.state))
             return;
         const left = root.leftNow();
         if (isNaN(left)) {

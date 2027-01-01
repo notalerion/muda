@@ -66,11 +66,11 @@ void rectCorners(const BlobRectData& r, float outX[4], float outY[4]) {
 
 BlobShape::BlobShape(QQuickItem* parent)
     : QQuickItem(parent) {
+    connect(this, &BlobShape::radiusChanged, this, [this] {
+        if (m_group)
+            m_group->markDirty();
+    });
     setFlag(ItemHasContents);
-}
-
-BlobGroup* BlobShape::group() const {
-    return m_group;
 }
 
 void BlobShape::setGroup(BlobGroup* g) {
@@ -84,27 +84,6 @@ void BlobShape::setGroup(BlobGroup* g) {
     emit groupChanged();
     if (m_group)
         m_group->markDirty();
-}
-
-qreal BlobShape::radius() const {
-    return m_radius;
-}
-
-void BlobShape::setRadius(qreal r) {
-    if (qFuzzyCompare(m_radius, r))
-        return;
-    m_radius = r;
-    emit radiusChanged();
-    if (m_group)
-        m_group->markDirty();
-}
-
-QMatrix4x4 BlobShape::deformMatrix() const {
-    return m_centeredDeformMatrix;
-}
-
-QMatrix4x4 BlobShape::rawDeformMatrix() const {
-    return m_deformMatrix;
 }
 
 void BlobShape::componentComplete() {

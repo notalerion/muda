@@ -248,7 +248,7 @@ with tempfile.TemporaryDirectory(prefix="muda-wi-test-") as td:
     res = json.loads(run_imp(str(win_src), "--dest", str(dest_dir), "--json").stdout)
     assert res["matchedRoles"] >= 8, res
     assert res["matchedSounds"] == 2, f"expected 2 valid sounds (skipping corrupt wav): {res}"
-    assert res["matchedCursorsLight"] == 3 and res["matchedCursorsDark"] == 3, res
+    assert res["matchedCursors"] == 3, res
 
     dark_theme = dest_dir / "icons" / "Muda-Windows-Private-dark"
     light_theme = dest_dir / "icons" / "Muda-Windows-Private"
@@ -317,7 +317,7 @@ with tempfile.TemporaryDirectory(prefix="muda-wi-test-") as td:
         assert proc.returncode == 0, f"7z -twim failed: {proc.stderr}"
         wim_dest = base / "private-wim-out"
         res_wim = json.loads(run_imp(str(wim_path), "--dest", str(wim_dest), "--json").stdout)
-        assert res_wim["matchedRoles"] >= 8 and res_wim["matchedSounds"] == 2 and res_wim["matchedCursorsLight"] == 3, res_wim
+        assert res_wim["matchedRoles"] >= 8 and res_wim["matchedSounds"] == 2 and res_wim["matchedCursors"] == 3, res_wim
         assert (wim_dest / "icons" / "Muda-Windows-Private-dark" / "24x24" / "apps" / "system-file-manager.png").is_file()
         assert (wim_dest / "icons" / "Muda-Windows-Private" / "24x24" / "apps" / "accessories-calculator.png").is_file()
         assert (wim_dest / "icons" / "Muda-Windows-Private" / "cursors" / "default").read_bytes().startswith(b"Xcur")

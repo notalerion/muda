@@ -64,8 +64,8 @@ Scope {
     Connections {
         target: Power
 
-        function onHasModesChanged(): void {
-            root.follow();
+        function onHasProfilesChanged(): void {
+            Qt.callLater(root.follow);
         }
     }
 

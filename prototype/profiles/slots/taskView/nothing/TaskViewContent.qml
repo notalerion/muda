@@ -12,8 +12,6 @@ import "../../../styles/nothing/glyph"
 OverviewContent {
     id: contentRoot
 
-    required property GlyphTheme theme
-
     readonly property bool portrait: contentRoot.width < contentRoot.height
     readonly property int topBarHeight: 48
     readonly property int dockHeight: contentRoot.portrait ? 142 : 162
@@ -38,7 +36,7 @@ OverviewContent {
     Rectangle {
         anchors.fill: parent
         opacity: way.fade
-        color: contentRoot.theme.fade(contentRoot.theme.bg, contentRoot.theme.light ? 0.93 : 0.94)
+        color: Theme.fade(Theme.bg, Theme.light ? 0.93 : 0.94)
     }
 
     // Top monochrome header bar
@@ -172,7 +170,6 @@ OverviewContent {
                         z: windowItem.Drag.active ? 3 : 1
                         opacity: way.running ? way.fade : 1
                         services: contentRoot.services
-                        theme: contentRoot.theme
                         toplevel: clientGridArea.modelData
                         panelVisible: contentRoot.panelVisible
                         selected: contentRoot.isChosen(clientGridArea.modelData)
@@ -259,7 +256,6 @@ OverviewContent {
                     view: contentRoot
                     slot: workspaceItem.modelData
                 }
-                theme: contentRoot.theme
 
                 cardHeight: workspaceListView.height
                 cardWidth: {

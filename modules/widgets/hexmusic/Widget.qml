@@ -63,7 +63,7 @@ Item {
 
         anchors.fill: parent
         w: root.w
-        kind: "music"
+        fragmentShader: Qt.resolvedUrl("../kit/shaders/hex-music.frag.qsb")
     }
     Forge {
         function part(from: int): var {
@@ -80,7 +80,7 @@ Item {
         height: 36
         w: root.w
         still: true
-        kind: "bars"
+        fragmentShader: Qt.resolvedUrl("../kit/shaders/hex-bars.frag.qsb")
     }
     Ink {
         x: 180

@@ -2,460 +2,236 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
-import Caelestia.Config
 import Caelestia.I18n
 import qs.pieces
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-PageBase {
+RowsPage {
     id: root
 
     readonly property var inputs: SettingsKit.services?.inputs ?? null
     readonly property var v: root.inputs?.values ?? ({})
     readonly property var swipes: [{ text: Tr.tr("Switch programs"), value: "programs" }, { text: Tr.tr("Switch workspaces"), value: "desktops" }, { text: Tr.tr("Nothing"), value: "nothing" }]
-    readonly property var ways: [{ text: Tr.tr("Normal"), value: false }, { text: Tr.tr("Reversed"), value: true }]
+    readonly property bool touchpadThere: (root.inputs?.touchpads.length ?? 0) > 0
 
     property string opened
     property string part
-    readonly property bool touchpadThere: (root.inputs?.touchpads.length ?? 0) > 0
+    readonly property bool whole: root.part === ""
+
+    function keep(key: string, value: var): void {
+        root.inputs.set(key, value);
+    }
+
+    function way(page: string): void {
+        root.nState.go(SettingsKit.pageIndex(page));
+    }
+
+    function mouseRows(mouse: var): var {
+        return {
+            leftHanded: { key: "leftHanded", icon: "mouse", text: Tr.tr("Primary button"), choices: [{ text: Tr.tr("Left"), value: false }, { text: Tr.tr("Right"), value: true }] },
+            speed: { key: "speed", icon: "mouse", text: Tr.tr("Pointer speed"), low: -1, high: 1, step: 0.05 },
+            precision: { key: "precision", icon: "speed", text: Tr.tr("Pointer acceleration") },
+            scrollSpeed: { key: "scrollSpeed", icon: "tune", text: Tr.tr("Scrolling speed"), low: 0.2, high: 3, step: 0.05 },
+            naturalScroll: root.scrollWay("naturalScroll"),
+            holdScroll: { key: "holdScroll", icon: "mouse", text: Tr.tr("Scroll while a button is held"), choices: () => root.inputs?.holdScrollChoices(mouse) ?? [] }
+        };
+    }
+
+    function scrollWay(key: string): var {
+        return { key, icon: "shuffle", text: Tr.tr("Scrolling direction"), choices: [{ text: Tr.tr("Normal"), value: false }, { text: Tr.tr("Reversed"), value: true }] };
+    }
+
+    function rowsForAll(): var {
+        const { leftHanded, speed, precision, scrollSpeed, naturalScroll, holdScroll } = root.mouseRows(null);
+        precision.about = Tr.tr("The pointer goes further when the mouse moves fast");
+        holdScroll.about = () => root.inputs?.holdScrollSays ?? "";
+        return [
+            leftHanded, speed, precision,
+            {
+                key: "middlePaste", icon: "clipboard", text: Tr.tr("Paste what is marked with the middle button"),
+                about: Tr.tr("Mark words, then press the wheel where they go. What you copied stays as it is")
+            },
+            scrollSpeed, naturalScroll, holdScroll,
+            { note: () => root.inputs?.holdScrollNote ?? "" },
+            {
+                key: "doubleClick", icon: "schedule", text: Tr.tr("Double-click speed"), about: Tr.tr("Programs that are open take it when they start again"),
+                choices: [{ text: Tr.tr("Slow"), value: 700 }, { text: Tr.tr("Medium"), value: 500 }, { text: Tr.tr("Normal"), value: 400 }, { text: Tr.tr("Fast"), value: 250 }],
+                otherwise: () => `${root.v.doubleClick} ms`
+            }
+        ];
+    }
+
+    function rowsForOne(mouse: var): var {
+        const { leftHanded, speed, precision, scrollSpeed, naturalScroll, holdScroll } = root.mouseRows(mouse);
+        const shown = () => root.inputs.ownOf(mouse) !== null;
+        return [
+            { text: Tr.tr("Its own settings"), get: shown, set: on => root.inputs.setApart(mouse, on) },
+            ...[speed, precision, leftHanded, scrollSpeed, naturalScroll, holdScroll].map(row => Object.assign(row, { shown }))
+        ];
+    }
 
     title: Tr.tr("Mouse, touchpad, keyboard and pen")
-    isSubPage: true
+    reads: root.inputs
 
     Component.onCompleted: {
         root.part = SettingsKit.kit?.table?.page(root.nState.currentPageIdx)?.name ?? "";
-        root.inputs?.hold(true);
         SettingsKit.services?.access?.load();
     }
 
-    Component.onDestruction: root.inputs?.hold(false)
+    component Part: SettingRows {
+        required property string of
+        property string heading
 
-    component Part: ColumnLayout {
-        required property string name
-
-        visible: root.part === "" || root.part === name
-        z: Array.from(children).some(c => c.z > 0) ? 10 : 0
-        Layout.fillWidth: true
-        spacing: Tokens.spacing.extraSmall / 2
+        visible: root.whole || root.part === of
+        first: !root.whole
+        title: root.whole ? heading : ""
+        values: root.v
+        keep: root.keep
     }
 
-    component Related: NavRow {
-        required property string to
+    component Related: SettingRows {
+        required property string of
 
-        visible: root.part !== ""
-        onClicked: root.nState.go(SettingsKit.pageIndex(to))
+        visible: root.part === of
+        title: Tr.tr("Related settings")
     }
 
-    component Speed: SliderRow {
-        required property string key
-        property real low: -1
-        property real high: 1
-
-        value: ((root.v[key] ?? 0) - low) / (high - low)
-        valueLabel: `${Math.round(value * 100)}%`
-        onMoved: value => root.inputs.set(key, Math.round((low + value * (high - low)) * 20) / 20)
+    Part {
+        of: "mouse"
+        first: true
+        heading: Tr.tr("Mouse")
+        table: root.rowsForAll()
     }
 
-    component Switch: ToggleRow {
-        required property string key
+    Group {
+        visible: (root.whole || root.part === "mouse") && (root.inputs?.apart.length ?? 0) > 0
+        title: Tr.tr("Each mouse")
 
-        checked: Boolean(root.v[key])
-        onToggled: root.inputs.set(key, checked)
-    }
-
-    component Choice: ChoiceRow {
-        required property string key
-
-        value: root.v[key]
-        onPicked: value => root.inputs.set(key, value)
-    }
-
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
-
-        Part {
-            name: "mouse"
-
-            SectionHeader {
-                visible: root.part === ""
-                first: true
-                text: Tr.tr("Mouse")
+        Repeater {
+            model: KeyedRows {
+                objectProp: "name"
+                rows: root.inputs?.apart ?? []
             }
-            Choice {
-                key: "leftHanded"
+
+            FoldRow {
+                id: mouse
+
+                required property var modelData
+                readonly property var own: root.inputs.ownOf(mouse.modelData)
+
                 icon: "mouse"
-                first: true
-                label: Tr.tr("Primary button")
-                choices: [{ text: Tr.tr("Left"), value: false }, { text: Tr.tr("Right"), value: true }]
-            }
-            Speed {
-                key: "speed"
-                icon: "mouse"
-                label: Tr.tr("Pointer speed")
-            }
-            Switch {
-                key: "precision"
-                icon.name: "speed"
-                text: Tr.tr("Pointer acceleration")
-                subtext: Tr.tr("The pointer goes further when the mouse moves fast")
-            }
-            Switch {
-                key: "middlePaste"
-                icon.name: "clipboard"
-                text: Tr.tr("Paste what is marked with the middle button")
-                subtext: Tr.tr("Mark words, then press the wheel where they go. What you copied stays as it is")
-            }
-            Speed {
-                key: "scrollSpeed"
-                low: 0.2
-                high: 3
-                icon: "tune"
-                label: Tr.tr("Scrolling speed")
-            }
-            Choice {
-                key: "naturalScroll"
-                icon: "shuffle"
-                label: Tr.tr("Scrolling direction")
-                choices: root.ways
-            }
-            Choice {
-                key: "holdScroll"
-                icon: "mouse"
-                label: Tr.tr("Scroll while a button is held")
-                subtext: root.inputs?.holdScrollSays ?? ""
-                choices: root.inputs?.holdScrollChoices(null) ?? []
-            }
-            NoteText {
-                text: root.inputs?.holdScrollNote ?? ""
-            }
-            Choice {
-                key: "doubleClick"
-                icon: "schedule"
-                last: true
-                label: Tr.tr("Double-click speed")
-                subtext: Tr.tr("Programs that are open take it when they start again")
-                fallbackText: `${root.v.doubleClick} ms`
-                choices: [{ text: Tr.tr("Slow"), value: 700 }, { text: Tr.tr("Medium"), value: 500 }, { text: Tr.tr("Normal"), value: 400 }, { text: Tr.tr("Fast"), value: 250 }]
-            }
+                text: mouse.modelData.title
+                subtext: mouse.own ? Tr.tr("Has its own settings") : Tr.tr("Like all others")
+                open: root.opened === mouse.modelData.name
+                onClicked: root.opened = mouse.open ? "" : mouse.modelData.name
 
-            Group {
-                visible: (root.inputs?.apart.length ?? 0) > 0
-                title: Tr.tr("Each mouse")
-
-                Repeater {
-                    model: KeyedRows {
-                        objectProp: "name"
-                        rows: root.inputs?.apart ?? []
-                    }
-
-                    FoldRow {
-                        id: mouse
-
-                        required property var modelData
-                        readonly property var own: root.inputs.ownOf(mouse.modelData)
-                        readonly property var shown: mouse.own ?? root.v
-
-                        icon: "mouse"
-                        text: mouse.modelData.title
-                        subtext: mouse.own ? Tr.tr("Has its own settings") : Tr.tr("Like all others")
-                        open: root.opened === mouse.modelData.name
-                        onClicked: root.opened = mouse.open ? "" : mouse.modelData.name
-
-                        Group {
-                            first: true
-
-                            ToggleRow {
-                                text: Tr.tr("Its own settings")
-                                checked: mouse.own !== null
-                                onToggled: root.inputs.setApart(mouse.modelData, checked)
-                            }
-                            SliderRow {
-                                visible: mouse.own !== null
-                                icon: "mouse"
-                                label: Tr.tr("Pointer speed")
-                                value: (mouse.shown.speed + 1) / 2
-                                valueLabel: `${Math.round(value * 100)}%`
-                                onMoved: value => root.inputs.setOwn(mouse.modelData, { speed: Math.round(value * 40) / 20 - 1 })
-                            }
-                            ToggleRow {
-                                visible: mouse.own !== null
-                                text: Tr.tr("Pointer acceleration")
-                                checked: Boolean(mouse.shown.precision)
-                                onToggled: root.inputs.setOwn(mouse.modelData, { precision: checked })
-                            }
-                            ChoiceRow {
-                                visible: mouse.own !== null
-                                label: Tr.tr("Primary button")
-                                choices: [{ text: Tr.tr("Left"), value: false }, { text: Tr.tr("Right"), value: true }]
-                                value: Boolean(mouse.shown.leftHanded)
-                                onPicked: value => root.inputs.setOwn(mouse.modelData, { leftHanded: value })
-                            }
-                            SliderRow {
-                                visible: mouse.own !== null
-                                icon: "tune"
-                                label: Tr.tr("Scrolling speed")
-                                value: (mouse.shown.scrollSpeed - 0.2) / 2.8
-                                valueLabel: `${Math.round(value * 100)}%`
-                                onMoved: value => root.inputs.setOwn(mouse.modelData, { scrollSpeed: Math.round((0.2 + value * 2.8) * 10) / 10 })
-                            }
-                            ChoiceRow {
-                                visible: mouse.own !== null
-                                label: Tr.tr("Scrolling direction")
-                                choices: root.ways
-                                value: Boolean(mouse.shown.naturalScroll)
-                                onPicked: value => root.inputs.setOwn(mouse.modelData, { naturalScroll: value })
-                            }
-                            ChoiceRow {
-                                visible: mouse.own !== null
-                                label: Tr.tr("Scroll while a button is held")
-                                choices: root.inputs.holdScrollChoices(mouse.modelData)
-                                value: mouse.shown.holdScroll
-                                onPicked: value => root.inputs.setOwn(mouse.modelData, { holdScroll: value })
-                            }
-                        }
-                    }
+                SettingRows {
+                    first: true
+                    values: mouse.own ?? root.v
+                    keep: (key, value) => root.inputs.setOwn(mouse.modelData, { [key]: value })
+                    table: root.rowsForOne(mouse.modelData)
                 }
             }
-
-            SectionHeader {
-                text: Tr.tr("Mouse pointer")
-            }
-            PointerRow {}
-            Switch {
-                key: "hideTyping"
-                icon.name: "keyboard"
-                first: true
-                text: Tr.tr("Hide the pointer while typing")
-                subtext: Tr.tr("It comes back when the mouse moves. Not in a game or in full screen")
-            }
-            Choice {
-                key: "hideResting"
-                icon: "pointer"
-                last: true
-                label: Tr.tr("Hide the pointer when it rests")
-                fallbackText: `${root.v.hideResting} s`
-                choices: [{ text: Tr.tr("Never"), value: 0 }, { text: Tr.tr("After 3 seconds"), value: 3 }, { text: Tr.tr("After 10 seconds"), value: 10 }, { text: Tr.tr("After 30 seconds"), value: 30 }]
-            }
-
-            SectionHeader {
-                visible: root.part !== ""
-                text: Tr.tr("Related settings")
-            }
-            Related {
-                to: "accessibility"
-                icon: "accessibility"
-                text: Tr.tr("Accessibility")
-                subtext: Tr.tr("Text size, pointer, magnifier")
-            }
         }
+    }
 
-        Part {
-            name: "touchpad"
+    Group {
+        visible: root.whole || root.part === "mouse"
+        title: Tr.tr("Mouse pointer")
 
-            SectionHeader {
-                visible: root.part === ""
-                text: root.touchpadThere ? Tr.tr("Touchpad") : Tr.tr("Touchpad (none connected now)")
-            }
-            NoteText {
-                text: root.part !== "" && !root.touchpadThere ? Tr.tr("This computer has no touchpad now. What you choose counts as soon as there is one.") : ""
-            }
-            Switch {
-                key: "touchpad"
-                icon.name: "touchpad"
-                first: true
-                enabled: root.touchpadThere
-                text: Tr.tr("Touchpad")
-            }
-            Speed {
-                key: "touchpadSpeed"
-                enabled: root.touchpadThere
-                icon: "mouse"
-                label: Tr.tr("Pointer speed")
-            }
-            Switch {
-                key: "tapClick"
-                icon.name: "touch_app"
-                text: Tr.tr("Tap to click")
-            }
-            Switch {
-                key: "tapDrag"
-                icon.name: "touch_app"
-                text: Tr.tr("Tap twice and drag")
-            }
-            Choice {
-                key: "twoFingerRight"
-                icon: "touchpad"
-                label: Tr.tr("Right-click")
-                choices: [{ text: Tr.tr("Two fingers"), value: true }, { text: Tr.tr("Lower right corner"), value: false }]
-            }
-            Switch {
-                key: "typingOff"
-                icon.name: "keyboard"
-                text: Tr.tr("Ignore it while typing")
-            }
-            Speed {
-                key: "touchpadScroll"
-                low: 0.1
-                high: 1.5
-                icon: "tune"
-                label: Tr.tr("Scrolling speed")
-            }
-            Choice {
-                key: "touchpadNatural"
-                icon: "shuffle"
-                label: Tr.tr("Scrolling direction")
-                choices: root.ways
-            }
-            Choice {
-                key: "threeFingers"
-                icon: "swipe"
-                label: Tr.tr("Three fingers to the side")
-                choices: root.swipes
-            }
-            Choice {
-                key: "fourFingers"
-                icon: "swipe"
-                last: true
-                label: Tr.tr("Four fingers to the side")
-                choices: root.swipes
-            }
-            Related {
-                to: "touch"
-                icon: "swipe"
-                text: Tr.tr("Swipes & hot corners")
-                subtext: Tr.tr("Up and down with three and four fingers, corners of the screen")
-            }
+        PointerRow {}
+
+        RowTable {
+            values: root.v
+            keep: root.keep
+            table: [
+                { key: "hideTyping", icon: "keyboard", text: Tr.tr("Hide the pointer while typing"), about: Tr.tr("It comes back when the mouse moves. Not in a game or in full screen") },
+                {
+                    key: "hideResting", icon: "pointer", text: Tr.tr("Hide the pointer when it rests"), otherwise: () => `${root.v.hideResting} s`,
+                    choices: [{ text: Tr.tr("Never"), value: 0 }, { text: Tr.tr("After 3 seconds"), value: 3 }, { text: Tr.tr("After 10 seconds"), value: 10 }, { text: Tr.tr("After 30 seconds"), value: 30 }]
+                }
+            ]
         }
+    }
 
-        Part {
-            name: "pen"
+    Related {
+        of: "mouse"
+        table: [{ icon: "accessibility", text: Tr.tr("Accessibility"), about: Tr.tr("Text size, pointer, magnifier"), open: () => root.way("accessibility") }]
+    }
 
-            SectionHeader {
-                visible: root.inputs?.touchThere ?? false
-                text: Tr.tr("Touch screen")
+    Part {
+        of: "touchpad"
+        heading: root.touchpadThere ? Tr.tr("Touchpad") : Tr.tr("Touchpad (none connected now)")
+        table: [
+            { note: () => root.whole || root.touchpadThere ? "" : Tr.tr("This computer has no touchpad now. What you choose counts as soon as there is one.") },
+            { key: "touchpad", icon: "touchpad", text: Tr.tr("Touchpad"), off: () => !root.touchpadThere },
+            { key: "touchpadSpeed", icon: "mouse", text: Tr.tr("Pointer speed"), low: -1, high: 1, step: 0.05, off: () => !root.touchpadThere },
+            { key: "tapClick", icon: "touch_app", text: Tr.tr("Tap to click") },
+            { key: "tapDrag", icon: "touch_app", text: Tr.tr("Tap twice and drag") },
+            { key: "twoFingerRight", icon: "touchpad", text: Tr.tr("Right-click"), choices: [{ text: Tr.tr("Two fingers"), value: true }, { text: Tr.tr("Lower right corner"), value: false }] },
+            { key: "typingOff", icon: "keyboard", text: Tr.tr("Ignore it while typing") },
+            { key: "touchpadScroll", icon: "tune", text: Tr.tr("Scrolling speed"), low: 0.1, high: 1.5, step: 0.05 },
+            root.scrollWay("touchpadNatural"),
+            { key: "threeFingers", icon: "swipe", text: Tr.tr("Three fingers to the side"), choices: root.swipes },
+            { key: "fourFingers", icon: "swipe", text: Tr.tr("Four fingers to the side"), choices: root.swipes },
+            {
+                icon: "swipe", text: Tr.tr("Swipes & hot corners"), about: Tr.tr("Up and down with three and four fingers, corners of the screen"),
+                shown: () => !root.whole, open: () => root.way("touch")
             }
-            ToggleRow {
-                visible: root.inputs?.touchThere ?? false
-                first: true
-                last: true
-                enabled: !root.inputs?.touchNeeded
-                icon.name: "touch_app"
-                text: Tr.tr("Touch screen")
-                subtext: root.inputs?.touchNeeded ? Tr.tr("Stays on: there is no mouse, touchpad or keyboard to switch it on again") : Tr.tr("Off, it comes on by itself when no mouse, touchpad or keyboard is left")
-                checked: root.inputs?.touchOn ?? true
-                onToggled: root.inputs.setTouch(checked)
-            }
-        }
+        ]
+    }
 
-        Part {
-            name: "typing"
-
-            SectionHeader {
-                visible: root.part === ""
-                text: Tr.tr("Keyboard")
+    SettingRows {
+        visible: (root.whole || root.part === "pen") && Boolean(root.inputs?.touchThere)
+        title: Tr.tr("Touch screen")
+        table: [
+            {
+                icon: "touch_app", text: Tr.tr("Touch screen"), off: () => root.inputs?.touchNeeded,
+                about: () => root.inputs?.touchNeeded ? Tr.tr("Stays on: there is no mouse, touchpad or keyboard to switch it on again") : Tr.tr("Off, it comes on by itself when no mouse, touchpad or keyboard is left"),
+                get: () => root.inputs?.touchOn ?? true, set: on => root.inputs.setTouch(on)
             }
-            Choice {
-                key: "repeatDelay"
-                icon: "schedule"
-                first: true
-                label: Tr.tr("Repeat delay")
-                fallbackText: `${root.v.repeatDelay} ms`
+        ]
+    }
+
+    Part {
+        of: "typing"
+        heading: Tr.tr("Keyboard")
+        table: [
+            {
+                key: "repeatDelay", icon: "schedule", text: Tr.tr("Repeat delay"), otherwise: () => `${root.v.repeatDelay} ms`,
                 choices: [{ text: Tr.tr("Short"), value: 250 }, { text: Tr.tr("Medium"), value: 400 }, { text: Tr.tr("Long"), value: 600 }, { text: Tr.tr("Very long"), value: 1000 }]
-            }
-            StepperRow {
-                icon: "keyboard"
-                label: Tr.tr("Repeat rate")
-                subtext: Tr.tr("Characters per second")
-                value: root.v.repeatRate ?? 35
-                from: 5
-                to: 80
-                stepSize: 5
-                onMoved: v => root.inputs.set("repeatRate", v)
-            }
-            TextFieldRow {
-                visible: root.part !== ""
-                icon: "keyboard"
-                label: Tr.tr("Hold down a key here to test")
-            }
-            Switch {
-                key: "numLock"
-                icon.name: "keyboard"
-                text: Tr.tr("Num Lock on after signing in")
-            }
-            ToggleRow {
-                last: true
-                icon.name: "keyboard"
-                text: Tr.tr("Say when Caps Lock or Num Lock changes")
-                checked: root.inputs?.lockKeysShown ?? true
-                onToggled: root.inputs.showLockKeys(checked)
-            }
+            },
+            { key: "repeatRate", icon: "keyboard", text: Tr.tr("Repeat rate"), about: Tr.tr("Characters per second"), from: 5, to: 80, step: 5 },
+            { icon: "keyboard", text: Tr.tr("Hold down a key here to test"), hint: "", shown: () => !root.whole },
+            { key: "numLock", icon: "keyboard", text: Tr.tr("Num Lock on after signing in") },
+            { icon: "keyboard", text: Tr.tr("Say when Caps Lock or Num Lock changes"), get: () => root.inputs?.lockKeysShown ?? true, set: on => root.inputs.showLockKeys(on) }
+        ]
+    }
 
-            SectionHeader {
-                visible: root.part !== ""
-                text: Tr.tr("Related settings")
-            }
-            Related {
-                visible: root.part !== "" && (SettingsKit.services?.deviceKeys?.available ?? false)
-                to: "special-keys"
-                icon: "keyboard"
-                text: Tr.tr("Special keys")
-                subtext: Tr.tr("What each key does, new keys, layout of each keyboard")
-            }
-            Related {
-                to: "language"
-                icon: "language"
-                text: Tr.tr("Language & region")
-                subtext: Tr.tr("Keyboard layouts and languages")
-            }
-        }
+    Related {
+        of: "typing"
+        table: [
+            {
+                icon: "keyboard", text: Tr.tr("Special keys"), about: Tr.tr("What each key does, new keys, layout of each keyboard"),
+                shown: () => SettingsKit.services?.deviceKeys?.available, open: () => root.way("special-keys")
+            },
+            { icon: "language", text: Tr.tr("Language & region"), about: Tr.tr("Keyboard layouts and languages"), open: () => root.way("language") }
+        ]
+    }
 
-        Part {
-            name: "pen"
-
-            SectionHeader {
-                visible: root.part === ""
-                text: Tr.tr("Pen")
-            }
-            NoteText {
-                text: root.part !== "" && root.inputs?.pens.length === 0 ? Tr.tr("No pen or drawing tablet is connected now. What you choose counts as soon as there is one.") : ""
-            }
-            Repeater {
-                model: root.part !== "" ? root.inputs?.pens : []
-
-                InfoRow {
-                    required property string modelData
-
-                    icon: "pen"
-                    label: modelData
-                    value: Tr.tr("Connected")
-                }
-            }
-            Choice {
-                key: "penLeft"
-                first: true
-                icon: "pen"
-                label: Tr.tr("Writing hand")
-                choices: [{ text: Tr.tr("Right"), value: false }, { text: Tr.tr("Left"), value: true }]
-            }
-            Choice {
-                key: "penScreen"
-                icon: "monitor"
-                label: Tr.tr("Screen for the pen")
-                fallbackText: root.v.penScreen ?? ""
-                choices: [{ text: Tr.tr("All screens"), value: "" }, ...(SettingsKit.services?.displays?.list ?? []).map(s => ({ text: s.model || s.name, value: s.name }))]
-            }
-            Switch {
-                key: "penRelative"
-                last: true
-                icon.name: "mouse"
-                text: Tr.tr("Use the pen like a mouse")
-                subtext: Tr.tr("The pointer moves from where it is, not to the place on the tablet")
-            }
-        }
+    Part {
+        of: "pen"
+        heading: Tr.tr("Pen")
+        table: [
+            { note: () => !root.whole && root.inputs?.pens.length === 0 ? Tr.tr("No pen or drawing tablet is connected now. What you choose counts as soon as there is one.") : "" },
+            { each: () => root.whole ? [] : root.inputs?.pens, row: pen => ({ id: pen, icon: "pen", text: pen, value: Tr.tr("Connected") }) },
+            { key: "penLeft", icon: "pen", text: Tr.tr("Writing hand"), choices: [{ text: Tr.tr("Right"), value: false }, { text: Tr.tr("Left"), value: true }] },
+            {
+                key: "penScreen", icon: "monitor", text: Tr.tr("Screen for the pen"), otherwise: () => root.v.penScreen ?? "",
+                choices: () => [{ text: Tr.tr("All screens"), value: "" }, ...(SettingsKit.services?.displays?.list ?? []).map(s => ({ text: s.model || s.name, value: s.name }))]
+            },
+            { key: "penRelative", icon: "mouse", text: Tr.tr("Use the pen like a mouse"), about: Tr.tr("The pointer moves from where it is, not to the place on the tablet") }
+        ]
     }
 }

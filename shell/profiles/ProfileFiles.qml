@@ -4,9 +4,9 @@
 // From: ProfileManager.qml, which did this beside changing the style
 
 import QtQuick
-import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
+import Caelestia.Models
 import "profileRules.js" as Rules
 
 Scope {
@@ -26,28 +26,28 @@ Scope {
     property var parts: ({})
     property var savedTexts: ({})
 
-    component Names: FolderListModel {
-        showDirs: false
+    component Names: FileSystemModel {
+        filter: FileSystemModel.Files
         nameFilters: ["*.json"]
-        onCountChanged: root.listRevision += 1
+        onEntriesChanged: root.listRevision += 1
 
         function names(): list<string> {
-            return Array.from({ length: count }, (_, i) => String(get(i, "fileBaseName")));
+            return Array.from(entries, entry => entry.baseName);
         }
     }
 
     Names {
         id: shippedProfiles
 
-        folder: `file://${root.shippedRoot}/profiles`
+        path: `${root.shippedRoot}/profiles`
     }
 
     Names {
         id: shippedStyles
 
-        folder: `file://${root.shippedRoot}/styles`
-        showDirs: true
-        showFiles: false
+        path: `${root.shippedRoot}/styles`
+        filter: FileSystemModel.Dirs
+        nameFilters: []
     }
 
     Names {
@@ -57,13 +57,12 @@ Scope {
     Process {
         running: true
         command: ["mkdir", "-p", `${root.userRoot}/profiles`, `${root.userRoot}/styles`, `${root.userRoot}/slots`]
-        onExited: userProfiles.folder = `file://${root.userRoot}/profiles`
+        onExited: userProfiles.path = `${root.userRoot}/profiles`
     }
 
     Process {
         id: partFinder
 
-        running: true
         command: ["find", "-L", `${root.shippedRoot}/slots`, `${root.userRoot}/slots`, "-mindepth", "3", "-maxdepth", "3", "-name", "Surface.qml"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -169,7 +168,8 @@ Scope {
             fromUser: folder === root.userRoot,
             scope: hosted ? "global" : meta.scope,
             mustMap: !hosted && meta.mustMap,
-            engineHosted: hosted
+            engineHosted: hosted,
+            whenOpened: !hosted && meta.whenOpened && folder !== root.userRoot
         };
     }
 

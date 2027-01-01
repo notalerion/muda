@@ -9,18 +9,18 @@ class WavyLine : public QQuickPaintedItem {
     Q_OBJECT
     QML_NAMED_ELEMENT(WavyLine)
 
-    Q_PROPERTY(int lineWidth READ lineWidth WRITE setLineWidth NOTIFY lineWidthChanged FINAL)
+    Q_PROPERTY(int lineWidth MEMBER m_lineWidth NOTIFY lineWidthChanged FINAL)
     Q_PROPERTY(qreal amplitudeMultiplier READ amplitudeMultiplier WRITE setAmplitudeMultiplier NOTIFY
             amplitudeMultiplierChanged FINAL)
     Q_PROPERTY(int frequency READ frequency WRITE setFrequency NOTIFY frequencyChanged FINAL)
-    Q_PROPERTY(qreal startX READ startX WRITE setStartX NOTIFY startXChanged FINAL)
-    Q_PROPERTY(qreal fullLength READ fullLength WRITE setFullLength NOTIFY fullLengthChanged FINAL)
-    Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged FINAL)
-    Q_PROPERTY(qreal waveProgress READ waveProgress WRITE setWaveProgress NOTIFY waveProgressChanged FINAL)
-    Q_PROPERTY(PathType pathType READ pathType WRITE setPathType NOTIFY pathTypeChanged FINAL)
+    Q_PROPERTY(qreal startX MEMBER m_startX NOTIFY startXChanged FINAL)
+    Q_PROPERTY(qreal fullLength MEMBER m_fullLength NOTIFY fullLengthChanged FINAL)
+    Q_PROPERTY(QColor color MEMBER m_color NOTIFY colorChanged FINAL)
+    Q_PROPERTY(qreal waveProgress MEMBER m_waveProgress NOTIFY waveProgressChanged FINAL)
+    Q_PROPERTY(PathType pathType MEMBER m_pathType NOTIFY pathTypeChanged FINAL)
     Q_PROPERTY(qreal startAngle READ startAngle WRITE setStartAngle NOTIFY startAngleChanged FINAL)
     Q_PROPERTY(qreal fullAngle READ fullAngle WRITE setFullAngle NOTIFY fullAngleChanged FINAL)
-    Q_PROPERTY(qreal radius READ radius WRITE setRadius NOTIFY radiusChanged FINAL)
+    Q_PROPERTY(qreal radius MEMBER m_radius NOTIFY radiusChanged FINAL)
     Q_PROPERTY(qreal value READ value WRITE setValue NOTIFY valueChanged FINAL)
 
 public:
@@ -32,40 +32,23 @@ public:
 
     explicit WavyLine(QQuickItem* parent = nullptr);
 
-    [[nodiscard]] int lineWidth() const;
-    void setLineWidth(int lineWidth);
-
-    [[nodiscard]] qreal amplitudeMultiplier() const;
+    [[nodiscard]] qreal amplitudeMultiplier() const { return m_amplitudeMultiplier; }
     void setAmplitudeMultiplier(qreal amplitudeMultiplier);
 
-    [[nodiscard]] int frequency() const;
+    [[nodiscard]] int frequency() const { return m_frequency; }
     void setFrequency(int frequency);
 
-    [[nodiscard]] qreal startX() const;
-    void setStartX(qreal startX);
+    [[nodiscard]] QColor color() const { return m_color; }
 
-    [[nodiscard]] qreal fullLength() const;
-    void setFullLength(qreal fullLength);
-
-    [[nodiscard]] QColor color() const;
-    void setColor(const QColor& color);
-
-    [[nodiscard]] qreal waveProgress() const;
-    void setWaveProgress(qreal progress);
-
-    [[nodiscard]] PathType pathType() const;
-    void setPathType(PathType pathType);
-
-    [[nodiscard]] qreal startAngle() const;
+    [[nodiscard]] qreal startAngle() const { return m_startAngle; }
     void setStartAngle(qreal startAngle);
 
-    [[nodiscard]] qreal fullAngle() const;
+    [[nodiscard]] qreal fullAngle() const { return m_fullAngle; }
     void setFullAngle(qreal fullAngle);
 
-    [[nodiscard]] qreal radius() const;
-    void setRadius(qreal radius);
+    [[nodiscard]] qreal radius() const { return m_radius; }
 
-    [[nodiscard]] qreal value() const;
+    [[nodiscard]] qreal value() const { return m_value; }
     void setValue(qreal value);
 
     void paint(QPainter* painter) override;

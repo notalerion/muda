@@ -20,13 +20,14 @@ Scope {
     property int covered: 0
     property var change: null // waits until the pictures are there
 
-    readonly property bool idle: root.up && !root.leaving && root.change === null && root.finished
+    property int beats: 0
 
     function raise(change: var): void {
         const waiting = root.change !== null;
         root.change = change;
         if (waiting)
             return;
+        root.rest();
         if (root.up && !root.leaving) {
             root.go();
             return;
@@ -48,8 +49,23 @@ Scope {
     function go(): void {
         const change = root.change;
         root.change = null;
+        root.rest();
         if (change)
             change();
+    }
+
+    function rest(): void {
+        root.beats = 0;
+        if (clock.running)
+            clock.restart();
+    }
+
+    function beat(): void {
+        root.beats++;
+        if (root.change !== null && root.beats >= 2)
+            root.go();
+        else if (root.change === null && (root.finished || root.beats >= 9))
+            root.leave();
     }
 
     function leave(): void {
@@ -73,18 +89,18 @@ Scope {
             root.drop();
     }
 
-    // Windows find their new places
-    Timer {
-        interval: 350
-        running: root.idle
-        onTriggered: root.leave()
+    onFinishedChanged: {
+        if (clock.running && root.change === null)
+            clock.restart();
     }
 
     Timer {
-        interval: root.change === null ? 3000 : 700
+        id: clock
+
+        interval: 350
         running: root.change !== null || root.up && !root.leaving
         repeat: true
-        onTriggered: root.change === null ? root.leave() : root.go()
+        onTriggered: root.beat()
     }
 
     NumberAnimation {

@@ -8,7 +8,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Scheme
 import Caelestia.Services
@@ -23,7 +22,6 @@ Scope {
 
     // The other services, from Services.qml
     required property var displays
-    required property var system
     required property var night
     required property var taskbar
     required property var brightness
@@ -72,6 +70,8 @@ Scope {
 
     function apply(): void {
         root.hold();
+        const once = root.modeOnce;
+        root.modeOnce = "";
         // Duplicated or off, Hyprland does not list a screen: the set stays the one from before
         if (root.displays.free && root.list.length > 0) {
             root.here = root.list.map(s => s.key);
@@ -85,9 +85,9 @@ Scope {
                 else
                     root.meet(s, first);
             }
-            const mode = root.kept.sets?.[root.setKey]?.mode ?? (root.outer.length === 1 ? root.kept.screens[root.outer[0]].mode : undefined);
-            if (mode && !root.question && mode !== root.system.displayMode)
-                root.system.setDisplayMode(mode);
+            const mode = once || (root.kept.sets?.[root.setKey]?.mode ?? (root.outer.length === 1 ? root.kept.screens[root.outer[0]].mode : undefined));
+            if (mode && !root.question && mode !== root.displays.mode)
+                root.displays.project(mode);
         }
         root.applySound();
         root.applyPlace();
@@ -120,6 +120,7 @@ Scope {
 
     // { key, name, connector, kind }: a screen that was never here, waiting for an answer
     property var question: null
+    property string modeOnce: ""
 
     function meet(s: var, quiet: bool): void {
         const kind = root.kindOf(s.name);
@@ -137,7 +138,7 @@ Scope {
         const main = others.find(o => o.key === root.lastMain) ?? others[0];
         if (main && root.displays.main !== main.name)
             root.displays.setMain(main.name);
-        const ask = others.length > 0 && root.system.displays.length > 1;
+        const ask = others.length > 0 && root.displays.outputs.length > 1;
         const parts = { [s.name]: root.wayIn(s, main) };
         if (ask) {
             root.displays.change(parts, main?.name ?? s.name);
@@ -183,8 +184,8 @@ Scope {
         }
         root.question = null;
         if (mode !== "extend") {
-            later.mode = mode;
-            later.restart();
+            root.modeOnce = mode;
+            root.look();
         }
     }
 
@@ -334,6 +335,10 @@ Scope {
     Connections {
         target: root.displays
 
+        function onFreeChanged(): void {
+            root.forgetGoneScreen();
+        }
+
         function onModeKept(screens: string, mode: string): void {
             if (screens !== "")
                 root.change("sets", screens, { mode });
@@ -416,7 +421,7 @@ Scope {
         const old = root.kept.sound?.[root.sinkKey]?.volume;
         if (typeof old === "number" && root.sink.audio.volume > old + 0.005)
             root.sink.audio.volume = old;
-        settledSound.restart();
+        soundRests.restart();
     }
 
     onSinksChanged: {
@@ -440,22 +445,21 @@ Scope {
         if (root.arrived.includes(String(root.sink.name)))
             root.quieter();
         else
-            volumes.restart();
+            soundRests.restart();
     }
 
     Timer {
-        id: settledSound
+        id: soundRests
 
-        interval: 1500
-        onTriggered: root.arrived = root.arrived.filter(n => n !== root.sink?.name)
-    }
+        readonly property bool isNew: root.arrived.includes(String(root.sink?.name ?? ""))
 
-    // A slider sends many values
-    Timer {
-        id: volumes
-
-        interval: 600
-        onTriggered: root.change("sound", root.sinkKey, { title: root.sink ? Audio.deviceName(root.sink) : "", volume: Math.round(root.sinkVolume * 100) / 100 })
+        interval: soundRests.isNew ? 1500 : 600
+        onTriggered: {
+            if (soundRests.isNew)
+                root.arrived = root.arrived.filter(n => n !== root.sink.name);
+            else if (root.sink?.ready && root.sinkVolume >= 0)
+                root.change("sound", root.sinkKey, { title: Audio.deviceName(root.sink), volume: Math.round(root.sinkVolume * 100) / 100 });
+        }
     }
 
     // --- Places ------------------------------------------------------------------------------------
@@ -798,20 +802,12 @@ Scope {
         }
     }
 
-    Timer {
-        id: later
-
-        property string mode: ""
-
-        interval: 1800
-        onTriggered: root.system.setDisplayMode(later.mode)
-    }
-
-    onListChanged: {
-        // The screen that was asked about is gone
+    function forgetGoneScreen(): void {
         if (root.question && root.displays.free && !root.list.some(s => s.name === root.question.connector))
             root.question = null;
     }
+
+    onListChanged: root.forgetGoneScreen()
     onLockedChanged: {
         if (!root.locked)
             root.look();
@@ -842,15 +838,11 @@ Scope {
         onChanged: root.look()
     }
 
-    Process {
-        running: root.started && root.places.some(p => p.network)
-        command: ["setpriv", "--pdeathsig", "TERM", "ip", "monitor", "route"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (line.includes("default"))
-                    root.look();
-            }
-        }
+    // Every card with a way out, also a bridge
+    readonly property string waysOut: Object.values(Nmcli.deviceInfo).filter(d => d.state === 100 && d.gateway).map(d => `${d.uuid} ${d.gateway} ${d.metric}`).sort().join("\n")
+    onWaysOutChanged: {
+        if (root.started && root.places.some(p => p.network))
+            root.look();
     }
 
     Kept {

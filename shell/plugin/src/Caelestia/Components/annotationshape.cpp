@@ -99,10 +99,6 @@ bool Shape::isEmpty() const {
     return false;
 }
 
-const Style& Shape::style() const {
-    return m_style;
-}
-
 QPainterPath Shape::outline() const {
     QPainterPath path;
     path.addRect(bounds());
@@ -495,14 +491,6 @@ bool Text::isEmpty() const {
     return m_text.trimmed().isEmpty();
 }
 
-QPointF Text::pos() const {
-    return m_pos;
-}
-
-QString Text::text() const {
-    return m_text;
-}
-
 void Text::setText(const QString& text) {
     m_text = text;
 }
@@ -550,10 +538,6 @@ void Counter::update(const QPointF& point, bool constrain) {
 
 std::shared_ptr<Shape> Counter::clone() const {
     return std::make_shared<Counter>(*this);
-}
-
-int Counter::number() const {
-    return m_number;
 }
 
 qreal Counter::radius() const {

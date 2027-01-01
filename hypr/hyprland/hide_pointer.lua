@@ -30,10 +30,7 @@ local function set_rest(seconds)
 end
 
 local function screen_keyboard_open()
-    for _, layer in ipairs(hl.get_layers()) do
-        if layer.namespace == KEYBOARD_ON_SCREEN then return true end
-    end
-    return false
+    return windows.any_layer(function(layer) return layer.namespace == KEYBOARD_ON_SCREEN end)
 end
 
 local function plays(win)

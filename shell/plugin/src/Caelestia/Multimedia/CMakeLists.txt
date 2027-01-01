@@ -3,6 +3,7 @@ qml_module(caelestia-multimedia
     SOURCES
         visualsource.cpp
         imagecache.cpp
+        bc3.cpp
         ktxencoder.cpp
         storedpicture.cpp
         visualanalyser.cpp
@@ -19,5 +20,4 @@ qml_module(caelestia-multimedia
         Qt::Network
         caelestia-util
         caelestia::caelestia
-        rgbcx
 )

@@ -8,7 +8,7 @@ import Quickshell
 import Quickshell.Io
 import "kit"
 
-Scope {
+Asking {
     id: root
 
     // --- What there is ---
@@ -33,6 +33,10 @@ Scope {
     property string selectedPort: ""
     readonly property var current: root.serviceById[root.selected] ?? null
     readonly property var currentPort: root.portById[root.selectedPort] ?? null
+
+    // A face shows the buttons of a service in its line: until it closes, new figures move no line
+    property bool lineOpen: false
+    readonly property var lastSorted: ({ way: "", place: new Map() })
 
     // Lists of ids: give them to a ScriptModel, so that rows stay the same ones while their figures change
     readonly property var shown: root.sorted(Find.find(root.services.filter(s => root.fits(s)), root.query, s => `${s.name} ${s.about} ${s.unit} ${s.program} ${s.ports.map(p => root.portById[p]?.port ?? "").join(" ")}`))
@@ -114,8 +118,6 @@ Scope {
 
     // --- What is going on ---
     property var busy: ({})                 // id -> what is being done with it
-    property string error: ""               // the last thing that went wrong, in words
-    property var asking: null               // { title, body, accept }: answer(true or false)
 
     property string logId: ""               // the service whose log is open
     property var logLines: []               // { time, level, text }
@@ -127,13 +129,6 @@ Scope {
         if (root.logError || root.logLoading)
             return root.logError || root.tr("Reading the log...");
         return root.logQuery ? root.tr("No line has \"%1\" in it.").arg(root.logQuery) : root.tr("This service has not written anything yet.");
-    }
-
-    signal copied(what: string)
-
-    // All words pass here, so tools/words finds them
-    function tr(text: string): string {
-        return text;
     }
 
     // --- Words ---
@@ -275,8 +270,13 @@ Scope {
             since: (a, b) => b.since - a.since,
             boot: (a, b) => ["on", "off", "fixed"].indexOf(a.boot) - ["on", "off", "fixed"].indexOf(b.boot)
         };
-        const order = by[root.sortBy] ?? by.state, turn = root.descending ? -1 : 1;
-        return list.sort((a, b) => first(a) - first(b) || turn * (order(a, b) || a.name.localeCompare(b.name)) || (a.id < b.id ? -1 : 1)).map(s => s.id);
+        const order = by[root.sortBy] ?? by.state, turn = root.descending ? -1 : 1, way = `${root.sortBy} ${turn}`;
+        const place = root.lineOpen && ["cpu", "memory"].includes(root.sortBy) && root.lastSorted.way === way ? root.lastSorted.place : new Map();
+        const stays = (a, b) => place.has(a.id) && place.has(b.id) ? place.get(a.id) - place.get(b.id) : place.has(b.id) - place.has(a.id);
+        const ids = list.sort((a, b) => first(a) - first(b) || stays(a, b) || turn * (order(a, b) || a.name.localeCompare(b.name)) || (a.id < b.id ? -1 : 1)).map(s => s.id);
+        root.lastSorted.way = way;
+        root.lastSorted.place = new Map(ids.map((id, i) => [id, i]));
+        return ids;
     }
 
     function sortedPorts(list: var): var {
@@ -358,7 +358,7 @@ Scope {
         if (!s || root.busy[id])
             return;
         if (s.vital && (what === "stop" || what === "restart"))
-            root.ask(what === "stop" ? root.tr("Stop %1?").arg(s.name) : root.tr("Restart %1?").arg(s.name), s.vital, what === "stop" ? root.tr("Stop") : root.tr("Restart"), () => root.run(id, what, ["do", id, what]));
+            root.ask(what === "stop" ? root.tr("Stop %1?").arg(s.name) : root.tr("Restart %1?").arg(s.name), s.vital, what === "stop" ? root.tr("Stop") : root.tr("Restart"), () => root.run(id, what, ["do", id, what]), "", true);
         else
             root.run(id, what, ["do", id, what]);
     }
@@ -368,22 +368,11 @@ Scope {
         if (!p || root.busy[id])
             return;
         const body = p.vital || root.tr("The port closes. What the program has not saved is lost.");
-        root.ask(root.tr("End %1?").arg(p.program || p.name), body, root.tr("End program"), () => root.run(id, "end", ["end", id, String(p.pid)]));
+        root.ask(root.tr("End %1?").arg(p.program || p.name), body, root.tr("End program"), () => root.run(id, "end", ["end", id, String(p.pid)]), "", true);
     }
 
     function pin(id: string, on: bool): void {
         root.run(id, "pin", ["pin", id, on ? "on" : "off"]);
-    }
-
-    function ask(title: string, body: string, accept: string, yes: var): void {
-        root.asking = { title: title, body: body, accept: accept, yes: yes };
-    }
-
-    function answer(yes: bool): void {
-        const asked = root.asking;
-        root.asking = null;
-        if (yes && asked)
-            asked.yes();
     }
 
     function run(id: string, what: string, args: var): void {
@@ -417,11 +406,6 @@ Scope {
         id: action
 
         Action {}
-    }
-
-    function copy(text: string): void {
-        Quickshell.clipboardText = text;
-        root.copied(text);
     }
 
     // What another program on this computer has to be told
@@ -556,8 +540,7 @@ Scope {
 
     // --- Engine ---
 
-    // Another program that prints the same, for looking at a face without systemd
-    readonly property var engine: Quickshell.env("MUDA_SERVICES_ENGINE") ? [Quickshell.env("MUDA_SERVICES_ENGINE")] : ["python3", "-I", Qt.resolvedUrl("services.py").toString().replace("file://", "")]
+    readonly property var engine: ["python3", "-I", Quickshell.shellPath("services.py")]
 
     Process {
         id: source

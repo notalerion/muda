@@ -30,15 +30,15 @@ StyledRect {
     color: Colours.tPalette.surfaceContainer
 
     ServiceRef {
-        service: Cpu
+        service: Power.screensOn ? Cpu : null
     }
 
     ServiceRef {
-        service: Memory
+        service: Power.screensOn ? Memory : null
     }
 
     ServiceRef {
-        service: Storage
+        service: Power.screensOn ? Storage : null
     }
 
     HoverHandler {

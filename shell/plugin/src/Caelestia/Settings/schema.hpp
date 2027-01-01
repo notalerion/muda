@@ -39,7 +39,7 @@ public:
     static Schema build(const QMetaObject* meta, int baseOffset, bool includeReadOnly = false);
     static void annotate(const QMetaObject* meta, const QString& key, Annotation annotation);
 
-    [[nodiscard]] const QList<Descriptor>& descriptors() const;
+    [[nodiscard]] const QList<Descriptor>& descriptors() const { return m_descriptors; }
     [[nodiscard]] const Descriptor* get(const QString& key) const;
 
 private:

@@ -47,7 +47,7 @@ More than the guide says:
   window (`plugins/explorer`), `dolphin.json` the rest: `name`, `columns` and `columnWidths` of the details, `rowIcon` (size by the
   beginning of the icon theme's name, `""` for any), `dolphinrc` (groups and keys of Dolphin itself), `markKeepsText`, `properties`
   (our own window for Properties), `likeExplorer` (opens on Home), `blackFolders`. A theme with a folder of its own also
-  keeps its own views of folders; they begin anew, not with those of the theme it extends. Beside them, when you want: `dolphinui.rc`, `dolphin.qss`, `icons/`.
+  keeps its own views of folders; they begin anew, not with those of the theme it extends. Beside them, when you want: `toolbars.rc` (only the toolbars) or a whole `dolphinui.rc`, `dolphin.qss`, `icons/`.
   Icons, letters and colours come from `themes/profiles/ember.json`.
 - **Konsole** takes its colours from the terminal colours and the rest from `terminal` in `themes/profiles/ember.json`.
   `"privatePictures": true` in `modules/apps/styles/ember.json` lets programs see the user's own Windows icons and sounds.
@@ -110,6 +110,7 @@ A colour is `"#rrggbb"`, or `[dark, light]`, or `[dark, light, source]`. The sou
 |`control`, `stroke`|a field or button, and its edge|
 |`line`|between two rows or areas|
 |`menu`|menus and what lies over the window|
+|`menuShadow`|the shadow around the menus of our programs; clear in `default`, so none is drawn|
 |`text`, `dim`, `off`, `quiet`|words: normal, less important, switched off, hardly there|
 |`hover`, `pressed`|laid over a row; may be see-through|
 |`accent`, `accentInk`|the main button and what is chosen, and the words on it|

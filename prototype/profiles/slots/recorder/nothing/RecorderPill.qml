@@ -4,12 +4,12 @@
 import QtQuick
 import QtQuick.Layouts
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Item {
     id: root
 
     required property var recording
-    required property var theme
     readonly property var capture: root.recording.capture
     readonly property bool counts: root.recording.counts
     readonly property rect area: root.recording.area
@@ -27,13 +27,13 @@ Item {
         width: 140
         height: 140
         radius: 70
-        color: root.theme.bg
+        color: Theme.bg
 
         GlyphNum {
             anchors.centerIn: parent
             text: String(root.capture.counting)
             px: 90
-            color: root.theme.fg
+            color: Theme.fg
         }
     }
 
@@ -46,9 +46,9 @@ Item {
         width: pillRow.implicitWidth + 32
         height: 44
         radius: 22
-        color: root.theme.bg
+        color: Theme.bg
         border.width: 1
-        border.color: root.theme.s3
+        border.color: Theme.s3
 
         RowLayout {
             id: pillRow
@@ -60,7 +60,7 @@ Item {
                 implicitWidth: 12
                 implicitHeight: 12
                 radius: stopArea.containsMouse ? 2 : 6
-                color: root.theme.danger
+                color: Theme.red
 
                 MouseArea {
                     id: stopArea
@@ -73,7 +73,7 @@ Item {
             }
             GlyphLabel {
                 text: root.counts ? root.tr("Cancel") : root.capture.recordTime
-                color: root.capture.paused ? root.theme.grey : root.theme.fg
+                color: root.capture.paused ? Theme.grey : Theme.fg
                 px: 13
 
                 MouseArea {
@@ -84,7 +84,7 @@ Item {
             }
             PauseMark {
                 paused: root.capture.paused
-                ink: root.theme.fg
+                ink: Theme.fg
                 visible: !root.counts && root.capture.canPause
 
                 MouseArea {
@@ -97,7 +97,7 @@ Item {
                 visible: !root.counts && !root.capture.useObs
                 name: root.capture.mic ? "mic" : "mic_off"
                 size: 18
-                color: root.capture.mic ? root.theme.fg : root.theme.grey
+                color: root.capture.mic ? Theme.fg : Theme.grey
 
                 MouseArea {
                     anchors.fill: parent
@@ -109,7 +109,7 @@ Item {
                 visible: !root.counts && !root.capture.useObs
                 name: "delete"
                 size: 18
-                color: root.theme.grey
+                color: Theme.grey
 
                 MouseArea {
                     anchors.fill: parent

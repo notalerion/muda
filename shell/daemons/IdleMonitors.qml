@@ -7,6 +7,7 @@ import Caelestia.Config
 import Caelestia.Services
 import qs.components.misc
 import qs.services
+import qs.pieces
 
 // What happens after a time without input: the times of Power.plan, and entries with
 // commands of their own in general.idle.timeouts
@@ -99,11 +100,10 @@ Scope {
 
     property bool lookingWhoHolds: false
 
-    function lookWhoHolds(on: bool): void {
-        if (root.lookingWhoHolds === on)
-            return;
-        root.lookingWhoHolds = on;
-        Power.holdReasons(on);
+    Reads {
+        of: Power
+        by: "holdReasons"
+        when: root.lookingWhoHolds
     }
 
     IdleClock {
@@ -114,7 +114,7 @@ Scope {
         wanted: Power.onBattery && Power.canSuspend && Power.plan.sleep > 0 && !Power.awake && !Power.recording
         wait: longAfterSleep
         respectInhibitors: false
-        onIsIdleChanged: root.lookWhoHolds(isIdle)
+        onIsIdleChanged: root.lookingWhoHolds = isIdle
     }
 
     IdleMonitor {
@@ -133,7 +133,7 @@ Scope {
             if (!isIdle)
                 return;
             Power.tellHeld(!heldByNoWindow.isIdle);
-            root.lookWhoHolds(false);
+            root.lookingWhoHolds = false;
         }
     }
 

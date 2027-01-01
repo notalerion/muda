@@ -7,7 +7,6 @@ ShaderEffect {
     id: root
 
     required property var w
-    property string kind: "clock"
     property bool still: false
     readonly property bool moves: root.w.live && !root.still && Number(root.w.services.system?.motionScale ?? 1) > 0
     property real time: 0.6
@@ -19,7 +18,6 @@ ShaderEffect {
     property int more: 0 // drawings of this second still to come
     property int pace: 500 // from one small step to the next, in ms
 
-    fragmentShader: Qt.resolvedUrl(`shaders/hex-${root.kind}.frag.qsb`)
     // Cache painted brass/crystal surfaces so sibling updates (bars, text, hover) never re-run 4x MSAA shaders at screen rate
     layer.enabled: root.visible && !root.still && root.width > 0 && root.height > 0
     layer.smooth: true

@@ -22,6 +22,7 @@ Column {
     bottomPadding: 6
 
     component Words: Text {
+        textFormat: Text.PlainText
         color: root.fg
         font.family: root.face
         font.pixelSize: 13

@@ -24,12 +24,13 @@ use processes::{seconds_of, Wanted};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 const LOOK_FOR: Duration = Duration::from_secs(2);
+const LOOK_AGAIN_WHILE_UNSEEN: Duration = Duration::from_secs(1);
 const KILL_AFTER: Duration = Duration::from_secs(3); // between asking a program to end and forcing it
 
 // Without them the session or its sound is gone: the window asks first
@@ -74,6 +75,22 @@ fn services() -> Vec<Service> {
     out
 }
 
+/// One process and no other that gets its number later
+struct Held(OwnedFd);
+
+impl Held {
+    fn take(pid: i32, start: u64) -> Option<(Held, processes::Stat)> {
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+        let held = (fd >= 0).then(|| Held(unsafe { OwnedFd::from_raw_fd(fd as i32) }))?;
+        processes::stat(pid).filter(|s| s.start == start).map(|s| (held, s))
+    }
+
+    fn send(&self, signal: i32) -> io::Result<()> {
+        let sent = unsafe { libc::syscall(libc::SYS_pidfd_send_signal, self.0.as_raw_fd(), signal, std::ptr::null::<libc::siginfo_t>(), 0) };
+        if sent == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    }
+}
+
 /// Waits for programs that were asked to end; ends those that are still there after KILL_AFTER
 fn force(mut tasks: Vec<(i32, u64)>) {
     let until = Instant::now() + KILL_AFTER;
@@ -81,8 +98,8 @@ fn force(mut tasks: Vec<(i32, u64)>) {
         let late = Instant::now() >= until;
         tasks.retain(|&(pid, start)| processes::stat(pid).is_some_and(|s| s.start == start && s.state != b'Z'));
         if late {
-            for (pid, _) in tasks {
-                unsafe { libc::kill(pid, libc::SIGKILL) };
+            for (held, _) in tasks.into_iter().filter_map(|(pid, start)| Held::take(pid, start)) {
+                let _ = held.send(libc::SIGKILL);
             }
             return;
         }
@@ -155,6 +172,10 @@ impl Program {
         &self.page
     }
 
+    fn is_kept_waiting(&self) -> bool {
+        !self.hypr.seen && matches!(self.page.as_str(), "processes" | "performance" | "services")
+    }
+
     fn next_step(&self) -> Duration {
         Duration::from_secs_f64(if self.page == "services" { 5.0 } else { self.interval })
     }
@@ -163,13 +184,14 @@ impl Program {
         let (mut refused, mut asked) = (vec![], vec![]);
         for task in tasks {
             let (Some(pid), Some(start)) = (task[0].as_i64().and_then(|p| i32::try_from(p).ok()), task[1].as_u64()) else { continue };
-            let Some(now) = processes::stat(pid).filter(|s| s.start == start && pid > 1) else { continue };
-            if unsafe { libc::kill(pid, libc::SIGTERM) } == 0 {
+            let Some((held, now)) = (pid > 1).then(|| Held::take(pid, start)).flatten() else { continue };
+            let sent = held.send(libc::SIGTERM);
+            if sent.is_ok() {
                 if matches!(now.state, b'T' | b't') {
-                    unsafe { libc::kill(pid, libc::SIGCONT) }; // a stopped program cannot answer
+                    let _ = held.send(libc::SIGCONT); // a stopped program cannot answer
                 }
                 asked.extend([pid.to_string(), start.to_string()]);
-            } else if io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) {
+            } else if sent.is_err_and(|e| e.raw_os_error() == Some(libc::EPERM)) {
                 refused.push(now.comm);
             }
         }
@@ -262,7 +284,10 @@ impl Program {
         let mut due = Instant::now() + ms(60); // short gap so the first rates have two looks without delaying startup
         let mut rest: Vec<u8> = vec![];
         loop {
-            let wait = if self.active_page().is_empty() {
+            if self.is_kept_waiting() {
+                due = due.min(Instant::now() + LOOK_AGAIN_WHILE_UNSEEN);
+            }
+            let wait = if self.active_page().is_empty() && !self.is_kept_waiting() {
                 -1
             } else {
                 due.saturating_duration_since(Instant::now()).as_micros().div_ceil(1000) as i32
@@ -298,6 +323,10 @@ impl Program {
                     let soon = Instant::now() + ms(50);
                     due = if view { soon } else { due.min(soon) };
                 }
+            }
+            if self.is_kept_waiting() && Instant::now() >= due {
+                self.hypr.refresh();
+                due = Instant::now() + if self.hypr.seen { Duration::ZERO } else { LOOK_AGAIN_WHILE_UNSEEN };
             }
             if !self.active_page().is_empty() && Instant::now() >= due {
                 self.show()?;

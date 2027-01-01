@@ -109,7 +109,7 @@ Store.ProgramPage {
                     spacing: 8
                     layoutDirection: root.wide ? Qt.LeftToRight : Qt.RightToLeft
 
-                    Parts.Key {
+                    Dots.Key {
                         visible: root.model.canRemove(root.ident)
                         height: 44
                         radius: 22
@@ -142,7 +142,7 @@ Store.ProgramPage {
                 Repeater {
                     model: root.model.offers
 
-                    Parts.Key {
+                    Dots.Key {
                         required property var modelData
 
                         ui: root.ui
@@ -269,7 +269,7 @@ Store.ProgramPage {
                             rows: root.others ? root.app?.sources ?? [] : []
                         }
 
-                        Parts.Key {
+                        Dots.Key {
                             required property var modelData
 
                             ui: root.ui
@@ -354,7 +354,7 @@ Store.ProgramPage {
             anchors.bottomMargin: 20
             spacing: 8
 
-            Parts.Key {
+            Dots.Key {
                 visible: root.shots.length > 1
                 ui: root.ui
                 text: "←"
@@ -362,13 +362,13 @@ Store.ProgramPage {
                 onClicked: root.turn(-1)
             }
 
-            Parts.Key {
+            Dots.Key {
                 ui: root.ui
                 text: root.model.tr("Close")
                 onClicked: root.large = -1
             }
 
-            Parts.Key {
+            Dots.Key {
                 visible: root.shots.length > 1
                 ui: root.ui
                 text: "→"

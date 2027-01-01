@@ -33,19 +33,19 @@ class AnimTokens : public QObject {
 public:
     static AnimTokens* instance();
 
-    [[nodiscard]] QEasingCurve emphasized() const;
-    [[nodiscard]] QEasingCurve emphasizedAccel() const;
-    [[nodiscard]] QEasingCurve emphasizedDecel() const;
-    [[nodiscard]] QEasingCurve standard() const;
-    [[nodiscard]] QEasingCurve standardAccel() const;
-    [[nodiscard]] QEasingCurve standardDecel() const;
-    [[nodiscard]] QEasingCurve expressiveFastSpatial() const;
-    [[nodiscard]] QEasingCurve expressiveDefaultSpatial() const;
-    [[nodiscard]] QEasingCurve expressiveSlowSpatial() const;
-    [[nodiscard]] QEasingCurve expressiveFastEffects() const;
-    [[nodiscard]] QEasingCurve expressiveDefaultEffects() const;
-    [[nodiscard]] QEasingCurve expressiveSlowEffects() const;
-    [[nodiscard]] AnimDurations* durations() const;
+    [[nodiscard]] QEasingCurve emphasized() const { return m_emphasized; }
+    [[nodiscard]] QEasingCurve emphasizedAccel() const { return m_emphasizedAccel; }
+    [[nodiscard]] QEasingCurve emphasizedDecel() const { return m_emphasizedDecel; }
+    [[nodiscard]] QEasingCurve standard() const { return m_standard; }
+    [[nodiscard]] QEasingCurve standardAccel() const { return m_standardAccel; }
+    [[nodiscard]] QEasingCurve standardDecel() const { return m_standardDecel; }
+    [[nodiscard]] QEasingCurve expressiveFastSpatial() const { return m_expressiveFastSpatial; }
+    [[nodiscard]] QEasingCurve expressiveDefaultSpatial() const { return m_expressiveDefaultSpatial; }
+    [[nodiscard]] QEasingCurve expressiveSlowSpatial() const { return m_expressiveSlowSpatial; }
+    [[nodiscard]] QEasingCurve expressiveFastEffects() const { return m_expressiveFastEffects; }
+    [[nodiscard]] QEasingCurve expressiveDefaultEffects() const { return m_expressiveDefaultEffects; }
+    [[nodiscard]] QEasingCurve expressiveSlowEffects() const { return m_expressiveSlowEffects; }
+    [[nodiscard]] AnimDurations* durations() const { return m_durations; }
 
 signals:
     void curvesChanged();

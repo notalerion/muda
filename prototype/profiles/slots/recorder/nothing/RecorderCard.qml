@@ -6,12 +6,12 @@ import QtQuick
 import QtQuick.Layouts
 import qs.pieces
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Rectangle {
     id: root
 
     required property var panel
-    required property var theme
     readonly property var services: root.panel.services
     readonly property var capture: root.services.capture
     readonly property var obs: root.capture.obs
@@ -19,19 +19,11 @@ Rectangle {
     width: 420
     height: rows.implicitHeight + 48
     radius: 28
-    color: root.theme.s1
+    color: Theme.s1
     border.width: 1
-    border.color: root.theme.s3
+    border.color: Theme.s3
     focus: true
-    Component.onCompleted: {
-        root.forceActiveFocus();
-        root.capture.setGpuActive(true);
-        root.services.system.setStatsActive(true);
-    }
-    Component.onDestruction: {
-        root.capture.setGpuActive(false);
-        root.services.system.setStatsActive(false);
-    }
+    Component.onCompleted: root.forceActiveFocus()
     Keys.onEscapePressed: root.panel.close()
 
     function tr(text: string): string {
@@ -42,6 +34,15 @@ Rectangle {
         id: choices
 
         panel: root.panel
+    }
+
+    Reads {
+        of: root.capture
+        by: "setGpuActive"
+    }
+    Reads {
+        of: root.services.system
+        by: "setStatsActive"
     }
 
     MouseArea {
@@ -62,12 +63,12 @@ Rectangle {
             GlyphLabel {
                 Layout.fillWidth: true
                 text: root.tr("Recorder")
-                color: root.theme.fg
+                color: Theme.fg
                 px: 13
             }
             GlyphLabel {
                 text: root.capture.recording ? root.capture.recordTime : root.capture.useObs ? "OBS" : ""
-                color: root.capture.recording ? root.theme.danger : root.theme.grey
+                color: root.capture.recording ? Theme.red : Theme.grey
                 px: 13
             }
         }
@@ -100,13 +101,13 @@ Rectangle {
                     implicitWidth: 8
                     implicitHeight: 8
                     radius: 4
-                    color: root.theme.danger
+                    color: Theme.red
                 }
                 GlyphLabel {
                     Layout.fillWidth: true
                     text: mark.now?.name ?? ""
                     elide: Text.ElideRight
-                    color: root.theme.fg
+                    color: Theme.fg
                 }
                 Word {
                     text: root.tr("Stop")
@@ -133,16 +134,16 @@ Rectangle {
 
                     GlyphLabel {
                         text: `${meter.modelData[0]} ${Math.round(meter.part * 100)}`
-                        color: root.theme.grey
+                        color: Theme.grey
                         px: 11
                     }
-                    GlyphSegments {
+                    DotBar {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 6
-                        count: 12
-                        value: meter.part
-                        onColor: root.theme.fg
-                        offColor: root.theme.s3
+                        spacing: 3
+                        f: meter.part
+                        on: Theme.fg
+                        off: Theme.s3
                     }
                 }
             }
@@ -151,7 +152,7 @@ Rectangle {
         Rule {}
 
         Choice {
-            what: choices.all.replay
+            modelData: "replay"
         }
         Word {
             visible: root.capture.replaying
@@ -161,11 +162,7 @@ Rectangle {
         Repeater {
             model: ["countdown", "hideNotifications"]
 
-            Choice {
-                required property string modelData
-
-                what: choices.all[modelData]
-            }
+            Choice {}
         }
 
         Rule {
@@ -173,21 +170,20 @@ Rectangle {
         }
 
         Choice {
-            what: choices.all.wantsObs
+            modelData: "wantsObs"
         }
         GlyphLabel {
             Layout.fillWidth: true
             visible: text !== ""
             wrapMode: Text.WordWrap
-            color: root.theme.grey
+            color: Theme.grey
             px: 11
             text: choices.obsNote
         }
-        Choice {
-            what: choices.all.stream
-        }
-        Choice {
-            what: choices.all.camera
+        Repeater {
+            model: ["stream", "camera"]
+
+            Choice {}
         }
         Flow {
             Layout.fillWidth: true
@@ -206,7 +202,7 @@ Rectangle {
                     width: Math.min(sceneName.implicitWidth, 200) + 24
                     height: 32
                     radius: 16
-                    color: scene.now ? root.theme.fg : root.theme.s3
+                    color: scene.now ? Theme.fg : Theme.s3
 
                     GlyphLabel {
                         id: sceneName
@@ -216,7 +212,7 @@ Rectangle {
                         elide: Text.ElideRight
                         text: scene.modelData
                         px: 11
-                        color: scene.now ? root.theme.ink : root.theme.fg
+                        color: scene.now ? Theme.ink : Theme.fg
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -248,7 +244,7 @@ Rectangle {
     component Rule: Rectangle {
         Layout.fillWidth: true
         implicitHeight: 1
-        color: root.theme.s3
+        color: Theme.s3
     }
 
     component Tile: Rectangle {
@@ -264,7 +260,7 @@ Rectangle {
         implicitHeight: 76
         radius: 20
         opacity: tile.enabled ? 1 : 0.4
-        color: tile.lit ? root.theme.fg : tileArea.containsMouse ? root.theme.s3 : root.theme.s2
+        color: tile.lit ? Theme.fg : tileArea.containsMouse ? Theme.s3 : Theme.s2
 
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -273,14 +269,14 @@ Rectangle {
             width: 18
             height: 18
             radius: root.capture.recording ? 3 : 9
-            color: root.theme.danger
+            color: Theme.red
         }
         PauseMark {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 18
             visible: tile.modelData === "pause"
             paused: root.capture.paused
-            ink: root.theme.fg
+            ink: Theme.fg
         }
         DotIcon {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -288,14 +284,14 @@ Rectangle {
             visible: !["screen", "pause"].includes(tile.modelData)
             name: !visible ? "" : tile.modelData === "area" ? "expand_content" : tile.what.icon
             size: 22
-            color: tile.lit ? root.theme.ink : root.theme.fg
+            color: tile.lit ? Theme.ink : Theme.fg
         }
         GlyphLabel {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 50
             text: tile.what.text
             px: 9
-            color: tile.lit ? root.theme.ink : root.theme.grey
+            color: tile.lit ? Theme.ink : Theme.grey
         }
         MouseArea {
             id: tileArea
@@ -311,7 +307,7 @@ Rectangle {
 
         signal clicked
 
-        color: wordArea.containsMouse ? root.theme.fg : root.theme.grey
+        color: wordArea.containsMouse ? Theme.fg : Theme.grey
         font.underline: true
 
         MouseArea {
@@ -327,7 +323,8 @@ Rectangle {
     component Choice: RowLayout {
         id: choice
 
-        required property var what
+        required property string modelData
+        readonly property var what: choices.all[choice.modelData]
 
         Layout.fillWidth: true
         visible: choice.what.there
@@ -338,14 +335,14 @@ Rectangle {
             Layout.fillWidth: true
             text: choice.what.text
             elide: Text.ElideRight
-            color: root.theme.fg
+            color: Theme.fg
             px: 11
         }
         Rectangle {
             implicitWidth: 40
             implicitHeight: 22
             radius: 11
-            color: choice.what.on ? root.theme.fg : root.theme.s3
+            color: choice.what.on ? Theme.fg : Theme.s3
 
             Rectangle {
                 x: choice.what.on ? 21 : 3
@@ -353,7 +350,7 @@ Rectangle {
                 width: 16
                 height: 16
                 radius: 8
-                color: choice.what.on ? root.theme.accent : root.theme.grey
+                color: choice.what.on ? Theme.accent : Theme.grey
 
                 Behavior on x {
                     NumberAnimation {

@@ -42,15 +42,17 @@ lock() {
 
 activate() { # release [the one that is left: it becomes the oldest, so that a second rollback goes further back]
     local id=${1##*/} left=${2:-}
+    [[ ! $left ]] || { mkdir -p "$state" && commit_of "$left" >>"$state/left"; } 2>/dev/null || true
     left=${left##*/}
     ln -sfT "releases/$id" "$share/current" # GNU ln renames a new link over the old one: there is no moment without
     # Oldest first, the current one last
     { [[ ! $left ]] || echo "$left"; grep -vxF -e "$id" ${left:+-e "$left"} "$share/history" 2>/dev/null || true; echo "$id"; } >"$share/history.new"
     mv "$share/history.new" "$share/history"
-    if [[ -f $1/tools/build/warm-qmlc.sh ]]; then
-        bash "$1/tools/build/warm-qmlc.sh" "$1" "${XDG_CACHE_HOME:-$HOME/.cache}" 9>&- || true
-    fi
+    bash "$1/tools/build/warm-qmlc.sh" "$1" "${XDG_CACHE_HOME:-$HOME/.cache}" 9>&- || true
 }
+
+# Commits somebody went back from: they do not come again by themselves, until one is installed by hand or a newer one came
+left() { grep -xE '[0-9a-f]{40,64}' "$state/left" 2>/dev/null | sort -u || true; }
 
 earlier() { (tac "$share/history" 2>/dev/null || true) | tail -n +2; }
 

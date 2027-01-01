@@ -7,9 +7,8 @@ import qs.pieces
 QtObject {
     id: root
 
-    readonly property var table: SettingsKit.kit?.table ?? null
-    readonly property var all: {
-        const own = root.table?.own ?? [];
+    function entries(): var {
+        const own = SettingsKit.kit?.table?.own ?? [];
         const named = [...PageRegistry.also, ...PageRegistry.inner].filter(e => e.words);
         const rest = own.filter(p => p.words && !p.leads && !PageRegistry.entry(p.name));
         return [...PageRegistry.pages, ...named, ...rest].filter(e => !own.some(p => p.leads && p.name === e.name));
@@ -17,15 +16,16 @@ QtObject {
 
     // The page a name leads to in this style, null for none: { page, name, icon, words }
     function pageOf(key: string): var {
+        const table = SettingsKit.kit?.table ?? null;
         const index = WindowFactory.findPage(key);
-        const own = root.table?.page(index) ?? null;
+        const own = table?.page(index) ?? null;
         const inner = WindowFactory.innerPage(key);
         if (inner)
             return { page: key, name: inner.label, icon: own?.icon ?? PageRegistry.top(key).icon, words: "" };
         if (own)
             return { page: own.name, name: own.label, icon: own.icon ?? "", words: "" };
         const page = PageRegistry.pages[index];
-        return page && !page.underConstruction && !root.table?.whole ? { page: page.name, name: page.label, icon: page.icon, words: page.description } : null;
+        return page && !page.underConstruction && !table?.whole ? { page: page.name, name: page.label, icon: page.icon, words: page.description } : null;
     }
 
     // Every typed word must begin a word of the page. Those with the words in their name come first.
@@ -33,7 +33,7 @@ QtObject {
     function search(query: string): var {
         if (query.replace(/\s/g, "").length < 2)
             return [];
-        const all = root.all.map(e => ({ page: root.pageOf(e.name), words: e.words ?? "" })).filter(e => e.page);
+        const all = root.entries().map(e => ({ page: root.pageOf(e.name), words: e.words ?? "" })).filter(e => e.page);
         const found = Find.findBeginning(all, query, e => `${e.page.name} ${e.page.words} ${e.words}`);
         const named = new Set(Find.findBeginning(found, query, e => e.page.name));
         const pages = new Map([...named, ...found].map(e => [e.page.name, e.page]));

@@ -15,6 +15,7 @@ desktop's usual opener does it, and who chose another file manager in Settings g
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -123,7 +124,9 @@ def start(command, env):
     # A group of its own: it lives on when the shell ends. Check systemd's socket directly (0 forks).
     xdg_rt = os.environ.get("XDG_RUNTIME_DIR", "")
     if xdg_rt and os.path.exists(f"{xdg_rt}/systemd/private") and shutil.which("systemd-run"):
-        command = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice", "--", *command]
+        called = "muda-files" if command[0] == str(CONFIG / "muda/files/launch") else re.sub(r"[^A-Za-z0-9_.-]", "_", os.path.basename(command[0]))[:40]
+        unit = f"app-muda-{called}-{time.monotonic_ns()}a{os.getpid()}"
+        command = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice", f"--unit={unit}", "--", *command]
     subprocess.Popen(command, env=env, cwd=Path.home(), start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 

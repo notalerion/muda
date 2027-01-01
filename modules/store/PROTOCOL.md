@@ -1,7 +1,7 @@
 # The store's engine and its window
 
 `muda-store serve` (built into `build/plugins/muda-store`) reads one JSON object a line and writes one JSON object a line. It ends when its input
-closes. `modules/store/sample.py` answers the same way from `sample.jsonl`, with made-up programs; it installs nothing.
+closes.
 
 Contract 1. Fields are added, never renamed. The window ignores what it does not know.
 
@@ -39,7 +39,7 @@ What a program is doing now is not in the card: look for its `key` in the jobs.
 ## Requests
 |`do`|With|Answer|
 |---|---|---|
-|`hello`|`lang` ("pt_PT", optional)|`protocol` 1, `sources` {`system`, `flathub`, `aur`: true or false}, `listsAt`, `stale` (true: "Update first" before the system's programs), `updates` (number), `ready`|
+|`hello`|`lang` ("pt_PT", optional)|`sources` {`system`, `flathub`, `aur`: true or false}, `stale` (true: "Update first" before the system's programs), `updates` (number), `ready`|
 |`home`||`hero` [{`card`, `line`, `picture`}] (the first is today's), `rows` [{`id`, `title`, `apps`: [card]}]|
 |`row`|`row`, `from` 0, `count` 60|`title`, `total`, `apps`: a whole row of home|
 |`search`|`text`, `count` 60|`text` (as asked), `total`, `apps`. Only the lists on this computer, nothing leaves it. An older answer can be thrown away by `text`|

@@ -154,7 +154,8 @@ Scope {
         return names.reduce((sum, name) => sum + (root.countByApp[name] ?? 0), 0);
     }
 
-    function entry(n: var): var {
+    function entry(n: var, old: var): var {
+        const sameText = old?.body === n.body && old.appName === n.appName;
         const body = n.body.slice(0, 4000);
         const actions = [...n.actions].map(a => ({ identifier: String(a.identifier), text: String(a.text) }));
         return {
@@ -162,8 +163,8 @@ Scope {
             sender: NoticeSenders.ofNotice(String(n.id)),
             summary: n.summary,
             body: n.body,
-            words: Words.plain(body),
-            rich: Words.rich(body, n.appName),
+            words: sameText ? old.words : Words.plain(body),
+            rich: sameText ? old.rich : Words.rich(body, n.appName),
             appName: n.appName,
             appIcon: n.appIcon,
             image: n.image,
@@ -179,19 +180,22 @@ Scope {
     function refresh(): void {
         const before = new Map(root.list.map(n => [n.id, n]));
         const list = !root.active ? [] : [...Notifs.list].map(n => {
-            const now = root.entry(n), old = before.get(now.id);
+            const old = before.get(String(n.id)), now = root.entry(n, old);
             return old && JSON.stringify(old) === JSON.stringify(now) ? old : now;
         });
-        const shown = new Set();
-        for (const g of notifPopups.groups) {
-            for (const n of g.notifs)
-                shown.add(String(n.id));
-        }
-        const arrived = list.filter(n => shown.has(n.id));
-        const differs = (a, b) => a.length !== b.length || a.some((n, i) => n !== b[i]);
-        if (differs(root.list, list))
+        if (root.differs(root.list, list))
             root.list = list;
-        if (differs(root.arrived, arrived))
+        root.showArrived();
+    }
+
+    function differs(a: var, b: var): bool {
+        return a.length !== b.length || a.some((n, i) => n !== b[i]);
+    }
+
+    function showArrived(): void {
+        const shown = new Set([].concat(...[...notifPopups.groups].map(g => [...g.notifs].map(n => String(n.id)))));
+        const arrived = root.list.filter(n => shown.has(n.id));
+        if (root.differs(root.arrived, arrived))
             root.arrived = arrived;
     }
 
@@ -214,7 +218,7 @@ Scope {
         target: root.active ? notifPopups : null
 
         function onGroupsChanged(): void {
-            Qt.callLater(root.refresh);
+            Qt.callLater(root.showArrived);
         }
     }
 

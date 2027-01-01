@@ -20,3 +20,7 @@ const languages = {
     pt: { zone: "Europe/Lisbon", country: "PT", countries: "BR PT", keyboards: { BR: "br" }, keyboard: "pt" },
     de: { zone: "Europe/Berlin", country: "DE", countries: "AT BE CH DE IT LI LU", keyboards: { CH: "ch:de_nodeadkeys", LI: "ch:de_nodeadkeys" }, keyboard: "de" }
 };
+
+function zoneOf(name) {
+    return zones.find(z => z.value === name);
+}

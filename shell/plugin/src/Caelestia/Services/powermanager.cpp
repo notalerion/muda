@@ -5,6 +5,7 @@
 #include <qdbusconnection.h>
 #include <qdbusconnectioninterface.h>
 #include <qdbuspendingcall.h>
+#include <qdbuspendingreply.h>
 #include <qloggingcategory.h>
 
 #include <algorithm>
@@ -162,10 +163,6 @@ void PowerManager::take(const QString& what, const QString& why, const QString& 
     });
 }
 
-bool PowerManager::handleButtons() const {
-    return m_handleButtons;
-}
-
 void PowerManager::setHandleButtons(bool on) {
     if (m_handleButtons == on)
         return;
@@ -176,10 +173,6 @@ void PowerManager::setHandleButtons(bool on) {
     else
         m_buttonsFd = {};
     emit handleButtonsChanged();
-}
-
-bool PowerManager::delaySleep() const {
-    return m_delaySleep;
 }
 
 void PowerManager::setDelaySleep(bool on) {
@@ -244,6 +237,7 @@ uint HoldServer::hold(const QString& application, const QString& reason) {
     const uint cookie = s_last;
     m_entries.insert(cookie, { client, application.left(100), reason.left(200), QDateTime::currentMSecsSinceEpoch() });
     m_clients->addWatchedService(client);
+    dropIfGone(client);
     emit inhibitorsChanged();
     return cookie;
 }
@@ -258,6 +252,19 @@ void HoldServer::release(uint cookie) {
 
 bool HoldServer::holds() const {
     return !m_entries.isEmpty();
+}
+
+void HoldServer::dropIfGone(const QString& client) {
+    const auto bus = u"org.freedesktop.DBus"_s;
+    auto ask = QDBusMessage::createMethodCall(bus, u"/org/freedesktop/DBus"_s, bus, u"NameHasOwner"_s);
+    ask.setArguments({ client });
+    auto* const call = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(ask), this);
+    connect(call, &QDBusPendingCallWatcher::finished, this, [this, call, client] {
+        const QDBusPendingReply<bool> reply = *call;
+        call->deleteLater();
+        if (!reply.isError() && !reply.value())
+            drop(client);
+    });
 }
 
 void HoldServer::drop(const QString& client) {
@@ -292,10 +299,6 @@ uint ScreenSaverServer::Inhibit(const QString& application, const QString& reaso
 
 void ScreenSaverServer::UnInhibit(uint cookie) {
     release(cookie);
-}
-
-bool ScreenSaverServer::GetActive() const {
-    return m_active;
 }
 
 void ScreenSaverServer::setActive(bool on) {

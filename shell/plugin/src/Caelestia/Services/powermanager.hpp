@@ -45,9 +45,9 @@ public:
     explicit PowerManager(QObject* parent = nullptr);
 
     [[nodiscard]] QVariantList inhibitors() const;
-    [[nodiscard]] bool handleButtons() const;
+    [[nodiscard]] bool handleButtons() const { return m_handleButtons; }
     void setHandleButtons(bool on);
-    [[nodiscard]] bool delaySleep() const;
+    [[nodiscard]] bool delaySleep() const { return m_delaySleep; }
     void setDelaySleep(bool on);
     [[nodiscard]] bool locked() const;
     void setLocked(bool on);
@@ -115,6 +115,7 @@ private:
     };
 
     void drop(const QString& client);
+    void dropIfGone(const QString& client);
 
     static uint numberNoEarlierShellGave() { return QRandomGenerator::global()->bounded(1u << 30); }
 
@@ -138,7 +139,7 @@ public:
 public slots:
     Q_SCRIPTABLE uint Inhibit(const QString& application, const QString& reason);
     Q_SCRIPTABLE void UnInhibit(uint cookie);
-    Q_SCRIPTABLE bool GetActive() const;
+    Q_SCRIPTABLE bool GetActive() const { return m_active; }
 
 signals:
     Q_SCRIPTABLE void ActiveChanged(bool active);

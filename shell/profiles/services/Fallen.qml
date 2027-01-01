@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Says that a program with a window fell. Two things must come together, in any order: the line systemd-coredump writes into
-// the journal, and hypr/hyprland/fallen.lua, which saw the window go after its program. Nothing of it is kept or sent.
+// Says that a program with a window fell. Two things must come together: hypr/hyprland/fallen.lua saw the window go
+// after its program, and the journal has a line of systemd-coredump, which is looked for from then on and a little back. Nothing of it is kept or sent.
 // New: looked at KDE's drkonqi, which needs a service of the system, and at devices.qml, which hears the journal the same way.
 import QtQuick
 import Quickshell
@@ -21,7 +21,7 @@ Scope {
     readonly property int most: 20
     readonly property list<string> startThemselvesAgain: ["qs", "quickshell"]
 
-    // { pid, kind, at } and { pid, exe, at }, each until the other one comes
+    // { pid, kind, at } that wait for their dump, and { pid, exe } of the dumps read for them
     property var windows: []
     property var dumps: []
     // { program: { count, at } }
@@ -34,6 +34,14 @@ Scope {
     function windowWent(pid: string, kind: string): void {
         root.windows = root.fresh([...root.windows, { pid, kind, at: Date.now() }]);
         root.compare(pid);
+        root.listen();
+    }
+
+    function listen(): void {
+        if (root.windows.length === 0 || journal.running)
+            return;
+        root.dumps = [];
+        journal.running = true;
     }
 
     function dumped(line: string): void {
@@ -41,13 +49,13 @@ Scope {
         if (!said)
             return;
         const pid = String(said.COREDUMP_PID ?? "");
-        root.dumps = root.fresh([...root.dumps, { pid, exe: String(said.COREDUMP_EXE ?? ""), at: Date.now() }]);
+        root.dumps = [...root.dumps, { pid, exe: String(said.COREDUMP_EXE ?? "") }].slice(-root.most);
         root.compare(pid);
     }
 
     function compare(pid: string): void {
         const window = root.fresh(root.windows).find(w => w.pid === pid);
-        const dump = root.fresh(root.dumps).find(d => d.pid === pid);
+        const dump = root.dumps.find(d => d.pid === pid);
         if (!window || !dump)
             return;
         root.windows = root.windows.filter(w => w.pid !== pid);
@@ -91,10 +99,16 @@ Scope {
     }
 
     Process {
-        running: true
-        command: ["setpriv", "--pdeathsig", "TERM", "journalctl", "--quiet", "--follow", "--lines=0", "--output=json", "--output-fields=COREDUMP_PID,COREDUMP_EXE", "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1"]
+        id: journal
+
+        command: ["setpriv", "--pdeathsig", "TERM", "timeout", String(root.longestDump / 1000), "journalctl", "--quiet", "--follow", `--since=-${root.longestDump / 1000}s`, `--lines=${root.most}`, "--output=json", "--output-fields=COREDUMP_PID,COREDUMP_EXE", "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1"]
         stdout: SplitParser {
             onRead: line => root.dumped(line)
+        }
+        onExited: code => { // qmllint disable signal-handler-parameters
+            const timeIsUp = code === 124;
+            root.windows = timeIsUp ? root.fresh(root.windows) : [];
+            Qt.callLater(root.listen);
         }
     }
 

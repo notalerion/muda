@@ -22,6 +22,7 @@ FocusScope {
     visible: opacity > 0
     opacity: now ? 1 : 0
     Keys.onEscapePressed: root.model.answer(false)
+    Keys.onPressed: event => event.accepted = Boolean(root.now)
 
     Behavior on opacity {
         NumberAnimation {
@@ -109,7 +110,7 @@ FocusScope {
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: option.text
                 Accessible.checked: chosen
-                Keys.onSpacePressed: root.model.choose(!chosen)
+                Keys.onSpacePressed: root.model.chooseOption(!chosen)
                 KeyNavigation.tab: cancel
 
                 Rectangle {
@@ -146,7 +147,7 @@ FocusScope {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.model.choose(!tick.chosen)
+                    onClicked: root.model.chooseOption(!tick.chosen)
                 }
             }
 

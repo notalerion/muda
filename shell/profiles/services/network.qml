@@ -81,18 +81,11 @@ Scope {
         }
         return Nmcli.networks.map(n => {
             const profile = bySsid.get(n.ssid) ?? null;
-            const security = String(n.security ?? "");
-            const secured = !root.withoutPassword.test(security.trim());
-            const enterprise = security.includes("802.1X");
-            return {
-                ssid: String(n.ssid ?? ""),
-                bssid: String(n.bssid ?? ""),
-                strength: Number(n.strength) || 0,
-                active: Boolean(n.active),
+            const secured = !root.withoutPassword.test(n.security);
+            const enterprise = n.security.includes("802.1X");
+            return Object.assign({}, n, {
                 connecting: root.connectingSsid === n.ssid,
-                security: security,
-                shortestKey: security.includes("WEP") ? 5 : 8,
-                frequency: Number(n.frequency) || 0,
+                shortestKey: n.security.includes("WEP") ? 5 : 8,
                 secured: secured,
                 // connect() with "" would fail: ask for the password first
                 needsKey: secured && !enterprise && (!profile || passwords.refused.includes(n.ssid)),
@@ -103,7 +96,7 @@ Scope {
                 known: Boolean(profile),
                 uuid: profile?.uuid ?? "",
                 autoconnect: profile?.autoconnect ?? true
-            };
+            });
         }).sort((a, b) => (Number(b.active) - Number(a.active)) || (Number(b.connecting) - Number(a.connecting)) || (Number(b.known) - Number(a.known)) || (b.strength - a.strength));
     }
     signal listWanted
@@ -129,31 +122,20 @@ Scope {
 
     // Saved networks, near or not: { uuid, ssid, security, autoconnect, metered }
     readonly property var known: [...Nmcli.savedWifi].sort((a, b) => a.ssid.localeCompare(b.ssid))
-    // Adapters: { id, kind (wifi or ethernet), connected, connecting, cable, speed (Mbit/s), uuid,
+    // Adapters, each what Nmcli.deviceInfo says of it and more: { id, kind (wifi or ethernet), connected, connecting, cable, speed (Mbit/s), uuid,
     // profile, autoconnect, metered, meteredChoice (yes, no or unknown), ip, subnet, prefix, gateway, dns, ipv6, mac }
     readonly property var cards: Object.keys(Nmcli.deviceInfo).map(id => {
         const d = Nmcli.deviceInfo[id];
         const profile = Nmcli.savedProfiles.find(p => p.uuid === d.uuid);
-        return {
+        return Object.assign({}, d, {
             id: id,
             kind: d.software ? "" : d.type,
             connected: d.state === 100,
             connecting: d.state >= 40 && d.state < 100,
-            cable: d.cable,
-            speed: d.speed,
-            uuid: d.uuid,
             profile: d.connection,
             autoconnect: profile?.autoconnect ?? true,
-            metered: d.metered,
-            meteredChoice: String(profile?.metered ?? "unknown"),
-            ip: d.ipAddress,
-            subnet: d.subnet,
-            prefix: d.prefix,
-            gateway: d.gateway,
-            dns: d.dns,
-            ipv6: d.ipv6,
-            mac: d.mac
-        };
+            meteredChoice: String(profile?.metered ?? "unknown")
+        });
     }).filter(c => c.kind === "wifi" || c.kind === "ethernet")
 
     readonly property string connectingSsid: Nmcli.joiningSsid || Nmcli.connectingSsid()
@@ -181,9 +163,13 @@ Scope {
 
     // Of two tries at once only the newest may say how it ended
     property int tries: 0
+    // Of a list that shows no failure and may be gone when the try ends: asks for the password and says whether it could.
+    // What is left comes as a notice
+    property var askKey: null
 
-    function newTry(): var {
+    function newTry(askKey: var): var {
         const mine = ++root.tries;
+        root.askKey = askKey ?? null;
         root.clearError();
         return answer => mine === root.tries && answer();
     }
@@ -295,15 +281,16 @@ Scope {
 
     function clearError() {
         root.failure = null;
+        notices.takeBack("failure");
         if (!root.repairing)
             root.repair = null;
     }
 
     // An empty password uses the saved one. autoconnect: undefined leaves it as it is.
-    // anyway: also a network whose encryption anybody can break
-    function connect(targetSsid, pw, autoconnect, anyway) {
+    // anyway: also a network whose encryption anybody can break. askKey: see there
+    function connect(targetSsid, pw, autoconnect, anyway, askKey) {
         const ssid = String(targetSsid ?? "");
-        const newest = root.newTry();
+        const newest = root.newTry(askKey);
         const near = Nmcli.networks.find(n => n.ssid === ssid);
         const known = Nmcli.savedProfile(ssid);
         if (near?.security.includes("802.1X") && !known) {
@@ -311,7 +298,7 @@ Scope {
             return;
         }
         if (near && !known && !anyway && /^(WEP|WPA1)$/.test(near.security.trim())) {
-            root.fail(ssid, "weak", "", () => root.connect(ssid, pw, autoconnect, true));
+            root.fail(ssid, "weak", "", () => root.connect(ssid, pw, autoconnect, true, askKey));
             return;
         }
         Nmcli.joinWifi(ssid, String(pw ?? ""), result => {
@@ -329,6 +316,20 @@ Scope {
             uuid: uuid ?? "",
             again: again ?? null
         };
+        if (root.askKey || root.watchers === 0)
+            root.tellFailure(root.failure);
+    }
+
+    function tellFailure(failure: var): void {
+        if (failure.kind === "password" && root.askKey?.()) {
+            root.clearError();
+            return;
+        }
+        notices.tell(failure.id, root.connectError, "network-wireless", {
+            about: "failure",
+            buttons: root.connectFix === "" ? [] : [["fix", root.connectFix]],
+            pressed: () => failure === root.failure && root.fixConnect()
+        });
     }
 
     function fixConnect() {
@@ -343,7 +344,7 @@ Scope {
         case "compatibility":
             if (uuid === "")
                 break;
-            const newest = root.newTry();
+            const newest = root.newTry(root.askKey);
             root.repair = { id, worked: "" };
             NetworkSignIn.rescue(uuid, kind, r => {
                 root.repair = r.kind === "" ? { id, worked: NetworkSignIn.workedText(r.worked) } : null;
@@ -358,7 +359,7 @@ Scope {
             if (root.cards.some(c => c.id === id))
                 root.setCard(id, true);
             else
-                root.connect(id, "");
+                root.connect(id, "", undefined, false, root.askKey);
             break;
         case "anyway":
             again?.();
@@ -386,17 +387,17 @@ Scope {
     // done(null) or done({ compatibility: automatic | old | custom, tls, mac ("", fixed, random, stable, other),
     // frames, wpa2, power (no sleep), dhcp (patient), band ("", 2.4, 5, 6), ipv6, first (before other networks), wifi, hidden, signIn, user, method, domain, unchecked, personal, shares, proxy: none | auto, proxyUrl })
     function readProfile(uuid, done) {
-        NetworkSignIn.read(String(uuid), done);
+        NetworkSignIn.ask({ do: "read", uuid: String(uuid) }, r => done(r.profile ?? null));
     }
 
     // changes: some of the same names; they count from the next connection on. done(profile or null)
     function changeProfile(uuid, changes, done) {
-        NetworkSignIn.change(String(uuid), changes, done);
+        NetworkSignIn.ask({ do: "change", uuid: String(uuid), set: changes }, r => done?.(r.profile ?? null));
     }
 
     // done({ rows of 0 and 1, error }): the picture a telephone scans
     function shareProfile(uuid, done) {
-        NetworkSignIn.share(String(uuid), done);
+        NetworkSignIn.ask({ do: "share", uuid: String(uuid) }, r => done({ rows: r.rows ?? [], error: NetworkSignIn.errorOf(r.kind) }));
     }
 
     // what: school, certificate, key or vpn; done(path)
@@ -404,14 +405,24 @@ Scope {
         NetworkSignIn.pickFile(String(what), done);
     }
 
+    readonly property var importErrors: ({
+            file: Tr.tr("This is not a WireGuard or OpenVPN file."),
+            plugin: Tr.tr("The OpenVPN part of NetworkManager is not installed (networkmanager-openvpn)."),
+            name: Tr.tr("The name of a WireGuard file may have 15 letters and no spaces. Rename the file and try again.")
+        })
+
     // done({ success, name, error })
     function importVpn(path, done) {
-        NetworkSignIn.importVpn(String(path), done);
+        NetworkSignIn.ask({ do: "import", path: String(path) }, r => done?.({
+                success: r.kind === "",
+                name: r.name ?? "",
+                error: root.importErrors[r.kind] ?? NetworkSignIn.errorOf(r.kind)
+            }));
     }
 
     // data: { type: pppoe | gsm, card, apn, user, password, pin, name }; done({ success, error })
     function dial(data, done) {
-        NetworkSignIn.dial(data, done);
+        NetworkSignIn.ask(Object.assign({}, data, { do: "dial" }), r => done?.({ success: r.kind === "", error: NetworkSignIn.errorOf(r.kind) }));
     }
 
     // Saved mobile and PPPoE connections: { uuid, type, name, active }
@@ -440,13 +451,15 @@ Scope {
     }
 
     function disconnect() {
-        Nmcli.disconnectFromNetwork();
+        const card = root.cards.find(c => c.kind === "wifi" && c.connected && c.profile !== Nmcli.hotspotName);
+        if (card)
+            Nmcli.executeCommand(["connection", "down", "uuid", card.uuid]);
     }
 
     function forget(ssid) {
         if (root.connectErrorSsid === ssid)
             root.clearError();
-        Nmcli.forgetNetwork(String(ssid), null);
+        Nmcli.deleteProfiles(Nmcli.savedProfiles.filter(p => p.ssid !== "" && p.ssid === ssid).map(p => p.uuid));
     }
 
     function setAutoconnect(ssid, on) {
@@ -471,7 +484,7 @@ Scope {
             const since = Date.now() / 1000 - 1;
             const newest = root.newTry();
             delete root.tried[id];
-            Nmcli.bringInterfaceUp(String(id), r => {
+            Nmcli.executeCommand(["device", "connect", String(id)], r => {
                 if (r.success)
                     return;
                 const wired = Nmcli.savedProfiles.filter(p => p.ssid === "");
@@ -481,7 +494,7 @@ Scope {
                 Nmcli.whyFailed(r, since, kind => newest(() => root.fail(String(id), kind, wire ? uuid : "")));
             });
         } else
-            Nmcli.bringInterfaceDown(String(id), null);
+            Nmcli.executeCommand(["device", "disconnect", String(id)]);
     }
 
     function isAddress(text: string): bool {
@@ -496,20 +509,54 @@ Scope {
     }
 
     // What went through a card since the computer started, in words
-    readonly property string usage: Nmcli.ethernetDataUsage
+    property string usage: ""
 
     function readUsage(id) {
-        Nmcli.getEthernetDataUsage(String(id));
+        const dir = `/sys/class/net/${id}/statistics`;
+        counter.call([`${dir}/rx_bytes`, `${dir}/tx_bytes`], said => {
+            const bytes = said.text.trim().split("\n").map(n => parseInt(n, 10));
+            root.usage = bytes.length === 2 ? Units.formatBytes(bytes[0] + bytes[1]) : "";
+        });
+    }
+
+    HelperProcess {
+        id: counter
+
+        script: "cat"
+        text: true
+        latest: true
     }
 
     // done({ method: auto, auto-dns or manual, address (with /prefix), gateway, dns }) or done(null)
     function readAddress(uuid, done) {
-        Nmcli.getIpv4Config(String(uuid), done);
+        if (!uuid)
+            return done(null);
+        Nmcli.executeCommand(["-t", "-f", "ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.ignore-auto-dns", "connection", "show", String(uuid)], result => {
+            const b = Nmcli.terseBlocks(result.output)[0];
+            if (!result.success || !b)
+                return done(null);
+            const field = key => Nmcli.given(b[`ipv4.${key}`]);
+            const method = field("method") || "auto";
+            done({
+                method: method === "auto" && field("ignore-auto-dns") === "yes" ? "auto-dns" : method,
+                address: field("addresses").split(",")[0].trim(),
+                gateway: field("gateway"),
+                dns: field("dns").split(/[;,]/).map(d => d.trim()).filter(d => d.length > 0).join(", ")
+            });
+        });
     }
 
-    // done({ success, error })
+    // config as readAddress gives it; a connection in use starts again with it, another only keeps it. done({ success, error })
     function writeAddress(uuid, config, done) {
-        Nmcli.setIpv4Config(String(uuid), config, done);
+        const manual = config.method === "manual";
+        const ownDns = manual || config.method === "auto-dns";
+        const dns = (config.dns ?? "").split(",").map(d => d.trim()).filter(d => d.length > 0).join(" ");
+        Nmcli.executeCommand(["connection", "modify", String(uuid), "ipv4.method", manual ? "manual" : "auto", "ipv4.addresses", manual ? config.address ?? "" : "", "ipv4.gateway", manual ? config.gateway ?? "" : "", "ipv4.dns", ownDns ? dns : "", "ipv4.ignore-auto-dns", ownDns ? "yes" : "no"], result => {
+            if (result.success && Object.values(Nmcli.deviceInfo).some(d => d.uuid === uuid && d.state >= 40))
+                Nmcli.executeCommand(["connection", "up", String(uuid)], done);
+            else
+                done?.(result);
+        });
     }
 
     function setAirplane(on) {

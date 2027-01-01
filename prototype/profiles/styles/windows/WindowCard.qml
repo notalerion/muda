@@ -2,7 +2,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import qs.pieces as Pieces
 
@@ -96,79 +95,20 @@ Pieces.SwitcherCard {
             }
         }
 
-        Item {
-            id: previewShell
+        WindowFace {
+            id: face
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-
-            Rectangle {
-                id: previewMask
-
-                anchors.fill: parent
-                bottomLeftRadius: cardBg.radius
-                bottomRightRadius: cardBg.radius
-                visible: false
-                layer.enabled: previewViewport.layer.enabled
-            }
-
-            Rectangle {
-                id: previewViewport
-
-                readonly property bool hasPreview: livePreview.hasContent
-
-                anchors.fill: parent
-                color: Looks.colors.bg0Base
-                clip: true
-                opacity: card.isMinimized ? 0.78 : 1.0
-                layer.enabled: card.panelVisible && card.visible && width > 0 && height > 0 && hasPreview
-                layer.effect: MultiEffect {
-                    maskEnabled: true
-                    maskSource: previewMask
-                    maskThresholdMin: 0.5
-                    maskSpreadAtMin: 1
-                }
-
-                readonly property size fitted: card.fitted(Qt.size(previewViewport.width, previewViewport.height))
-
-                Pieces.WindowPicture {
-                    id: livePreview
-
-                    anchors.centerIn: parent
-                    width: previewViewport.fitted.width
-                    height: previewViewport.fitted.height
-                    window: card.toplevel
-                    shown: card.panelVisible
-                    live: Boolean(card.services?.wm?.liveWindows)
-                }
-
-                Item {
-                    anchors.fill: parent
-                    visible: !livePreview.hasContent
-
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 8
-
-                        WAppIcon {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            iconName: card.appId
-                            services: card.services
-                            implicitSize: 36
-                            tryCustomIcon: false
-                        }
-
-                        WText {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: Math.min(implicitWidth, Math.max(80, previewViewport.width - 20))
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            text: card.displayTitle
-                            color: Looks.colors.subfg
-                        }
-                    }
-                }
-            }
+            color: Looks.colors.bg0Base
+            opacity: card.isMinimized ? 0.78 : 1.0
+            services: card.services
+            window: card.toplevel
+            appId: card.appId
+            title: card.displayTitle
+            shown: card.panelVisible
+            corner: cardBg.radius
+            fitted: card.fitted(Qt.size(face.width, face.height))
         }
     }
 }

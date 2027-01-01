@@ -61,12 +61,7 @@ private:
     bool consume(QByteArrayView token);
 
     qsizetype parseTernary();
-    qsizetype parseOr();
-    qsizetype parseAnd();
-    qsizetype parseEquality();
-    qsizetype parseRelational();
-    qsizetype parseAdditive();
-    qsizetype parseMultiplicative();
+    qsizetype parseBinary(int lowest);
     qsizetype parseUnary();
     qsizetype parsePrimary();
 };

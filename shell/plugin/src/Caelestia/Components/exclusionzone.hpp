@@ -24,7 +24,6 @@ class ExclusionZone : public QObject, public QQmlParserStatus {
 
     Q_PROPERTY(QString screen READ screen WRITE setScreen NOTIFY screenChanged)
     Q_PROPERTY(QString name MEMBER m_name)
-    // Qt::TopEdge and so on
     Q_PROPERTY(int edge MEMBER m_edge)
     // -1: at the very edge, whatever others keep free
     Q_PROPERTY(int zone READ zone WRITE setZone NOTIFY zoneChanged)
@@ -36,13 +35,13 @@ public:
     explicit ExclusionZone(QObject* parent = nullptr);
     ~ExclusionZone() override;
 
-    [[nodiscard]] QString screen() const;
+    [[nodiscard]] QString screen() const { return m_screen; }
     void setScreen(const QString& screen);
-    [[nodiscard]] int zone() const;
+    [[nodiscard]] int zone() const { return m_zone; }
     void setZone(int zone);
-    [[nodiscard]] QSize size() const;
+    [[nodiscard]] QSize size() const { return m_size; }
     void setSize(QSize size);
-    [[nodiscard]] bool hovered() const;
+    [[nodiscard]] bool hovered() const { return m_hovered; }
     void setHovered(bool hovered);
 
     void classBegin() override {}

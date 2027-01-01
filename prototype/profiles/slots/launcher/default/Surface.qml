@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// From: examples/style-minimal, its launcher. For a style that brings none of its own
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -7,16 +9,14 @@ import "../../../styles/default"
 PanelSurface {
     id: root
 
-    readonly property color bgColor: root.tokens?.bg ?? "#181926"
-    readonly property color surfaceColor: root.tokens?.surface ?? "#24273a"
-    readonly property color fgColor: root.tokens?.fg ?? "#cad3f5"
-    readonly property color mutedColor: root.tokens?.muted ?? "#6e738d"
-    readonly property color accentColor: root.tokens?.accent ?? "#8aadf4"
-    readonly property color borderColor: root.tokens?.border ?? "#363a4f"
-    readonly property int cardWidth: Number(root.tokens?.width ?? 420)
-    readonly property int cardHeight: Number(root.tokens?.height ?? 320)
-    readonly property int cornerRadius: Number(root.tokens?.radius ?? 14)
-    readonly property int edgeOffset: Number(root.tokens?.offset ?? 56)
+    readonly property var look: Object.assign({ bg: "#181926", surface: "#24273a", fg: "#cad3f5", muted: "#6e738d", border: "#363a4f", width: 420, height: 320, radius: 14, offset: 56 }, root.tokens)
+
+    function start(row: var): void {
+        if (!row)
+            return;
+        row.run();
+        root.dismiss();
+    }
 
     slot: "launcher"
     style: "default"
@@ -24,96 +24,98 @@ PanelSurface {
     fresh: true
 
     view: PanelView {
+        id: picture
+
+        firstFocus: field
         motion: way
 
         AtOnce {
             id: way
         }
 
+        Hits {
+            id: hits
+
+            services: root.services
+            typed: field.text
+            shown: root.wanted
+        }
+
+        RowChoice {
+            id: choice
+
+            rows: hits.words !== "" ? hits.rows : root.services.apps.search("").map(e => ({ key: `apps:${e.id}`, group: "apps", id: e.id, name: e.name, run: () => root.services.apps.launch(e.id) }))
+            onAtChanged: list.positionViewAtIndex(choice.at, ListView.Contain)
+        }
+
         CardFrame {
-            x: Math.min(root.edgeOffset, Math.max(12, root.width - width - 12))
-            y: Math.max(16, Math.floor((root.height - height) / 2))
-            width: Math.max(200, Math.min(root.cardWidth, root.width - 32))
-            height: Math.max(180, Math.min(root.cardHeight, root.height - 64))
-            bgColor: root.bgColor
-            borderColor: root.borderColor
-            cornerRadius: root.cornerRadius
+            x: Math.min(root.look.offset, Math.max(12, picture.width - width - 12))
+            y: Math.max(16, Math.floor((picture.height - height) / 2))
+            width: Math.max(200, Math.min(root.look.width, picture.width - 32))
+            height: Math.max(180, Math.min(root.look.height, picture.height - 64))
+            bgColor: root.look.bg
+            borderColor: root.look.border
+            cornerRadius: root.look.radius
 
             MouseArea {
                 anchors.fill: parent
             }
 
-            Column {
-                anchors {
-                    fill: parent
-                    margins: 16
-                }
-                spacing: 10
+            TextInput {
+                id: field
+
+                anchors { top: parent.top; left: parent.left; right: parent.right; margins: 20 }
+                color: root.look.fg
+                font.pixelSize: 15
+                clip: true
+                onTextChanged: choice.best()
+                Keys.onUpPressed: choice.step(-1)
+                Keys.onDownPressed: choice.step(1)
+                Keys.onReturnPressed: root.start(choice.current)
+                Keys.onEnterPressed: root.start(choice.current)
 
                 Text {
-                    text: `Launcher · ${root.services.profile.name}`
-                    color: root.fgColor
-                    font {
-                        pixelSize: 15
-                        bold: true
-                    }
+                    visible: field.text === ""
+                    text: root.tr("Search")
+                    color: root.look.muted
+                    font: field.font
+                }
+            }
+
+            ListView {
+                id: list
+
+                anchors { top: field.bottom; bottom: parent.bottom; left: parent.left; right: parent.right; margins: 12 }
+                clip: true
+                model: KeyedRows {
+                    objectProp: "key"
+                    rows: choice.rows
                 }
 
-                Rectangle {
-                    width: parent.width
-                    height: 34
-                    radius: Math.max(6, root.cornerRadius - 4)
-                    color: root.surfaceColor
-                    border {
-                        width: 1
-                        color: root.accentColor
-                    }
+                delegate: Rectangle {
+                    id: row
+
+                    required property var modelData
+                    required property int index
+
+                    width: list.width
+                    height: 36
+                    radius: 8
+                    color: choice.at === row.index ? root.look.surface : "transparent"
 
                     Text {
-                        anchors {
-                            left: parent.left
-                            leftMargin: 12
-                            verticalCenter: parent.verticalCenter
-                        }
-                        text: root.services.i18n.tr("Search applications...")
-                        color: root.mutedColor
-                        font.pixelSize: 12
+                        anchors { left: parent.left; right: parent.right; margins: 12; verticalCenter: parent.verticalCenter }
+                        text: row.modelData.name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: root.look.fg
+                        font.pixelSize: 13
                     }
-                }
 
-                Repeater {
-                    model: root.services.apps.entries.slice(0, 4)
-
-                    Rectangle {
-                        id: appRow
-
-                        required property var modelData
-                        required property int index
-
-                        width: parent.width
-                        height: 36
-                        radius: 8
-                        color: appRow.index === 0 ? root.surfaceColor : "transparent"
-
-                        Text {
-                            anchors {
-                                left: parent.left
-                                leftMargin: 12
-                                verticalCenter: parent.verticalCenter
-                            }
-                            text: appRow.modelData.name
-                            color: appRow.index === 0 ? root.accentColor : root.fgColor
-                            font.pixelSize: 13
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.services.apps.launch(appRow.modelData.id);
-                                root.dismiss();
-                            }
-                        }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.start(row.modelData)
                     }
                 }
             }

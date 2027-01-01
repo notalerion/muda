@@ -79,6 +79,13 @@ PathView {
             Wallpapers.setWallpaper((currentItem as WallpaperItem).modelData.path, false);
     }
 
+    function step(by: int): void {
+        if (by > 0)
+            root.incrementCurrentIndex();
+        else
+            root.decrementCurrentIndex();
+    }
+
     function keep(): void {
         root.chosen = scriptModel.placed[root.currentIndex]?.path ?? "";
     }
@@ -122,10 +129,8 @@ PathView {
 
     CustomMouseArea {
         function onWheel(event: WheelEvent): void {
-            if (event.angleDelta.y > 0)
-                root.decrementCurrentIndex();
-            else if (event.angleDelta.y < 0)
-                root.incrementCurrentIndex();
+            if (event.angleDelta.y !== 0)
+                root.step(-event.angleDelta.y);
         }
 
         anchors.fill: parent

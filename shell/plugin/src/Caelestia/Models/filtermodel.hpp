@@ -15,7 +15,7 @@ class FilterModel : public QSortFilterProxyModel {
 public:
     explicit FilterModel(QObject* parent = nullptr);
 
-    [[nodiscard]] QString filter() const;
+    [[nodiscard]] QString filter() const { return m_filter; }
     void setFilter(const QString& filter);
 
     [[nodiscard]] QString propertyName() const;

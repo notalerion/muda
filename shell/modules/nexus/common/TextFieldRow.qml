@@ -78,7 +78,7 @@ KitRow {
 
             readonly property bool wrong: input.isError && root.errorText !== ""
 
-            subtext: [input.activeFocus ? root.keysNote : "", root.subtext && words.wrong ? root.errorText : root.subtext].filter(Boolean).join(" · ")
+            subtext: [input.activeFocus ? root.keysNote : "", words.wrong ? root.errorText : root.subtext].filter(Boolean).join(" · ")
             subLabel.color: words.wrong ? Colours.palette.error : Colours.palette.onSurfaceVariant
             subLabel.animate: root.errorText !== ""
         }

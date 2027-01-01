@@ -99,7 +99,7 @@ Item {
 
         anchors.fill: parent
         w: root.w
-        kind: "clock"
+        fragmentShader: Qt.resolvedUrl("../kit/shaders/hex-clock.frag.qsb")
         pace: 1000
         hour: now.date.getHours() % 12 + (gate.struck ? [-1, -1.07, -0.78, -0.32, 0.07, -0.03][gate.step] ?? 0 : 0)
         digits: {

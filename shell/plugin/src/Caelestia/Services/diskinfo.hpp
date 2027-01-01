@@ -20,12 +20,12 @@ class DiskInfo : public QObject {
 public:
     DiskInfo(QString mount, quint64 usedBytes, quint64 totalBytes, bool hasRoot, QObject* parent = nullptr);
 
-    [[nodiscard]] QString mount() const;
+    [[nodiscard]] QString mount() const { return m_mount; }
     [[nodiscard]] qreal used() const;  // KiB
     [[nodiscard]] qreal total() const; // KiB
     [[nodiscard]] qreal free() const;  // KiB
     [[nodiscard]] qreal perc() const;
-    [[nodiscard]] bool hasRoot() const;
+    [[nodiscard]] bool hasRoot() const { return m_hasRoot; }
 
     void update(quint64 usedBytes, quint64 totalBytes, bool hasRoot);
 

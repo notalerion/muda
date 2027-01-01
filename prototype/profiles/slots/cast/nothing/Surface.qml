@@ -4,7 +4,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 KeyPanel {
     id: root
@@ -14,8 +16,6 @@ KeyPanel {
     slot: "cast"
 
     component Choice: KeyChoice {
-        tokens: root.tokens
-        theme: root.theme
         height: 48
         px: 12
     }
@@ -27,14 +27,14 @@ KeyPanel {
         padding: 20
         spacing: 14
         focus: true
-        Component.onCompleted: root.cast.hold(true)
-        Component.onDestruction: root.cast?.hold(false)
         Keys.onPressed: event => event.accepted = root.cast.pressed(event)
+
+        Reads {
+            of: root.cast
+        }
 
         KeyIcon {
             anchors.horizontalCenter: parent.horizontalCenter
-            tokens: root.tokens
-            theme: root.theme
             name: "tv"
             symbol: "cast"
             size: 28
@@ -44,28 +44,23 @@ KeyPanel {
 
         KeyText {
             anchors.horizontalCenter: parent.horizontalCenter
-            tokens: root.tokens
             text: root.tr("Show the screen on a television")
-            color: root.theme.fg
             px: 14
         }
 
         KeyText {
-            x: card.padding
             width: card.width - 2 * card.padding
             visible: text !== ""
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
-            tokens: root.tokens
             text: root.cast.sentence
-            color: root.theme.grey
+            color: Theme.grey
             px: 11
         }
 
         ListView {
             id: list
 
-            x: card.padding
             width: card.width - 2 * card.padding
             height: Math.min(contentHeight, 320)
             visible: count > 0
@@ -88,7 +83,6 @@ KeyPanel {
         }
 
         Choice {
-            x: card.padding
             width: card.width - 2 * card.padding
             visible: root.cast.action !== ""
             lit: true

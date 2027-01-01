@@ -6,13 +6,7 @@
 #   tools/build/build.sh --shell     without plugins/muda-core, which bin/muda builds with the other plugins
 #   tools/build/build.sh --qml       only what is not compiled; the libraries are in build/prefix already
 #
-# Versions before the CAELESTIA_AUDIO_ANALYSIS option (such as ff46702) need aubio
-# and libcava, or stand-ins for them, visible to pkg-config. They also need
-# CPLUS_INCLUDE_PATH=build/prefix-ref/include (absolute), because Caelestia.State
-# did not link the library whose headers it includes.
-#
-# Extra CMake arguments for the shell go after `--`:
-#   tools/build/build.sh -- -DCAELESTIA_AUDIO_ANALYSIS=ON
+# Extra CMake arguments for the shell go after `--`
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -72,7 +66,9 @@ build() { # source-dir name cmake-args...
         -DINSTALL_QMLDIR=lib/qt6/qml \
         -DDISTRIBUTOR=muda \
         "$@"
-    cmake --build "$out" -- -k 0 # report every error at once
+    cmake --build "$out" -- -k 0 ${MUDA_EXPLAIN:+-d explain} # report every error at once
+    # Files deleted from the source must not survive in the prefix; taken away only now, others run from it while this builds
+    [[ $out != "$obj/shell" ]] || rm -rf "$prefix/etc/xdg/quickshell/caelestia"
     cmake --install "$out" >"$out/install.log"
 }
 
@@ -103,13 +99,12 @@ if [[ $ref ]]; then
     git -C "$root" archive "$ref" shell | tar -x --strip-components=1 -C "$shell_src"
 fi
 
-# Files deleted from the source must not survive in the prefix
-rm -rf "$prefix/etc/xdg/quickshell/caelestia"
-[[ $part != qml ]] || set -- -DENABLE_MODULES=shell "$@"
+modules="plugin;shell" # said every time: CMake remembers what an earlier --qml asked for
+[[ $part != qml ]] || modules=shell
+set -- "-DENABLE_MODULES=$modules" "$@"
 build "$shell_src" shell \
     -DVERSION=2.7.0 -DGIT_REVISION="$(git -C "$root" rev-parse "${ref:-HEAD}")" \
     -DCMAKE_PREFIX_PATH="$prefix" \
-    -DCAELESTIA_AUDIO_ANALYSIS=OFF \
     "$@"
 
 if [[ ! $ref ]]; then

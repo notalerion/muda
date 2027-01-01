@@ -32,7 +32,7 @@ Scope {
     property bool held: false
     property bool settled: false
     property real brightness: 1
-    readonly property bool standing: root.committed && (root.shown || leaving.running)
+    readonly property bool standing: root.committed && (root.shown || clock.running)
     readonly property bool muted: Boolean(root.kind === "volume" ? root.services.audio?.muted : root.kind === "mic" && root.services.audio?.micMuted)
     readonly property real loudest: root.kind === "brightness" ? 1 : root.services.audio?.loudest ?? 1
     readonly property real value: Math.max(0, Number((root.kind === "brightness" ? root.brightness : root.kind === "mic" ? root.services.audio?.micVolume : root.services.audio?.volume) ?? 0))
@@ -45,18 +45,22 @@ Scope {
             root.brightness = root.services.brightness.levelFor(root.screenName) ?? 1;
         root.held = root.held || hold;
         root.shown = true;
-        leaving.stop();
+        clock.interval = root.kind === "touchpad" && root.back !== "" ? root.time * 2 : root.time;
         if (root.held)
-            staying.stop();
+            clock.stop();
         else
-            staying.restart();
+            clock.restart();
     }
 
     function leave(): void {
         root.held = false;
-        staying.stop();
-        if (root.shown && root.leaveTime > 0)
-            leaving.restart();
+        if (!root.shown)
+            return;
+        clock.interval = root.leaveTime;
+        if (root.leaveTime > 0)
+            clock.restart();
+        else
+            clock.stop();
         root.shown = false;
     }
 
@@ -94,16 +98,9 @@ Scope {
     }
 
     Timer {
-        id: staying
+        id: clock
 
-        interval: root.kind === "touchpad" && root.back !== "" ? root.time * 2 : root.time
         onTriggered: root.leave()
-    }
-
-    Timer {
-        id: leaving
-
-        interval: root.leaveTime
     }
 
     Connections {

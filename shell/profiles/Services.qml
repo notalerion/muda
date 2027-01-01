@@ -6,9 +6,9 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import Caelestia.Services
+import qs.components
 import qs.services as Live
 import qs.utils
-import qs.modules.nexus.pages.styles
 import "services"
 
 // Real services facade backed by Caelestia singletons, split one file per service under services/.
@@ -28,6 +28,8 @@ Scope {
     property var lockHost: null
     property var modules: null
     property var tokens: ({})
+    required property var chooseStyle
+    required property var listStyles
     readonly property bool wantsUptime: systemService.wantsUptime
 
     readonly property alias profile: profileService
@@ -37,7 +39,7 @@ Scope {
     readonly property alias apps: appsService
     readonly property alias session: sessionService
     readonly property alias audio: audioService
-    readonly property alias brightness: brightnessService
+    readonly property var brightness: Live.Brightness
     readonly property alias displays: displaysService
     readonly property alias rotation: rotationService
     readonly property alias roomLight: roomLightService
@@ -45,11 +47,11 @@ Scope {
     readonly property alias network: networkService
     readonly property alias dataUse: dataUseService
     readonly property alias bluetooth: bluetoothService
-    readonly property alias power: powerService
+    readonly property var power: Live.Power
     readonly property alias battery: batteryService
     readonly property alias batteryUse: batteryUseService
     readonly property alias notifications: notificationsService
-    readonly property alias media: mediaService
+    readonly property var media: Live.Players
     readonly property alias system: systemService
     readonly property alias nightLight: nightLightService
     readonly property alias tray: trayService
@@ -62,7 +64,7 @@ Scope {
     readonly property alias i18n: i18nService
     readonly property alias capture: captureService
     readonly property alias codes: codesService
-    readonly property alias weather: weatherService
+    readonly property var weather: Live.Weather
     readonly property alias files: filesService
     readonly property alias clipboard: clipboardService
     readonly property alias run: runService
@@ -213,10 +215,6 @@ Scope {
         id: audioService
     }
 
-    BrightnessService {
-        id: brightnessService
-    }
-
     DisplaysService {
         id: displaysService
 
@@ -269,7 +267,7 @@ Scope {
         system: systemService
         notifications: notificationsService
         style: root.active ? profileService.name : "none"
-        switchStyle: name => styles.switchTo(name)
+        switchStyle: root.chooseStyle
     }
 
     ClosedWindowsService {
@@ -296,10 +294,6 @@ Scope {
 
     GamesService {
         id: gamesService
-    }
-
-    StylesBridge {
-        id: styles
     }
 
     NetworkService {
@@ -334,11 +328,16 @@ Scope {
         hanging: inputsService.onlyBluetooth
     }
 
-    PowerService {
-        id: powerService
+    Binding {
+        target: Live.Power
+        property: "clock"
+        value: clockService
+    }
 
-        clock: clockService
-        fans: hardwareService
+    Binding {
+        target: Live.Power
+        property: "hardware"
+        value: hardwareService
     }
 
     // For every style, also without a profile
@@ -351,7 +350,7 @@ Scope {
 
         apps: appsService
         clock: clockService
-        choices: powerService.choices
+        choices: Live.Power.choices
         panel: roomLightService.monitor
     }
 
@@ -376,12 +375,6 @@ Scope {
         playing: gamesService.playing && gamesService.during.quiet
     }
 
-    MediaService {
-        id: mediaService
-
-        active: root.active || widgetsService.wanted
-    }
-
     NightLightService {
         id: nightLightService
 
@@ -392,6 +385,7 @@ Scope {
         id: systemService
 
         night: nightLightService
+        zoomHost: magnifierService
         screens: displaysService
         active: root.active || widgetsService.wanted
     }
@@ -478,10 +472,10 @@ Scope {
         openLink: link => notificationsService.openLink(link)
     }
 
-    WeatherService {
-        id: weatherService
-
-        active: root.active || widgetsService.wanted
+    readonly property bool showsWeather: root.active || widgetsService.wanted
+    onShowsWeatherChanged: {
+        if (root.showsWeather)
+            Live.Weather.reload();
     }
 
     FilesService {
@@ -655,7 +649,7 @@ Scope {
         services: root
         style: root.active ? profileService.name || "default" : "default"
         layout: String(root.tokens?.desktopWidgets ?? (Wallpapers.newcomer ? root.tokens?.firstWidgets : "") ?? "")
-        themes: () => styles.profiles
+        themes: root.listStyles
     }
 
     MoveInService {
@@ -930,47 +924,40 @@ Scope {
         id: knownService
 
         displays: displaysService
-        system: systemService
         night: nightLightService
         taskbar: taskbarService
-        brightness: brightnessService
+        brightness: Live.Brightness
         roomLight: roomLightService
         chargerSide: chargerSideService
         wallpaper: wallpaperService
-        power: powerService
+        power: Live.Power
         battery: batteryService
         printers: printersService
         inputs: inputsService
     }
 
-    LazyLoader {
-        active: Live.Leaving.state === "asking" && !SessionManager.locked
-
-        StillOpen {
-            apps: appsService
-        }
+    OpenedPart {
+        asked: Live.Leaving.state === "asking" && !SessionManager.locked
+        file: Qt.resolvedUrl("services/StillOpen.qml")
+        given: ({ apps: appsService })
     }
 
-    LazyLoader {
-        active: Live.Later.state === "counting" && !SessionManager.locked
-
-        LaterCount {}
+    OpenedPart {
+        asked: Live.Later.state === "counting" && !SessionManager.locked
+        file: Qt.resolvedUrl("services/LaterCount.qml")
     }
 
-    LazyLoader {
-        active: knownService.question !== null && !SessionManager.locked
-
-        NewScreen {
-            known: knownService
-        }
+    OpenedPart {
+        asked: knownService.question !== null && !SessionManager.locked
+        file: Qt.resolvedUrl("services/NewScreen.qml")
+        given: ({ known: knownService })
     }
 
-    Variants {
-        model: ["1", "2"].includes(Quickshell.env("MUDA_SAFE")) && !SessionManager.locked ? Quickshell.screens : []
+    OpenedPart {
+        readonly property string level: Quickshell.env("MUDA_SAFE") ?? ""
 
-        SafeStrip {
-            level: Quickshell.env("MUDA_SAFE")
-            shortcuts: shortcutsService
-        }
+        asked: ["1", "2"].includes(level) && !SessionManager.locked
+        file: Qt.resolvedUrl("services/SafeStrip.qml")
+        given: ({ level, shortcuts: shortcutsService })
     }
 }

@@ -51,6 +51,7 @@ FOUND, RUN, AFTER = STATE / "found.json", STATE / "run.json", STATE / "after"
 SYSTEM = HERE / "system" / "muda-update"
 OF_ROOT = Path("/usr/lib/muda/current/modules/updates/system/muda-update")
 NEWS = "https://archlinux.org/feeds/news/"
+LONGEST_LOOK = 1200
 START = {"format": 1, "every": 0, "quiet": False, "quietFrom": 9, "quietTo": 18, "pausedUntil": 0, "aur": False, "aurChosen": False, "flatpak": True,
          "point": True, "autoMuda": True, "read": []}
 KERNEL = re.compile(r"linux(-(lts|zen|hardened|rt|rt-lts|cachyos.*))?|nvidia.*|amd-ucode|intel-ucode|linux-firmware.*|systemd|glibc|dbus(-broker)?|cryptsetup|btrfs-progs")
@@ -196,13 +197,21 @@ def arrived(base):
     return size
 
 
+def sweep(base):
+    """pacman leaves its folder of half a download when it is ended in the middle: https://gitlab.archlinux.org/pacman/pacman/-/blob/v7.0.0/lib/libalpm/be_sync.c"""
+    for left in base.glob("sync/download-*"):
+        if time.time() - left.lstat().st_mtime > 2 * LONGEST_LOOK:
+            shutil.rmtree(left, ignore_errors=True)
+
+
 def look_system():
     """(list, trouble): what `pacman -Syu` would do, from a database of its own"""
     if not shutil.which("checkupdates") or not shutil.which("fakeroot"):
         raise Problem("contrib")
     base = CACHE / "pacman"
     base.mkdir(parents=True, exist_ok=True)
-    code, out, err = run("checkupdates", "--nocolor", wait=1200, env={"CHECKUPDATES_DB": str(base)}, still=(60, lambda: arrived(base)))
+    sweep(base)
+    code, out, err = run("checkupdates", "--nocolor", wait=LONGEST_LOOK, env={"CHECKUPDATES_DB": str(base)}, still=(60, lambda: arrived(base)))
     if code == 2:
         return [], ""
     if code:
@@ -385,6 +394,8 @@ def battery_low():
 
 def alive(r):
     """The program of this run is still there, not another one with its number"""
+    if "ticks" in r:
+        return r["ticks"] is not None and hooks.ticks(r.get("pid")) == r["ticks"]
     try:
         return b"updates.py" in Path(f"/proc/{int(r['pid'])}/cmdline").read_bytes()
     except (OSError, KeyError, ValueError):
@@ -544,7 +555,7 @@ def steps_built(log):
     return max(((done, every) for every, done in counts.items() if done < every), key=lambda c: c[1], default=(0, 0))
 
 
-def build(r, verb):
+def build(r, *verb):
     """bin/muda with a verb that compiles, and how far that is, from the log it writes"""
     begun = time.time()
     releases = Path(os.environ.get("MUDA_SHARE") or Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "muda") / "releases"
@@ -564,12 +575,12 @@ def build(r, verb):
             if (r.data["phase"], r.data["done"], r.data["total"]) != ("build", done, every):
                 r.tell(phase="build", done=done, total=every)
 
-    code, out, err = muda(verb, wait=3600, still=(3600, far), env={"CARGO_TERM_PROGRESS_WHEN": "always", "CARGO_TERM_PROGRESS_WIDTH": "80"})
+    code, out, err = muda(*verb, wait=3600, still=(3600, far), env={"CARGO_TERM_PROGRESS_WHEN": "always", "CARGO_TERM_PROGRESS_WIDTH": "80"})
     return code, re.sub(r"[^\n]*\r", "", err or out)[-600:]
 
 
 def do_muda(r):
-    code, said = build(r, "update")
+    code, said = build(r, "update", *(["--alone"] if r.data["alone"] else []))
     if code:
         raise Problem("muda", said)
 
@@ -653,7 +664,7 @@ def begin(kind, more):
     if kind == "undo" and more and more != str(stamp(system.undo_plan()["at"])):
         raise Problem("newer")
     alone = more == "alone"
-    r = Run({"format": 1, "id": int(time.time()), "kind": kind, "alone": alone, "back": more, "pid": os.getpid(), "state": "working", "error": "", "detail": "", "at": int(time.time()),
+    r = Run({"format": 1, "id": int(time.time()), "kind": kind, "alone": alone, "back": more, "pid": os.getpid(), "ticks": hooks.ticks(os.getpid()), "state": "working", "error": "", "detail": "", "at": int(time.time()),
              "done": 0, "total": 0, "name": "", "phase": "", "point": "", "changed": False,
              "steps": [{"name": n, "state": "waiting", "error": ""} for n in steps_for(kind, s, found, alone)]})
     r.tell()
@@ -665,7 +676,7 @@ def follow():
         r = Run(read(RUN))
         if r.data.get("state") != "working" or r.data.get("pid") != os.getpid() and alive(r.data):
             return
-        r.tell(pid=os.getpid())
+        r.tell(pid=os.getpid(), ticks=hooks.ticks(os.getpid()))
     with awake():
         go(r)
 

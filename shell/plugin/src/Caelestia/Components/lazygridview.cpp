@@ -26,7 +26,11 @@ namespace caelestia::shell::components {
 // --- LazyGridView ---
 
 LazyGridView::LazyGridView(QQuickItem* parent)
-    : LazyViewBase(parent) {}
+    : LazyViewBase(parent) {
+    connect(this, &LazyGridView::rowSpacingChanged, this, [this] {
+        requestLayout();
+    });
+}
 
 LazyViewAttached* LazyGridView::qmlAttachedProperties(QObject* object) {
     return new LazyViewAttached(object);
@@ -42,10 +46,6 @@ LazyViewAttached* LazyGridView::attachedForCreate(QQuickItem* item) const {
 
 // --- Layout properties ---
 
-int LazyGridView::columns() const {
-    return m_columns;
-}
-
 void LazyGridView::setColumns(int columns) {
     if (m_columns == columns)
         return;
@@ -53,10 +53,6 @@ void LazyGridView::setColumns(int columns) {
     emit columnsChanged();
     updateResolvedColumns();
     requestLayout();
-}
-
-qreal LazyGridView::cellWidth() const {
-    return m_cellWidth;
 }
 
 void LazyGridView::setCellWidth(qreal width) {
@@ -68,22 +64,6 @@ void LazyGridView::setCellWidth(qreal width) {
     requestLayout();
 }
 
-qreal LazyGridView::rowSpacing() const {
-    return m_rowSpacing;
-}
-
-void LazyGridView::setRowSpacing(qreal spacing) {
-    if (qFuzzyCompare(m_rowSpacing, spacing))
-        return;
-    m_rowSpacing = spacing;
-    emit rowSpacingChanged();
-    requestLayout();
-}
-
-qreal LazyGridView::columnSpacing() const {
-    return m_columnSpacing;
-}
-
 void LazyGridView::setColumnSpacing(qreal spacing) {
     if (qFuzzyCompare(m_columnSpacing, spacing))
         return;
@@ -91,18 +71,6 @@ void LazyGridView::setColumnSpacing(qreal spacing) {
     emit columnSpacingChanged();
     updateResolvedColumns();
     requestLayout();
-}
-
-int LazyGridView::resolvedColumns() const {
-    return m_resolvedColumns;
-}
-
-qreal LazyGridView::resolvedCellWidth() const {
-    return m_resolvedCellWidth;
-}
-
-bool LazyGridView::animating() const {
-    return m_animating;
 }
 
 void LazyGridView::setAnimating(bool animating) {
@@ -218,10 +186,6 @@ int LazyGridView::rowOf(int index) const {
 
 qreal LazyGridView::rowHeightOf(int index) const {
     return std::max(0.0, m_spanHeights.value(rowOf(index)));
-}
-
-qreal LazyGridView::delegateWidth() const {
-    return m_resolvedCellWidth;
 }
 
 qreal LazyGridView::visibleHeightOf(QQuickItem* item) const {

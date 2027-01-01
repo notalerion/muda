@@ -3,12 +3,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Models
 import Caelestia.Config
 import qs.modules.launcher.services
 import qs.pieces
 import qs.services
 import qs.utils
 import Caelestia.I18n
+import "programRoles.js" as Roles
 
 Scope {
     id: root
@@ -46,374 +48,115 @@ Scope {
     }
 
     function isGone(id: string): bool {
-        return normalizeKey(id) !== "muda-settings" && !DesktopEntries.byId(id);
-    }
-
-    property int identityRevision: 0
-    property var identityRoles: ({})
-    property var identityByDesktopId: ({})
-    property var identityByWmClass: ({})
-    property var identityByRole: ({})
-
-    Component {
-        id: identityFileComp
-
-        FileView {
-            preload: false
-            blockLoading: true
-            blockAllReads: true
-            printErrors: false
-        }
+        return Roles.keyOf(id) !== "muda-settings" && !ProgramFiles.byId(id);
     }
 
     readonly property AppIcons icons: Icons.apps
     property string mode: "dark"
     onModeChanged: icons.mode = mode
 
+    property var lastStyles: ["", ""]
+    property var roles: ({})
+    property int identityRevision: 0
+    readonly property var memory: ({ table: Roles.tableOf({}, () => false), identities: new Map(), entries: new Map() })
+
     Connections {
         target: root.icons
 
         function onIndexChanged(): void {
-            root.identityRevision += 1;
-        }
-        function onReadyChanged(): void {
-            root.identityRevision += 1;
+            root.renew();
         }
     }
 
     Connections {
-        target: Programs
+        target: ProgramFiles
 
         function onRevisionChanged(): void {
-            root.identityRevision += 1;
+            root.renew();
         }
     }
 
-    function normalizeKey(id) {
-        return String(id ?? "").trim().toLowerCase().replace(/\.desktop$/, "");
+    FileView {
+        id: styleFile
+
+        preload: false
+        blockLoading: true
+        blockAllReads: true
+        printErrors: false
     }
 
-    function resolveIconPath(iconName) {
-        return icons.icon(String(iconName ?? ""));
+    function renew(): void {
+        root.memory.table = Roles.tableOf(root.roles, id => ProgramFiles.byId(id) !== null);
+        root.memory.identities.clear();
+        root.identityRevision += 1;
     }
 
-    function readJsonSync(filePath) {
-        const fv = identityFileComp.createObject(root);
-        if (!fv)
-            return null;
-        let failed = false;
-        fv.loadFailed.connect(() => { failed = true; });
-        fv.path = filePath;
-        fv.reload();
-        const raw = failed ? "" : fv.text();
-        fv.destroy();
-        return Json.read(raw, null, filePath);
+    function readNow(path: string): var {
+        styleFile.path = path;
+        styleFile.reload();
+        return Json.read(styleFile.text(), null, path);
     }
-
-    function mergeOverlay(merged, data) {
-        if (!data || data.format !== 1 || !data.roles || typeof data.roles !== "object")
-            return;
-        const roleKeys = Object.keys(data.roles);
-        for (let i = 0; i < roleKeys.length; i++) {
-            const roleKey = roleKeys[i];
-            const src = data.roles[roleKey];
-            if (!src || typeof src !== "object")
-                continue;
-            const cur = merged[roleKey] || { name: "", icon: "", desktopIds: [], wmClasses: [], preserveOriginal: false };
-            if (typeof src.name === "string")
-                cur.name = src.name;
-            if (typeof src.icon === "string")
-                cur.icon = src.icon;
-            if (Array.isArray(src.desktopIds))
-                cur.desktopIds = src.desktopIds.map(String);
-            if (Array.isArray(src.wmClasses))
-                cur.wmClasses = src.wmClasses.map(String);
-            if (typeof src.preserveOriginal === "boolean")
-                cur.preserveOriginal = src.preserveOriginal;
-            merged[roleKey] = cur;
-        }
-    }
-
-    function rolesBy(roles, namesOf) {
-        const found = ({});
-        for (const role of Object.keys(roles)) {
-            for (const key of namesOf(role, roles[role]).map(normalizeKey).filter(Boolean))
-                found[key] = role;
-        }
-        return found;
-    }
-
-    property var lastIdentity: ["", ""]
 
     // The user picked another program for a job
-    function reloadChoice() {
-        loadIdentityMap(...lastIdentity);
+    function reloadChoice(): void {
+        root.loadIdentityMap(...root.lastStyles);
     }
 
-    function putChosenFirst(merged, choice) {
-        if (choice?.format !== 1 || !choice.roles)
-            return;
-        for (const role of Object.keys(choice.roles)) {
-            const id = String(choice.roles[role]?.app ?? "");
-            if (id !== "" && merged[role])
-                merged[role].desktopIds = [id, ...merged[role].desktopIds.filter(d => normalizeKey(d) !== normalizeKey(id))];
-        }
+    function loadIdentityMap(style: string, fallback: string): void {
+        root.lastStyles = [style, fallback];
+        const styles = [fallback, style].filter((name, i, all) => name !== "" && all.indexOf(name) === i);
+        const own = `${Paths.own}/modules/apps`;
+        const read = folder => styles.map(name => root.readNow(`${folder}/styles/${name}.json`));
+        const shipped = read(`${Paths.modules}/apps`).reduce(Roles.laidOver, {});
+        if (styles.length > 0 && Object.keys(shipped).length === 0)
+            console.warn(`[apps] nothing for ${styles.join(", ")} in ${Paths.modules}/apps/styles: programs keep their own names and icons`);
+        root.roles = styles.length === 0 ? {} : Roles.chosenFirst(read(own).reduce(Roles.laidOver, shipped), root.readNow(`${own}/choice.json`));
+        root.renew();
+        icons.use(styles[0] ?? "", root.roles);
     }
 
-    function loadIdentityMap(styleName, fallbackStyle) {
-        lastIdentity = [styleName, fallbackStyle];
-        const cleanStyle = String(styleName ?? "").trim();
-        const cleanFallback = String(fallbackStyle ?? "").trim();
-        const isSafe = s => /^[a-zA-Z0-9_-]+$/.test(s);
-        const styles = [];
-        if (cleanFallback !== "" && isSafe(cleanFallback))
-            styles.push(cleanFallback);
-        if (cleanStyle !== "" && isSafe(cleanStyle) && !styles.includes(cleanStyle))
-            styles.push(cleanStyle);
-
-        const merged = ({});
-        if (styles.length > 0) {
-            const userModules = `${Paths.own}/modules`;
-            for (let i = 0; i < styles.length; i++)
-                mergeOverlay(merged, readJsonSync(`${Paths.modules}/apps/styles/${styles[i]}.json`));
-            if (Object.keys(merged).length === 0)
-                console.warn(`[apps] nothing for ${styles.join(", ")} in ${Paths.modules}/apps/styles: programs keep their own names and icons`);
-            for (let i = 0; i < styles.length; i++)
-                mergeOverlay(merged, readJsonSync(`${userModules}/apps/styles/${styles[i]}.json`));
-            putChosenFirst(merged, readJsonSync(`${userModules}/apps/choice.json`));
-        }
-
-        identityRoles = merged;
-        identityByDesktopId = rolesBy(merged, (role, spec) => spec.desktopIds);
-        identityByWmClass = rolesBy(merged, (role, spec) => spec.wmClasses);
-        identityByRole = rolesBy(merged, role => [role]);
-        identityRevision += 1;
-        icons.use(styles[0] ?? "", merged);
+    function installedForRole(role: string): string {
+        const _ = root.identityRevision;
+        return ProgramFiles.byId(root.memory.table.roles.get(role)?.first ?? "")?.id ?? "";
     }
 
-    function shortStem(id) {
-        const n = normalizeKey(id);
-        const dot = n.lastIndexOf(".");
-        return dot >= 0 ? n.slice(dot + 1) : n;
-    }
-
-    function primaryDesktopId(roleKey, spec) {
-        if (!spec || !Array.isArray(spec.desktopIds) || spec.desktopIds.length === 0)
-            return "";
-        for (let i = 0; i < spec.desktopIds.length; i++) {
-            const did = String(spec.desktopIds[i] ?? "").trim();
-            if (!did)
-                continue;
-            const normDid = normalizeKey(did);
-            if (roleKey === "settings" && normDid === "muda-settings")
-                return normDid;
-            if (DesktopEntries.byId(did) || DesktopEntries.byId(normDid))
-                return normDid;
-        }
-        return normalizeKey(spec.desktopIds[0]);
-    }
-
-    function installedForRole(role) {
-        const known = DesktopEntries.applications.values.length + identityRevision;
-        const spec = known > 0 ? identityRoles[role] : null;
-        return spec ? String(DesktopEntries.byId(primaryDesktopId(role, spec))?.id ?? "") : "";
-    }
-
-    function isPrimaryMatch(roleKey, spec, norm, entryNorm) {
-        const winner = primaryDesktopId(roleKey, spec);
-        if (!winner)
-            return true;
-        if (norm === normalizeKey(roleKey))
-            return true;
-        // Our own programs have the name of their role, also when another program is the first choice for it
-        if (norm.startsWith("muda-"))
-            return true;
-        const winStem = shortStem(winner);
-        if (norm === winner || entryNorm === winner || norm === winStem || entryNorm === winStem)
-            return true;
-        // Reject secondary desktopIds in the same role (e.g. Kate when KWrite is installed)
-        const dids = spec.desktopIds || [];
-        for (let i = 0; i < dids.length; i++) {
-            const d = normalizeKey(dids[i]);
-            if (!d || d === winner)
-                continue;
-            if (norm === d || entryNorm === d || norm === shortStem(d))
-                return false;
-        }
-        return true;
-    }
-
-    function identity(appId) {
-        const _rev = identityRevision;
-        const raw = String(appId ?? "").trim();
-        if (raw === root.closedId)
+    function identity(appId: var): var {
+        const _ = root.identityRevision;
+        const id = String(appId ?? "").trim();
+        if (id === root.closedId)
             return { role: "closed", name: root.closedEntry?.name ?? "", origName: "", icon: "", iconPath: root.closedEntry?.iconPath ?? root.icons.generic, overridden: true };
-        const box = root._cache;
-        if (box.identRev !== _rev) {
-            box.identRev = _rev;
-            box.identById = ({});
-            box.identCount = 0;
-        } else if (box.identById[raw] !== undefined) {
-            return box.identById[raw];
+        const known = root.memory.identities;
+        if (!known.has(id)) {
+            if (known.size >= 512)
+                known.clear();
+            known.set(id, root.identityOf(id));
         }
-        const entry = raw && normalizeKey(raw) !== "muda" /* else its phone window is found */ ? (DesktopEntries.byId(raw) ?? DesktopEntries.heuristicLookup(raw) ?? DesktopEntries.byId(icons.idOf(raw))) : null;
-        const own = entry ? null : root.ownWindows[normalizeKey(raw)] ?? null;
-        const origName = String(entry?.name ?? own?.name ?? raw);
-        const origIcon = String(entry?.icon ?? own?.icon ?? "");
-
-        const norm = normalizeKey(raw);
-        const entryNorm = entry?.id ? normalizeKey(entry.id) : "";
-        const roleKey = (norm && identityByDesktopId[norm])
-            || (entryNorm && identityByDesktopId[entryNorm])
-            || (norm && identityByWmClass[norm])
-            || (norm && identityByRole[norm])
-            || "";
-
-        let result = null;
-        if (roleKey && identityRoles[roleKey]) {
-            const spec = identityRoles[roleKey];
-            if (!spec.preserveOriginal && isPrimaryMatch(roleKey, spec, norm, entryNorm)) {
-                const hasNameOverride = Boolean(spec.name && spec.name.trim() !== "");
-                const hasIconOverride = Boolean(spec.icon && spec.icon.trim() !== "");
-                const nextName = hasNameOverride ? spec.name : origName;
-                const nextIcon = hasIconOverride ? spec.icon : origIcon;
-                const overridden = hasNameOverride || hasIconOverride;
-                result = {
-                    role: roleKey,
-                    name: nextName,
-                    origName: origName,
-                    icon: nextIcon,
-                    iconPath: icons.classIcon(raw) || resolveIconPath(nextIcon),
-                    overridden: overridden
-                };
-            }
-        }
-
-        if (!result) {
-            result = {
-                role: "",
-                name: origName,
-                origName: origName,
-                icon: origIcon,
-                iconPath: icons.classIcon(raw) || resolveIconPath(origIcon),
-                overridden: false
-            };
-        }
-        if (box.identCount >= 512) {
-            box.identById = ({});
-            box.identCount = 0;
-        }
-        box.identById[raw] = result;
-        box.identCount += 1;
-        return result;
+        return known.get(id);
     }
 
-    function formatTitle(appId, rawTitle) {
-        const title = String(rawTitle ?? "").trim();
-        const ident = identity(appId);
-        if (title === "")
-            return ident.name;
-        const spec = ident.role ? identityRoles[ident.role] : null;
-        if (!ident.overridden || !ident.name || !(spec && spec.name && spec.name.trim() !== ""))
-            return title;
-
-        const candidates = [ident.origName, shortStem(appId), ...spec.wmClasses.map(c => c.trim().split(".").pop()), ...spec.desktopIds.map(shortStem)]
-            .map(name => name.trim()).filter(name => name.length >= 3);
-
-        const lowerTitle = title.toLowerCase();
-        const seps = [" — ", " – ", " - "];
-        for (let i = 0; i < candidates.length; i++) {
-            const lc = candidates[i].toLowerCase();
-            if (lowerTitle === lc)
-                return ident.name;
-            for (let j = 0; j < seps.length; j++) {
-                const suffix = seps[j] + lc;
-                if (lowerTitle.endsWith(suffix))
-                    return title.slice(0, title.length - lc.length) + ident.name;
-            }
-        }
-        return title;
-    }
-
-    readonly property var _cache: ({
-        rev: -1,
-        identRev: -1,
-        identById: ({}),
-        identCount: 0,
-        byId: ({}),
-        byIdPersistent: ({}),
-        meta: ({}),
-        searchRef: null,
-        searchMap: ({}),
-        searchCount: 0
-    })
-
-    function formatEntry(e) {
-        const box = root._cache;
-        if (box.rev !== root.identityRevision) {
-            box.rev = root.identityRevision;
-            box.byId = ({});
-        }
-        const id = String(e.id ?? "");
-        const rawName = String(e.name ?? "");
-        const freq = Number(e.frequency ?? 0);
-        if (id !== "") {
-            const hit = box.byId[id];
-            if (hit && hit.rawName === rawName && hit.frequency === freq)
-                return hit;
-        }
-
-        const ident = identity(id);
-        const prev = id !== "" ? box.byIdPersistent[id] : undefined;
-        if (prev
-            && prev.rawName === rawName
-            && prev.frequency === freq
-            && prev.name === ident.name
-            && prev.icon === ident.icon
-            && prev.iconPath === ident.iconPath
-            && prev.role === ident.role
-            && prev.overridden === ident.overridden) {
-            box.byId[id] = prev;
-            return prev;
-        }
-
-        const rawCats = String(e.categories ?? "");
-        const metaKey = `${id}\0${rawCats}`;
-        let meta = box.meta[metaKey];
-        if (!meta) {
-            const norm = normalizeKey(id);
-            const dot = norm.lastIndexOf(".");
-            meta = {
-                categories: rawCats.split(/[ ,;]+/).filter(c => c !== ""),
-                stemLower: dot >= 0 ? norm.slice(dot + 1) : norm,
-                normId: norm
-            };
-            box.meta[metaKey] = meta;
-        }
-
-        const formatted = {
-            id: id,
-            name: ident.name,
-            rawName: rawName,
-            comment: String(e.comment ?? ""),
-            icon: ident.icon,
-            iconPath: ident.iconPath,
-            role: ident.role,
-            overridden: ident.overridden,
-            genericName: String(e.genericName ?? ""),
-            // One text with spaces from AppDb, a list from a .desktop entry
-            categories: meta.categories,
-            frequency: freq,
-            _nameLower: String(ident.name ?? "").toLowerCase(),
-            _roleLower: String(ident.role ?? "").toLowerCase(),
-            _stemLower: meta.stemLower,
-            _normId: meta.normId
+    function identityOf(id: string): var {
+        const entry = Roles.keyOf(id) === "muda" ? null : root.entryOf(id); // else the phone window of Muda is found
+        const own = entry ?? root.ownWindows[Roles.keyOf(id)];
+        const worn = Roles.roleOf(root.memory.table, id, entry?.id);
+        const origName = own?.name ?? id;
+        const icon = worn?.icon.trim() ? worn.icon : own?.icon ?? "";
+        return {
+            role: worn?.role ?? "",
+            name: worn?.name.trim() ? worn.name : origName,
+            origName: origName,
+            icon: icon,
+            iconPath: icons.classIcon(id) || icons.icon(icon),
+            overridden: Boolean(worn?.name.trim() || worn?.icon.trim())
         };
-        if (id !== "") {
-            box.byId[id] = formatted;
-            box.byIdPersistent[id] = formatted;
-        }
-        return formatted;
+    }
+
+    function formatTitle(appId: var, windowTitle: var): string {
+        const title = String(windowTitle ?? "").trim();
+        const { role, name, origName } = root.identity(appId);
+        const worn = root.memory.table.roles.get(role);
+        if (title === "" || !worn?.name.trim())
+            return title || name;
+        return Roles.titleOf(title, [origName, ...[appId, ...worn.wmClasses, ...worn.desktopIds].map(Roles.stemOf)], name);
     }
 
     // Without a style nothing writes menu entries for them (modules/apps/apply.py)
@@ -443,21 +186,25 @@ Scope {
     })
 
     readonly property var entries: {
-        const _rev = identityRevision;
-        if (!root.active)
-            return [];
-        const src = Apps.list;
-        const all = new Array(src.length);
-        let hasOwn = false;
-        for (let i = 0; i < src.length; i++) {
-            const item = formatEntry(src[i]);
-            all[i] = item;
-            if (item._normId === "muda-settings")
-                hasOwn = true;
-        }
-        if (!hasOwn)
-            all.push(formatEntry(ownSettings));
+        const _ = root.identityRevision;
+        const listed = root.active ? Array.from(Apps.list) : [];
+        const withoutOurs = root.active && !listed.some(e => Roles.keyOf(e.id) === "muda-settings");
+        const before = root.memory.entries;
+        const all = listed.concat(withoutOurs ? [root.ownSettings] : []).map(e => root.entryFor(e, before.get(e.id)));
+        root.memory.entries = new Map(all.map(e => [e.id, e]));
         return all;
+    }
+
+    function entryFor(listed: var, before: var): var {
+        const { name, icon, iconPath, role, overridden } = root.identity(listed.id);
+        const entry = {
+            id: listed.id, name, icon, iconPath, role, overridden,
+            comment: listed.comment,
+            genericName: listed.genericName,
+            categories: String(listed.categories).split(/[ ,;]+/).filter(Boolean),
+            frequency: listed.frequency ?? 0
+        };
+        return before && Object.keys(entry).every(key => String(entry[key]) === String(before[key])) ? before : entry;
     }
 
     // Installed in the last week and not opened yet, the newest first
@@ -473,65 +220,29 @@ Scope {
     readonly property var pinned: [...GlobalConfig.launcher.favouriteApps]
     readonly property var favourites: root.active ? root.pinned : []
 
-    function search(query) {
-        const programs = root.programsFor(query);
-        const closed = root.closedFor(String(query ?? "").trim());
+    function search(query: var): var {
+        const said = String(query ?? "").trim();
+        const typed = said.toLowerCase();
+        const programs = said === "" ? root.entries : root.programsFor(said);
+        const closed = root.closedFor(said);
         if (closed.length === 0)
             return programs;
-        const typed = String(query).trim().toLowerCase();
-        const first = programs.filter(e => e._nameLower.startsWith(typed));
-        return [...first, ...closed, ...programs.filter(e => !first.includes(e))];
+        const begins = e => e.name.toLowerCase().startsWith(typed);
+        return [...programs.filter(begins), ...closed, ...programs.filter(e => !begins(e))];
     }
 
-    function programsFor(query) {
-        const _rev = identityRevision;
-        const allEntries = entries;
-        const q = String(query ?? "").trim();
-        if (q === "")
-            return allEntries;
-        const ql = q.toLowerCase();
-        const box = root._cache;
-        if (box.searchRef !== allEntries) {
-            box.searchRef = allEntries;
-            box.searchMap = ({});
-            box.searchCount = 0;
-        } else if (box.searchMap[ql] !== undefined) {
-            return box.searchMap[ql];
-        }
-
-        const seen = ({});
-        const out = [];
-        let own = null;
-        for (let i = 0; i < allEntries.length; i++) {
-            const item = allEntries[i];
-            if (item._normId === "muda-settings")
-                own = item;
-            if (item.overridden && (item._nameLower.includes(ql) || item._roleLower.includes(ql) || item._stemLower.includes(ql))) {
-                seen[item.id] = true;
-                out.push(item);
-            }
-        }
-        if (own && !seen[own.id] && ql.length > 1 && `${own._nameLower} ${ownSettings.genericName.toLowerCase()}`.split(" ").some(w => w.startsWith(ql))) {
-            seen[own.id] = true;
-            out.unshift(own);
-        }
-        const found = Apps.search(q);
-        const forgiven = out.some(e => e.overridden) ? [] : Find.find(allEntries.filter(e => e.overridden), q, e => `${e.name} ${e.role}`);
-        const spelledRight = found.some(e => String(e.name ?? "").toLowerCase().includes(ql));
-        for (const rawItem of spelledRight ? [...found, ...forgiven] : [...forgiven, ...found]) {
-            const id = String(rawItem.id ?? "");
-            if (!seen[id]) {
-                seen[id] = true;
-                out.push(box.byId[id] ?? formatEntry(rawItem));
-            }
-        }
-        if (box.searchCount >= 64) {
-            box.searchMap = ({});
-            box.searchCount = 0;
-        }
-        box.searchMap[ql] = out;
-        box.searchCount += 1;
-        return out;
+    function programsFor(typed: string): var {
+        const low = typed.toLowerCase();
+        const has = text => text.toLowerCase().includes(low);
+        const worn = root.entries.filter(e => e.overridden);
+        const named = worn.filter(e => has(e.name) || has(e.role) || has(Roles.stemOf(e.id)));
+        const ours = root.entries.filter(e => low.length > 1 && Roles.keyOf(e.id) === "muda-settings" && !named.includes(e)
+            && `${e.name} ${root.ownSettings.genericName}`.toLowerCase().split(" ").some(w => w.startsWith(low)));
+        const first = [...ours, ...named];
+        const found = Apps.search(typed);
+        const alike = first.some(e => e.overridden) ? [] : Find.find(worn, typed, e => `${e.name} ${e.role}`);
+        const own = found.map(e => root.memory.entries.get(e.id) ?? root.entryFor(e, null));
+        return [...new Set(found.some(e => has(e.name)) ? [...first, ...own, ...alike] : [...first, ...alike, ...own])];
     }
 
     // The file manager opens through modules/files/open, with the look of the style
@@ -545,11 +256,11 @@ Scope {
             root.closedHost?.open();
             return;
         }
-        if (normalizeKey(id) === "muda-settings" && root.sessionHost) {
+        if (Roles.keyOf(id) === "muda-settings" && root.sessionHost) {
             root.sessionHost.openSettings("");
             return;
         }
-        const entry = DesktopEntries.byId(id) ?? DesktopEntries.heuristicLookup(id);
+        const entry = ProgramFiles.heuristicLookup(id);
         if (root.isFiles(entry))
             root.sessionHost.execApp(entry.id === "org.kde.dolphin" ? "dolphin" : "explorer");
         else if (entry)
@@ -601,7 +312,7 @@ Scope {
 
     function entryOf(appId) {
         const id = String(appId ?? "");
-        return id === "" ? null : DesktopEntries.byId(id) ?? DesktopEntries.heuristicLookup(id) ?? DesktopEntries.byId(icons.idOf(id));
+        return id === "" ? null : ProgramFiles.heuristicLookup(id) ?? ProgramFiles.byId(icons.idOf(id));
     }
 
     // The application a window belongs to, "" when unknown
@@ -617,16 +328,14 @@ Scope {
             run: () => {
                 if (root.isFiles(entryOf(appId)) && a.id === "new-window")
                     root.sessionHost.execApp("explorer");
-                else if (Cards.two)
-                    AppRun.start(Cards.wrap(entryOf(appId).id, a.command), "");
                 else
-                    a.execute();
+                    AppRun.start(Cards.wrap(entryOf(appId).id, a.command), entryOf(appId).workingDirectory);
             }
         }));
     }
 
     function isOwn(entry) {
-        return !entry || normalizeKey(entry.id).startsWith("muda") || root.isFiles(entry);
+        return !entry || Roles.keyOf(entry.id).startsWith("muda") || root.isFiles(entry);
     }
 
     function uninstall(appId) {
@@ -646,24 +355,18 @@ Scope {
         const id = String(appId ?? "");
         const favourite = root.pinned.includes(id);
         const inBar = pinnedBar.includes(id);
+        const pinsIn = place => places.includes(place) && id !== root.closedId;
+        const foreign = !root.isOwn(entry);
         return [
-            { id: "open", text: Tr.tr("Open"), leaves: true, run: () => root.launch(id) },
-            ...actions(id).map(a => ({ id: "action", text: a.name, icon: a.icon, leaves: true, run: a.run })),
-            { id: "strong", text: Tr.tr("Open with the strong graphics card"), leaves: true, run: () => Apps.launch(entry, true, "--strong") },
-            { id: "favourite", text: favourite ? Tr.tr("Unpin") : Tr.tr("Pin to the top"), on: favourite, run: () => root.toggleFavourite(id) },
-            { id: "bar", text: inBar ? Tr.tr("Unpin from taskbar") : Tr.tr("Pin to taskbar"), on: inBar, run: () => root.toggleBarPin(id) },
-            { id: "key", text: Tr.tr("Give it a key"), leaves: true, run: () => root.giveKey(id) },
-            { id: "properties", text: Tr.tr("Properties"), leaves: true, run: () => root.showProperties(id) },
-            { id: "uninstall", text: Tr.tr("Uninstall"), leaves: true, run: () => root.uninstall(id) }
-        ].filter(e => {
-            if (["favourite", "bar"].includes(e.id))
-                return places.includes(e.id) && id !== root.closedId;
-            if (e.id === "key")
-                return !root.isGone(id);
-            if (e.id === "strong")
-                return Cards.two && !root.isOwn(entry) && Cards.wish(entry.id) !== "strong";
-            return e.id === "properties" ? entry !== null : e.id !== "uninstall" || !root.isOwn(entry);
-        });
+            { id: "open", fits: true, text: Tr.tr("Open"), leaves: true, run: () => root.launch(id) },
+            ...actions(id).map(a => ({ id: "action", fits: true, text: a.name, icon: a.icon, leaves: true, run: a.run })),
+            { id: "strong", fits: Cards.two && foreign && Cards.wish(entry.id) !== "strong", text: Tr.tr("Open with the strong graphics card"), leaves: true, run: () => Apps.launch(entry, true, "--strong") },
+            { id: "favourite", fits: pinsIn("favourite"), text: favourite ? Tr.tr("Unpin") : Tr.tr("Pin to the top"), on: favourite, run: () => root.toggleFavourite(id) },
+            { id: "bar", fits: pinsIn("bar"), text: inBar ? Tr.tr("Unpin from taskbar") : Tr.tr("Pin to taskbar"), on: inBar, run: () => root.toggleBarPin(id) },
+            { id: "key", fits: !root.isGone(id), text: Tr.tr("Give it a key"), leaves: true, run: () => root.giveKey(id) },
+            { id: "properties", fits: entry !== null, text: Tr.tr("Properties"), leaves: true, run: () => root.showProperties(id) },
+            { id: "uninstall", fits: foreign, text: Tr.tr("Uninstall"), leaves: true, run: () => root.uninstall(id) }
+        ].filter(row => row.fits);
     }
 
     function giveKey(id: string): void {

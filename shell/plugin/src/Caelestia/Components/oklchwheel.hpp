@@ -12,10 +12,10 @@ class OklchWheel : public QQuickItem {
     Q_OBJECT
     QML_ELEMENT
 
-    Q_PROPERTY(qreal ringWidth READ ringWidth WRITE setRingWidth NOTIFY ringWidthChanged)
-    Q_PROPERTY(qreal gap READ gap WRITE setGap NOTIFY gapChanged)
-    Q_PROPERTY(qreal hue READ hue WRITE setHue NOTIFY hueChanged)
-    Q_PROPERTY(qreal cornerRadius READ cornerRadius WRITE setCornerRadius NOTIFY cornerRadiusChanged)
+    Q_PROPERTY(qreal ringWidth MEMBER m_ringWidth NOTIFY ringWidthChanged)
+    Q_PROPERTY(qreal gap MEMBER m_gap NOTIFY gapChanged)
+    Q_PROPERTY(qreal hue MEMBER m_hue NOTIFY hueChanged)
+    Q_PROPERTY(qreal cornerRadius MEMBER m_cornerRadius NOTIFY cornerRadiusChanged)
     Q_PROPERTY(qreal outerRadius READ outerRadius NOTIFY outerRadiusChanged)
     Q_PROPERTY(qreal ringLightness READ ringLightness CONSTANT)
     Q_PROPERTY(qreal ringChroma READ ringChroma CONSTANT)
@@ -23,19 +23,7 @@ class OklchWheel : public QQuickItem {
 public:
     explicit OklchWheel(QQuickItem* parent = nullptr);
 
-    [[nodiscard]] qreal ringWidth() const;
-    void setRingWidth(qreal ringWidth);
-
-    [[nodiscard]] qreal gap() const;
-    void setGap(qreal gap);
-
-    [[nodiscard]] qreal hue() const;
-    void setHue(qreal hue);
-
-    [[nodiscard]] qreal cornerRadius() const;
-    void setCornerRadius(qreal cornerRadius);
-
-    [[nodiscard]] qreal outerRadius() const;
+    [[nodiscard]] qreal outerRadius() const { return m_outerRadius; }
     [[nodiscard]] static qreal ringLightness();
     [[nodiscard]] static qreal ringChroma();
 
@@ -54,7 +42,6 @@ private:
     static constexpr qreal k_ringLightness = 0.72;
     static constexpr qreal k_ringChroma = 0.11;
 
-    bool updateReal(qreal& member, qreal value);
 
     qreal m_ringWidth = 16;
     qreal m_gap = 8;

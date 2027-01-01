@@ -13,7 +13,6 @@ Item {
     id: winCard
 
     required property var services
-    required property GlyphTheme theme
     required property var toplevel
     required property size previewSize
     property bool panelVisible: true
@@ -103,55 +102,16 @@ Item {
                 onCloseRequested: winCard.win.close()
             }
 
-            Item {
-                id: previewArea
-
+            WindowFace {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 opacity: winCard.win.minimized ? 0.72 : 1.0
-                clip: true
-
-                Rectangle {
-                    anchors.fill: parent
-                    color: winCard.theme.bg
-                }
-
-                WindowPicture {
-                    id: livePreview
-
-                    anchors.fill: parent
-                    window: winCard.toplevel
-                    shown: winCard.panelVisible
-                    live: Boolean(winCard.services?.wm?.liveWindows)
-                }
-
-                Item {
-                    anchors.fill: parent
-                    visible: !livePreview.hasContent
-
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 8
-
-                        AppSign {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            names: [winCard.win.appId]
-                            role: winCard.role
-                            active: winCard.panelVisible
-                        }
-
-                        GlyphLabel {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: Math.min(implicitWidth, Math.max(60, previewArea.width - 20))
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            maximumLineCount: 1
-                            text: winCard.win.title || winCard.win.appId
-                            px: 10
-                            color: winCard.theme.grey
-                        }
-                    }
-                }
+                services: winCard.services
+                window: winCard.toplevel
+                appId: winCard.win.appId
+                title: winCard.win.title || winCard.win.appId
+                role: winCard.role
+                shown: winCard.panelVisible
             }
         }
     }
@@ -166,10 +126,10 @@ Item {
             background: Rectangle {
                 implicitWidth: 210
                 radius: 26
-                color: winCard.theme.s1
+                color: Theme.s1
                 border {
                     width: 1
-                    color: winCard.theme.s2
+                    color: Theme.s2
                 }
             }
 
@@ -190,7 +150,7 @@ Item {
 
             Choice {
                 text: winCard.tr("Close")
-                ink: winCard.theme.danger
+                ink: Theme.red
                 onTriggered: winCard.win.close()
             }
         }
@@ -199,11 +159,11 @@ Item {
     component Choice: MenuItem {
         id: choice
 
-        property color ink: winCard.theme.fg
+        property color ink: Theme.fg
 
         background: Rectangle {
             radius: 20
-            color: choice.highlighted ? winCard.theme.s2 : "transparent"
+            color: choice.highlighted ? Theme.s2 : "transparent"
         }
         contentItem: GlyphLabel {
             text: choice.text

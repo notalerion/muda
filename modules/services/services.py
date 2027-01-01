@@ -2,11 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Engine of the Services window: services of systemd and open ports. Standard library, systemctl, journalctl and ss.
 
-  list                 one JSON object: summary, services, ports (docs/tasks/70-services-app.md has the fields)
-  watch                the same, one object per line, every 2 s. A line on stdin asks for one at once;
+  watch                summary, services, ports (docs/tasks/70-services-app.md has the fields), one JSON object a line, every 2 s.
+                       A line on stdin asks for one at once;
                        with the ID of a service in it that one is looked at anew. Ends when stdin closes, so nothing stays behind when the window is gone
-  log ID [LINES]       last lines of the log, one JSON object each: time, level (error|warning|info), text
-  follow ID [LINES]    the same, and goes on
+  follow ID LINES      last lines of the log and what comes, one JSON object each: time, level (error|warning|info), text
   do ID start|stop|restart|enable|disable|clear     clear forgets a failure
   end PORT_ID PID      ends that program, when it still holds the port
   pin ID on|off        favourites, in ~/.config/muda/services.json
@@ -279,7 +278,6 @@ class Services:
         self.idle = {"user": [], "system": []}    # not loaded: only their files are there
         self.asked = {"user": (), "system": ()}
         self.touched = set()                      # what the window acted on
-        self.read_files = threading.Event()
         self.age = 0
         self.before = {}
         self.at = 0.0
@@ -307,7 +305,6 @@ class Services:
                 names = [n for n in names if n.endswith(".service") and not n.endswith("@.service")]
                 if names:
                     self.idle[scope] = list(self.show(scope, names, ()).values())
-            self.read_files.set()
             time.sleep(120)
 
     def look(self, scope, wanted):
@@ -556,10 +553,10 @@ def watch():
 
 # --- Log ---
 
-def log(ident, lines, follow):
+def follow(ident, lines):
     scope, unit = parts(ident)
     cmd = ["journalctl", "--quiet", "--no-pager", "--output=json", "--output-fields=MESSAGE,PRIORITY", f"--lines={lines}",
-           "--user-unit" if scope == "user" else "--unit", unit] + (["--follow"] if follow else [])
+           "--user-unit" if scope == "user" else "--unit", unit, "--follow"]
     try:
         child = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     except OSError:
@@ -593,7 +590,7 @@ def log(ident, lines, follow):
         child.terminate()
         return
     child.wait()
-    if (not follow and child.returncode) or not any_line and scope == "system" and not may_read_log():
+    if not any_line and scope == "system" and not may_read_log():
         fail("Only administrators may read the log of this service.")
 
 
@@ -653,16 +650,10 @@ def end(ident, pid):
 def main():
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     match sys.argv[1:]:
-        case ["list"]:
-            everything = Everything()
-            everything.sample()
-            threading.Thread(target=everything.services.look_at_files, daemon=True).start()
-            everything.services.read_files.wait(20)
-            say(everything.sample())
         case ["watch"]:
             watch()
-        case ["log" | "follow" as how, ident, *lines] if len(lines) < 2 and all(n.isdigit() for n in lines):
-            log(ident, int(lines[0]) if lines else 200, how == "follow")
+        case ["follow", ident, lines] if lines.isdigit():
+            follow(ident, lines)
         case ["do", ident, what]:
             act(ident, what)
         case ["end", ident, pid]:

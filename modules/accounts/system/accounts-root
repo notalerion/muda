@@ -2,13 +2,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The part of the accounts that needs the administrator. Asked for through pkexec by services/accounts.py.
 
+  accounts-root add [admin]     a new account, {"name", "fullName", "hash", "admin", "signin"} from stdin; signin: the automatic one goes
+  accounts-root login on SESSION | off   automatic sign-in of whoever asks
   accounts-root guest on|off    an account without password whose home is memory
   accounts-root forget          root's unit, before and after a guest: what is left outside the home
 """
 
+import errno
+import grp
 import json
 import os
 import pwd
+import re
+import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -17,20 +24,26 @@ POLICY = Path("/etc/muda/accounts.json")
 SELF, NEWEST = Path("/usr/local/lib/muda/accounts-root"), Path("/usr/lib/muda/current/modules/accounts/system/accounts-root")
 UNITS = Path("/etc/systemd/system")
 LOGIND, POLKIT = Path("/etc/systemd/logind.conf.d/50-muda-guest.conf"), Path("/etc/polkit-1/rules.d/50-muda-guest.rules")
-GUEST, HOME = "guest", Path("/home/guest")
+GUEST, HOMES = "guest", Path("/home")
+HOME = HOMES / GUEST
+# Read after those of KDE and before /etc/sddm.conf
+SDDM, SESSIONS = Path("/etc/sddm.conf.d/zz-muda-autologin.conf"), Path("/usr/share/wayland-sessions")
+NAME, HASH = re.compile(r"[a-z_][a-z0-9_-]{0,30}"), re.compile(r"\$[a-z0-9]+\$[./A-Za-z0-9$=,]{1,300}")
+PEOPLE = range(1000, 60000)
+FINGERS, JOBS, LINGER = Path("/var/lib/fprint"), Path("/var/spool/cron"), Path("/var/lib/systemd/linger")
 ENV = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8", "LANGUAGE": ""}
 
 
-def run(*argv, wait=30):
+def run(*argv, wait=30, said=""):
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, env=ENV, timeout=wait)
+        done = subprocess.run(argv, capture_output=True, text=True, errors="replace", input=said, env=ENV, timeout=wait)
         return done.returncode, done.stdout.strip(), done.stderr.strip()
     except (OSError, subprocess.TimeoutExpired) as e:
         return 127, "", str(e)
 
 
-def must(*argv):
-    code, out, err = run(*argv)
+def must(*argv, **more):
+    code, out, err = run(*argv, **more)
     if code:
         raise OSError((err or out or f"{argv[0]} failed")[-300:])
 
@@ -53,7 +66,7 @@ def policy():
         data = json.loads(POLICY.read_text())
     except FileNotFoundError:
         data = {}
-    return {"version": 1, "guest": data.get("guest")}
+    return {"version": 1, "guest": data.get("guest"), "number": data.get("number")}
 
 
 def save(data):
@@ -76,16 +89,143 @@ def renew_self():
 
 
 def tidy():
-    """Without a guest nothing of ours stays."""
-    if policy()["guest"]:
+    """Without a guest nothing of ours stays but the last number."""
+    data = policy()
+    if data["guest"]:
         return
-    for file in (SELF, POLICY):
+    for file in (SELF, *([] if data["number"] else [POLICY])):
         file.unlink(missing_ok=True)
     for folder in (SELF.parent, POLICY.parent):
         try:
             folder.rmdir()  # only when empty
         except OSError:
             pass
+
+
+# ---- Accounts ----
+
+
+def within(folder):
+    try:
+        names = os.listdir(folder)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    for name in names:
+        try:
+            yield os.lstat(folder / name)
+        except FileNotFoundError:
+            continue
+
+
+def free_number():
+    """Above every account, and above every owner of what lies beside the homes: a folder that stayed keeps its number to itself."""
+    people = [u for u in pwd.getpwall() if u.pw_uid in PEOPLE]
+    taken = {policy()["number"] or 0, *(u.pw_uid for u in people), *(u.pw_gid for u in people), *(g.gr_gid for g in grp.getgrall())}
+    for folder in {HOMES, *(Path(u.pw_dir).parent for u in people)}:
+        for info in within(folder):
+            taken |= {info.st_uid, info.st_gid}
+    number = max({PEOPLE.start - 1, *(n for n in taken if n in PEOPLE)}) + 1
+    if number not in PEOPLE:
+        raise OSError("There is no number left for another account")
+    return number
+
+
+def note(number):
+    save({**policy(), "number": number})
+
+
+def has_account(uid):
+    try:
+        return bool(pwd.getpwuid(uid))
+    except KeyError:
+        return False
+
+
+def shut_kept():
+    """Folders whose account is gone are for the administrator only"""
+    for name in os.listdir(HOMES):
+        try:
+            handle = os.open(HOMES / name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as e:
+            if e.errno == errno.ELOOP:
+                continue
+            raise
+        try:
+            info = os.fstat(handle)
+            if not has_account(info.st_uid) and stat.S_IMODE(info.st_mode) != 0o700:
+                os.fchmod(handle, 0o700)
+        finally:
+            os.close(handle)
+
+
+def sign_in(user="", session=""):
+    """An empty user also switches off what another file of that folder says"""
+    write(SDDM, "# Written by the settings of muda (Accounts, Sign-in options)\n[Autologin]\n" + (f"User={user}\nSession={session}\n" if user else "User=\n"))
+
+
+def forget_jobs(name):
+    for folder in (JOBS, LINGER):
+        (folder / name).unlink(missing_ok=True)
+
+
+def forget_name(name):
+    """What is kept by name would belong to the next person who is called so"""
+    fingers = FINGERS / name
+    if fingers.is_symlink():
+        fingers.unlink()
+    elif fingers.is_dir():
+        shutil.rmtree(fingers)
+    forget_jobs(name)
+
+
+def wanted(data):
+    name, full, word, admin, signin = (data[k] for k in ("name", "fullName", "hash", "admin", "signin"))
+    if not all(isinstance(t, str) for t in (name, full, word)) or not isinstance(admin, bool) or not isinstance(signin, bool):
+        raise OSError("Unknown request")
+    if not NAME.fullmatch(name) or name == GUEST:
+        raise OSError("Use small letters, numbers, - and _ for the user name, and start with a letter")
+    if len(full) > 200 or any(c in ":," or ord(c) < 32 or ord(c) == 127 for c in full):
+        raise OSError("This text cannot be used")
+    if not HASH.fullmatch(word):
+        raise OSError("The password could not be stored")
+    return name, full, word, admin, signin
+
+
+def add(data, as_admin):
+    name, full, word, admin, signin = wanted(data)
+    if admin != as_admin:  # the question said something else
+        raise OSError("Unknown request")
+    if any(u.pw_name == name for u in pwd.getpwall()) or any(g.gr_name == name for g in grp.getgrall()):
+        raise OSError("This user name is taken")
+    if os.path.lexists(HOMES / name):
+        raise OSError("A folder of that name is still here. Choose another user name")
+    forget_name(name)
+    shut_kept()
+    number = free_number()
+    note(number)
+    try:
+        # Without a password nobody can use it until the last step
+        must("useradd", "--create-home", "--home-dir", str(HOMES / name), "--user-group", "--uid", str(number), "--comment", full,
+             *(["--groups", "wheel"] if admin else []), "--", name)
+        if signin:
+            sign_in()
+        must("chpasswd", "--encrypted", said=f"{name}:{word}\n")
+    except BaseException:
+        if any(u.pw_name == name and u.pw_uid == number for u in pwd.getpwall()):
+            run("userdel", "--remove", "--", name)
+        raise
+
+
+def login(session):
+    uid = int(os.environ["PKEXEC_UID"])
+    user = pwd.getpwuid(uid).pw_name
+    if uid not in PEOPLE or user == GUEST:
+        raise OSError("Unknown request")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", session) or not (SESSIONS / f"{session}.desktop").is_file():
+        raise OSError("The session to start was not found")
+    sign_in(user, session)
 
 
 # ---- Guest ----
@@ -139,7 +279,10 @@ def guest_on():
     install_self()
     HOME.mkdir(mode=0o755, exist_ok=True)
     os.chown(HOME, 0, 0)
-    must("useradd", "--no-create-home", "--home-dir", str(HOME), "--shell", "/bin/bash", "--comment", "Guest", GUEST)
+    number = free_number()
+    note(number)
+    data["number"] = number
+    must("useradd", "--no-create-home", "--uid", str(number), "--home-dir", str(HOME), "--shell", "/bin/bash", "--comment", "Guest", GUEST)
     user = pwd.getpwnam(GUEST)
     data["guest"] = {"uid": user.pw_uid}
     try:
@@ -205,14 +348,19 @@ def forget(uid=None):
         return
     run("pkill", "-KILL", "-U", str(uid))
     run("find", "/tmp", "/var/tmp", "/dev/shm", "-xdev", "-user", str(uid), "-delete")
-    for file in (f"/var/spool/cron/{GUEST}", f"/var/lib/systemd/linger/{GUEST}"):
-        Path(file).unlink(missing_ok=True)
+    forget_jobs(GUEST)
     if run("passwd", "-S", GUEST)[1].split()[1:2] == ["P"]:
         run("passwd", "-d", GUEST)  # one that a guest has set would keep the next one out
 
 
 def main(args):
     match args:
+        case ["add"] | ["add", "admin"]:
+            add(json.loads(sys.stdin.readline(4000)), len(args) == 2)
+        case ["login", "on", session]:
+            login(session)
+        case ["login", "off"]:
+            sign_in()
         case ["guest", "on"]:
             guest_on()
         case ["guest", "off"]:
@@ -229,6 +377,6 @@ if __name__ == "__main__":
     try:
         main(sys.argv[1:])
         print(json.dumps({"ok": True}))
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, ValueError, KeyError, TypeError) as e:
         print(json.dumps({"ok": False, "error": str(e) if type(e) is OSError else "That did not work"}))
         sys.exit(1)

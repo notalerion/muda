@@ -49,8 +49,8 @@
     }
   ],
   "hooks": {
-    "apply": "hook-apply.sh",
-    "undo": "hook-undo.sh",
-    "check": "hook-check.sh"
+    "apply": "apply.py",
+    "undo": "apply.py",
+    "check": "apply.py"
   }
 }

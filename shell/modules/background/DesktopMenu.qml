@@ -12,11 +12,10 @@ import qs.modules.nexus
 StyledWindow {
     id: root
 
-    property point at
+    required property var place
+    readonly property point at: root.place.at
     property bool shown: false
     readonly property bool tabs: true
-
-    signal done
 
     readonly property var services: SettingsKit.services
 
@@ -96,7 +95,7 @@ StyledWindow {
         ]
         onOpacityChanged: {
             if (root.shown && !menu.expanded && menu.opacity === 0)
-                root.done();
+                Qt.callLater(() => root.place.asked = false);
         }
         Component.onCompleted: root.open()
     }

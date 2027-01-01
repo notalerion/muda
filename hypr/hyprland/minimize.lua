@@ -6,6 +6,7 @@
 
 local files   = require("utils.files")
 local windows = require("utils.windows")
+local zones   = require("hyprland.zones")
 
 local SPECIAL_WS = "special:minimized"
 
@@ -14,7 +15,7 @@ local state = { order = {}, entries = {} }
 local in_transition = false
 
 local function state_path()
-    return MUDA_MINIMIZE_STATE or files.session("muda-minimized.json")
+    return files.session("muda-minimized.json")
 end
 
 local function away(win)
@@ -91,13 +92,9 @@ local function middle_of_the_bar(screen)
     return { screen.w - EDGE, down, EDGE, EDGE }
 end
 
-local function screen_of(mon)
-    return mon and windows.screen(mon)
-end
-
 local function fly(way, win, key)
     local plugin = hl.plugin and hl.plugin.minimize_request
-    local screen = plugin and screen_of(win.monitor)
+    local screen = plugin and windows.screen(win.monitor)
     if not screen then
         return
     end
@@ -121,7 +118,7 @@ local function minimize(target)
         return false
     end
 
-    local screen = screen_of(win.monitor) or {}
+    local screen = windows.screen(win.monitor) or {}
     local entry = {
         workspace_addressable = win.workspace and selector(win.workspace),
         monitor               = screen.name,
@@ -153,9 +150,7 @@ local function place_on(entry, screen)
     if not screen or same_screen(entry, screen) then
         return r
     end
-    local inset = screen.reserved
-    local area = windows.rect(screen.x + inset.left, screen.y + inset.top,
-        screen.w - inset.left - inset.right, screen.h - inset.top - inset.bottom)
+    local area = zones.area(screen, 0, 0)
     return windows.into({
         x = r.x + screen.x - (entry.monitor_x or screen.x),
         y = r.y + screen.y - (entry.monitor_y or screen.y),
@@ -195,7 +190,7 @@ local function restore(target)
             if not win.floating then
                 windows.float(win, true)
             end
-            windows.put(win, place_on(entry, screen_of(ws and ws.monitor or win.monitor or mon)))
+            windows.put(win, place_on(entry, windows.screen(ws and ws.monitor or win.monitor or mon)))
         end
         windows.focus(win)
         fly("come", win, key)
@@ -329,7 +324,7 @@ end
 
 hl.on("window.active", function(win)
     local name = win and win.workspace and win.workspace.name or nil
-    if not in_transition and not answering and hl.timer and (name == SPECIAL_WS or name == "special:muda-desktop") then
+    if not in_transition and not answering and (name == SPECIAL_WS or name == "special:muda-desktop") then
         answering = true
         hl.timer(answer_program_that_asks, { timeout = 1, type = "oneshot" })
     end

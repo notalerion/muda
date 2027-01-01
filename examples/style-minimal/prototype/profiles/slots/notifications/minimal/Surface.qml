@@ -18,9 +18,7 @@ PanelWindow {
 
     property bool open: false
     readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
     readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
     readonly property bool mine: root.services.wm.focusedMonitor === root.screenName
     readonly property var shown: root.open ? root.services.notifications.list : root.mine ? root.services.notifications.popups : []

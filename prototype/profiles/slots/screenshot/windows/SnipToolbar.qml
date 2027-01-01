@@ -167,125 +167,35 @@ Item {
                 }
             }
 
-            WToolbarButton {
-                id: shape
-
-                implicitWidth: shapeSigns.implicitWidth + 20
-                leftPadding: 10
-                rightPadding: 10
+            MenuKey {
                 enabled: !root.letters
-                onClicked: menu.visible = !menu.visible
+                sign: `snip-${root.mode}`
+                genuineSign: true
+                tip: root.tr("Snipping mode")
+                choices: root.modes
+                choice: WMenuItem {
+                    required property var modelData
 
-                contentItem: Row {
-                    id: shapeSigns
-
-                    spacing: 6
-
-                    FluentIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        genuine: true
-                        icon: `snip-${root.mode}`
-                        color: Looks.colors.fg
-                        implicitSize: 16
-                    }
-                    FluentIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        genuine: true
-                        icon: "chevron-down"
-                        color: Looks.colors.fg
-                        implicitSize: 10
-                    }
-                }
-
-                WMenu {
-                    id: menu
-
-                    downDirection: true
-                    x: -menu.margins
-                    y: shape.height + 4
-                    color: Looks.colors.bg1Base
-                    onClosed: root.menuClosed()
-
-                    Instantiator {
-                        model: root.modes
-                        onObjectAdded: (index, item) => menu.insertItem(index, item)
-                        onObjectRemoved: (index, item) => menu.removeItem(item)
-
-                        delegate: WMenuItem {
-                            required property var modelData
-
-                            genuineIcon: true
-                            enabled: !(root.video && modelData.stillOnly)
-                            icon.name: `snip-${modelData.id}`
-                            text: modelData.text
-                            checked: root.mode === modelData.id
-                            onTriggered: root.mode = modelData.id
-                        }
-                    }
-                }
-
-                WToolTip {
-                    extraVisibleCondition: shape.hovered && !menu.visible
-                    text: root.tr("Snipping mode")
+                    genuineIcon: true
+                    enabled: !(root.video && modelData.stillOnly)
+                    icon.name: `snip-${modelData.id}`
+                    text: modelData.text
+                    checked: root.mode === modelData.id
+                    onTriggered: root.mode = modelData.id
                 }
             }
 
-            WToolbarButton {
-                id: later
-
+            MenuKey {
                 visible: !root.video
-                implicitWidth: laterSigns.implicitWidth + 20
-                leftPadding: 10
-                rightPadding: 10
-                onClicked: seconds.visible = !seconds.visible
+                sign: "timer"
+                tip: root.tr("Delay snip")
+                choices: root.capture.secondsToWait
+                choice: WMenuItem {
+                    required property int modelData
 
-                contentItem: Row {
-                    id: laterSigns
-
-                    spacing: 6
-
-                    FluentIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        icon: "timer"
-                        color: Looks.colors.fg
-                        implicitSize: 16
-                    }
-                    FluentIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        genuine: true
-                        icon: "chevron-down"
-                        color: Looks.colors.fg
-                        implicitSize: 10
-                    }
-                }
-
-                WMenu {
-                    id: seconds
-
-                    downDirection: true
-                    x: -seconds.margins
-                    y: later.height + 4
-                    color: Looks.colors.bg1Base
-                    onClosed: root.menuClosed()
-
-                    Instantiator {
-                        model: root.capture.secondsToWait
-                        onObjectAdded: (index, item) => seconds.insertItem(index, item)
-                        onObjectRemoved: (index, item) => seconds.removeItem(item)
-
-                        delegate: WMenuItem {
-                            required property int modelData
-
-                            icon.name: "timer"
-                            text: root.tr("Snip in %1 seconds").arg(modelData)
-                            onTriggered: root.waitAsked(modelData)
-                        }
-                    }
-                }
-
-                WToolTip {
-                    extraVisibleCondition: later.hovered && !seconds.visible
-                    text: root.tr("Delay snip")
+                    icon.name: "timer"
+                    text: root.tr("Snip in %1 seconds").arg(modelData)
+                    onTriggered: root.waitAsked(modelData)
                 }
             }
 
@@ -373,6 +283,64 @@ Item {
                 tip: root.tr("Close (Esc)")
                 onClicked: root.closed()
             }
+        }
+    }
+
+    component MenuKey: WToolbarButton {
+        id: key
+
+        required property string sign
+        property bool genuineSign: false
+        required property string tip
+        property alias choices: entries.model
+        property alias choice: entries.delegate
+
+        implicitWidth: signs.implicitWidth + 20
+        leftPadding: 10
+        rightPadding: 10
+        onClicked: menu.visible = !menu.visible
+
+        contentItem: Row {
+            id: signs
+
+            spacing: 6
+
+            FluentIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                genuine: key.genuineSign
+                icon: key.sign
+                color: Looks.colors.fg
+                implicitSize: 16
+            }
+            FluentIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                genuine: true
+                icon: "chevron-down"
+                color: Looks.colors.fg
+                implicitSize: 10
+            }
+        }
+
+        WMenu {
+            id: menu
+
+            downDirection: true
+            x: -menu.margins
+            y: key.height + 4
+            color: Looks.colors.bg1Base
+            onClosed: root.menuClosed()
+
+            Instantiator {
+                id: entries
+
+                onObjectAdded: (index, item) => menu.insertItem(index, item)
+                onObjectRemoved: (index, item) => menu.removeItem(item)
+            }
+        }
+
+        WToolTip {
+            extraVisibleCondition: key.hovered && !menu.visible
+            text: key.tip
         }
     }
 }

@@ -77,10 +77,6 @@ void AnnotationCanvas::paint(QPainter* painter) {
     drawLayer(*painter, m_layer);
 }
 
-AnnotationDocument* AnnotationCanvas::document() const {
-    return m_document;
-}
-
 void AnnotationCanvas::setDocument(AnnotationDocument* document) {
     if (m_document == document)
         return;
@@ -105,10 +101,6 @@ void AnnotationCanvas::setDocument(AnnotationDocument* document) {
     emit documentChanged();
 }
 
-QImage AnnotationCanvas::base() const {
-    return m_base;
-}
-
 void AnnotationCanvas::setBase(const QImage& base) {
     if (m_base.cacheKey() == base.cacheKey())
         return;
@@ -118,14 +110,6 @@ void AnnotationCanvas::setBase(const QImage& base) {
     setImplicitSize(m_base.deviceIndependentSize().width(), m_base.deviceIndependentSize().height());
     invalidateLayer();
     emit baseChanged();
-}
-
-const QImage& AnnotationCanvas::layer() const {
-    return m_layer;
-}
-
-const QImage& AnnotationCanvas::previewImage() const {
-    return m_previewImage;
 }
 
 QImage& AnnotationCanvas::scratchLayer() {
@@ -146,10 +130,6 @@ const QImage& AnnotationCanvas::effectBase() {
     return m_scaledBase;
 }
 
-QPointF AnnotationCanvas::origin() const {
-    return m_origin;
-}
-
 void AnnotationCanvas::setOrigin(const QPointF& origin) {
     if (m_origin == origin)
         return;
@@ -161,10 +141,6 @@ void AnnotationCanvas::setOrigin(const QPointF& origin) {
     emit originChanged();
 }
 
-QRectF AnnotationCanvas::baseRect() const {
-    return m_baseRect;
-}
-
 void AnnotationCanvas::setBaseRect(const QRectF& baseRect) {
     if (m_baseRect == baseRect)
         return;
@@ -173,10 +149,6 @@ void AnnotationCanvas::setBaseRect(const QRectF& baseRect) {
     m_scaledBase = QImage();
     invalidateLayer();
     emit baseRectChanged();
-}
-
-qreal AnnotationCanvas::zoom() const {
-    return m_zoom;
 }
 
 void AnnotationCanvas::setZoom(qreal zoom) {

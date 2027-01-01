@@ -29,8 +29,8 @@ public:
     // Returns the shared codec for a union of types, or nullptr if any of them is unsupported
     static ValueCodec* unionFor(const QList<QMetaType>& types);
 
-    [[nodiscard]] QMetaType type() const;
-    [[nodiscard]] ExpectedType expected() const; // The JSON type this decodes from
+    [[nodiscard]] QMetaType type() const { return m_type; }
+    [[nodiscard]] ExpectedType expected() const { return m_expected; } // The JSON type this decodes from
     [[nodiscard]] virtual QJsonValue encode(const QVariant& value) const = 0;
     [[nodiscard]] virtual DecodeResult decode(const QJsonValue& value) const = 0;
 

@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.pieces
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 KeyPanel {
     id: root
@@ -32,8 +33,6 @@ KeyPanel {
             spacing: 4
 
             KeyIcon {
-                tokens: root.tokens
-                theme: root.theme
                 text: "−"
                 onPressed: root.services.magnifier.step(-1)
             }
@@ -43,22 +42,16 @@ KeyPanel {
                 height: 36
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                tokens: root.tokens
                 text: `${Math.round(root.services.magnifier.zoom * 100)} %`
-                color: root.theme.fg
                 px: 13
             }
 
             KeyIcon {
-                tokens: root.tokens
-                theme: root.theme
                 text: "+"
                 onPressed: root.services.magnifier.step(1)
             }
 
             KeyIcon {
-                tokens: root.tokens
-                theme: root.theme
                 name: "close"
                 onPressed: root.services.magnifier.step(0)
             }
@@ -67,9 +60,7 @@ KeyPanel {
         KeyText {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: text !== ""
-            tokens: root.tokens
             text: root.services.magnifier.wayOut
-            color: root.theme.fg
             px: 11
         }
     }

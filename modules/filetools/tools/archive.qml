@@ -17,7 +17,7 @@ Tool {
     property string password: ""
     // What lies in the folder that is open; archives often leave out the folders themselves
     readonly property var shown: {
-        const seen = {};
+        const seen = Object.create(null);
         for (const item of archive.items) {
             if (!item.path.startsWith(archive.folder))
                 continue;

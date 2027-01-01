@@ -15,7 +15,7 @@ Pile {
     required property var bar
     required property real room
     readonly property var options: root.bar.options
-    readonly property var programs: root.bar.shown && root.options.get("programs") ? root.options.programsOn(root.bar.screenNameKey) : []
+    readonly property var programs: root.options.get("programs") ? root.options.programsOn(root.bar.screenNameKey) : []
     readonly property int fit: Math.max(0, Math.floor((root.room + root.spacing) / (26 + root.spacing)))
     readonly property bool crowded: root.programs.length > root.fit
     readonly property var shown: root.programs.slice(0, root.crowded ? Math.max(0, root.fit - 1) : root.fit)
@@ -84,39 +84,43 @@ Pile {
                     off: root.bar.colours.s3
                 }
             }
-            Rectangle {
-                visible: sign.unread > 0
+            Loader {
+                active: sign.unread > 0
                 x: parent.width - 9
                 y: -5
-                width: Math.max(14, number.implicitWidth + 6)
-                height: 14
-                radius: 7
-                color: root.bar.colours.fg
+                sourceComponent: Rectangle {
+                    implicitWidth: Math.max(14, number.implicitWidth + 6)
+                    implicitHeight: 14
+                    radius: 7
+                    color: root.bar.colours.fg
 
-                Lb {
-                    id: number
+                    Lb {
+                        id: number
 
-                    anchors.centerIn: parent
-                    px: 10
-                    font.letterSpacing: 0
-                    text: sign.unread > 99 ? "99+" : String(sign.unread)
-                    color: root.bar.colours.bg
+                        anchors.centerIn: parent
+                        px: 10
+                        font.letterSpacing: 0
+                        text: sign.unread > 99 ? "99+" : String(sign.unread)
+                        color: root.bar.colours.bg
+                    }
                 }
             }
-            Rectangle {
-                visible: sign.muted
+            Loader {
+                active: sign.muted
                 x: parent.width - 9
                 y: parent.height - 10
-                width: 15
-                height: 15
-                radius: 7.5
-                color: root.bar.colours.bg
+                sourceComponent: Rectangle {
+                    implicitWidth: 15
+                    implicitHeight: 15
+                    radius: 7.5
+                    color: root.bar.colours.bg
 
-                Icon {
-                    anchors.centerIn: parent
-                    text: "\u{F0581}"
-                    font.pixelSize: 12
-                    color: root.bar.colours.fg
+                    Icon {
+                        anchors.centerIn: parent
+                        text: "\u{F0581}"
+                        font.pixelSize: 12
+                        color: root.bar.colours.fg
+                    }
                 }
             }
             Grid {
@@ -237,7 +241,6 @@ Pile {
                         required property string modelData
 
                         services: root.bar.services
-                        theme: cardTheme
                         toplevel: card.windows.find(w => w.address === tile.modelData) ?? null
                         previewSize: Qt.size(248, 140)
                         selected: Boolean(tile.toplevel?.activated)
@@ -260,12 +263,5 @@ Pile {
                 }
             }
         }
-    }
-
-    GlyphTheme {
-        id: cardTheme
-
-        tokens: root.bar.tokens
-        services: root.bar.services
     }
 }

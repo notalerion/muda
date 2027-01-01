@@ -40,7 +40,7 @@ Column {
             Words {
                 x: 150
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.modelData[0] === "zone" ? Places.zones.find(z => z.value === app.timezone)?.name ?? app.timezone : app.keyboardName
+                text: row.modelData[0] === "zone" ? Places.zoneOf(app.timezone)?.name ?? app.timezone : app.keyboardName
             }
             Link {
                 anchors.right: parent.right

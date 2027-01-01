@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 // Without these the session, its sound or its shell is gone: the window asks first
+const HIDDEN: i32 = 0;
 const CRITICAL: [&str; 21] = [
     "hyprland", "start-hyprland", "quickshell", "qs", "xwayland", "systemd", "(sd-pam)", "dbus-broker", "dbus-broker-launch", "dbus-broker-lau",
     "dbus-daemon", "pipewire", "pipewire-pulse", "wireplumber", "sddm-helper", "greetd", "login", "uwsm", "xdg-desktop-portal", "xdg-desktop-por",
@@ -283,6 +284,7 @@ impl Processes {
                 }
             }
         }
+        self.owners.extend(wanted.into_iter().map(|number| (number, HIDDEN)));
     }
 
     /// Bytes per second of each process over TCP, from the kernel itself
@@ -296,17 +298,15 @@ impl Processes {
             return rates;
         };
         let grown: Vec<(u32, u64)> = now.iter().filter_map(|(i, n)| Some((*i, n.checked_sub(*self.sockets.get(i)?).filter(|d| *d > 0)?))).collect();
-        let lost = |i: &u32| !self.owners.get(i).is_some_and(|pid| fs::exists(format!("/proc/{pid}")).unwrap_or(false));
+        let lost = |i: &u32| !self.owners.get(i).is_some_and(|pid| *pid == HIDDEN || fs::exists(format!("/proc/{pid}")).unwrap_or(false));
         let unknown: HashSet<u32> = grown.iter().map(|(i, _)| *i).filter(lost).collect();
         if !unknown.is_empty() {
             self.find_owners(unknown);
         }
-        if self.owners.len() > now.len() * 2 + 64 {
-            self.owners.retain(|i, _| now.contains_key(i));
-        }
+        self.owners.retain(|i, _| now.contains_key(i));
         self.sockets = now;
         for (i, bytes) in grown {
-            if let Some(pid) = self.owners.get(&i) {
+            if let Some(pid) = self.owners.get(&i).filter(|pid| **pid != HIDDEN) {
                 *rates.entry(*pid).or_insert(0.0) += bytes as f64 / seconds;
             }
         }

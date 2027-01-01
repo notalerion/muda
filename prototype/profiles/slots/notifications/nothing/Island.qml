@@ -78,8 +78,7 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     Skin {
-        tokens: root.tokens
-        services: root.services
+        part: root
     }
 
     ListModel {

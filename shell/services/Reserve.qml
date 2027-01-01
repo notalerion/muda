@@ -18,6 +18,7 @@ Singleton {
     id: root
 
     readonly property var device: UPower.displayDevice
+    readonly property bool ready: root.device.ready
     readonly property bool hasBattery: root.device.ready && root.device.isLaptopBattery
     readonly property bool onBattery: Charge.falling
 
@@ -98,7 +99,7 @@ Singleton {
         [root.changed.some(t => t.startsWith("backlight ")), Tr.tr("Screen at %1%").arg(root.dim)],
         [Saver.slowed, Tr.tr("%1 Hz").arg(Math.round(Saver.slowed?.set ?? 0))],
         [root.changed.some(t => t.startsWith("leds ")), Tr.tr("Keyboard light off")],
-        [Power.hasProfiles, Tr.tr("Processor at its lowest")],
+        [Power.daemonRuns, Tr.tr("Processor at its lowest")],
         [root.changed.includes("bluetooth"), Tr.tr("Bluetooth off")],
         [root.wifiOff, Tr.tr("Wi-Fi off")],
         [true, Tr.tr("Effects off")],
@@ -127,8 +128,8 @@ Singleton {
 
     // --- The end
 
-    property int endsIn: -1
-    readonly property bool ending: root.endsIn >= 0
+    readonly property alias endsIn: lastSeconds.left
+    readonly property bool ending: root.endsIn > 0
 
     // Programs are asked to close, so that they save or ask; then the computer goes off
     function closeAll(): void {
@@ -144,23 +145,21 @@ Singleton {
         if (root.ending && root.endsIn <= 8)
             return;
         root.closeAll();
-        root.endsIn = 8;
+        lastSeconds.left = 8;
     }
 
-    Timer {
-        interval: 1000
-        repeat: true
-        running: root.ending
-        onTriggered: {
-            root.endsIn--;
-            if (root.endsIn === 20)
+    Countdown {
+        id: lastSeconds
+
+        onLeftChanged: {
+            if (left === 20)
                 root.closeAll();
-            if (root.endsIn === 0) {
-                root.learn();
-                SessionManager.poweroff();
-                // Still here then: something held it back, such as an update that is being written. Again soon
-                root.endsIn = 15;
-            }
+        }
+        onOver: {
+            root.learn();
+            SessionManager.poweroff();
+            // Still here then: something held it back, such as an update that is being written. Again soon
+            left = 16;
         }
     }
 
@@ -193,10 +192,14 @@ Singleton {
         root.begun();
     }
 
-    function restartEstimate(): void {
+    function forget(): void {
         root.estimate = null;
         root.mark = null;
         root.seconds = -1;
+    }
+
+    function restartEstimate(): void {
+        root.forget();
         root.most = 0;
         reader.look();
     }
@@ -204,11 +207,9 @@ Singleton {
     function end(): void {
         root.learn();
         root.panel = "";
-        root.endsIn = -1;
+        lastSeconds.left = 0;
         root.save({ on: false });
-        root.estimate = null;
-        root.mark = null;
-        root.seconds = -1;
+        root.forget();
         root.look();
     }
 
@@ -222,6 +223,7 @@ Singleton {
     }
 
     onRealChanged: root.look()
+    onReadyChanged: root.arrive()
     onHasBatteryChanged: root.arrive()
     onHeldChanged: root.look()
     onOnBatteryChanged: {
@@ -229,7 +231,7 @@ Singleton {
         if (root.onBattery) {
             plugged.stop();
         } else {
-            root.endsIn = -1;
+            lastSeconds.left = 0;
             if (root.on)
                 plugged.restart();
         }
@@ -263,14 +265,6 @@ Singleton {
         onTriggered: {
             if (root.on && !root.onBattery)
                 root.end();
-        }
-    }
-
-    Connections {
-        target: UPower.displayDevice
-
-        function onReadyChanged(): void {
-            root.arrive();
         }
     }
 
@@ -312,7 +306,7 @@ Singleton {
             root.mark = root.mark ? Object.assign(root.mark, { now, left: energy }) : { at: now, energy, now, left: energy };
         if (!root.ending && (root.seconds <= 60 || root.empty >= 3)) {
             root.panel = "";
-            root.endsIn = 60;
+            lastSeconds.left = 60;
         }
     }
 
@@ -324,10 +318,8 @@ Singleton {
         triggeredOnStart: true
         onTriggered: reader.look()
         onRunningChanged: {
-            if (!running && !root.on) {
-                root.estimate = null;
-                root.seconds = -1;
-            }
+            if (!running && !root.on)
+                root.forget();
         }
     }
 

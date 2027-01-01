@@ -11,6 +11,7 @@ import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.Scheme
 import qs.modules.nexus
+import qs.pieces
 import qs.services
 import qs.utils
 import "moveIn.js" as MoveIn
@@ -568,7 +569,9 @@ Scope {
         }
         stdout: SplitParser {
             onRead: line => {
-                root.hear(JSON.parse(line));
+                const said = Json.read(line, null, "move in");
+                if (said)
+                    root.hear(said);
             }
         }
     }

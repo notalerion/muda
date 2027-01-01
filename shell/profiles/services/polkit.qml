@@ -150,6 +150,14 @@ Scope {
             return Tr.tr("Show restore points in the start menu of the computer");
         case "prepare":
             return Tr.tr("Prepare this computer for restore points");
+        case "account-add":
+            return Tr.tr("Add an account to this computer");
+        case "admin-add":
+            return Tr.tr("Add an administrator to this computer");
+        case "sign-in-on":
+            return Tr.tr("Sign you in without a password when the computer starts");
+        case "sign-in-off":
+            return Tr.tr("Ask for a password when the computer starts");
         case "guest-on":
             return Tr.tr("Switch on the guest account");
         case "guest-off":

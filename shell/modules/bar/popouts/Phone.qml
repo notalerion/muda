@@ -28,11 +28,9 @@ ColumnLayout {
         font: Tokens.font.body.builders.small.weight(Font.Medium).build()
     }
 
-    StyledText {
-        Layout.fillWidth: true
+    Note {
         text: root.near?.error || (root.phone ? root.near.lineOf(root.phone) : Tr.tr("No phone is here"))
         color: root.near?.error ? Colours.palette.error : Colours.palette.onSurfaceVariant
-        wrapMode: Text.WordWrap
     }
 
     RowLayout {
@@ -63,22 +61,10 @@ ColumnLayout {
         font: Tokens.font.body.builders.small.weight(Font.Medium).build()
     }
 
-    Flow {
-        Layout.fillWidth: true
-        spacing: Tokens.spacing.small
-
-        Repeater {
-            model: root.near?.visibleChoices ?? []
-
-            TextButton {
-                required property var modelData
-
-                type: TextButton.Tonal
-                checked: modelData.value === root.near.visible
-                text: modelData.text
-                onClicked: root.near.setVisible(modelData.value)
-            }
-        }
+    Chips {
+        choices: root.near?.visibleChoices ?? []
+        chosen: root.near?.visible
+        onPicked: value => root.near.setVisible(value)
     }
 
     TextButton {

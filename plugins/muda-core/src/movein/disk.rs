@@ -5,7 +5,7 @@
 //! So the partition is opened for reading and handed on as a loop device that is read only for the kernel itself.
 // New: looked at devices.rs (mounts so that one can write), udisksctl (its loop-setup opens the file as the user, who may not) and the notes of ext4 and btrfs on `noload` and `rescue`
 
-use super::bus::{Bus, Refused};
+use crate::bus::{Bus, Refused};
 use crate::devices::{self, mounts, text, yes, Objects};
 use serde_json::{json, Value};
 use std::io::Read;

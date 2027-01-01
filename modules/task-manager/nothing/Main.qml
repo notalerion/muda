@@ -30,8 +30,6 @@ Skin {
         const m = main.monitor;
         if (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_F)
             search.focusInput();
-        else if (event.key === Qt.Key_Escape && m.asking)
-            m.answer(false);
         else if (event.key === Qt.Key_Escape)
             Qt.quit();
         else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
@@ -146,73 +144,9 @@ Skin {
         }
     }
 
-    // The question before something of the system or the session ends
-    Rectangle {
-        readonly property var asked: main.monitor.asking
-
-        id: question
+    Ask {
         anchors.fill: parent
-        visible: asked !== null
-        color: "#99000000"
-
-        MouseArea {
-            anchors.fill: parent
-            hoverEnabled: true
-            onWheel: wheel => wheel.accepted = true
-        }
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: Math.min(420, parent.width - 48)
-            height: questionText.height + 112
-            radius: 24
-            color: main.card
-            border.color: main.line
-
-            Column {
-                id: questionText
-
-                x: 24
-                y: 24
-                width: parent.width - 48
-                spacing: 10
-
-                Words {
-                    width: parent.width
-                    ui: main
-                    size: 18
-                    wrapMode: Text.Wrap
-                    text: question.asked?.title ?? ""
-                }
-
-                Words {
-                    width: parent.width
-                    ui: main
-                    color: main.dim
-                    wrapMode: Text.Wrap
-                    text: question.asked?.body ?? ""
-                }
-            }
-
-            Row {
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.margins: 24
-                spacing: 8
-
-                Pill {
-                    ui: main
-                    text: main.monitor.tr("Cancel")
-                    onClicked: main.monitor.answer(false)
-                }
-
-                Pill {
-                    ui: main
-                    alarm: true
-                    text: question.asked?.accept ?? ""
-                    onClicked: main.monitor.answer(true)
-                }
-            }
-        }
+        ui: main
+        onDone: main.takeKeys()
     }
 }

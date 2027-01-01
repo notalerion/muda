@@ -14,11 +14,11 @@ VerticalFadeFlickable {
     id: root
 
     required property NexusState nState
-    // Kinds together, in this order
+    // Kinds together, in this order; of what is searched the best name first
     readonly property var found: {
         const kinds = ["appearance", "connectivity", "system", "shell", "about"];
-        const pages = PageRegistry.pages.map((page, at) => ({ page, at })).filter(p => !p.page.underConstruction);
-        return Find.find(pages, root.nState.searchText, p => `${p.page.label} ${p.page.description} ${p.page.words ?? ""}`).sort((a, b) => kinds.indexOf(a.page.category) - kinds.indexOf(b.page.category) || a.at - b.at);
+        const pages = PageRegistry.pages.map((page, at) => ({ page, at })).filter(p => !p.page.underConstruction).sort((a, b) => kinds.indexOf(a.page.category) - kinds.indexOf(b.page.category) || a.at - b.at);
+        return Find.findBest(pages, root.nState.searchText, p => [p.page.label, p.page.name], p => `${p.page.label} ${p.page.description} ${p.page.words ?? ""}`);
     }
 
     function openFirst(): void {

@@ -72,23 +72,23 @@ public:
     explicit NotifData(QObject* parent = nullptr);
     NotifData(QObject* backer, QObject* parent);
 
-    [[nodiscard]] QString id() const;
-    [[nodiscard]] QString summary() const;
-    [[nodiscard]] QString body() const;
-    [[nodiscard]] QString appIcon() const;
-    [[nodiscard]] QString appName() const;
-    [[nodiscard]] QString image() const;
-    [[nodiscard]] QVariantMap hints() const;
-    [[nodiscard]] int progress() const;
-    [[nodiscard]] int expireTimeout() const;
-    [[nodiscard]] bool hasCustomTimeout() const;
+    [[nodiscard]] QString id() const { return m_id; }
+    [[nodiscard]] QString summary() const { return m_summary; }
+    [[nodiscard]] QString body() const { return m_body; }
+    [[nodiscard]] QString appIcon() const { return m_appIcon; }
+    [[nodiscard]] QString appName() const { return m_appName; }
+    [[nodiscard]] QString image() const { return m_image; }
+    [[nodiscard]] QVariantMap hints() const { return m_hints; }
+    [[nodiscard]] int progress() const { return m_progress; }
+    [[nodiscard]] int expireTimeout() const { return m_expireTimeout; }
+    [[nodiscard]] bool hasCustomTimeout() const { return m_hasCustomTimeout; }
     [[nodiscard]] bool stands() const;
-    [[nodiscard]] Urgency urgency() const;
-    [[nodiscard]] bool resident() const;
-    [[nodiscard]] bool hasActionIcons() const;
-    [[nodiscard]] QList<NotifAction> actions() const;
-    [[nodiscard]] QString timeStr() const;
-    [[nodiscard]] qint64 createdAt() const;
+    [[nodiscard]] Urgency urgency() const { return m_urgency; }
+    [[nodiscard]] bool resident() const { return m_resident; }
+    [[nodiscard]] bool hasActionIcons() const { return m_hasActionIcons; }
+    [[nodiscard]] QList<NotifAction> actions() const { return m_actions; }
+    [[nodiscard]] QString timeStr() const { return m_timeStr; }
+    [[nodiscard]] qint64 createdAt() const { return m_createdAt; }
 
     [[nodiscard]] Q_INVOKABLE bool isSameImage(const QString& path) const;
     [[nodiscard]] Q_INVOKABLE bool isSameAppIcon(const QString& path) const;

@@ -7,8 +7,9 @@ import ".."
 QtObject {
     id: root
 
-    property var tokens: null
-    property var services: null
+    property var part: null
+    property var tokens: root.part?.tokens ?? null
+    property var services: root.part?.services ?? null
 
     function give(): void {
         if (root.services)

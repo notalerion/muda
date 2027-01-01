@@ -17,6 +17,20 @@ Item {
     property var chosen: null
     readonly property var shown: Find.find(root.games.list, find.text, g => g.title)
 
+    signal done
+
+    focus: true
+    Keys.onEscapePressed: {
+        if (root.adding)
+            root.adding = false;
+        else
+            root.done();
+    }
+    onAddingChanged: {
+        if (!root.adding)
+            root.forceActiveFocus();
+    }
+
     LookText {
         id: title
 
@@ -29,7 +43,7 @@ Item {
     }
     Row {
         anchors.right: parent.right
-        anchors.rightMargin: 32
+        anchors.rightMargin: 64
         anchors.verticalCenter: title.verticalCenter
         spacing: 8
 
@@ -219,6 +233,9 @@ Item {
         anchors.fill: parent
         games: root.games
         game: root.chosen
-        onClosed: root.chosen = null
+        onClosed: {
+            root.chosen = null;
+            root.forceActiveFocus();
+        }
     }
 }

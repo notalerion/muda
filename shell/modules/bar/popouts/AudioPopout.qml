@@ -12,6 +12,7 @@ import qs.components
 import qs.components.containers
 import qs.components.controls
 import qs.modules.nexus
+import qs.pieces
 import qs.services
 import qs.utils
 
@@ -20,34 +21,16 @@ Item {
 
     required property PopoutState popouts
     readonly property var audio: SettingsKit.services?.audio ?? null
-    readonly property var eq: SettingsKit.services?.equaliser ?? null
+    readonly property var together: sound.together
 
-    readonly property var together: SettingsKit.services?.together ?? null
+    SoundFacts {
+        id: sound
 
-    readonly property var headset: SettingsKit.services?.headset ?? null
-
-    readonly property var unheard: SettingsKit.services?.unheard ?? null
-
-    Component.onCompleted: {
-        root.eq?.hold(true);
-        root.unheard?.hold(true);
-        root.headset?.look();
-    }
-    Component.onDestruction: {
-        root.eq?.hold(false);
-        root.unheard?.hold(false);
+        services: SettingsKit.services
     }
 
     implicitWidth: Tokens.sizes.bar.audioWidth
     implicitHeight: layout.implicitHeight + Tokens.padding.medium * 2
-
-    ButtonGroup {
-        id: sinks
-    }
-
-    ButtonGroup {
-        id: sources
-    }
 
     ColumnLayout {
         id: layout
@@ -60,7 +43,7 @@ Item {
         StyledText {
             Layout.fillWidth: true
             visible: text !== ""
-            text: root.unheard?.text ?? ""
+            text: sound.unheard?.text ?? ""
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
         }
@@ -70,8 +53,8 @@ Item {
             visible: text !== ""
             type: TextButton.Tonal
             verticalPadding: Tokens.padding.extraSmall
-            text: root.unheard?.press ?? ""
-            onClicked: root.unheard.mend()
+            text: sound.unheard?.press ?? ""
+            onClicked: sound.unheard.mend()
         }
 
         StyledText {
@@ -79,18 +62,8 @@ Item {
             font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
         }
 
-        Repeater {
+        Devices {
             model: root.audio?.sinks ?? []
-
-            StyledRadioButton {
-                required property var modelData
-
-                Layout.fillWidth: true
-                ButtonGroup.group: sinks
-                checked: modelData.isDefault
-                onClicked: modelData.use()
-                text: modelData.name
-            }
         }
 
         ColumnLayout {
@@ -148,54 +121,35 @@ Item {
                 }
             }
 
-            StyledText {
-                Layout.fillWidth: true
-                visible: text !== ""
+            Note {
                 text: root.together?.error ?? ""
                 color: Colours.palette.error
-                font: Tokens.font.body.small
-                wrapMode: Text.WordWrap
             }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            visible: Boolean(root.headset?.worn)
+            visible: sound.headset !== null
             spacing: Tokens.spacing.small
 
-            StyledText {
-                Layout.fillWidth: true
-                text: root.headset?.error || (root.headset?.state(root.headset.worn) ?? "")
-                color: Colours.palette.onSurfaceVariant
-                font: Tokens.font.body.small
-                wrapMode: Text.WordWrap
+            Note {
+                text: sound.headsetText
             }
 
             TextButton {
-                visible: Boolean(root.headset?.offersOther)
+                visible: Boolean(sound.headset?.offersOther)
                 type: TextButton.Tonal
                 verticalPadding: Tokens.padding.extraSmall
                 text: Tr.tr("Use the microphone of this computer")
-                onClicked: root.headset.useOther()
+                onClicked: sound.headset.useOther()
             }
 
-            Flow {
-                Layout.fillWidth: true
+            Chips {
                 spacing: Tokens.spacing.extraSmall
-
-                Repeater {
-                    model: root.headset?.choices ?? []
-
-                    TextButton {
-                        required property var modelData
-
-                        type: TextButton.Tonal
-                        verticalPadding: Tokens.padding.extraSmall
-                        checked: root.headset?.worn?.choice === modelData.value
-                        text: modelData.text
-                        onClicked: root.headset.choose(root.headset.worn.card, modelData.value)
-                    }
-                }
+                buttonPadding: Tokens.padding.extraSmall
+                choices: sound.headset?.choices ?? []
+                chosen: sound.headset?.worn?.choice
+                onPicked: value => sound.headset.choose(sound.headset.worn.card, value)
             }
         }
 
@@ -205,18 +159,8 @@ Item {
             font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
         }
 
-        Repeater {
+        Devices {
             model: root.audio?.sources ?? []
-
-            StyledRadioButton {
-                required property var modelData
-
-                Layout.fillWidth: true
-                ButtonGroup.group: sources
-                checked: modelData.isDefault
-                onClicked: modelData.use()
-                text: modelData.name
-            }
         }
 
         StyledText {
@@ -340,7 +284,7 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: Tokens.spacing.medium
-            visible: Boolean(root.eq?.available)
+            visible: sound.eq !== null
             spacing: Tokens.spacing.small
 
             StyledText {
@@ -351,50 +295,55 @@ Item {
             }
 
             StyledSwitch {
-                checked: Boolean(root.eq?.on)
-                onToggled: root.eq.setOn(root.eq.current, checked)
+                checked: Boolean(sound.eq?.on)
+                onToggled: sound.eq.setOn(sound.eq.current, checked)
             }
         }
 
         Loader {
             Layout.fillWidth: true
             Layout.preferredHeight: 48
-            active: Boolean(root.eq?.available)
+            active: sound.eq !== null
             visible: active
-            sourceComponent: root.eq?.graph ?? null
+            sourceComponent: sound.eq?.graph ?? null
             onLoaded: {
                 const g = item as Item;
                 g.still = true;
-                g.gains = Qt.binding(() => root.eq?.gains(root.eq.current) ?? []);
-                g.lit = Qt.binding(() => Boolean(root.eq?.on));
+                g.gains = Qt.binding(() => sound.eq?.gains(sound.eq.current) ?? []);
+                g.lit = Qt.binding(() => Boolean(sound.eq?.on));
                 g.accent = Qt.binding(() => Colours.palette.primary);
                 g.grid = Qt.binding(() => Colours.palette.outlineVariant);
             }
         }
 
-        Flow {
-            Layout.fillWidth: true
-            visible: Boolean(root.eq?.available)
+        Chips {
+            visible: sound.eq !== null
             spacing: Tokens.spacing.extraSmall
-
-            Repeater {
-                model: root.eq?.presets ?? []
-
-                TextButton {
-                    required property var modelData
-
-                    type: TextButton.Tonal
-                    verticalPadding: Tokens.padding.extraSmall
-                    checked: Boolean(root.eq?.on) && root.eq.preset(root.eq.current) === modelData.id
-                    text: modelData.name
-                    onClicked: root.eq.pick(root.eq.current, modelData.id)
-                }
-            }
+            buttonPadding: Tokens.padding.extraSmall
+            choices: (sound.eq?.presets ?? []).map(p => ({ text: p.name, value: p.id }))
+            chosen: sound.preset
+            onPicked: value => sound.eq.pick(sound.eq.current, value)
         }
 
         SettingsButton {
             popouts: root.popouts
             page: "audio"
+        }
+    }
+
+    component Devices: Repeater {
+        id: devices
+
+        readonly property ButtonGroup group: ButtonGroup {}
+
+        delegate: StyledRadioButton {
+            required property var modelData
+
+            Layout.fillWidth: true
+            ButtonGroup.group: devices.group
+            checked: modelData.isDefault
+            onClicked: modelData.use()
+            text: modelData.name
         }
     }
 }

@@ -16,7 +16,7 @@ Button {
     property color colForeground: Looks.colors.fg
     property color colForegroundToggled: Looks.colors.accentFg
     property color colForegroundDisabled: ColorUtils.transparentize(Looks.colors.subfg, 0.4)
-    property alias backgroundOpacity: backgroundRect.opacity
+    property real backgroundOpacity: 1
     property color color: {
         if (!root.enabled)
             return root.colBackground;
@@ -40,7 +40,7 @@ Button {
             return root.colForegroundToggled;
         return root.colForeground;
     }
-    property alias horizontalAlignment: buttonText.horizontalAlignment
+    property int horizontalAlignment: Text.AlignLeft
 
     font {
         family: Looks.font.family.ui
@@ -50,10 +50,9 @@ Button {
 
     signal hoverTimedOut
     property bool shouldShowTooltip: false
-    ToolTip.delay: 400
     property Timer hoverTimer: Timer {
         running: root.hovered
-        interval: root.ToolTip.delay
+        interval: 400
         onTriggered: root.hoverTimedOut()
     }
     onHoverTimedOut: root.shouldShowTooltip = true
@@ -64,8 +63,8 @@ Button {
         }
     }
 
-    property alias monochromeIcon: buttonIcon.monochrome
-    property alias buttonSpacing: contentLayout.spacing
+    property bool monochromeIcon: true
+    property real buttonSpacing: 12
     property bool forceShowIcon: false
     property real iconLeftMargin: 0
 
@@ -77,22 +76,30 @@ Button {
     bottomInset: root.inset
     leftInset: root.inset
     rightInset: root.inset
-    property alias radius: backgroundRect.radius
-    property alias topLeftRadius: backgroundRect.topLeftRadius
-    property alias topRightRadius: backgroundRect.topRightRadius
-    property alias bottomLeftRadius: backgroundRect.bottomLeftRadius
-    property alias bottomRightRadius: backgroundRect.bottomRightRadius
-    property alias border: backgroundRect.border
+    property real radius: Looks.radius.medium
+    property real topLeftRadius: root.radius
+    property real topRightRadius: root.radius
+    property real bottomLeftRadius: root.radius
+    property real bottomRightRadius: root.radius
+    property color borderColor: "transparent"
+    property int borderWidth: 0
     horizontalPadding: 10
     verticalPadding: 6
     implicitHeight: contentItem.implicitHeight + verticalPadding * 2 + topInset + bottomInset
     implicitWidth: contentItem.implicitWidth + horizontalPadding * 2 + leftInset + rightInset
 
+    // No id in here and in contentItem: with one Qt builds them also for a button that brings its own,
+    // https://doc.qt.io/qt-6/qtquickcontrols-customize.html
     background: Rectangle {
-        id: backgroundRect
-
-        radius: Looks.radius.medium
+        opacity: root.backgroundOpacity
+        topLeftRadius: root.topLeftRadius
+        topRightRadius: root.topRightRadius
+        bottomLeftRadius: root.bottomLeftRadius
+        bottomRightRadius: root.bottomRightRadius
+        border.color: root.borderColor
+        border.width: root.borderWidth
         color: root.color
+
         Behavior on color {
             ColorFade {}
         }
@@ -109,47 +116,33 @@ Button {
         }
     }
 
-    contentItem: Item {
+    contentItem: RowLayout {
         anchors {
             fill: parent
             margins: root.inset
+            leftMargin: root.inset + root.horizontalPadding
+            rightMargin: root.inset + root.horizontalPadding
         }
-        implicitWidth: contentLayout.implicitWidth
-        implicitHeight: contentLayout.implicitHeight
+        spacing: root.buttonSpacing
 
-        RowLayout {
-            id: contentLayout
+        FluentIcon {
+            monochrome: root.monochromeIcon
+            implicitSize: 18
+            Layout.leftMargin: root.iconLeftMargin
+            Layout.fillWidth: false
+            Layout.alignment: Qt.AlignVCenter
+            icon: root.icon.name
+            color: root.fgColor
+            visible: root.forceShowIcon || root.icon.name !== ""
+        }
 
-            anchors {
-                fill: parent
-                leftMargin: root.horizontalPadding
-                rightMargin: root.horizontalPadding
-            }
-            spacing: 12
-
-            FluentIcon {
-                id: buttonIcon
-
-                monochrome: true
-                implicitSize: 18
-                Layout.leftMargin: root.iconLeftMargin
-                Layout.fillWidth: false
-                Layout.alignment: Qt.AlignVCenter
-                icon: root.icon.name
-                color: root.fgColor
-                visible: root.forceShowIcon || root.icon.name !== ""
-            }
-
-            WText {
-                id: buttonText
-
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter | Qt.AlignLeft
-                text: root.text
-                horizontalAlignment: Text.AlignLeft
-                font: root.font
-                color: root.fgColor
-            }
+        WText {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter | Qt.AlignLeft
+            text: root.text
+            horizontalAlignment: root.horizontalAlignment
+            font: root.font
+            color: root.fgColor
         }
     }
 }

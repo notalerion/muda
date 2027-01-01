@@ -15,11 +15,19 @@ Scope {
     property bool active: false
 
     readonly property var voices: [...programs.instances]
-    readonly property string windowPids: !root.voices.some(v => v.enclosed) ? ""
-        : [...new Set(Object.values(Hypr.windowFacts).map(f => f.ipc?.pid ?? 0))].filter(pid => pid > 1).sort().join(" ")
+    readonly property string pidPairs: root.voices.length === 0 ? "" : Object.entries(Hypr.windowFacts).filter(([, fact]) => fact.ipc?.pid > 1).map(([address, fact]) => `${address}=${fact.ipc.pid}`).sort().join(" ")
+    readonly property var windowsByPid: {
+        const found = {};
+        for (const pair of root.pidPairs.split(" ").filter(Boolean)) {
+            const [address, pid] = pair.split("=");
+            found[pid] = [...(found[pid] ?? []), address];
+        }
+        return found;
+    }
+    readonly property string windowPids: !root.voices.some(v => v.enclosed) ? "" : Object.keys(root.windowsByPid).join(" ")
     property var windowProcesses: ({})
 
-    onWindowPidsChanged: root.windowProcesses = root.windowPids.split(" ").filter(Boolean).reduce((all, pid) => Object.assign(all, { [pid]: root.processOf(pid) }), {})
+    onWindowPidsChanged: root.windowProcesses = root.windowPids.split(" ").filter(Boolean).reduce((all, pid) => Object.assign(all, { [pid]: root.windowProcesses[pid] ?? root.processOf(pid) }), {})
 
     // "": nothing plays, "on", "muted"
     function stateOf(windows: var): string {
@@ -53,14 +61,10 @@ Scope {
         return binary !== "" && process.name === binary.slice(0, 15);
     }
 
-    function windowsOfPid(pid: int): var {
-        return Object.entries(Hypr.windowFacts).filter(([, fact]) => fact.ipc?.pid === pid).map(([address]) => address);
-    }
-
     // A sandbox counts its processes anew, so there the name has to do, when only one program in a sandbox has it
     function windowsOfEnclosed(binary: string): var {
         const same = Object.entries(root.windowProcesses).filter(([, process]) => process.enclosed && root.isNamed(process, binary));
-        return same.length === 1 ? root.windowsOfPid(Number(same[0][0])) : [];
+        return same.length === 1 ? root.windowsByPid[same[0][0]] ?? [] : [];
     }
 
     component Voice: QtObject {
@@ -73,7 +77,7 @@ Scope {
         property string binary: ""
         property var family: []
         property bool enclosed: false
-        readonly property var windows: voice.family.map(pid => root.windowsOfPid(pid)).find(found => found.length > 0)
+        readonly property var windows: root.windowsByPid[voice.family.find(pid => root.windowsByPid[pid])]
             ?? (voice.enclosed ? root.windowsOfEnclosed(voice.binary) : [])
 
         function trace(): void {

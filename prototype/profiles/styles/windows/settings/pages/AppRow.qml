@@ -23,7 +23,7 @@ Rectangle {
     signal opened
 
     width: root.page?.width ?? 0
-    height: 68
+    implicitHeight: 68
     radius: root.page.kit.cardRadius
     color: !root.leads || !area.containsMouse ? root.page.kit.cardColor : area.pressed ? root.page.kit.cardPressed : root.page.kit.cardHover
     border.width: 1

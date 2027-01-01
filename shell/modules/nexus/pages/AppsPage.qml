@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import Quickshell
+import Caelestia.Models
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
@@ -12,88 +12,81 @@ import qs.utils
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-PageBase {
+RowsPage {
     id: root
 
     title: Tr.tr("Apps")
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    // Default applications
+    SectionHeader {
+        first: true
+        text: Tr.tr("Default applications")
+    }
 
-        // Default applications
-        SectionHeader {
-            first: true
-            text: Tr.tr("Default applications")
-        }
+    DefaultRow {
+        first: true
+        icon: "terminal"
+        label: Tr.trCtx("Terminal", "default app category")
+        status: GlobalConfig.general.apps.terminal.join(" ")
+        onSelected: app => GlobalConfig.general.apps.terminal = app.command
+    }
 
-        DefaultRow {
-            first: true
-            icon: "terminal"
-            label: Tr.trCtx("Terminal", "default app category")
-            status: GlobalConfig.general.apps.terminal.join(" ")
-            onSelected: app => GlobalConfig.general.apps.terminal = app.command
-        }
+    DefaultRow {
+        icon: "volume_up"
+        label: Tr.trCtx("Audio", "default app category")
+        status: GlobalConfig.general.apps.audio.join(" ")
+        onSelected: app => GlobalConfig.general.apps.audio = app.command
+    }
 
-        DefaultRow {
-            icon: "volume_up"
-            label: Tr.trCtx("Audio", "default app category")
-            status: GlobalConfig.general.apps.audio.join(" ")
-            onSelected: app => GlobalConfig.general.apps.audio = app.command
-        }
+    DefaultRow {
+        icon: "play_circle"
+        label: Tr.trCtx("Media playback", "default app category")
+        status: GlobalConfig.general.apps.playback.join(" ")
+        onSelected: app => GlobalConfig.general.apps.playback = app.command
+    }
 
-        DefaultRow {
-            icon: "play_circle"
-            label: Tr.trCtx("Media playback", "default app category")
-            status: GlobalConfig.general.apps.playback.join(" ")
-            onSelected: app => GlobalConfig.general.apps.playback = app.command
-        }
+    DefaultRow {
+        last: true
+        icon: "folder"
+        label: Tr.trCtx("File manager", "default app category")
+        status: GlobalConfig.general.apps.explorer.join(" ")
+        onSelected: app => GlobalConfig.general.apps.explorer = app.command
+    }
 
-        DefaultRow {
-            last: true
-            icon: "folder"
-            label: Tr.trCtx("File manager", "default app category")
-            status: GlobalConfig.general.apps.explorer.join(" ")
-            onSelected: app => GlobalConfig.general.apps.explorer = app.command
-        }
+    // Library
+    SectionHeader {
+        text: Tr.trCtx("Library", "app library")
+    }
 
-        // Library
-        SectionHeader {
-            text: Tr.trCtx("Library", "app library")
-        }
+    NavRow {
+        first: true
+        icon: "storefront"
+        text: Tr.tr("Store")
+        subtext: Tr.tr("Find, install, update and remove programs")
+        trailingIcon: "open_in_new"
+        onClicked: SettingsKit.services?.session?.execApp("store")
+    }
 
-        NavRow {
-            first: true
-            icon: "storefront"
-            text: Tr.tr("Store")
-            subtext: Tr.tr("Find, install, update and remove programs")
-            trailingIcon: "open_in_new"
-            onClicked: SettingsKit.services?.session?.execApp("store")
-        }
+    NavRow {
+        icon: "apps"
+        text: Tr.tr("All apps")
+        subtext: Tr.tr("Browse installed apps, set favourites and hidden")
+        onClicked: root.nState.openSubPage("apps/AllApps.qml")
+    }
 
-        NavRow {
-            icon: "apps"
-            text: Tr.tr("All apps")
-            subtext: Tr.tr("Browse installed apps, set favourites and hidden")
-            onClicked: root.nState.openSubPage("apps/AllApps.qml")
-        }
+    NavRow {
+        icon: "terminal"
+        text: Tr.tr("Terminal")
+        subtext: Tr.tr("Text size, transparency and margins")
+        onClicked: root.nState.openSubPage("apps/TerminalPage.qml")
+    }
 
-        NavRow {
-            icon: "terminal"
-            text: Tr.tr("Terminal")
-            subtext: Tr.tr("Text size, transparency and margins")
-            onClicked: root.nState.openSubPage("apps/TerminalPage.qml")
-        }
-
-        NavRow {
-            last: true
-            icon: "rocket_launch"
-            text: Tr.tr("Startup apps")
-            subtext: Tr.tr("What starts by itself when you sign in")
-            onClicked: root.nState.openSubPage("apps/StartupApps.qml")
-        }
+    NavRow {
+        last: true
+        icon: "rocket_launch"
+        text: Tr.tr("Startup apps")
+        subtext: Tr.tr("What starts by itself when you sign in")
+        onClicked: root.nState.openSubPage("apps/StartupApps.qml")
     }
 
     component DefaultRow: PopupRow {
@@ -101,7 +94,7 @@ PageBase {
 
         readonly property int popupHeight: root.flickable.height - y + root.flickable.contentY - Tokens.padding.large - Tokens.padding.extraExtraLarge
 
-        signal selected(app: DesktopEntry)
+        signal selected(app: Program)
 
         keepPopupAsChild: {
             if (root.nState.animatingContainer || root.opacity < 1)
@@ -125,7 +118,7 @@ PageBase {
                 implicitHeight: CUtils.clamp(row.popupHeight, Tokens.sizes.nexus.minPopupHeight, Tokens.sizes.nexus.maxPopupHeight)
 
                 model: {
-                    const apps = [...Programs.list];
+                    const apps = [...ProgramFiles.list];
                     const favourited = new Set(apps.filter(a => Strings.testRegexList(GlobalConfig.launcher.favouriteApps, a.id)));
                     return apps.sort((a, b) => (favourited.has(b) - favourited.has(a)) || a.name.localeCompare(b.name));
                 }
@@ -133,7 +126,7 @@ PageBase {
                 delegate: StateLayer {
                     id: appItem
 
-                    required property DesktopEntry modelData
+                    required property Program modelData
                     required property int index
 
                     anchors.fill: undefined

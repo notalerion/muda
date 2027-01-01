@@ -30,20 +30,20 @@ public:
     };
     Q_ENUM(IndeterminateAnimationType)
 
-    [[nodiscard]] qreal startFraction() const;
-    [[nodiscard]] qreal endFraction() const;
-    [[nodiscard]] qreal rotation() const;
+    [[nodiscard]] qreal startFraction() const { return m_startFraction; }
+    [[nodiscard]] qreal endFraction() const { return m_endFraction; }
+    [[nodiscard]] qreal rotation() const { return m_rotation; }
 
-    [[nodiscard]] qreal progress() const;
+    [[nodiscard]] qreal progress() const { return m_progress; }
     void setProgress(qreal progress);
 
-    [[nodiscard]] qreal completeEndProgress() const;
+    [[nodiscard]] qreal completeEndProgress() const { return m_completeEndProgress; }
     void setCompleteEndProgress(qreal progress);
 
     [[nodiscard]] qreal duration() const;
     [[nodiscard]] qreal completeEndDuration() const;
 
-    [[nodiscard]] IndeterminateAnimationType indeterminateAnimationType() const;
+    [[nodiscard]] IndeterminateAnimationType indeterminateAnimationType() const { return m_type; }
     void setIndeterminateAnimationType(IndeterminateAnimationType t);
 
 signals:

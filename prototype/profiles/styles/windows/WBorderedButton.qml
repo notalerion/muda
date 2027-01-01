@@ -10,6 +10,6 @@ WButton {
     colBackgroundActive: Looks.colors.bg2Active
     property color colBorder: Looks.colors.bg2Border
     property color colBorderToggled: Looks.colors.accent
-    border.color: root.checked ? root.colBorderToggled : root.colBorder
-    border.width: root.pressed ? 2 : 1
+    borderColor: root.checked ? root.colBorderToggled : root.colBorder
+    borderWidth: root.pressed ? 2 : 1
 }

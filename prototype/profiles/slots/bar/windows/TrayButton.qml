@@ -35,8 +35,8 @@ BarIconButton {
     iconMonochrome: root.symbolicIcon !== ""
     tip: root.itemTooltip
     rows: root.item?.rows ?? []
-    menu.nested: !root.isPinned
-    menu.handle: root.menu.active ? root.trayItem?.menu ?? null : null
+    nested: !root.isPinned
+    menuHandle: root.menuOpen ? root.trayItem?.menu ?? null : null
 
     // Some icons only have a menu
     press: () => {
@@ -48,7 +48,7 @@ BarIconButton {
     middleClickAction: () => root.trayItem?.secondaryActivate()
     altAction: () => {
         if (root.trayItem?.hasMenu || root.item?.rows)
-            root.menu.toggle();
+            root.toggleMenu();
     }
 
     signal carried(x: real, y: real)

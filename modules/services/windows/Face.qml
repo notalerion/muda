@@ -379,31 +379,12 @@ Skin {
                 color: root.line
             }
 
-            // Something is being done
-            Item {
+            Runner {
                 visible: root.working
                 y: parent.height - 2
                 width: parent.width
-                height: 3
-                clip: true
-
-                Rectangle {
-                    id: runner
-
-                    width: parent.width * 0.3
-                    height: 3
-                    radius: 1.5
-                    color: root.accentColor
-
-                    NumberAnimation on x {
-                        running: root.working
-                        loops: Animation.Infinite
-                        from: -runner.width
-                        to: commands.width
-                        duration: 1400
-                        easing.type: Easing.InOutQuad
-                    }
-                }
+                ui: root
+                track: false
             }
         }
 
@@ -741,10 +722,11 @@ Skin {
         }
     }
 
-    Flyout {
+    Kit.Menu {
         id: menu
 
         parent: root
+        focus: true
         ui: root
         onClosed: root.takeKeys()
     }
@@ -766,6 +748,7 @@ Skin {
             question.ask({
                 title: asking.title,
                 body: asking.body,
+                enter: 1,
                 answers: [[asking.accept, () => root.model.answer(true)], [root.model.tr("Cancel"), () => root.model.answer(false)]]
             });
         }

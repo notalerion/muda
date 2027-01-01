@@ -61,8 +61,9 @@ ROOT_PART, DISK_PART, KEY_PART = OF_ROOT / "accounts-root", OF_ROOT / "disk-pass
 KEYS = pathlib.Path("/etc/muda/security-keys")
 KEY_PART_READY = False
 NO_COPY = "The part for the administrator is not on this computer yet. Once, in a terminal: muda root-copy"
-# It changes the sign-in: False until it was read by somebody else and used in a virtual machine
+# They change the sign-in: False until read by somebody else and used in a virtual machine; ADD_READY is for its `add` and `login`
 ROOT_PART_READY = False
+ADD_READY = False
 
 
 def plain(text, limit=200):
@@ -258,6 +259,8 @@ def login(on):
     session = session_name()
     if on and not session:
         raise OSError("The session to start was not found")
+    if adds_as_root():
+        return ask_root("login", "on", session) if on else ask_root("login", "off")
     # An empty user also switches off what another file of that folder says
     text = "# Written by the settings of muda (Accounts, Sign-in options)\n[Autologin]\n"
     text += f"User={mine}\nSession={session}\n" if on else "User=\n"
@@ -552,6 +555,33 @@ def set_password(path, word):
         raise OSError(reason((error.name or b"").decode() + " " + (error.message or b"").decode(errors="replace")))
 
 
+def adds_as_root():
+    return ADD_READY and ROOT_PART.is_file() and bool(shutil.which("pkexec"))
+
+
+def has_account(uid):
+    try:
+        return bool(pwd.getpwuid(uid))
+    except KeyError:
+        return False
+
+
+def kept_folders():
+    """Folders of people whose account is gone: a new one could get their number"""
+    with os.scandir("/home") as entries:
+        return [e.name for e in entries if not has_account(e.stat(follow_symlinks=False).st_uid)]
+
+
+def make(name, full, word, admin, signin):
+    said = ask_root("add", *(["admin"] if admin else []), input=json.dumps({"name": name, "fullName": full, "hash": hashed(word).decode(), "admin": admin, "signin": signin}) + "\n")
+    if said.get("ok"):
+        try:
+            call(ROOT, "FindUserByName", "s", name)
+        except OSError:
+            pass
+    return said
+
+
 def add():
     data = json.loads(sys.stdin.readline())
     name, full, word = str(data.get("name", "")), plain(str(data.get("fullName", ""))), secret(data, "password")
@@ -567,16 +597,29 @@ def add():
     except KeyError:
         pass
     forget_keys(name)
-    path = call(ROOT, "CreateUser", "ssi", name, full, "1" if data.get("admin") is True else "0")[0]
+    admin = data.get("admin") is True
+    if adds_as_root():
+        way = login_way(pwd.getpwuid(os.getuid()).pw_name)
+        in_one = way["on"] and way["can"] and manager() == "sddm"
+        said = make(name, full, word, admin, in_one)
+        return leave_sign_in() if said.get("ok") and way["on"] and not in_one else said
+    if ADD_READY and kept_folders():
+        raise OSError(NO_COPY)
+    path = call(ROOT, "CreateUser", "ssi", name, full, "1" if admin else "0")[0]
     try:
         set_password(path, word)
     except OSError as e:
         raise OSError(f"The account was made, but it has no password and cannot be used yet: {e}")
-    # Two people: the start has to ask who it is
+    return leave_sign_in()
+
+
+def leave_sign_in():
+    """Two people: the start has to ask who it is"""
     try:
-        if login_way(pwd.getpwuid(os.getuid()).pw_name)["on"]:
-            login(False)
+        left = login_way(pwd.getpwuid(os.getuid()).pw_name)["on"] and not login(False)["ok"]
     except OSError:
+        left = True
+    if left:
         return {"ok": True, "left": "The account is ready, but the automatic sign-in may still be on. Turn it off, so that this computer asks who you are"}
     return {"ok": True}
 
@@ -604,7 +647,11 @@ def as_root(*args):
     state = special()
     if not state["can"]:
         raise OSError(state["why"])
-    done = run("/usr/bin/pkexec", str(ROOT_PART), *args, seconds=WAIT)
+    return ask_root(*args)
+
+
+def ask_root(*args, **more):
+    done = run("/usr/bin/pkexec", str(ROOT_PART), *args, seconds=WAIT, **more)
     try:
         return json.loads(done.stdout)
     except ValueError:

@@ -6,82 +6,62 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 
-QtObject {
+Singleton {
     id: root
 
     property bool asked: false
+
+    readonly property string mono: spaceMono.name || "Space Mono"
+    readonly property string dot: doto.name || root.mono
+    readonly property string ui: medium.name || regular.name || "Space Grotesk"
+    readonly property string icons: signs.name || "JetBrainsMono Nerd Font"
 
     function retain(): void {
         root.asked = true;
     }
 
-    readonly property LazyLoader dotoLoader: LazyLoader {
+    component Face: LazyLoader {
+        id: face
+
+        required property string file
+        readonly property string name: face.item?.status === FontLoader.Ready ? face.item.name : ""
+
         active: root.asked
 
         FontLoader {
-            source: Qt.resolvedUrl("fonts/Doto[ROND,wght].ttf")
+            source: Qt.resolvedUrl(`fonts/${face.file}`)
         }
     }
 
-    readonly property LazyLoader groteskRegularLoader: LazyLoader {
-        active: root.asked
+    Face {
+        id: doto
 
-        FontLoader {
-            source: Qt.resolvedUrl("fonts/SpaceGrotesk-Regular.otf")
-        }
+        file: "Doto[ROND,wght].ttf"
     }
+    Face {
+        id: medium
 
-    readonly property LazyLoader groteskMediumLoader: LazyLoader {
-        active: root.asked
-
-        FontLoader {
-            source: Qt.resolvedUrl("fonts/SpaceGrotesk-Medium.otf")
-        }
+        file: "SpaceGrotesk-Medium.otf"
     }
+    Face {
+        id: regular
 
-    readonly property LazyLoader monoRegularLoader: LazyLoader {
-        active: root.asked
-
-        FontLoader {
-            source: Qt.resolvedUrl("fonts/SpaceMono-Regular.ttf")
-        }
+        file: "SpaceGrotesk-Regular.otf"
     }
-
-    readonly property LazyLoader groteskLightLoader: LazyLoader {
-        active: root.asked
-
-        FontLoader {
-            source: Qt.resolvedUrl("fonts/SpaceGrotesk-Light.otf")
-        }
+    Face {
+        file: "SpaceGrotesk-Light.otf"
     }
-
-    readonly property LazyLoader groteskSemiBoldLoader: LazyLoader {
-        active: root.asked
-
-        FontLoader {
-            source: Qt.resolvedUrl("fonts/SpaceGrotesk-SemiBold.otf")
-        }
+    Face {
+        file: "SpaceGrotesk-SemiBold.otf"
     }
+    Face {
+        id: spaceMono
 
-    readonly property LazyLoader iconsLoader: LazyLoader {
-        active: root.asked
-
-        FontLoader {
-            source: Qt.resolvedUrl("fonts/GlyphIcons.ttf")
-        }
+        file: "SpaceMono-Regular.ttf"
     }
+    Face {
+        id: signs
 
-    readonly property string dot: dotoLoader.item?.status === FontLoader.Ready
-        ? dotoLoader.item.name
-        : (monoRegularLoader.item?.status === FontLoader.Ready ? monoRegularLoader.item.name : "Space Mono")
-
-    readonly property string ui: groteskMediumLoader.item?.status === FontLoader.Ready
-        ? groteskMediumLoader.item.name
-        : (groteskRegularLoader.item?.status === FontLoader.Ready ? groteskRegularLoader.item.name : "Space Grotesk")
-
-    readonly property string mono: monoRegularLoader.item?.status === FontLoader.Ready
-        ? monoRegularLoader.item.name
-        : "Space Mono"
-
-    readonly property string icons: iconsLoader.item?.status === FontLoader.Ready ? iconsLoader.item.name : "JetBrainsMono Nerd Font"
+        file: "GlyphIcons.ttf"
+    }
 }

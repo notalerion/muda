@@ -1,5 +1,6 @@
 PanelWay 1.0 PanelWay.qml
 PanelKeeper 1.0 PanelKeeper.qml
+Reads 1.0 Reads.qml
 Tint 1.0 Tint.js
 Secret 1.0 Secret.js
 Backdrop 1.0 Backdrop.qml
@@ -21,6 +22,7 @@ ValueShown 1.0 ValueShown.qml
 PowerContent 1.0 PowerContent.qml
 PasswordContent 1.0 PasswordContent.qml
 QuickSwitches 1.0 QuickSwitches.qml
+SoundFacts 1.0 SoundFacts.qml
 PadTest 1.0 PadTest.qml
 ScreenPlaces 1.0 ScreenPlaces.qml
 ScreenTile 1.0 ScreenTile.qml
@@ -49,6 +51,8 @@ OverviewDesktop 1.0 OverviewDesktop.qml
 KeyedRows 1.0 KeyedRows.qml
 NameEdit 1.0 NameEdit.qml
 Zoomed 1.0 Zoomed.qml
+RowChoice 1.0 RowChoice.qml
+Hits 1.0 Hits.qml
 ClipboardChoice 1.0 ClipboardChoice.qml
 EmojiChoice 1.0 EmojiChoice.qml
 Days 1.0 Days.js
@@ -76,3 +80,6 @@ StylePages 1.0 StylePages.qml
 DotRing 1.0 DotRing.qml
 DotBar 1.0 DotBar.qml
 DotCover 1.0 DotCover.qml
+Asking 1.0 Asking.qml
+Talker 1.0 Talker.qml
+StyleKit 1.0 StyleKit.qml

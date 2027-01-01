@@ -18,18 +18,6 @@ Cpu::Cpu(QObject* parent)
     readNameOnce();
 }
 
-QString Cpu::name() const {
-    return m_name;
-}
-
-qreal Cpu::percentage() const {
-    return m_percentage;
-}
-
-qreal Cpu::temperature() const {
-    return m_temperature;
-}
-
 void Cpu::tick() {
     if (!m_nameLoaded) {
         readNameOnce();

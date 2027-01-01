@@ -19,9 +19,7 @@ Scope {
     property bool committed: false
 
     readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
     readonly property string surfaceNamespace: "muda-proto-osd-nothing"
-    readonly property int reportedExclusiveZone: 0
     readonly property bool visible: Boolean((winLoader.item as PanelWindow)?.visible)
     readonly property bool backingWindowVisible: Boolean((winLoader.item as PanelWindow)?.backingWindowVisible)
 
@@ -42,8 +40,7 @@ Scope {
     }
 
     Skin {
-        tokens: root.tokens
-        services: root.services
+        part: root
     }
 
     Loader {

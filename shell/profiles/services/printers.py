@@ -19,7 +19,7 @@
   printers.py cancel ID        a job such as Office-12
   printers.py test NAME        prints the test page of CUPS
   printers.py resume NAME      lets a stopped printer go on
-  printers.py hold             { ok, held }: CUPS tells the system bus what happens to printers and jobs, for a week from now
+  printers.py hold             { ok, held }, and what list says when held: CUPS tells the system bus what happens to printers and jobs, for a week from now
                                https://www.cups.org/doc/spec-ipp.html, notifier: /usr/lib/cups/notifier/dbus
 
 Nothing goes through a shell. CUPS says who may change printers; when it refuses, polkit asks.
@@ -153,12 +153,11 @@ def is_unreached(message):
     return False
 
 
-def listing():
+def listing(running=False):
     if not shutil.which("lpstat") or not shutil.which("lpadmin"):
         return {"ok": True, "state": "missing", "printers": []}
-    if "is running" not in run("lpstat", "-r").stdout:
+    if not running and "is running" not in run("lpstat", "-r").stdout:
         return {"ok": True, "state": "off", "printers": []}
-    first = re.search(r": (\S+)$", run("lpstat", "-d").stdout.strip())
     printers, last, message = {}, None, False
     me = getpass.getuser()
     for line in run("lpstat", "-l", "-p").stdout.splitlines():
@@ -166,7 +165,7 @@ def listing():
         if new:
             state = "stopped" if "disabled" in new[2] else "printing" if "now printing" in new[2] else "ready"
             last = printers[new[1]] = {"name": new[1], "title": new[1].replace("_", " "), "where": "", "status": state,
-                                       "reason": "stopped" if state == "stopped" else "", "blocked": state == "stopped", "default": bool(first) and first[1] == new[1], "jobs": []}
+                                       "reason": "stopped" if state == "stopped" else "", "blocked": state == "stopped", "default": False, "jobs": []}
             message = True
         elif message:
             message = False
@@ -182,6 +181,11 @@ def listing():
                 reason, blocked = reason_of(value)
                 if reason and (blocked or not last["blocked"]):
                     last.update(reason=reason, blocked=blocked)
+    if not printers:
+        return {"ok": True, "state": "on", "printers": []}
+    first = re.search(r": (\S+)$", run("lpstat", "-d").stdout.strip())
+    if first and first[1] in printers:
+        printers[first[1]]["default"] = True
     for line in run("lpstat", "-o").stdout.splitlines():
         job = re.match(r"(\S+)-(\d+)\s+(\S+)\s+(\d+)\s+(.*)$", line)
         if job and job[1] in printers:
@@ -410,14 +414,11 @@ def hold():
         return {"ok": True, "held": False}
     lease = attribute(INTEGER, "notify-lease-duration", WEEK)
     mine = ipp(GET, attribute(BOOLEAN, "my-subscriptions", True), attribute(KEYWORD, "requested-attributes", "notify-subscription-id", "notify-user-data"))
-    for tag, one in groups(mine or b""):
-        if tag != SUBSCRIPTION or one.get("notify-user-data") != OURS.encode():
-            continue
-        if ipp(RENEW, attribute(INTEGER, "notify-subscription-id", *struct.unpack(">i", one["notify-subscription-id"])), subscription=lease):
-            return {"ok": True, "held": True}
-    made = ipp(CREATE, subscription=attribute(URI_VALUE, "notify-recipient-uri", RECIPIENT) + attribute(KEYWORD, "notify-events", *EVENTS)
-               + attribute(OCTETS, "notify-user-data", OURS) + lease)
-    return {"ok": True, "held": made is not None}
+    ours = [one["notify-subscription-id"] for tag, one in groups(mine or b"") if tag == SUBSCRIPTION and one.get("notify-user-data") == OURS.encode()]
+    held = any(ipp(RENEW, attribute(INTEGER, "notify-subscription-id", *struct.unpack(">i", one)), subscription=lease) for one in ours) \
+        or ipp(CREATE, subscription=attribute(URI_VALUE, "notify-recipient-uri", RECIPIENT) + attribute(KEYWORD, "notify-events", *EVENTS)
+               + attribute(OCTETS, "notify-user-data", OURS) + lease) is not None
+    return {**(listing(running=True) if held else {}), "ok": True, "held": held}
 
 
 DO = {

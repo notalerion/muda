@@ -207,6 +207,11 @@ FloatingWindow {
                 asking = false;
             return;
         }
+        if (picking) {
+            if (event.key === Qt.Key_Escape)
+                submenu.leavePicker();
+            return;
+        }
 
         const control = event.modifiers & Qt.ControlModifier;
         if (control && handleControl(event.key))

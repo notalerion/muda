@@ -104,7 +104,7 @@ Rectangle {
             radius: 8
             color: root.page.kit.flyoutBg
             border.width: 1
-            border.color: root.page.kit.inputBorder
+            border.color: root.page.kit.windowBorder
         }
 
         contentItem: Column {

@@ -45,12 +45,11 @@ Scope {
     property bool holdsKeyboard: false
     property bool newWindowWaits: false
     property string newWindow: ""
+    property var arriving: null
     property var startedBefore: []
 
     readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
     readonly property string surfaceNamespace: `muda-proto-${root.slot}-${root.style}`
-    readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen?.name ?? ""
     readonly property bool wanted: root.committed && root.open
     readonly property bool whole: root.edges.length === 4
@@ -80,6 +79,7 @@ Scope {
             return;
         }
         root.newWindowWaits = false;
+        root.arriving = null;
         root.startedBefore = root.services.apps?.awaited() ?? [];
         root.holdsKeyboard = true;
         root.picture.firstFocus?.forceActiveFocus();
@@ -96,14 +96,22 @@ Scope {
             root.alive = false;
     }
 
-    function windowOpened(address: string, windowClass: string): void {
+    function windowArrived(nextEvent: string): void {
+        const { address, windowClass } = root.arriving;
+        root.arriving = null;
+        root.windowOpened(address, windowClass, nextEvent === `muda-shell>>opens>>${address},waits`);
+    }
+
+    function windowOpened(address: string, windowClass: string, waits: bool): void {
+        const late = root.wanted ? root.services.apps?.whose(windowClass, root.startedBefore) : null;
+        if (late)
+            root.startedBefore = root.startedBefore.filter(s => s !== late);
+        if (waits)
+            return;
         root.newWindow = address;
         root.newWindowWaits = root.holdsKeyboard;
-        const late = root.wanted ? root.services.apps?.whose(windowClass, root.startedBefore) : null;
-        if (late) {
-            root.startedBefore = root.startedBefore.filter(s => s !== late);
+        if (late)
             return;
-        }
         root.given = true;
         if (!root.staysBesideNewWindow)
             root.dismiss();
@@ -128,7 +136,7 @@ Scope {
         return root.edges.includes(near) ? 0 : root.edges.includes(far) ? room - size : (room - size) / 2;
     }
 
-    Component.onCompleted: root.open = root.bus.isOpen(root.slot, root.screenName)
+    Component.onCompleted: root.open = [root.screenName, ""].some(name => root.bus.isOpen(root.slot, name))
     onWantedChanged: root.wanted ? root.show() : root.leave()
     onCommittedChanged: {
         if (root.committed)
@@ -192,13 +200,15 @@ Scope {
         // Hyprland refuses the focus until the layer has let go, and says that by an active window without an address:
         // https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/desktop/view/LayerSurface.cpp#L425
         function onRawEvent(event: HyprlandEvent): void {
+            if (root.arriving)
+                root.windowArrived(event.data.trim());
             const lettingGo = root.holdsKeyboard && (root.given || !root.wanted);
             if (event.name === "closewindow" && event.data === root.newWindow) {
                 root.windowClosed();
             } else if (event.name === "openwindow") {
                 const [address, desktop, windowClass] = event.parse(4);
                 if (desktop === Hyprland.focusedWorkspace?.name)
-                    root.windowOpened(address, windowClass);
+                    root.arriving = { address, windowClass };
             } else if (lettingGo && (event.name === "activewindowv2" && event.data === "" || event.name === "closelayer" && event.data === root.surfaceNamespace)) {
                 root.keyboardReleased();
             }

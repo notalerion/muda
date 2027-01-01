@@ -59,6 +59,8 @@ run_shell() { # folder release
     zone=''
     [[ ! -r /run/muda-net/status.json ]] || zone=$(jq -r '.zone // ""' /run/muda-net/status.json 2>/dev/null) || zone=''
     [[ ! $zone =~ ^[A-Za-z0-9_+/-]+$ ]] || export TZ=$zone MUDA_ZONE=$zone
+    # Quickshell watches only the folders of programs that are there when it starts: https://git.outfoxxed.me/quickshell/quickshell/src/branch/master/src/core/desktopentrymonitor.cpp
+    mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/applications" || true
     # Memory of closed panels goes back to the system also while nothing happens
     # Quickshell's detailed log has no end and lies in memory: https://git.outfoxxed.me/quickshell/quickshell/src/branch/master/src/core/logging.cpp
     MALLOC_CONF=${MALLOC_CONF:-background_thread:true,narenas:2,dirty_decay_ms:2000,muzzy_decay_ms:0} qs -p "$1" --no-detailed-logs &
@@ -133,10 +135,12 @@ start_shell() { # release; true once it shows
         export MUDA_THEMES_SCRIPT=$r/themes/apply.py
         # Beside another desktop the look of GTK and Qt programs belongs to both: only when asked for
         [[ ! -e $share/beside || -e $user/app-themes ]] || export MUDA_THEMES_SCRIPT=$r/themes/keep.py
-        export MUDA_MODULES_ROOT=$r/modules MUDA_RELEASE=$r
+        export MUDA_MODULES_ROOT=$r/modules MUDA_PROFILES_ROOT=$r/prototype/profiles MUDA_RELEASE=$r
         [[ -w $r/build ]] || export MUDA_TWINDESK_DIR=$share/twindesk/current # no link to it in a release of root
-        [[ ! -d $r/prototype/profiles ]] || export MUDA_PROFILES_ROOT=$r/prototype/profiles
         export MUDA_SAFE=$level
+        # Without a graphics card a picture takes over 100 ms, Qt then holds the window for covered and draws all of it anew, for ever:
+        # https://github.com/qt/qtbase/blob/v6.12.1/src/plugins/platforms/wayland/qwaylandwindow.cpp (mFrameCallbackTimeout)
+        compgen -G '/dev/dri/renderD*' >/dev/null || export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=1000
         ((level < 2)) || export MUDA_PROFILE=none
         exec setsid "$tree/bin/muda" shell run "$dir" "$wanted"
     ) >>"$log" 2>&1 </dev/null &
@@ -198,7 +202,7 @@ update_alone() {
     before=$(current)
     for _ in {1..5}; do # the network comes after the sign-in
         python3 "$tree/modules/updates/updates.py" status | jq -e '.settings.autoMuda and (.low | not) and .settings.pausedUntil < now' >/dev/null || return 0
-        ! "$tree/bin/muda" update || break
+        ! "$tree/bin/muda" update --alone || break
         sleep 60
     done
     [[ $(current) == "$before" ]] || tell 5 "a new version is ready. Log out and in to use it."
@@ -223,12 +227,11 @@ shell() {
                     -m org.freedesktop.Notifications.CloseNotification "$(<"$runtime/muda-safe.note")" >/dev/null 2>&1 || true
                 rm -f "$runtime/muda-safe.note"
             fi
-            rm -f "$runtime/muda-shell.pid"
-            rm -f "$runtime/muda-shell.up"
+            rm -f "$runtime"/muda-shell.{pid,up}
             for dir in "$releases"/*/; do
                 dir=$(realpath "$dir")
                 qs -p "$(shell_dir "$dir")" kill >/dev/null 2>&1 || true
-                [[ ! -e $dir/shell/rescue ]] || qs -p "$dir/shell/rescue" kill >/dev/null 2>&1 || true
+                qs -p "$dir/shell/rescue" kill >/dev/null 2>&1 || true
             done
             [[ $action != stop ]] || return 0
             # Closing takes a moment, and a start that still sees the old one does nothing
@@ -282,7 +285,6 @@ shell() {
     [[ $action != start ]] || login_apps
     # In a group of its own: a compiler is not a part of the desktop that has to stay in memory
     r=$tree/shell/assets/run-app.sh
-    [[ -x $r ]] || r=env
     [[ $(safe_level "$release") != 3 ]] || setsid "$r" nice -n 19 "$tree/bin/muda" shell update >"$state/update.log" 2>&1 </dev/null &
     # Only a changed system is worth a rebuild
     if [[ $(built_for "$release") != "$(versions)" || $(missing_libs "$release") ]]; then

@@ -8,25 +8,15 @@ import "../../../styles/windows"
 ColumnLayout {
     id: root
 
-    required property var services
     required property string screenName
+
+    readonly property var audio: Looks.services?.audio ?? null
+    readonly property var brightness: Looks.services?.brightness ?? null
+    readonly property bool canDim: root.brightness?.canSet(root.screenName) ?? true
 
     signal openVolumeControl()
 
-    property real brightnessLevel: root.services?.brightness ? Number(root.services.brightness.levelFor(root.screenName)) : 1.0
-
-    readonly property bool canDim: root.services?.brightness?.canSet?.(root.screenName) ?? true
-
     spacing: 12
-
-    Connections {
-        target: root.services?.brightness ?? null
-
-        function onLevelChanged(changedScreen: string): void {
-            if (changedScreen === "" || changedScreen === root.screenName)
-                root.brightnessLevel = Number(root.services.brightness.levelFor(root.screenName));
-        }
-    }
 
     // Greyed out when nothing can change the light of this screen, as Windows does on a PC
     RowLayout {
@@ -47,15 +37,15 @@ ColumnLayout {
             id: brightnessSlider
 
             Layout.fillWidth: true
-            level: root.brightnessLevel
+            level: root.brightness?.levelFor(root.screenName) ?? 1
             scrollable: true
-            onMoved: root.services.brightness.setLevel(root.screenName, brightnessSlider.wanted)
+            onMoved: root.brightness.setLevel(root.screenName, brightnessSlider.wanted)
         }
 
         WPanelIconButton {
             id: together
 
-            readonly property bool there: Boolean(root.services?.brightness?.canTogether)
+            readonly property bool there: Boolean(root.brightness?.canTogether)
 
             opacity: together.there ? 1 : 0
             enabled: together.there
@@ -64,8 +54,8 @@ ColumnLayout {
             genuine: true
             iconName: "project"
             iconSize: 16
-            checked: Boolean(root.services?.brightness?.together)
-            onClicked: root.services.brightness.setTogether(!root.services.brightness.together)
+            checked: Boolean(root.brightness?.together)
+            onClicked: root.brightness.setTogether(!root.brightness.together)
 
             WToolTip {
                 extraVisibleCondition: together.shouldShowTooltip
@@ -82,17 +72,17 @@ ColumnLayout {
             genuine: true
             iconName: WIcons.volumeIcon
             iconSize: 16
-            onClicked: root.services.audio.toggleMute()
+            onClicked: root.audio.toggleMute()
         }
 
         WSlider {
             id: volumeSlider
 
             Layout.fillWidth: true
-            to: root.services?.audio?.loudest ?? 1
-            level: Number(root.services?.audio?.volume ?? 0)
+            to: root.audio?.loudest ?? 1
+            level: root.audio?.volume ?? 0
             scrollable: true
-            onMoved: root.services.audio.setVolume(volumeSlider.wanted)
+            onMoved: root.audio.setVolume(volumeSlider.wanted)
         }
 
         WPanelIconButton {

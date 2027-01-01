@@ -164,7 +164,7 @@ ShellRoot {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: KeyedRows {
-                        objectProp: "device"
+                        objectProp: "key"
                         rows: engine.volumes
                     }
                     ScrollBar.vertical: ScrollBar {}
@@ -178,7 +178,7 @@ ShellRoot {
 
                         width: ListView.view.width
                         height: 24
-                        color: engine.picked === modelData.device ? Qt.alpha(window.accentColor, 0.25) : lineMouse.containsMouse ? window.hover : "transparent"
+                        color: engine.picked === modelData.key ? Qt.alpha(window.accentColor, 0.25) : lineMouse.containsMouse ? window.hover : "transparent"
 
                         Row {
                             Repeater {
@@ -219,7 +219,7 @@ ShellRoot {
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: mouse => {
-                                engine.picked = line.modelData.device;
+                                engine.picked = line.modelData.key;
                                 if (mouse.button === Qt.RightButton)
                                     window.menuAt(line, mouse.x, mouse.y, engine.entries(line.modelData));
                             }
@@ -344,7 +344,7 @@ ShellRoot {
 
                             Repeater {
                                 model: KeyedRows {
-                                    objectProp: "device"
+                                    objectProp: "key"
                                     rows: disk.modelData.parts
                                 }
 
@@ -352,7 +352,7 @@ ShellRoot {
                                     id: part
 
                                     required property var modelData
-                                    readonly property bool chosen: !modelData.free && engine.picked === modelData.device
+                                    readonly property bool chosen: !modelData.free && engine.picked === modelData.key
 
                                     width: disk.base + Math.max(0, disk.room - disk.base * disk.modelData.parts.length) * modelData.size / Math.max(1, disk.sum)
                                     height: 92
@@ -396,7 +396,7 @@ ShellRoot {
                                         hoverEnabled: true
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                                         onClicked: mouse => {
-                                            engine.picked = part.modelData.device;
+                                            engine.picked = part.modelData.key;
                                             if (mouse.button === Qt.RightButton)
                                                 window.menuAt(part, mouse.x, mouse.y, engine.entries(part.modelData));
                                         }

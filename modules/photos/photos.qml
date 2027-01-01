@@ -170,7 +170,11 @@ ShellRoot {
             running: true
             stdinEnabled: true
             stdout: SplitParser {
-                onRead: line => window.heard(JSON.parse(line))
+                onRead: line => {
+                    const said = Json.read(line, null, "photos");
+                    if (said)
+                        window.heard(said);
+                }
             }
             onExited: {
                 if (window.again)

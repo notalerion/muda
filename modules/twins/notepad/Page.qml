@@ -18,6 +18,8 @@ Item {
     property bool formChanged: false    // other encoding or line ends than on disk
     property bool eolPicked: false      // by the user, for all lines
     property bool ready: true
+    property bool writing: false
+    property var afterWriting: null
     property real zoom: 1
     property string draftName: `${Quickshell.processId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
     property bool drafted: false
@@ -156,9 +158,13 @@ Item {
         if (!root.ready)
             return;
         root.lockText(true);
+        root.writing = true;
         const text = root.raw();
         run.call(["write", path, root.encoding, root.eol, known, root.path, root.eolPicked ? "1" : "0", String(text.length)], r => {
             root.lockText(false);
+            root.writing = false;
+            const after = root.afterWriting;
+            root.afterWriting = null;
             if (r.changed)
                 return root.ui.question.ask({
                     title: root.ui.tr("Notepad"),
@@ -172,6 +178,7 @@ Item {
             root.settled();
             root.ui.remember(path);
             then?.();
+            after?.();
         }, null, text);
     }
 

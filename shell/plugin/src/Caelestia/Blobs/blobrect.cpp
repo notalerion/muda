@@ -8,7 +8,16 @@
 namespace caelestia::shell::blobs {
 
 BlobRect::BlobRect(QQuickItem* parent)
-    : BlobShape(parent) {}
+    : BlobShape(parent) {
+    for (const auto signal : {
+             &BlobRect::topLeftRadiusChanged, &BlobRect::topRightRadiusChanged, &BlobRect::bottomLeftRadiusChanged,
+             &BlobRect::bottomRightRadiusChanged, &BlobRect::excludeChanged
+         })
+        connect(this, signal, this, [this] {
+            if (m_group)
+                m_group->markDirty();
+        });
+}
 
 BlobRect::~BlobRect() {
     if (m_group)
@@ -24,15 +33,7 @@ void BlobRect::updatePolish() {
         const float totalVel = std::abs(m_dmVel00) + std::abs(m_dmVel01) + std::abs(m_dmVel11);
 
         if (totalDelta < 0.004f && totalVel < 0.05f) {
-            // Snap to rest, no visible deformation
-            m_dm00 = 1.0f;
-            m_dm01 = 0.0f;
-            m_dm11 = 1.0f;
-            m_dmVel00 = m_dmVel01 = m_dmVel11 = 0.0f;
-            m_deformMatrix = QMatrix4x4();
-            emit rawDeformMatrixChanged();
-            updateCenteredDeformMatrix();
-            m_physicsActive = false;
+            comeToRest();
         } else {
             QMetaObject::invokeMethod(
                 this,
@@ -58,9 +59,9 @@ void BlobRect::updatePhysics() {
     const float dt = static_cast<float>(m_elapsed.restart()) / 1000.0f;
     if (dt > 0.1f || dt < 0.001f) {
         m_prevScenePos = scenePos;
-        // Still check atRest on skipped frames to avoid getting stuck
-        if (m_physicsActive)
-            checkAtRest(0.0f);
+        // Where each frame is this slow no frame would bend it back, and it would ask for the next one for ever
+        if (m_physicsActive && dt > 0.1f)
+            comeToRest();
         return;
     }
 
@@ -124,91 +125,6 @@ void BlobRect::updatePhysics() {
     checkAtRest(speed);
 }
 
-qreal BlobRect::stiffness() const {
-    return m_stiffness;
-}
-
-void BlobRect::setStiffness(qreal s) {
-    if (!qFuzzyCompare(m_stiffness, s)) {
-        m_stiffness = s;
-        emit stiffnessChanged();
-    }
-}
-
-qreal BlobRect::damping() const {
-    return m_damping;
-}
-
-void BlobRect::setDamping(qreal damping) {
-    if (!qFuzzyCompare(m_damping, damping)) {
-        m_damping = damping;
-        emit dampingChanged();
-    }
-}
-
-qreal BlobRect::deformScale() const {
-    return m_deformScale;
-}
-
-void BlobRect::setDeformScale(qreal s) {
-    if (!qFuzzyCompare(m_deformScale, s)) {
-        m_deformScale = s;
-        emit deformScaleChanged();
-    }
-}
-
-qreal BlobRect::topLeftRadius() const {
-    return m_topLeftRadius;
-}
-
-void BlobRect::setTopLeftRadius(qreal r) {
-    if (!qFuzzyCompare(m_topLeftRadius, r)) {
-        m_topLeftRadius = r;
-        emit topLeftRadiusChanged();
-        if (m_group)
-            m_group->markDirty();
-    }
-}
-
-qreal BlobRect::topRightRadius() const {
-    return m_topRightRadius;
-}
-
-void BlobRect::setTopRightRadius(qreal r) {
-    if (!qFuzzyCompare(m_topRightRadius, r)) {
-        m_topRightRadius = r;
-        emit topRightRadiusChanged();
-        if (m_group)
-            m_group->markDirty();
-    }
-}
-
-qreal BlobRect::bottomLeftRadius() const {
-    return m_bottomLeftRadius;
-}
-
-void BlobRect::setBottomLeftRadius(qreal r) {
-    if (!qFuzzyCompare(m_bottomLeftRadius, r)) {
-        m_bottomLeftRadius = r;
-        emit bottomLeftRadiusChanged();
-        if (m_group)
-            m_group->markDirty();
-    }
-}
-
-qreal BlobRect::bottomRightRadius() const {
-    return m_bottomRightRadius;
-}
-
-void BlobRect::setBottomRightRadius(qreal r) {
-    if (!qFuzzyCompare(m_bottomRightRadius, r)) {
-        m_bottomRightRadius = r;
-        emit bottomRightRadiusChanged();
-        if (m_group)
-            m_group->markDirty();
-    }
-}
-
 void BlobRect::cornerRadii(float out[4]) const {
     const auto maxR = static_cast<float>(std::min(width(), height())) * 0.5f;
     const auto base = std::min(static_cast<float>(m_radius), maxR);
@@ -225,15 +141,12 @@ bool BlobRect::isExcluded(const BlobShape* other) const {
 }
 
 QQmlListProperty<BlobRect> BlobRect::exclude() {
-    return { this, nullptr, &excludeAppend, &excludeCount, &excludeAt, &excludeClear, &excludeReplace,
-        &excludeRemoveLast };
+    return { this, nullptr, &excludeAppend, &excludeCount, &excludeAt, &excludeClear };
 }
 
 void BlobRect::excludeAppend(QQmlListProperty<BlobRect>* prop, BlobRect* rect) {
     auto* const self = static_cast<BlobRect*>(prop->object);
     self->m_exclude.append(rect);
-    if (self->m_group)
-        self->m_group->markDirty();
     emit self->excludeChanged();
 }
 
@@ -252,26 +165,6 @@ void BlobRect::excludeClear(QQmlListProperty<BlobRect>* prop) {
     if (self->m_exclude.isEmpty())
         return;
     self->m_exclude.clear();
-    if (self->m_group)
-        self->m_group->markDirty();
-    emit self->excludeChanged();
-}
-
-void BlobRect::excludeReplace(QQmlListProperty<BlobRect>* prop, qsizetype index, BlobRect* rect) {
-    auto* const self = static_cast<BlobRect*>(prop->object);
-    self->m_exclude[index] = rect;
-    if (self->m_group)
-        self->m_group->markDirty();
-    emit self->excludeChanged();
-}
-
-void BlobRect::excludeRemoveLast(QQmlListProperty<BlobRect>* prop) {
-    auto* const self = static_cast<BlobRect*>(prop->object);
-    if (self->m_exclude.isEmpty())
-        return;
-    self->m_exclude.removeLast();
-    if (self->m_group)
-        self->m_group->markDirty();
     emit self->excludeChanged();
 }
 
@@ -281,18 +174,18 @@ void BlobRect::checkAtRest(float speed) {
                         std::abs(m_dm11 - 1.0f) < k_epsilon && std::abs(m_dmVel00) < k_epsilon &&
                         std::abs(m_dmVel01) < k_epsilon && std::abs(m_dmVel11) < k_epsilon && speed < 5.0f;
 
-    if (atRest) {
-        m_dm00 = 1.0f;
-        m_dm01 = 0.0f;
-        m_dm11 = 1.0f;
-        m_dmVel00 = 0.0f;
-        m_dmVel01 = 0.0f;
-        m_dmVel11 = 0.0f;
-        m_deformMatrix = QMatrix4x4(); // identity
-        emit rawDeformMatrixChanged();
-        updateCenteredDeformMatrix();
-        m_physicsActive = false;
-    }
+    if (atRest)
+        comeToRest();
+}
+
+void BlobRect::comeToRest() {
+    m_dm00 = m_dm11 = 1.0f;
+    m_dm01 = 0.0f;
+    m_dmVel00 = m_dmVel01 = m_dmVel11 = 0.0f;
+    m_deformMatrix = QMatrix4x4();
+    m_physicsActive = false;
+    emit rawDeformMatrixChanged();
+    updateCenteredDeformMatrix();
 }
 
 } // namespace caelestia::shell::blobs

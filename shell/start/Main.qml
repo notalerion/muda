@@ -6,18 +6,18 @@ import qs.components.filedialog
 import qs.services
 import qs.utils
 import qs.modules.background
-import qs.modules.drives
 import qs.modules.extras
 import qs.modules.feedback
-import qs.modules.firststart
 import qs.modules.lock
-import qs.modules.near
 import qs.modules.reserve
-import qs.modules.updating
-import qs.modules.signin
-import qs.modules.whatsnew
+import qs.modules.nexus
 import qs.profiles
 import qs.daemons
+// Only windows opened by address are in these. Without the import their files do not know each other
+import qs.modules.firststart
+import qs.modules.near
+import qs.modules.signin
+import qs.modules.updating
 
 // Everything the shell consists of. shell.qml starts it
 Scope {
@@ -58,7 +58,7 @@ Scope {
     Binding {
         target: SysInfo
         property: "uptimeVisible"
-        value: SessionManager.locked || profileHost.wantsUptime || Screens.screens.some(s => {
+        value: (SessionManager.locked && Power.screensOn) || profileHost.wantsUptime || Screens.screens.some(s => {
             const cfg = GlobalConfig.forScreen(s.name);
             if (!cfg.dashboard.enabled || !cfg.dashboard.showDashboard)
                 return false;
@@ -109,16 +109,59 @@ Scope {
         source: "../modules/lock/Lock.qml"
     }
 
-    SignInHost {}
     FilePickHost {}
-    FirstStartHost {}
     Extras {}
-    NearHost {}
     FeedbackHost {}
-    UpdateHost {}
-    WhatsNewHost {}
-    DriveHost {}
     ReserveHost {}
+
+    readonly property var services: SettingsKit.services
+
+    component OpenedWindow: Loader {
+        required property var asked
+
+        active: Boolean(asked)
+    }
+
+    OpenedWindow {
+        asked: NetworkSignIn.open
+        source: "../modules/signin/SignInWindow.qml"
+    }
+    OpenedWindow {
+        asked: root.services?.firstStart.open
+        source: "../modules/firststart/FirstStartWindow.qml"
+    }
+    OpenedWindow {
+        asked: root.services?.openAgain.asking
+        source: "../modules/extras/OpenAgain.qml"
+    }
+    OpenedWindow {
+        asked: root.services?.games.open
+        source: "../modules/extras/Games.qml"
+    }
+    OpenedWindow {
+        asked: root.services?.near.window
+        source: "../modules/near/NearWindow.qml"
+    }
+    OpenedWindow {
+        asked: root.services?.diagnostics.asking
+        source: "../modules/feedback/FeedbackWindow.qml"
+    }
+    OpenedWindow {
+        asked: root.services?.diagnostics.telling && root.services.diagnostics.aloneKnown
+        source: "../modules/feedback/ReportsCard.qml"
+    }
+    OpenedWindow {
+        asked: root.services?.updates.showing
+        source: "../modules/updating/UpdateWindow.qml"
+    }
+    OpenedWindow {
+        asked: root.services?.whatsNew.open
+        source: "../modules/whatsnew/WhatsNew.qml"
+    }
+    OpenedWindow {
+        asked: root.services?.devices.asked
+        source: "../modules/drives/DrivePassword.qml"
+    }
 
     // Daemons
     Shortcuts {}

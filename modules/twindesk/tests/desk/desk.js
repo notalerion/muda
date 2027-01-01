@@ -7,6 +7,8 @@
 //   file      200 MB
 //   kill      one side dies while it is driven; the other gets its mouse and keyboard back
 //   rest      processor time and memory at rest, and while the mouse moves
+//   gone      b is switched off: TwinDesk ends on a and its listener waits; b comes back: both are connected again by themselves;
+//             both only listening: they wake each other. The page of Settings and the button for the window wake it too
 //   off       what Settings has off on b stays off, whatever a says or an old pair holds. Pairs by itself
 //   drag      files dragged, sent, copied and pasted both ways with Dolphin, and a drag that stays home
 //   update    files switched off through /v1/pair by an older Muda come back on by themselves; those off in Settings do not.
@@ -45,11 +47,11 @@ class Computer {
     fs.writeFileSync(`${app}/twindesk`, `#!/bin/sh\n${process.env.DESK_TOUCHPAD_FIX === '0' ? 'unset HYPRLAND_INSTANCE_SIGNATURE\n' : ''}` +
       `LD_PRELOAD=${desk}/bin/fakeinput.so exec ${process.env.DESK_APP}/twindesk --remote-debugging-port=9222 "$@" >>${desk}/logs/app-${name}.log 2>&1\n`, { mode: 0o755 });
     fs.mkdirSync(fake, { recursive: true });
-    fs.writeFileSync(`${fake}/systemd-run`, `#!/bin/bash\nwhile [[ $1 != -- ]]; do [[ $1 != --setenv=* ]] || export "\${1#--setenv=}"; shift; done; shift\n` +
+    fs.writeFileSync(`${fake}/systemd-run`, `#!/bin/bash\n[[ " $* " != *" --on-active"* ]] || exit 0\nwhile [[ $1 != -- ]]; do [[ $1 != --setenv=* ]] || export "\${1#--setenv=}"; shift; done; shift\n` +
       `setsid "$@" >>"${desk}/logs/service-$(hostname).log" 2>&1 </dev/null &\necho $! >"$XDG_RUNTIME_DIR/unit"\n`, { mode: 0o755 });
     fs.writeFileSync(`${fake}/systemctl`, `#!/bin/bash\np=$(cat "$XDG_RUNTIME_DIR/unit" 2>/dev/null)\ncase $2 in\n` +
       `is-active) [[ $p ]] && kill -0 $p 2>/dev/null && echo active || echo inactive ;;\n` +
-      `stop) kill -- -$p; for i in {1..50}; do kill -0 -- -$p 2>/dev/null || break; sleep .1; done; kill -9 -- -$p 2>/dev/null ;;\nesac\nexit 0\n`, { mode: 0o755 });
+      `stop) [[ $3 != *.timer ]] || exit 0; kill $p; for i in {1..50}; do kill -0 -- -$p 2>/dev/null || break; sleep .1; done; kill -9 -- -$p 2>/dev/null; for i in {1..30}; do kill -0 $p 2>/dev/null || break; sleep .1; done ;;\nesac\nexit 0\n`, { mode: 0o755 });
     delete env.ELECTRON_RUN_AS_NODE;
     // Copied files are read as an X client: the compositor's own Xwayland, not started from its environment here
     const root = name === 'a' ? '/tmp' : `/proc/${process.env.DESK_B}/root/tmp`;
@@ -316,6 +318,61 @@ const tests = {
     for (const [k, x] of Object.entries(v[0].each)) note(`   ${k}: ${x.pss.toFixed(0)} MB, ${((x.t - (v.before[0].each[k] || x).t) / 15 * 100).toFixed(1)} %`);
     await measure('mouse moving at home', 6, async (n) => { for (let i = 0; i < n * 2; i++) await a.move('mouse', i % 2 ? 5 : -5, 0, 500); });
     if (await tests.over()) await measure('mouse moving on the other', 6, async (n) => { await a.move('mouse', 4, 0, 400); for (let i = 0; i < n * 2 - 1; i++) await a.move('mouse', i % 2 ? 3 : -3, 1, 500); });
+  },
+
+  async gone() {
+    const up = (c) => String(c.run(['sh', '-c', 'pgrep -f "^[^ ]*/twindesk .*--hidden" -s "$(cat $XDG_RUNTIME_DIR/unit)" | head -n 1']).out).trim();
+    const unseen = (c) => c.run(['sh', '-c', 'touch -d "1 hour ago" ~/.local/state/muda/twindesk/looked']);
+    const settle = async (c, what) => {
+      unseen(c);
+      c.module('rest');
+      say(up(c), `${c.name}: one look that finds nobody ends nothing`);
+      const r = c.module('rest');
+      await wait(1500);
+      return say(r.ok && !up(c), `${c.name}: ${what} ${r.err}`);
+    };
+    const both = () => until('connected', 40000, () => a.status().devices[0].connected && b.status().devices[0].connected);
+    for (const c of [a, b]) if (c.ws) { c.ws.close(); c.ws = null; }
+    unseen(a);
+    a.module('rest');
+    say(up(a), 'a: stays while b is connected');
+    b.module('undo');
+    await wait(3000);
+    await settle(a, 'TwinDesk has ended, b is off');
+    const before = a.usage();
+    await wait(15000);
+    const after = a.usage();
+    note(`a listens: ${after.mem.toFixed(1)} MB in ${Object.keys(after.each).length} process, ${((after.cpu - before.cpu) / 15 * 100).toFixed(2)} % of one core, ${((after.wakes - before.wakes) / 15).toFixed(1)} wakeups/s`);
+    say(!up(a), 'a: still only listens');
+    let t = Date.now();
+    b.module('apply');
+    say(await until('a wakes', 15000, () => up(a)).catch(() => false), `b is there: a wakes after ${Date.now() - t} ms`);
+    say(await both().catch(() => false), `connected after ${Date.now() - t} ms`);
+    say(a.status().ways.some((w) => w.side === 'right' && w.open), 'b is where it was');
+    await wait(1500);
+    say(await tests.over(), 'the mouse of a goes over');
+    for (let n = 0; n < 80 && (await mode(a)).mode !== 'home'; n++) await a.move('mouse', -8, 0, 60);
+
+    for (const c of [a, b]) c.module('undo');
+    a.module('apply');
+    await wait(3000);
+    say(!up(a), 'a alone: TwinDesk does not start at all');
+    const s = a.status();
+    say(s.running && !s.problem && s.devices.length === 1, `the page shows no trouble ${JSON.stringify([s.problem, s.devices.length])}`);
+    say(await until('the map', 15000, () => a.status().computers.length).catch(() => false), 'the page wakes it: the map is there');
+    await settle(a, 'ends again');
+    a.module('undo');
+
+    // On b: the Hyprland of a runs outside our process namespace and knows its windows by other numbers
+    b.module('apply');
+    await wait(3000);
+    say(!up(b) && b.module('window').ok && await until('b window', 15000, () => b.window()).catch(() => false), 'b only listened: the button opens its window');
+    unseen(b); b.module('rest');
+    note(`windows on b: ${JSON.stringify(JSON.parse(String(b.run(['hyprctl', '-j', 'clients']).out)).map((c) => [c.class, c.pid, up(b)]))}`);
+    say(up(b), 'b: stays while its window is open');
+    b.run(['hyprctl', 'dispatch', 'hl.dsp.window.close()']);
+    await wait(1500);
+    await settle(b, 'its window closed, it ends');
   },
 
   async off() {

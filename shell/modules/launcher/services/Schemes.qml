@@ -34,6 +34,7 @@ Singleton {
 
     component Scheme: QtObject {
         required property var modelData
+        readonly property string key: `${name} ${flavour}`
         readonly property string name: modelData.name
         readonly property string flavour: modelData.flavour
         readonly property list<int> modes: modelData.modes

@@ -13,7 +13,7 @@ Singleton {
     readonly property string status: {
         if (Power.awakeUntil > 0)
             return Tr.tr("Until %1, %2 left").arg(Tr.formatDateTime(new Date(Power.awakeUntil), Units.twelveHourClock ? "hh:mm a" : "hh:mm")).arg(Power.awakeLeft);
-        if (Power.byHand)
+        if (Power.awakeByHand)
             return Tr.tr("Until you turn it off");
         if (Power.awakeProgram !== "")
             return Tr.tr("While %1 runs").arg(Power.awakeProgram);

@@ -2,8 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Game controllers: which are there, what is pressed, and vibration. Straight from the kernel's input devices.
 
-  gamepads.py follow      a line now and at every change: { ok, pads: [{ id, name, make, bus, battery, charging, rumble,
-                          usable, sticks, triggers, hat, buttons, more }] }
+  gamepads.py list        { ok, pads: [{ id, name, make, bus, battery, charging, rumble, usable, sticks, triggers, hat, buttons, more }] }
   gamepads.py watch ID    a line for every change, 30 a second at most: { ok, left, right, triggers, hat, down }
   gamepads.py rumble ID   shakes for half a second, first the strong motor, then the weak one
 
@@ -20,7 +19,6 @@ import pathlib
 import re
 import select
 import struct
-import subprocess
 import sys
 import time
 
@@ -89,34 +87,6 @@ def pads():
 
 def say(answer):
     print(json.dumps(answer), flush=True)
-
-
-def follow():
-    last = pads()
-    say(last)
-    try:
-        watcher = subprocess.Popen(["setpriv", "--pdeathsig", "TERM", "udevadm", "monitor", "--udev", "--subsystem-match=input", "--subsystem-match=power_supply"],
-                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    except OSError:
-        return last
-    if not watcher.stdout:
-        return last
-    out_fd = watcher.stdout.fileno()
-    poller = select.poll()
-    poller.register(out_fd, select.POLLIN | select.POLLHUP | select.POLLERR)
-    poller.register(1, select.POLLHUP | select.POLLERR)
-    while True:
-        events = poller.poll(60000)
-        if any(fd == 1 for fd, _ in events):
-            break
-        if any(fd == out_fd for fd, _ in events) and not os.read(out_fd, 65536):
-            break
-        time.sleep(0.3)
-        now = pads()
-        if now != last:
-            last = now
-            say(last)
-    return last
 
 
 def node(event):
@@ -204,7 +174,7 @@ def rumble(event):
 
 if __name__ == "__main__":
     try:
-        said = {"follow": follow, "watch": watch, "rumble": rumble}[sys.argv[1]](*sys.argv[2:])
+        said = {"list": pads, "watch": watch, "rumble": rumble}[sys.argv[1]](*sys.argv[2:])
     except BrokenPipeError:
         os._exit(0)
     except PermissionError:

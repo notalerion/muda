@@ -28,11 +28,6 @@ RadioPage {
     rows: root.net?.networks ?? []
     rowKey: "ssid"
     row: WWifiNetworkItem {
-        required property var modelData
-
-        width: ListView.view?.width ?? 0
-        wifiNetwork: modelData
-        services: root.services
         onSettingsRequested: root.settingsRequested(root.settingsPage)
     }
 }

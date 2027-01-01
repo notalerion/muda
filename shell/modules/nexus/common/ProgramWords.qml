@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Widgets
+import Caelestia.Models
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
@@ -12,7 +13,7 @@ import qs.utils
 RowLayout {
     id: root
 
-    required property DesktopEntry app
+    required property Program app
     property alias about: words.subtext
 
     spacing: Tokens.spacing.medium

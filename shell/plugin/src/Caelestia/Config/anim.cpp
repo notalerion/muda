@@ -21,58 +21,6 @@ AnimTokens* AnimTokens::instance() {
     return &s_instance;
 }
 
-QEasingCurve AnimTokens::emphasized() const {
-    return m_emphasized;
-}
-
-QEasingCurve AnimTokens::emphasizedAccel() const {
-    return m_emphasizedAccel;
-}
-
-QEasingCurve AnimTokens::emphasizedDecel() const {
-    return m_emphasizedDecel;
-}
-
-QEasingCurve AnimTokens::standard() const {
-    return m_standard;
-}
-
-QEasingCurve AnimTokens::standardAccel() const {
-    return m_standardAccel;
-}
-
-QEasingCurve AnimTokens::standardDecel() const {
-    return m_standardDecel;
-}
-
-QEasingCurve AnimTokens::expressiveFastSpatial() const {
-    return m_expressiveFastSpatial;
-}
-
-QEasingCurve AnimTokens::expressiveDefaultSpatial() const {
-    return m_expressiveDefaultSpatial;
-}
-
-QEasingCurve AnimTokens::expressiveSlowSpatial() const {
-    return m_expressiveSlowSpatial;
-}
-
-QEasingCurve AnimTokens::expressiveFastEffects() const {
-    return m_expressiveFastEffects;
-}
-
-QEasingCurve AnimTokens::expressiveDefaultEffects() const {
-    return m_expressiveDefaultEffects;
-}
-
-QEasingCurve AnimTokens::expressiveSlowEffects() const {
-    return m_expressiveSlowEffects;
-}
-
-AnimDurations* AnimTokens::durations() const {
-    return m_durations;
-}
-
 QEasingCurve AnimTokens::buildCurve(const QList<qreal>& points) {
     QEasingCurve curve(QEasingCurve::BezierSpline);
 

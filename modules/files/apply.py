@@ -130,6 +130,13 @@ class Style:
     def file(self, name: str) -> Path | None:
         return next((folder / name for _, folder in self.layers if (folder / name).is_file()), None)
 
+    def dolphin_ui(self) -> str | None:
+        """A whole dolphinui.rc of the style, or its toolbars behind the menus that all have"""
+        if whole := self.file("dolphinui.rc"):
+            return whole.read_text(encoding="utf-8")
+        bars = self.file("toolbars.rc")
+        return f"{(STYLES / 'menus.rc').read_text(encoding='utf-8')}{bars.read_text(encoding='utf-8')}</gui>\n" if bars else None
+
     def pictures(self, folder: str) -> list[Path]:
         found = {src.name: src for _, layer in reversed(self.layers) for src in (layer / folder).glob("*.svg")}
         return [found[name] for name in sorted(found)]
@@ -809,12 +816,10 @@ def apply_style(
         laid.write(cfg_out / "dolphinrc", "[$i]\n" + build_dolphinrc(says, eff_settings, icon_theme))
 
         # Apart from data/, because `launch` offers them only to users without their own
-        for name, dst in (
-            ("dolphinui.rc", cfg_profile / "ui" / "kxmlgui5" / "dolphin" / "dolphinui.rc"),
-            ("dolphin.qss", cfg_profile / "dolphin.qss"),
-        ):
-            if src := look.file(name):
-                laid.write(dst, src.read_text(encoding="utf-8"))
+        if interface := look.dolphin_ui():
+            laid.write(cfg_profile / "ui" / "kxmlgui5" / "dolphin" / "dolphinui.rc", interface)
+        if sheet := look.file("dolphin.qss"):
+            laid.write(cfg_profile / "dolphin.qss", sheet.read_text(encoding="utf-8"))
         explorer = json.dumps(look.says("explorer") | {"style": eff_style}, indent=2, ensure_ascii=False)
         laid.write(cfg_profile / "explorer.json", explorer + "\n")
         if says["likeExplorer"]:
@@ -1002,7 +1007,7 @@ def by_hand(words: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] and sys.argv[1].startswith("hook-"):
-        hooks.run("files", **{"hook-apply": hook_apply, "hook-undo": hook_undo, "hook-check": hook_check})
+    if sys.argv[1:] in (["apply"], ["undo"], ["check"]):
+        hooks.run("files", apply=hook_apply, undo=hook_undo, check=hook_check)
     else:
         by_hand(sys.argv[1:])

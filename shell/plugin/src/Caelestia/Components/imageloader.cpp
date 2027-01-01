@@ -46,10 +46,6 @@ QSGNode* ImageLoader::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* dat
     return node;
 }
 
-QString ImageLoader::source() const {
-    return m_source;
-}
-
 void ImageLoader::setSource(const QString& source) {
     if (m_source == source)
         return;
@@ -75,14 +71,6 @@ void ImageLoader::setSource(const QString& source) {
             update();
             emit imageChanged();
         });
-}
-
-QImage ImageLoader::image() const {
-    return m_image;
-}
-
-QRectF ImageLoader::sourceRect() const {
-    return m_sourceRect;
 }
 
 void ImageLoader::setSourceRect(const QRectF& sourceRect) {

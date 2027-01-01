@@ -24,6 +24,13 @@ FocusScope {
         Qt.callLater(face.toTop);
     }
 
+    Binding {
+        target: face.model
+        property: "lineOpen"
+        value: face.opened !== ""
+        Component.onDestruction: if (face.model) face.model.lineOpen = false
+    }
+
     function toggle(id: string, keys: bool): void {
         face.keysUsed = keys;
         face.opened = face.opened === id ? "" : id;

@@ -5,6 +5,7 @@
 -- New: looked at Hyprland's focus({ last = true }), which knows one step only, and cycle_next, which goes by place.
 
 local files    = require("utils.files")
+local shell    = require("utils.events").tell
 local windows  = require("utils.windows")
 local minimize = require("hyprland.minimize")
 
@@ -16,7 +17,7 @@ local steps
 local listed = false
 
 local function tell(topic)
-    hl.dispatch(hl.dsp.event("muda-shell>>event>>altTab." .. topic))
+    shell("event", "altTab." .. topic)
 end
 
 local function only_this_desktop()
@@ -24,10 +25,7 @@ local function only_this_desktop()
 end
 
 local function layer_holds_keyboard()
-    for _, layer in ipairs(hl.get_layers()) do
-        if layer.mapped and layer.keyboard_interactivity == EXCLUSIVE then return true end
-    end
-    return false
+    return windows.any_layer(function(layer) return layer.keyboard_interactivity == EXCLUSIVE end)
 end
 
 local function step_in_list(by)

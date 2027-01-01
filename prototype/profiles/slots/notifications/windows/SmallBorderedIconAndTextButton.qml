@@ -10,13 +10,10 @@ AcrylicButton {
     property bool iconVisible: true
     property string iconName: ""
     property bool iconFilled: true
-    property color colBorder: Looks.colors.bg2Border
-    property color colBorderToggled: Looks.colors.accent
 
     colBackground: Looks.colors.bg2
     colBackgroundHover: Looks.colors.bg2Hover
     colBackgroundActive: Looks.colors.bg2Active
-    border.color: root.checked ? root.colBorderToggled : root.colBorder
 
     leftPadding: 12
     rightPadding: 12

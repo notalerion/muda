@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import qs.pieces
 import "../../../styles/windows"
 
 WKeyPanel {
@@ -23,9 +24,11 @@ WKeyPanel {
     card: WScreensCard {
         title: root.tr("Cast")
         onSettingsAsked: root.openSettings()
-        Component.onCompleted: root.cast.hold(true)
-        Component.onDestruction: root.cast?.hold(false)
         Keys.onPressed: event => event.accepted = root.cast.pressed(event)
+
+        Reads {
+            of: root.cast
+        }
 
         WIndeterminateProgressBar {
             Layout.fillWidth: true

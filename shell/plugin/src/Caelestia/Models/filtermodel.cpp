@@ -10,10 +10,6 @@ FilterModel::FilterModel(QObject* parent)
     : QSortFilterProxyModel(parent)
     , m_role(Qt::UserRole) {}
 
-QString FilterModel::filter() const {
-    return m_filter;
-}
-
 void FilterModel::setFilter(const QString& filter) {
     if (m_filter == filter)
         return;

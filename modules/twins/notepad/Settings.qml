@@ -10,8 +10,16 @@ Rectangle {
 
     property var ui: null
 
+    function leave(): void {
+        root.visible = false;
+        root.ui.area?.forceActiveFocus();
+    }
+
     visible: false
     color: ui.base
+    onVisibleChanged: if (visible) Qt.callLater(() => root.forceActiveFocus())
+    Keys.onEscapePressed: root.leave()
+    Keys.onPressed: event => event.accepted = true
 
     MouseArea {
         anchors.fill: parent
@@ -41,10 +49,7 @@ Rectangle {
         y: 8
         ui: root.ui
         iconName: "back"
-        onClicked: {
-            root.visible = false;
-            root.ui.area.forceActiveFocus();
-        }
+        onClicked: root.leave()
     }
 
     Column {

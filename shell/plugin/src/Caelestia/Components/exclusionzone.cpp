@@ -160,10 +160,6 @@ ExclusionZone::~ExclusionZone() {
     hide();
 }
 
-QString ExclusionZone::screen() const {
-    return m_screen;
-}
-
 void ExclusionZone::setScreen(const QString& screen) {
     if (m_screen == screen)
         return;
@@ -173,10 +169,6 @@ void ExclusionZone::setScreen(const QString& screen) {
         hide();
         show();
     }
-}
-
-int ExclusionZone::zone() const {
-    return m_zone;
 }
 
 void ExclusionZone::setZone(int zone) {
@@ -191,10 +183,6 @@ void ExclusionZone::setZone(int zone) {
     }
 }
 
-QSize ExclusionZone::size() const {
-    return m_size;
-}
-
 void ExclusionZone::setSize(QSize size) {
     size = size.expandedTo({ 1, 1 });
     if (m_size == size)
@@ -205,10 +193,6 @@ void ExclusionZone::setSize(QSize size) {
         hide();
         show();
     }
-}
-
-bool ExclusionZone::hovered() const {
-    return m_hovered;
 }
 
 void ExclusionZone::setHovered(bool hovered) {
@@ -254,7 +238,8 @@ void ExclusionZone::show() {
         wl_region_destroy(nothing);
     }
 
-    const quint32 anchor = m_edge == Qt::TopEdge ? 1 : m_edge == Qt::BottomEdge ? 2 : m_edge == Qt::LeftEdge ? 4 : 8;
+    const quint32 anchor = (m_edge & Qt::TopEdge ? 1 : 0) | (m_edge & Qt::BottomEdge ? 2 : 0) |
+        (m_edge & Qt::LeftEdge ? 4 : 0) | (m_edge & Qt::RightEdge ? 8 : 0);
     request(m_layer, SetSize, quint32(m_size.width()), quint32(m_size.height()));
     request(m_layer, SetAnchor, anchor);
     request(m_layer, SetZone, m_zone);

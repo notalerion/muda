@@ -23,12 +23,12 @@ public:
     [[nodiscard]] virtual QString pathFor(const QString& key) const;
     [[nodiscard]] static QString elementPath(const QString& path, const QString& index);
     [[nodiscard]] Node* parentNode() const;
-    [[nodiscard]] Node* rootNode() const;
-    [[nodiscard]] Node* fallbackNode() const;
+    [[nodiscard]] Node* rootNode() const { return m_rootNode; }
+    [[nodiscard]] Node* fallbackNode() const { return m_fallbackNode; }
     void detachFallback(); // Recursive, unlinks this and its children from the fallback layer
 
     [[nodiscard]] bool isOverride(const QString& key) const;
-    [[nodiscard]] const QSet<QString>& overrides() const;
+    [[nodiscard]] const QSet<QString>& overrides() const { return m_overrides; }
     [[nodiscard]] bool hasContent() const; // Recursive
 
     [[nodiscard]] virtual const Schema& schema() const = 0;

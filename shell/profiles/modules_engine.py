@@ -465,7 +465,7 @@ def run_hook(module: Module, name: str, state: State, worn: Worn, agreed: list[s
         stdin.seek(0)
         try:
             process = subprocess.Popen(
-                hook_command(hook),
+                [*hook_command(hook), name],
                 stdin=stdin,
                 stdout=stdout,
                 stderr=stderr,
@@ -553,7 +553,8 @@ def change(make: Callable[[State], Answer]) -> Answer:
             answer = {"ok": True} | make(state)
         except Refused as refusal:
             answer = {"ok": False, "error": str(refusal)} | refusal.more
-        return answer | {"warnings": warnings}
+        modules, notices = build_module_list(state, warnings)
+        return answer | {"warnings": warnings, "modules": modules, "notices": notices}
 
 
 def whole_module(active: dict[str, Module], name: str) -> Module:
@@ -780,7 +781,8 @@ def main(argv: list[str]) -> int:
         answer = cmd_set_setting(args.name, args.key, args.value, worn, args.profile_override)
     else:
         answer = cmd_reapply(worn, is_startup=args.cmd == "startup")
-    print(json.dumps(answer))
+    shown = answer if args.as_json else {key: value for key, value in answer.items() if key not in ("modules", "notices")}
+    print(json.dumps(shown))
     return 0 if answer["ok"] else 1
 
 

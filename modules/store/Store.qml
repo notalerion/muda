@@ -7,15 +7,15 @@ import QtCore
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Models
 import "kit"
 
-Scope {
+Asking {
     id: root
 
     // --- State ---
     property bool ready: false              // the engine answered
     property bool reading: false            // it still reads the lists: what is shown may not be all yet
-    property string error: ""               // the last thing that went wrong, one sentence
     property string errorDetail: ""         // what the program said, only for "Show details"
     property bool tooOld: false             // the system wants its updates before anything is installed
     property var sources: ({ system: true, flathub: true, aur: false })
@@ -34,6 +34,7 @@ Scope {
     property var heroes: []                 // [{ id, line, picture: { key, index } }], the first is today's
     readonly property var hero: root.heroes[0] ?? null
     property var rows: []                   // [{ id, title, ids }]
+    property string homeIs: "asked"         // the first page: asked | here | failed
     readonly property var kinds: root.rows.map(r => ({ id: r.id, name: r.title }))
     property var shown: []                  // ids of the open search or row
     property int total: 0                   // how many there are; more() brings the next
@@ -68,6 +69,11 @@ Scope {
             return root.reading ? root.tr("Reading the lists of programs") : root.tr("Searching");
         return root.query ? root.tr("No program is called “%1”").arg(root.query) : root.tr("There is nothing here yet");
     }
+
+    readonly property bool homeWaits: root.rows.length === 0 && root.homeIs !== "failed" && !root.tooOld && (root.homeIs === "asked" || root.reading)
+    // Instead of the first page while there is none
+    readonly property string homeText: root.rows.length > 0 ? "" : root.tooOld ? root.tr("The programs come with the first updates") : root.homeIs === "failed" ? root.tr("The store cannot be shown")
+        : root.homeWaits ? root.tr("Reading the lists of programs") : root.tr("There is nothing here yet")
 
     // What one can do with the whole page: the ids for its buttons, each with deed(id)
     readonly property var deeds: root.page === "library" && root.updatesCount > 0 ? ["update"] : root.page === "downloads" && root.jobs.length > root.busyCount ? ["clear"]
@@ -118,7 +124,12 @@ Scope {
             root.visit("app", row.app);
     }
 
+    // The job that ended last: a press meant for its Cancel must not begin it again or open the program
+    property var ended: ({ id: 0, app: "", at: 0 })
+
     function pressWay(id: var): void {
+        if (root.ended.id === id && Date.now() - root.ended.at < 700)
+            return;
         const way = root.row(id).way;
         if (way === "cancel")
             root.cancel(id);
@@ -169,16 +180,9 @@ Scope {
     readonly property string aloneText: root.tr("Made by other users: one at a time")
     readonly property int pickedCount: root.mine.filter(e => e.picked && e.usable).length
 
-    property var asking: null               // { title, body, accept, option, chosen, risky }: answer(true or false)
     property var files: null                // kit/Files.qml, given by shell.qml
 
-    signal copied(what: string)
     signal said(what: string)               // something is done, for a short note
-
-    // All words pass here, so tools/words finds them
-    function tr(text: string): string {
-        return text;
-    }
 
     // Sentences of the engine, so that the catalog has them: PROTOCOL.md, "Faults", and the titles of home
     readonly property var engineWords: [
@@ -473,7 +477,11 @@ Scope {
     }
 
     function loadHome(): void {
-        root.want("home", {}, a => {
+        root.homeIs = "asked";
+        root.request("home", {}, a => {
+            root.homeIs = a.ok ? "here" : "failed";
+            if (!a.ok)
+                return root.fault(a);
             root.remember(a.hero.map(h => h.card).concat(...a.rows.map(r => r.apps)));
             root.heroes = a.hero.map(h => ({ id: h.card.key, line: h.line, picture: h.picture }));
             root.rows = a.rows.map(r => ({ id: r.id, title: root.tr(r.title), ids: r.apps.map(c => c.key) }));
@@ -516,11 +524,6 @@ Scope {
             Qt.openUrlExternally(url);
     }
 
-    function copy(text: string): void {
-        Quickshell.clipboardText = text;
-        root.copied(text);
-    }
-
     // --- What is installed ---
 
     function loadLibrary(): void {
@@ -545,8 +548,14 @@ Scope {
             root.update(id);
     }
 
-    // The same button, which cancels while something is done
+    property var lastPress: ({ id: "", at: 0 })
+
+    // The same button, which cancels while something is done. A double click is one press
     function press(id: string): void {
+        const before = root.lastPress;
+        root.lastPress = { id, at: Date.now() };
+        if (before.id === id && root.lastPress.at - before.at < 400 || root.ended.app === id && root.lastPress.at - root.ended.at < 700)
+            return;
         const now = root.actionOf(id);
         if (!now.busy)
             root.act(id);
@@ -624,7 +633,7 @@ Scope {
                 id: id, verb: verb, name: name, title: (again ? root.tr("Update %1?") : root.tr("Install %1?")).arg(name), accept: again ? root.tr("Update") : root.tr("Install"),
                 files: a.files, notes: a.notes, first: a.first, seen: a.seen
             };
-            root.show("script", id, script);
+            root.lineUp("script", id, script);
         }, id);
     }
 
@@ -642,7 +651,7 @@ Scope {
         if (yes && root.unread(s))
             return;
         root.script = null;
-        Qt.callLater(root.showNext);
+        Qt.callLater(root.askNext);
         if (yes && s)
             root.start(s.verb, s.id, s.verb === "install" ? { source: "aur", seen: s.seen } : { seen: s.seen });
     }
@@ -657,8 +666,14 @@ Scope {
     }
 
     function updateAll(why = ""): void {
+        if (root.allUpdate || root.asked["*"])
+            return;
         const go = () => root.start("updateAll", "", {});
-        root.costOf(-1, cost => why || cost ? root.ask(root.tr("Update everything?"), [why, cost].filter(Boolean).join("\n"), cost ? root.tr("Load now anyway") : root.tr("Update all"), go) : go());
+        root.wait("*", true);
+        root.costOf(-1, cost => {
+            root.wait("*", false);
+            why || cost ? root.ask(root.tr("Update everything?"), [why, cost].filter(Boolean).join("\n"), cost ? root.tr("Load now anyway") : root.tr("Update all"), go) : go();
+        });
     }
 
     function remove(id: string): void {
@@ -720,8 +735,7 @@ Scope {
     }
 
     property var toRemove: []               // what askRemove takes, asked from outside before the engine was there
-    // Quickshell reads the menu entries only after their first use, and a moment later
-    readonly property bool namesKnown: DesktopEntries.applications.values.length > 0
+    readonly property bool namesKnown: ProgramFiles.list.length > 0
     readonly property bool canAskRemove: root.toRemove.length > 0 && root.ready && root.namesKnown
 
     onCanAskRemoveChanged: {
@@ -745,7 +759,7 @@ Scope {
     }
 
     function nameInMenu(entry: string): string {
-        return DesktopEntries.byId(entry)?.name ?? "";
+        return ProgramFiles.byId(entry)?.name ?? "";
     }
 
     function start(verb: string, id: string, extra: var): void {
@@ -822,6 +836,8 @@ Scope {
     function takeJob(raw: var): void {
         const j = root.jobOf(raw), at = root.jobs.findIndex(x => x.id === j.id);
         const list = root.jobs.slice();
+        if (at >= 0 && root.isActive(list[at]) && !root.isActive(j))
+            root.ended = { id: j.id, app: j.app, at: Date.now() };
         if (at < 0)
             list.unshift(j);
         else
@@ -913,9 +929,24 @@ Scope {
         root.mineReady = true;
     }
 
-    // file: a list that was opened, "" for what is on this computer
+    property int mineAsked: 0
+
+    // file: a list that was opened, "" for what is on this computer. Only what was asked for last is shown
     function loadMine(file: string): void {
-        root.want(file ? "import" : "mine", file ? { path: file } : {}, a => root.showMine(a.entries, file));
+        const asked = ++root.mineAsked;
+        root.want(file ? "import" : "mine", file ? { path: file } : {}, a => {
+            if (asked === root.mineAsked)
+                root.showMine(a.entries, file);
+        });
+    }
+
+    // The same list again, unless another one was asked for meanwhile
+    function renewMine(): void {
+        const asked = root.mineAsked, file = root.mineFile;
+        root.want(file ? "import" : "mine", file ? { path: file } : {}, a => {
+            if (asked === root.mineAsked && file === root.mineFile)
+                root.showMine(a.entries, file);
+        });
     }
 
     function pick(id: string, on: bool): void {
@@ -927,16 +958,16 @@ Scope {
     // Into Documents, without a dialog: the one of Qt leaves the field for the name empty and without the cursor
     function saveList(): void {
         const folder = decodeURIComponent(StandardPaths.writableLocation(StandardPaths.DocumentsLocation).toString().replace(/^file:\/\//, ""));
-        root.writeList(`${folder}/muda-programs.json`, false);
+        root.writeList(`${folder}/muda-programs.json`, false, root.mine.filter(e => !e.picked).map(e => e.id));
     }
 
-    function writeList(path: string, replace: bool): void {
+    function writeList(path: string, replace: bool, without: var): void {
         root.error = root.errorDetail = "";
-        root.request("export", { path: path, without: root.mine.filter(e => !e.picked).map(e => e.id), replace: replace }, a => {
+        root.request("export", { path: path, without: without, replace: replace }, a => {
             if (a.ok)
                 root.said((a.count === 1 ? root.tr("1 program written to %2") : root.tr("%1 programs written to %2").arg(a.count)).arg(path.split("/").slice(-2).join("/")));
             else if (a.error === "exists")
-                root.ask(root.tr("Replace the file?"), root.tr("%1 is already there.").arg(path.split("/").pop()), root.tr("Replace"), () => root.writeList(path, true), "", true);
+                root.ask(root.tr("Replace the file?"), root.tr("%1 is already there.").arg(path.split("/").pop()), root.tr("Replace"), () => root.writeList(path, true, without), "", true);
             else
                 root.fault(a);
         });
@@ -953,54 +984,9 @@ Scope {
 
     function installPicked(): void {
         const refs = root.mine.filter(e => e.picked && e.usable).map(e => e.id);
-        if (!refs.length)
+        if (!refs.length || root.asked["list"])
             return;
-        root.want("installList", { refs: refs }, () => root.visit("downloads", ""));
-    }
-
-    // --- Questions ---
-
-    // yes gets whether the option was ticked
-    // acceptChosen: what the button says while the option is ticked
-    function ask(title: string, body: string, accept: string, yes: var, option = "", risky = false, acceptChosen = ""): void {
-        const question = { title: title, body: body, accept: accept, accepts: [accept, acceptChosen || accept], yes: yes, option: option, chosen: false, risky: risky };
-        root.show("asking", title, question);
-    }
-
-    property var behind: []                 // [{ place, key, what }], place: "asking" or "script", where one stands already
-    readonly property int readingTime: 500
-
-    function show(place: string, key: string, what: var): void {
-        if (!root[place])
-            root[place] = Object.assign({ shownAt: Date.now(), key: key }, what);
-        else if (root[place].key !== key && !root.behind.some(b => b.place === place && b.key === key))
-            root.behind = [...root.behind, { place: place, key: key, what: what }];
-    }
-
-    // What still has one before it is put back by show()
-    function showNext(): void {
-        const all = root.behind;
-        root.behind = [];
-        all.forEach(b => root.show(b.place, b.key, b.what));
-    }
-
-    function unread(shown: var): bool {
-        return Boolean(shown) && Date.now() - shown.shownAt < root.readingTime;
-    }
-
-    function choose(on: bool): void {
-        if (root.asking)
-            root.asking = Object.assign({}, root.asking, { chosen: on, accept: root.asking.accepts[on ? 1 : 0] });
-    }
-
-    function answer(yes: bool): void {
-        const asked = root.asking;
-        if (yes && root.unread(asked))
-            return;
-        root.asking = null;
-        if (yes && asked)
-            asked.yes(asked.chosen);
-        Qt.callLater(root.showNext);
+        root.want("installList", { refs: refs }, () => root.visit("downloads", ""), "list");
     }
 
     function askClose(): void {
@@ -1030,8 +1016,6 @@ Scope {
 
     // --- The engine ---
 
-    // Another program that answers the same: `python3 sample.py` shows the window with made-up programs
-    property var command: Quickshell.env("MUDA_STORE_ENGINE") ? Quickshell.env("MUDA_STORE_ENGINE").split(" ") : [Quickshell.shellPath("../../build/plugins/muda-store"), "serve"]
     property int count: 0
     property var waiting: ({})              // number of a request -> what to do with its answer
 
@@ -1086,7 +1070,7 @@ Scope {
             if (root.page === "app")
                 root.loadApp();
             if (root.page === "mine")
-                root.loadMine(root.mineFile);
+                root.renewMine();
             else
                 root.mineReady = false;
         } else {
@@ -1122,7 +1106,7 @@ Scope {
         property real since: 0
 
         running: true
-        command: root.command
+        command: [Quickshell.shellPath("../../build/plugins/muda-store"), "serve"]
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => root.hear(line)
@@ -1150,8 +1134,10 @@ Scope {
             root.setJobs([]);
             if (again)
                 Qt.callLater(root.restart);
-            else
+            else {
                 root.error = root.stopped;
+                root.homeIs = "failed";
+            }
         }
     }
 }

@@ -13,8 +13,7 @@ ControlPage {
     readonly property var later: root.power?.later ?? null
     readonly property bool awake: Boolean(root.power?.awake)
     readonly property real end: root.power?.awakeUntil ?? 0
-    // The time that was chosen here; after that only its end is known
-    property int chosen: -1
+    property var span
 
     Component.onCompleted: root.power?.holdReasons(true)
     Component.onDestruction: root.power?.holdReasons(false)
@@ -42,34 +41,24 @@ ControlPage {
                 text: root.awake && root.end > 0 ? root.tr("Awake until %1").arg(root.services.clock.time(new Date(root.end))) : root.tr("Keep my device awake")
             }
 
-            Repeater {
+            Choices {
                 model: [
-                    { text: root.tr("Off"), minutes: -1 },
-                    { text: root.tr("30 minutes"), minutes: 30 },
-                    { text: root.tr("1 hour"), minutes: 60 },
-                    { text: root.tr("2 hours"), minutes: 120 },
-                    { text: root.tr("Until I turn it off"), minutes: 0 }
+                    { text: root.tr("Off"), value: -1 },
+                    { text: root.tr("30 minutes"), value: 30 },
+                    { text: root.tr("1 hour"), value: 60 },
+                    { text: root.tr("2 hours"), value: 120 },
+                    { text: root.tr("Until I turn it off"), value: 0 }
                 ]
-
-                delegate: WChoiceButton {
-                    id: choice
-
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    text: choice.modelData.text
-                    checked: !root.power?.awakeByHand ? choice.modelData.minutes < 0 && !root.awake : root.end > 0 ? choice.modelData.minutes === root.chosen : choice.modelData.minutes === 0
-                    onClicked: {
-                        root.chosen = choice.modelData.minutes;
-                        root.power.keepAwake(choice.modelData.minutes);
-                    }
+                chosen: root.power?.awakeByHand ? (root.end > 0 ? root.span : 0) : root.awake ? undefined : -1
+                onPicked: minutes => {
+                    root.span = minutes;
+                    root.power.keepAwake(minutes);
                 }
             }
 
             SectionText {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                visible: Boolean(root.later?.offered || root.later?.on)
                 text: root.later?.on ? root.later.status : root.tr("Switch off later")
             }
 
@@ -77,31 +66,17 @@ ControlPage {
                 Layout.fillWidth: true
                 spacing: 4
 
-                Repeater {
-                    model: root.later?.offered ? root.later.actions : []
-
-                    delegate: WChoiceButton {
-                        required property var modelData
-
-                        Layout.fillWidth: true
-                        text: modelData.text
-                        checked: modelData.value === root.later.what
-                        onClicked: root.later.chooseWhat(modelData.value)
-                    }
+                Choices {
+                    model: root.later?.actions ?? []
+                    chosen: root.later?.what
+                    onPicked: value => root.later.chooseWhat(value)
                 }
             }
 
-            Repeater {
-                model: root.later?.offered ? root.later.choices() : []
-
-                delegate: WChoiceButton {
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    text: modelData.text
-                    checked: modelData.value === root.later.chosen
-                    onClicked: root.later.choose(modelData.value)
-                }
+            Choices {
+                model: root.later?.choices() ?? []
+                chosen: root.later?.chosen
+                onPicked: value => root.later.choose(value)
             }
 
             SectionText {
@@ -148,14 +123,11 @@ ControlPage {
 
                 model: (root.power?.awakeReasons ?? []).filter(r => r.kind !== "user" && !r.passed)
 
-                delegate: WText {
+                delegate: PanelNote {
                     required property var modelData
 
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 12
-                    Layout.rightMargin: 12
                     elide: Text.ElideRight
-                    textFormat: Text.PlainText
+                    wrapMode: Text.NoWrap
                     text: [modelData.name || root.tr("Unknown app"), modelData.detail].filter(Boolean).join(" · ")
                 }
             }

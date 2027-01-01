@@ -26,7 +26,8 @@ Item {
     }
 
     readonly property real fadeAmount: 0.1
-    property list<string> lyricList: Lyrics.lyrics
+    property var shown: Lyrics.hasLyrics ? Lyrics.lyrics : Lyrics.loading ? "loading" : "noLyrics"
+    readonly property bool hasLines: typeof shown !== "string"
 
     layer.enabled: true
     layer.effect: Mask {
@@ -63,102 +64,12 @@ Item {
         }
     }
 
-    state: {
-        if (Lyrics.hasLyrics)
-            return "hasLyrics";
-        if (Lyrics.loading)
-            return "loading";
-        return "noLyrics";
-    }
-
-    states: [
-        State {
-            name: "loading"
-
-            PropertyChanges {
-                loadingIndicator.opacity: 1
-                lyrics.opacity: 0
-                noLyrics.opacity: 0
-            }
-        },
-        State {
-            name: "hasLyrics"
-
-            PropertyChanges {
-                loadingIndicator.opacity: 0
-                lyrics.opacity: 1
-                noLyrics.opacity: 0
-            }
-        },
-        State {
-            name: "noLyrics"
-
-            PropertyChanges {
-                loadingIndicator.opacity: 0
-                lyrics.opacity: 0
-                noLyrics.opacity: 1
-            }
-        }
-    ]
-
-    transitions: [
-        Transition {
-            from: "loading"
-
-            SequentialAnimation {
-                Anim {
-                    target: loadingIndicator
-                    property: "opacity"
-                    type: Anim.DefaultEffects
-                }
-                Anim {
-                    targets: [lyrics, noLyrics]
-                    property: "opacity"
-                    type: Anim.SlowEffects
-                }
-            }
-        },
-        Transition {
-            from: "hasLyrics"
-
-            SequentialAnimation {
-                Anim {
-                    target: lyrics
-                    property: "opacity"
-                    type: Anim.DefaultEffects
-                }
-                Anim {
-                    targets: [loadingIndicator, noLyrics]
-                    property: "opacity"
-                    type: Anim.SlowEffects
-                }
-            }
-        },
-        Transition {
-            from: "noLyrics"
-
-            SequentialAnimation {
-                Anim {
-                    target: noLyrics
-                    property: "opacity"
-                    type: Anim.DefaultEffects
-                }
-                Anim {
-                    targets: [loadingIndicator, lyrics]
-                    property: "opacity"
-                    type: Anim.SlowEffects
-                }
-            }
-        }
-    ]
-
     Loader {
         id: loadingIndicator
 
         anchors.centerIn: parent
         asynchronous: true
-        active: opacity > 0
-        opacity: 0
+        active: root.shown === "loading"
 
         sourceComponent: ColumnLayout {
             spacing: Tokens.spacing.large
@@ -185,12 +96,6 @@ Item {
                 font: Tokens.font.title.medium
             }
         }
-
-        Behavior on opacity {
-            Anim {
-                type: Anim.DefaultEffects
-            }
-        }
     }
 
     Loader {
@@ -198,8 +103,7 @@ Item {
 
         anchors.centerIn: parent
         asynchronous: true
-        active: opacity > 0
-        opacity: 0
+        active: root.shown === "noLyrics"
 
         sourceComponent: ColumnLayout {
             spacing: Tokens.spacing.small
@@ -229,7 +133,7 @@ Item {
         displayMarginBeginning: anchors.topMargin
         displayMarginEnd: anchors.bottomMargin
 
-        model: root.lyricList
+        model: root.hasLines ? root.shown : []
         Component.onCompleted: {
             currentIndex = Qt.binding(() => {
                 model; // Force update when lyrics change
@@ -246,8 +150,7 @@ Item {
         preferredHighlightEnd: (height + (currentItem?.implicitHeight ?? 0)) / 2
 
         spacing: Tokens.spacing.small
-        opacity: 0
-        enabled: opacity > 0
+        visible: root.hasLines
 
         delegate: StyledText {
             id: lyric
@@ -293,25 +196,19 @@ Item {
                 }
             }
         }
-
-        Behavior on opacity {
-            Anim {
-                type: Anim.SlowEffects
-            }
-        }
     }
 
-    Behavior on lyricList {
+    Behavior on shown {
         SequentialAnimation {
             Anim {
-                target: lyrics
+                target: root
                 property: "opacity"
                 to: 0
                 type: Anim.DefaultEffects
             }
             PropertyAction {}
             Anim {
-                target: lyrics
+                target: root
                 property: "opacity"
                 to: 1
                 type: Anim.SlowEffects

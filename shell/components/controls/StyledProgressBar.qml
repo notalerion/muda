@@ -134,8 +134,6 @@ ProgressBar {
         id: indeterminateComp
 
         Item {
-            id: content
-
             Line {
                 bounds: {
                     const i = manager.activeIndicators[0];
@@ -150,7 +148,7 @@ ProgressBar {
                 }
             }
 
-            Instantiator {
+            Repeater {
                 model: Math.max(manager.activeIndicators.length, 1) - 1
 
                 delegate: Line {
@@ -160,16 +158,9 @@ ProgressBar {
 
                     bounds: root.toBounds(cur.endFraction, next.startFraction, cur.gapSize / 2)
                 }
-
-                onObjectAdded: (_, obj) => content.data.push(obj)
-                onObjectRemoved: (_, obj) => {
-                    const idx = content.data.indexOf(obj);
-                    if (idx !== -1)
-                        content.data.splice(idx, 1);
-                }
             }
 
-            Instantiator {
+            Repeater {
                 model: manager.activeIndicators
 
                 delegate: Line {
@@ -177,13 +168,6 @@ ProgressBar {
 
                     bounds: root.toBounds(modelData.startFraction, modelData.endFraction, modelData.gapSize / 2)
                     color: root.fgColour
-                }
-
-                onObjectAdded: (_, obj) => content.data.push(obj)
-                onObjectRemoved: (_, obj) => {
-                    const idx = content.data.indexOf(obj);
-                    if (idx !== -1)
-                        content.data.splice(idx, 1);
                 }
             }
         }

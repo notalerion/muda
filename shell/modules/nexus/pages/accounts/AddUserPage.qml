@@ -2,13 +2,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-PageBase {
+RowsPage {
     id: root
 
     readonly property var accounts: SettingsKit.services?.accounts ?? null
@@ -33,75 +32,69 @@ PageBase {
     }
 
     title: Tr.tr("Add an account")
-    isSubPage: true
+    firstField: full
+    pageSpacing: Tokens.spacing.large
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.large
+    Group {
+        first: true
 
-        Group {
-            first: true
+        TextFieldRow {
+            id: full
 
-            TextFieldRow {
-                id: full
-
-                maximumLength: 100
-                label: Tr.tr("Full name")
-                onValueEdited: value => {
-                    if (!root.ownName)
-                        user.write(root.accounts?.nameFrom(value) ?? "");
-                }
-                onAccepted: user.takeKeys()
+            maximumLength: 100
+            label: Tr.tr("Full name")
+            onValueEdited: value => {
+                if (!root.ownName)
+                    user.write(root.accounts?.nameFrom(value) ?? "");
             }
-
-            TextFieldRow {
-                id: user
-
-                maximumLength: 31
-                label: Tr.tr("User name")
-                subtext: Tr.tr("Small letters and numbers. It cannot be changed later")
-                errorText: Tr.tr("Only small letters, numbers, - and _, and a letter first")
-                validate: name => name === "" || Boolean(root.accounts?.nameAllowed(name))
-                onValueEdited: value => root.ownName = value !== ""
-                onAccepted: word.takeKeys()
-            }
-
-            TextFieldRow {
-                id: word
-
-                secret: true
-                label: Tr.tr("Password")
-                onAccepted: again.takeKeys()
-            }
-
-            TextFieldRow {
-                id: again
-
-                secret: true
-                label: Tr.tr("Password again")
-                onAccepted: root.send()
-            }
-
-            ToggleRow {
-                id: admin
-
-                text: Tr.tr("Administrator")
-                subtext: Tr.tr("May change this computer and other accounts")
-            }
+            onAccepted: user.takeKeys()
         }
 
-        NoteText {
-            bad: root.problem !== ""
-            text: root.problem || (root.accounts?.busy ? Tr.tr("One moment...") : "")
+        TextFieldRow {
+            id: user
+
+            maximumLength: 31
+            label: Tr.tr("User name")
+            subtext: Tr.tr("Small letters and numbers. It cannot be changed later")
+            errorText: Tr.tr("Only small letters, numbers, - and _, and a letter first")
+            validate: name => name === "" || Boolean(root.accounts?.nameAllowed(name))
+            onValueEdited: value => root.ownName = value !== ""
+            onAccepted: word.takeKeys()
         }
 
-        FormButtons {
-            nState: root.nState
-            accept: Tr.tr("Add")
-            ready: root.ready
+        TextFieldRow {
+            id: word
+
+            secret: true
+            label: Tr.tr("Password")
+            onAccepted: again.takeKeys()
+        }
+
+        TextFieldRow {
+            id: again
+
+            secret: true
+            label: Tr.tr("Password again")
             onAccepted: root.send()
         }
+
+        ToggleRow {
+            id: admin
+
+            text: Tr.tr("Administrator")
+            subtext: Tr.tr("May change this computer and other accounts")
+        }
+    }
+
+    NoteText {
+        bad: root.problem !== ""
+        text: root.problem || (root.accounts?.busy ? Tr.tr("One moment...") : "")
+    }
+
+    FormButtons {
+        nState: root.nState
+        accept: Tr.tr("Add")
+        ready: root.ready
+        onAccepted: root.send()
     }
 }

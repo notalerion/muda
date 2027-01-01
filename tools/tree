@@ -39,13 +39,24 @@ end() {
 }
 
 loads() { # what this copy gives, against what the main branch already says itself
-    local files gone found old=''
+    local files gone shaders found old=''
     [[ ! ${ANYWAY:-} ]] || return 0
     mapfile -t files < <(git diff --name-only --no-renames --diff-filter=d "$branch" HEAD -- '*.qml')
     gone=$(git diff --name-only --no-renames --diff-filter=D "$branch" HEAD -- '*.qml' | sed 's|.*/||; s|\.qml$||' | paste -sd,)
     if [[ $gone ]]; then
         mapfile -t -O "${#files[@]}" files < <(git grep -lwE "${gone//,/|}" -- '*.qml')
     fi
+    shaders=$(git diff --name-only --no-renames --diff-filter=D "$branch" HEAD -- '*.qsb' | sed 's|.*/||' | paste -sd,)
+    if [[ $shaders ]]; then
+        mapfile -t -O "${#files[@]}" files < <(git grep -lE "${shaders//,/|}" -- '*.qml')
+    fi
+    new=$(git diff --name-only --no-renames --diff-filter=A "$branch" HEAD -- '*.qml' | sed 's|.*/||; s|\.qml$||' | sort -u | paste -sd'|')
+    if [[ $new ]]; then # a new name can hide an older one of the same name from files that nobody changed
+        mapfile -t -O "${#files[@]}" files < <(git grep -lE "\\b($new) \{" -- '*.qml')
+    fi
+    while IFS= read -r script; do # who reads a changed script is looked at too
+        mapfile -t -O "${#files[@]}" files < <(git grep -lF -e "/$script\"" -e "\"$script\"" -- '*.qml')
+    done < <(git diff --name-only --no-renames --diff-filter=d "$branch" HEAD -- '*.js' | sed 's|.*/||' | sort -u)
     ((${#files[@]})) || return 0
     mapfile -t files < <(printf '%s\n' "${files[@]}" | sort -u)
     found=$("$here/tools/qml-check" "$here" ${gone:+--gone "$gone"} "${files[@]}") && return 0

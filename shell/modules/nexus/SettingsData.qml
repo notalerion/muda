@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Models
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
@@ -300,7 +301,7 @@ Singleton {
 
     readonly property var apps: {
         const service = SettingsKit.services?.apps;
-        return [...Programs.list].map(e => ({
+        return [...ProgramFiles.list].map(e => ({
                     id: e.id,
                     name: service?.identity(e.id).name || e.name,
                     comment: e.comment || e.genericName,
@@ -326,7 +327,7 @@ Singleton {
     }
 
     function webMail(id: string): var {
-        const entry = id.startsWith("muda-mail-") ? DesktopEntries.byId(id) : null;
+        const entry = id.startsWith("muda-mail-") ? ProgramFiles.byId(id) : null;
         return entry ? { id: id, name: Tr.tr("%1 in the browser").arg(entry.name), comment: entry.comment, picture: Icons.appPicture("internet-mail"), command: [...entry.command], categories: [], pinned: false, hidden: true } : null;
     }
 
@@ -334,8 +335,8 @@ Singleton {
         return new Date(seconds * 1000).toLocaleDateString(Tr.locale, whole ? Locale.LongFormat : Locale.ShortFormat);
     }
 
-    function desktopEntry(id: string): DesktopEntry {
-        return DesktopEntries.byId(id);
+    function desktopEntry(id: string): Program {
+        return ProgramFiles.byId(id);
     }
 
     function askApps(helper: HelperProcess, args: var, then: var): void {
@@ -439,10 +440,6 @@ Singleton {
     function shellApp(kind: string): string {
         const now = [...GlobalConfig.general.apps[kind]];
         return apps.find(a => a.command.join(" ") === now.join(" "))?.id ?? apps.find(a => a.command[0] === now[0])?.id ?? "";
-    }
-
-    function shellAppText(kind: string): string {
-        return [...GlobalConfig.general.apps[kind]].join(" ");
     }
 
     function setShellApp(kind: string, id: string): void {

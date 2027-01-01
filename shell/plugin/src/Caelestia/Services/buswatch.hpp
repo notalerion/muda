@@ -28,7 +28,7 @@ class BusWatch : public QObject, public QQmlParserStatus {
 public:
     explicit BusWatch(QObject* parent = nullptr);
 
-    [[nodiscard]] bool running() const;
+    [[nodiscard]] bool running() const { return m_running; }
 
     void classBegin() override;
     void componentComplete() override;

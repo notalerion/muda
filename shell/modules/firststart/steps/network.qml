@@ -14,8 +14,10 @@ Item {
     readonly property var net: page.start.all.network
     property string asked: ""
 
-    Component.onCompleted: page.net.watch(true)
-    Component.onDestruction: page.net.watch(false)
+    Reads {
+        of: page.net
+        by: "watch"
+    }
 
     LookText {
         id: state

@@ -15,7 +15,7 @@ import qs.utils
 Singleton {
     id: root
 
-    readonly property bool available: Power.hasBattery || Power.hasProfiles
+    readonly property bool available: Power.hasBattery || Power.daemonRuns
     readonly property bool on: root.stored.on === true || Reserve.on
     readonly property real pace: Reserve.on ? 0 : root.on ? 0.5 : 1
     // Every animation takes this many times its length
@@ -28,7 +28,7 @@ Singleton {
         return held ? { name, size, was: held.was, set: held.by[held.by.length - 1].set } : null;
     }
 
-    readonly property string source: !Charge.falling ? "charger" : Power.saverBelow > 0 && Power.percent <= Power.saverBelow ? "low" : "battery"
+    readonly property string source: !Charge.falling ? "charger" : Power.saverBelow > 0 && Power.batteryPercent <= Power.saverBelow ? "low" : "battery"
     readonly property string lastSource: root.stored.source ?? "charger"
 
     readonly property alias stored: kept.stored

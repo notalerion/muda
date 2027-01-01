@@ -7,7 +7,7 @@
   "settings": [],
   "independent": true,
   "hooks": {
-    "apply": "apply.sh",
-    "undo": "undo.sh"
+    "apply": "care.py",
+    "undo": "care.py"
   }
 }

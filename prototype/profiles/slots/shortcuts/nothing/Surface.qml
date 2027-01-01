@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 import qs.pieces
 
 KeyPanel {
@@ -45,9 +46,7 @@ KeyPanel {
         KeyText {
             x: 24
             y: 28
-            tokens: root.tokens
             text: root.tr("Shortcuts")
-            color: root.theme.fg
             px: 14
         }
 
@@ -58,8 +57,6 @@ KeyPanel {
             anchors.rightMargin: 20
             y: 18
             width: 300
-            tokens: root.tokens
-            theme: root.theme
             hint: root.tr("Search")
         }
 
@@ -86,16 +83,15 @@ KeyPanel {
                 width: ListView.view.width
                 height: row.modelData.heading ? 34 : row.modelData.note !== "" ? 64 : 46
                 radius: 16
-                color: row.modelData.heading ? "transparent" : rowArea.containsMouse || row.modelData.asks !== "" ? root.theme.s3 : root.theme.s2
+                color: row.modelData.heading ? "transparent" : rowArea.containsMouse || row.modelData.asks !== "" ? Theme.s3 : Theme.s2
 
                 KeyText {
                     x: row.modelData.heading ? 4 : 16
                     y: row.modelData.heading ? 14 : 23 - height / 2
                     width: parent.width - keys.width - 90
                     elide: Text.ElideRight
-                    tokens: root.tokens
                     text: row.modelData.text
-                    color: row.modelData.heading || row.modelData.more ? root.theme.grey : root.theme.fg
+                    color: row.modelData.heading || row.modelData.more ? Theme.grey : Theme.fg
                     px: row.modelData.heading ? 10 : 12
                 }
 
@@ -103,9 +99,8 @@ KeyPanel {
                     x: 16
                     y: 40
                     visible: row.modelData.note !== ""
-                    tokens: root.tokens
                     text: row.modelData.note
-                    color: root.theme.danger
+                    color: Theme.red
                     px: 9
                 }
 
@@ -127,8 +122,6 @@ KeyPanel {
                     anchors.rightMargin: 4
                     y: 5
                     visible: row.modelData.changed
-                    tokens: root.tokens
-                    theme: root.theme
                     name: "update"
                     symbol: "undo"
                     size: 14
@@ -147,9 +140,8 @@ KeyPanel {
                         visible: row.modelData.asks !== ""
                         height: 28
                         verticalAlignment: Text.AlignVCenter
-                        tokens: root.tokens
                         text: row.modelData.asks
-                        color: root.theme.accent
+                        color: Theme.accent
                         px: 11
                     }
 
@@ -164,17 +156,15 @@ KeyPanel {
                             width: Math.max(28, capText.implicitWidth + 16)
                             height: 28
                             radius: 8
-                            color: root.theme.bg
+                            color: Theme.bg
                             border.width: 1
-                            border.color: root.theme.mute
+                            border.color: Theme.mute
 
                             KeyText {
                                 id: capText
 
                                 anchors.centerIn: parent
-                                tokens: root.tokens
                                 text: cap.modelData
-                                color: root.theme.fg
                                 px: 11
                             }
                         }

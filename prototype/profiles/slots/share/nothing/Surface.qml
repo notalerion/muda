@@ -6,51 +6,18 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.pieces
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 KeyPanel {
     id: root
 
     readonly property var share: root.services.share
-    readonly property bool plain: Boolean(root.tokens?.plain)
-    readonly property color lit: root.plain ? root.theme.accent : root.theme.fg
+    readonly property color lit: Theme.plain ? Theme.accent : Theme.fg
     readonly property int columns: Math.max(1, Math.min(3, Math.floor((root.width - 88) / 220)))
     readonly property int rows: Math.ceil(root.share.entries.length / root.columns)
     readonly property int room: root.height - (root.share.searchable ? 300 : 244)
 
     slot: "share"
-
-    component Choice: Rectangle {
-        id: button
-
-        property string label: ""
-        property bool on: false
-
-        signal pressed
-
-        width: Math.max(132, words.implicitWidth + 32)
-        height: 44
-        radius: 18
-        opacity: button.enabled ? 1 : 0.4
-        color: button.on ? root.lit : area.containsMouse ? root.theme.s3 : root.theme.s2
-
-        KeyText {
-            id: words
-
-            anchors.centerIn: parent
-            tokens: root.tokens
-            text: button.label
-            color: button.on ? root.theme.bg : root.theme.fg
-            px: 11
-        }
-
-        MouseArea {
-            id: area
-
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: button.pressed()
-        }
-    }
 
     component AppPicture: Item {
         id: sign
@@ -62,19 +29,19 @@ KeyPanel {
         height: sign.size
 
         GlyphAppIcon {
-            visible: !root.plain
-            active: !root.plain
+            visible: !Theme.plain
+            active: !Theme.plain
             services: root.services
             iconName: sign.app
             badgeSize: sign.size
-            plateColor: root.theme.s3
-            borderColor: root.theme.s3
+            plateColor: Theme.s3
+            borderColor: Theme.s3
         }
 
         Image {
             anchors.fill: parent
-            visible: root.plain
-            source: root.plain ? root.services.apps.iconFor(sign.app) : ""
+            visible: Theme.plain
+            source: Theme.plain ? root.services.apps.iconFor(sign.app) : ""
             sourceSize: Qt.size(sign.size * 2, sign.size * 2)
         }
     }
@@ -89,9 +56,7 @@ KeyPanel {
 
         KeyText {
             anchors.horizontalCenter: parent.horizontalCenter
-            tokens: root.tokens
             text: root.tr("Choose what to share")
-            color: root.theme.fg
             px: 14
         }
 
@@ -100,8 +65,6 @@ KeyPanel {
 
             visible: root.share.searchable
             width: list.width
-            tokens: root.tokens
-            theme: root.theme
             hint: root.tr("Search windows")
             onTextChanged: root.share.query = text
             input.Keys.onPressed: event => event.accepted = root.share.press(event.key, root.columns)
@@ -121,9 +84,8 @@ KeyPanel {
             KeyText {
                 anchors.centerIn: parent
                 visible: root.share.entries.length === 0
-                tokens: root.tokens
                 text: root.tr("Nothing found")
-                color: root.theme.grey
+                color: Theme.grey
             }
 
             Connections {
@@ -141,7 +103,7 @@ KeyPanel {
                 required property var modelData
                 required property int index
                 readonly property bool chosen: root.share.index === tile.index
-                readonly property color ink: tile.chosen ? root.theme.bg : root.theme.fg
+                readonly property color ink: tile.chosen ? Theme.bg : Theme.fg
 
                 width: list.cellWidth
                 height: list.cellHeight
@@ -150,7 +112,7 @@ KeyPanel {
                     anchors.fill: parent
                     anchors.margins: 5
                     radius: 18
-                    color: tile.chosen ? root.lit : area.containsMouse ? root.theme.s3 : root.theme.s2
+                    color: tile.chosen ? root.lit : area.containsMouse ? Theme.s3 : Theme.s2
 
                     SharePicture {
                         id: picture
@@ -166,8 +128,6 @@ KeyPanel {
                     KeyIcon {
                         anchors.centerIn: picture
                         visible: !picture.hasContent && tile.modelData.kind !== "window"
-                        tokens: root.tokens
-                        theme: root.theme
                         button: false
                         size: 32
                         lit: tile.chosen
@@ -198,7 +158,6 @@ KeyPanel {
                         anchors.bottomMargin: 13
                         elide: Text.ElideRight
                         maximumLineCount: 1
-                        tokens: root.tokens
                         text: tile.modelData.kind === "region" ? root.tr("Part of the screen") : tile.modelData.kind === "screen" ? root.tr("Screen %1").arg(tile.modelData.title) : tile.modelData.title
                         color: tile.ink
                         px: 11
@@ -220,7 +179,7 @@ KeyPanel {
             width: list.width
             height: 40
             radius: 18
-            color: over.containsMouse ? root.theme.s3 : "transparent"
+            color: over.containsMouse ? Theme.s3 : "transparent"
             border.width: root.share.atRemember ? 2 : 0
             border.color: root.lit
 
@@ -234,7 +193,7 @@ KeyPanel {
                 radius: 8
                 color: root.share.remember ? root.lit : "transparent"
                 border.width: 2
-                border.color: root.share.remember ? root.lit : root.theme.grey
+                border.color: root.share.remember ? root.lit : Theme.grey
             }
 
             KeyText {
@@ -242,9 +201,7 @@ KeyPanel {
                 width: parent.width - 56
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideRight
-                tokens: root.tokens
                 text: root.tr("Do not ask again, if the program remembers the choice")
-                color: root.theme.fg
                 px: 10
             }
 
@@ -261,15 +218,16 @@ KeyPanel {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 8
 
-            Choice {
+            KeyChoice {
                 label: root.tr("Cancel")
                 onPressed: root.dismiss()
             }
 
-            Choice {
+            KeyChoice {
                 label: root.tr("Share")
                 enabled: root.share.listening && root.share.chosen !== null
-                on: enabled
+                lit: enabled
+                opacity: enabled ? 1 : 0.4
                 onPressed: root.share.submit()
             }
         }

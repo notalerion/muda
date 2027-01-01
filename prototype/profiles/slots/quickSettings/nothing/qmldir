@@ -3,6 +3,7 @@ Box 1.0 Box.qml
 Choice 1.0 Choice.qml
 Line 1.0 Line.qml
 Modes 1.0 Modes.qml
+Note 1.0 Note.qml
 Picker 1.0 Picker.qml
 QuickPanel 1.0 QuickPanel.qml
 RecordBox 1.0 RecordBox.qml

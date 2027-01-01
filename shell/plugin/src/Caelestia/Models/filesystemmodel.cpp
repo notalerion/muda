@@ -21,38 +21,6 @@ FileSystemEntry::FileSystemEntry(const QString& path, QString relativePath, QObj
     , m_isImageInitialised(false)
     , m_mimeInitialised(false) {}
 
-QString FileSystemEntry::path() const {
-    return m_path;
-};
-
-QString FileSystemEntry::relativePath() const {
-    return m_relativePath;
-};
-
-QString FileSystemEntry::name() const {
-    return m_fileInfo.fileName();
-};
-
-QString FileSystemEntry::baseName() const {
-    return m_fileInfo.baseName();
-};
-
-QString FileSystemEntry::parentDir() const {
-    return m_fileInfo.absolutePath();
-};
-
-QString FileSystemEntry::suffix() const {
-    return m_fileInfo.suffix();
-};
-
-qint64 FileSystemEntry::size() const {
-    return m_fileInfo.size();
-};
-
-bool FileSystemEntry::isDir() const {
-    return m_fileInfo.isDir();
-};
-
 bool FileSystemEntry::isImage() const {
     if (!m_isImageInitialised) {
         m_isImage = util::media::isImage(m_path);
@@ -122,10 +90,6 @@ QHash<int, QByteArray> FileSystemModel::roleNames() const {
     return { { Qt::UserRole, "modelData"_ba } };
 }
 
-QString FileSystemModel::path() const {
-    return m_path;
-}
-
 void FileSystemModel::setPath(const QString& path) {
     if (m_path == path) {
         return;
@@ -139,96 +103,6 @@ void FileSystemModel::setPath(const QString& path) {
     for (const auto& entry : std::as_const(m_entries)) {
         entry->updateRelativePath(m_dir);
     }
-
-    update();
-}
-
-bool FileSystemModel::recursive() const {
-    return m_recursive;
-}
-
-void FileSystemModel::setRecursive(bool recursive) {
-    if (m_recursive == recursive) {
-        return;
-    }
-
-    m_recursive = recursive;
-    emit recursiveChanged();
-
-    update();
-}
-
-bool FileSystemModel::watchChanges() const {
-    return m_watchChanges;
-}
-
-void FileSystemModel::setWatchChanges(bool watchChanges) {
-    if (m_watchChanges == watchChanges) {
-        return;
-    }
-
-    m_watchChanges = watchChanges;
-    emit watchChangesChanged();
-
-    update();
-}
-
-bool FileSystemModel::showHidden() const {
-    return m_showHidden;
-}
-
-void FileSystemModel::setShowHidden(bool showHidden) {
-    if (m_showHidden == showHidden) {
-        return;
-    }
-
-    m_showHidden = showHidden;
-    emit showHiddenChanged();
-
-    update();
-}
-
-bool FileSystemModel::sortReverse() const {
-    return m_sortReverse;
-}
-
-void FileSystemModel::setSortReverse(bool sortReverse) {
-    if (m_sortReverse == sortReverse) {
-        return;
-    }
-
-    m_sortReverse = sortReverse;
-    emit sortReverseChanged();
-
-    update();
-}
-
-FileSystemModel::Filters FileSystemModel::filter() const {
-    return m_filter;
-}
-
-void FileSystemModel::setFilter(Filters filter) {
-    if (m_filter == filter) {
-        return;
-    }
-
-    m_filter = filter;
-    emit filterChanged();
-
-    update();
-}
-
-QStringList FileSystemModel::nameFilters() const {
-    return m_nameFilters;
-}
-
-void FileSystemModel::setNameFilters(const QStringList& nameFilters) {
-    if (m_nameFilters == nameFilters) {
-        return;
-    }
-
-    m_nameFilters = nameFilters;
-    emit nameFiltersChanged();
 
     update();
 }
@@ -340,7 +214,7 @@ void FileSystemModel::updateEntriesForDir(const QString& dir) {
                 m_futures.remove(dir);
                 if (!result.removed.isEmpty() || !result.added.isEmpty())
                     applyChanges(result.removed, result.added);
-                watchUnread(result.unread);
+                watchUnread(dir, result.unread);
             })
         .onCanceled(this, [dir, this] {
             m_futures.remove(dir);
@@ -415,12 +289,22 @@ std::optional<QSet<QString>> FileSystemModel::scanDir(const QString& dir, const 
 
 // The name of a picture, but nothing in it that can be read: most often it is still being written. The folder tells
 // only of new names, so the file itself is watched
-void FileSystemModel::watchUnread(const QSet<QString>& paths) {
+void FileSystemModel::watchUnread(const QString& dir, const QSet<QString>& paths) {
     if (!m_watchChanges)
         return;
 
-    const auto watched = m_watcher.files();
-    const auto fresh = (paths - QSet<QString>(watched.constBegin(), watched.constEnd())).values();
+    const QString prefix = dir.endsWith(u'/') ? dir : dir + u'/';
+    QSet<QString> watched;
+    QStringList finished;
+    for (const auto& file : m_watcher.files()) {
+        watched << file;
+        if (file.startsWith(prefix) && !paths.contains(file))
+            finished << file;
+    }
+    if (!finished.isEmpty())
+        m_watcher.removePaths(finished);
+
+    const auto fresh = (paths - watched).values();
     if (fresh.isEmpty())
         return;
 
@@ -430,40 +314,21 @@ void FileSystemModel::watchUnread(const QSet<QString>& paths) {
 }
 
 void FileSystemModel::applyChanges(const QSet<QString>& removedPaths, const QSet<QString>& addedPaths) {
-    QList<int> removedIndices;
-    for (int i = 0; i < m_entries.size(); ++i) {
-        if (removedPaths.contains(m_entries[i]->path())) {
-            removedIndices << i;
-        }
-    }
-    std::ranges::sort(removedIndices, std::greater<>());
+    const auto isRemoved = [&](qsizetype i) {
+        return removedPaths.contains(m_entries.at(i)->path());
+    };
+    for (auto last = m_entries.size() - 1; last >= 0; --last) {
+        if (!isRemoved(last))
+            continue;
+        auto first = last;
+        while (first > 0 && isRemoved(first - 1))
+            --first;
 
-    // Batch remove old entries
-    int start = -1;
-    int end = -1;
-    for (const int idx : std::as_const(removedIndices)) {
-        if (start == -1) {
-            start = idx;
-            end = idx;
-        } else if (idx == end - 1) {
-            end = idx;
-        } else {
-            beginRemoveRows(QModelIndex(), end, start);
-            for (int i = start; i >= end; --i) {
-                m_entries.takeAt(i)->release();
-            }
-            endRemoveRows();
-
-            start = idx;
-            end = idx;
-        }
-    }
-    if (start != -1) {
-        beginRemoveRows(QModelIndex(), end, start);
-        for (int i = start; i >= end; --i) {
+        beginRemoveRows({}, static_cast<int>(first), static_cast<int>(last));
+        for (auto i = last; i >= first; --i)
             m_entries.takeAt(i)->release();
-        }
         endRemoveRows();
+        last = first;
     }
 
     // Create new entries

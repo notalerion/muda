@@ -20,6 +20,7 @@ Rectangle {
     }
 
     color: ui.base
+    Keys.onPressed: event => event.accepted = list.press(event.key)
 
     MouseArea { // Nothing below it answers
         anchors.fill: parent
@@ -34,7 +35,7 @@ Rectangle {
         y: 20
         spacing: 16
 
-        Key {
+        Parts.Key {
             anchors.verticalCenter: parent.verticalCenter
             ui: root.ui
             text: root.model.tr("Back")
@@ -80,14 +81,14 @@ Rectangle {
             }
         }
 
-        Key {
+        Parts.Key {
             ui: root.ui
             current: root.follow
             text: root.model.tr("Follow")
             onClicked: root.follow = !root.follow
         }
 
-        Key {
+        Parts.Key {
             ui: root.ui
             enabled: list.count > 0
             text: root.model.tr("Copy")

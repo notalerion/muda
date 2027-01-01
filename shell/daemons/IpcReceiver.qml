@@ -1,9 +1,9 @@
 import QtQuick
 import Quickshell
 import Caelestia.Ipc
-import qs.components.annotation
 import qs.components.filedialog
 import qs.modules.overlays
+import qs.utils
 
 Scope {
     id: root
@@ -29,15 +29,13 @@ Scope {
         }
 
         onAnnotateRequested: req => {
-            annotationComp.createObject(dummy, {
-                request: req
-            });
+            Parts.made(Qt.resolvedUrl("AskedDrawing.qml"), dummy, { file: req.file, request: req });
         }
 
         onPickFileRequested: req => {
             const props = {
                 request: req,
-                activeAsync: true
+                open: true
             };
             if (req.title)
                 props.title = req.title;
@@ -87,34 +85,6 @@ Scope {
         }
 
         target: root.scRequest
-    }
-
-    Component {
-        id: annotationComp
-
-        AnnotationWindow {
-            required property AnnotateRequest request
-
-            file: request.file
-
-            onSaved: path => {
-                request.respond(path);
-                destroy();
-            }
-            onCopied: path => {
-                request.respondCopied(path);
-                destroy();
-            }
-            onFailed: {
-                request.reject(IpcError.Failed);
-                destroy();
-            }
-            onCancelled: {
-                request.reject();
-                destroy();
-            }
-            Component.onCompleted: request.cancelled.connect(() => destroy())
-        }
     }
 
     Component {

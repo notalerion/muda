@@ -14,6 +14,6 @@ WPanel {
         bus: root.bus
         screenName: root.screenName
         barAtBottom: root.barAtBottom
-        customToggles: Array.isArray(root.tokens?.toggles) ? root.tokens.toggles : null
+        toggles: root.tokens?.toggles
     }
 }

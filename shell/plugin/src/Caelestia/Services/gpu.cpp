@@ -169,26 +169,6 @@ Gpu::Gpu(QObject* parent)
     resolveGpu();
 }
 
-GpuType Gpu::type() const {
-    return m_type;
-}
-
-QString Gpu::name() const {
-    return m_name;
-}
-
-bool Gpu::detecting() const {
-    return m_detecting;
-}
-
-qreal Gpu::percentage() const {
-    return m_percentage;
-}
-
-qreal Gpu::temperature() const {
-    return m_temperature;
-}
-
 void Gpu::setType(GpuType value) {
     if (value == m_type) {
         return;

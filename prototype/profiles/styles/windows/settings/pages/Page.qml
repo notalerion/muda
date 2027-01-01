@@ -9,20 +9,11 @@ Column {
     property var nState: null
     property var sys: null
     property var services: null
-
-    property var holds: null
-    property var holding: null
+    property var flickable: null
 
     readonly property bool narrow: root.width < 620
 
     spacing: 4
-
-    onHoldsChanged: {
-        root.holding?.hold(false);
-        root.holding = root.holds;
-        root.holding?.hold(true);
-    }
-    Component.onDestruction: root.holding?.hold(false)
 
     function tr(text: string): string {
         return root.kit ? root.kit.tr(text) : text;

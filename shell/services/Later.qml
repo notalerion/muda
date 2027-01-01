@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.Mpris
 import Quickshell.Wayland
+import Caelestia.Models
 import Caelestia.I18n
 import Caelestia.Services
 import qs.profiles.services
@@ -17,7 +18,6 @@ import qs.utils
 Singleton {
     id: root
 
-    readonly property bool offered: false
     readonly property var actions: [
         { text: Tr.tr("Shut down"), value: "poweroff" },
         ...(Power.canSuspend ? [{ text: Tr.tr("Sleep"), value: "sleep" }] : [])
@@ -87,7 +87,7 @@ Singleton {
     }
 
     function programName(kind: string): string {
-        return root.plain(DesktopEntries.heuristicLookup(kind)?.name || kind);
+        return root.plain(ProgramFiles.heuristicLookup(kind)?.name || kind);
     }
 
     function choose(value: string): void {
@@ -137,10 +137,13 @@ Singleton {
         kept.put({});
     }
 
-    function stayOn(why: string): void {
-        const off = root.what === "poweroff";
+    function stop(title: string, why: string): void {
         root.cancel();
-        notices.tell(off ? Tr.tr("The computer did not shut down") : Tr.tr("The computer did not go to sleep"), why, "system-shutdown");
+        notices.tell(title, why, "system-shutdown");
+    }
+
+    function stayOn(why: string): void {
+        root.stop(root.what === "poweroff" ? Tr.tr("The computer did not shut down") : Tr.tr("The computer did not go to sleep"), why);
     }
 
     function rest(): void {
@@ -158,9 +161,10 @@ Singleton {
         next.stop();
         if (root.wish.what)
             root.wanted = root.wish.what;
-        if (root.at === 0 || root.asleep || root.state !== "")
+        const wishedAt = Number(root.wish.at) || 0;
+        if (wishedAt === 0 || root.asleep || root.state !== "")
             return;
-        const left = root.at - Date.now();
+        const left = wishedAt - Date.now();
         root.minutes = Math.max(0, Math.ceil(left / 60000));
         if (left < -late) {
             root.giveUp();
@@ -172,9 +176,7 @@ Singleton {
     }
 
     function giveUp(): void {
-        const off = root.what === "poweroff";
-        root.cancel();
-        notices.tell(off ? Tr.tr("Shutting down later is off") : Tr.tr("Sleeping later is off"), Tr.tr("The computer slept or its clock was changed meanwhile."), "system-shutdown");
+        root.stop(root.what === "poweroff" ? Tr.tr("Shutting down later is off") : Tr.tr("Sleeping later is off"), Tr.tr("The computer slept or its clock was changed meanwhile."));
     }
 
     function due(): void {

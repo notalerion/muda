@@ -174,6 +174,8 @@ Item {
         Caption {
             y: 1
             color: root.skin.nameShadow
+            style: Text.Outline
+            styleColor: Qt.alpha(root.skin.nameShadow, root.skin.nameShadow.a * 0.5)
         }
 
         Caption {

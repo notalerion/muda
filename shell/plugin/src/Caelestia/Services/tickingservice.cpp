@@ -108,10 +108,6 @@ TickingService::~TickingService() {
         SharedTickHub::instance().unsubscribe(m_interval, this);
 }
 
-int TickingService::updateInterval() const {
-    return m_interval;
-}
-
 void TickingService::start() {
     m_running = true;
     onStarted();

@@ -29,9 +29,7 @@ Scope {
     property real wait: 0
 
     readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
     readonly property string surfaceNamespace: `muda-proto-${root.slot}-${root.style}`
-    readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen?.name ?? ""
     readonly property bool usable: root.committed && root.services?.session?.locked !== true
     readonly property bool visible: root.committed && root.alive

@@ -1,56 +1,21 @@
-pragma ComponentBehavior: Bound
-
-import QtQuick.Layouts
-import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-PageBase {
+RowsPage {
     id: root
 
     title: Tr.tr("Tray")
-    isSubPage: true
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
-
-        ToggleRow {
-            first: true
-            text: Tr.tr("Clipboard history")
-            subtext: Tr.tr("Show the clipboard button in the bar")
-            checked: Boolean(SettingsKit.services?.taskbar.get("clipboard"))
-            onToggled: SettingsKit.services.taskbar.set("clipboard", checked)
-        }
-
-        ToggleRow {
-            text: Tr.trCtx("Background", "taskbar tray: draw a background behind the tray")
-            checked: Config.bar.tray.background
-            onToggled: GlobalConfig.bar.tray.background = checked
-        }
-
-        ToggleRow {
+    SettingRows {
+        first: true
+        table: [
+            { text: Tr.tr("Clipboard history"), about: Tr.tr("Show the clipboard button in the bar"), get: () => SettingsKit.services?.taskbar.get("clipboard"), set: on => SettingsKit.services.taskbar.set("clipboard", on) },
+            { text: Tr.trCtx("Background", "taskbar tray: draw a background behind the tray"), key: "bar.tray.background" },
             // TRANSLATORS: tint system tray icons with the theme accent colour
-            text: Tr.tr("Recolour icons")
-            checked: Config.bar.tray.recolour
-            onToggled: GlobalConfig.bar.tray.recolour = checked
-        }
-
-        ToggleRow {
-            text: Tr.trCtx("Compact", "taskbar tray layout")
-            checked: Config.bar.tray.compact
-            onToggled: GlobalConfig.bar.tray.compact = checked
-        }
-
-        ToggleRow {
-            last: true
-            text: Tr.tr("Popout on hover")
-            subtext: Tr.tr("Show the tray menu popout when hovering")
-            checked: Config.bar.popouts.tray
-            onToggled: GlobalConfig.bar.popouts.tray = checked
-        }
+            { text: Tr.tr("Recolour icons"), key: "bar.tray.recolour" },
+            { text: Tr.trCtx("Compact", "taskbar tray layout"), key: "bar.tray.compact" },
+            { text: Tr.tr("Popout on hover"), about: Tr.tr("Show the tray menu popout when hovering"), key: "bar.popouts.tray" }
+        ]
     }
 }

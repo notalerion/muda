@@ -8,7 +8,6 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.components.effects
-import qs.modules.drawers
 
 MouseArea {
     id: root
@@ -38,9 +37,9 @@ MouseArea {
     property Item back: null
 
     onExpandedChanged: {
-        const drawers = attachTo.QsWindow.window as ContentWindow;
-        if (drawers)
-            drawers.openMenu = expanded ? root : null;
+        const win = attachTo.QsWindow.window;
+        if (win?.["interactionWrapper"])
+            win["openMenu"] = expanded ? root : null;
         const at = Window.activeFocusItem;
         if (expanded) {
             for (let i = at; i; i = i.parent) {
@@ -79,8 +78,7 @@ MouseArea {
 
     parent: {
         const win = attachTo.QsWindow.window; // Of the button: without a parent this has no window itself, and never gets one
-        const contentWin = win as ContentWindow; // If inside the drawer content window, put it inside the interaction wrapper so hover works
-        return contentWin ? contentWin.interactionWrapper : (win as QsWindow)?.contentItem ?? null; // No window while its page goes away
+        return win?.["interactionWrapper"] ?? (win as QsWindow)?.contentItem ?? null; // No window while its page goes away
     }
     anchors.fill: parent
 

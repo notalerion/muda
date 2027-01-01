@@ -9,24 +9,7 @@ import qs.components
 Item {
     id: root
 
-    property real blurAmount: skipIntroAnimation ? 0.0 : 1.0
-    property bool skipIntroAnimation: false
-
-    property real star1Opacity: skipIntroAnimation ? 1.0 : 0.0
-    property real star2Opacity: skipIntroAnimation ? 1.0 : 0.0
-    property real star3Opacity: skipIntroAnimation ? 1.0 : 0.0
-
-    property real star1Scale: skipIntroAnimation ? 1.0 : 0.0
-    property real star2Scale: skipIntroAnimation ? 1.0 : 0.0
-    property real star3Scale: skipIntroAnimation ? 1.0 : 0.0
-
-    readonly property alias topShape: topShape
-    readonly property alias bottomShape: bottomShape
-    readonly property alias star1: star1
-    readonly property alias star2: star2
-    readonly property alias star3: star3
-
-    signal animationCompleted
+    property real blurAmount: 1.0
 
     implicitWidth: 128
     implicitHeight: 90.38
@@ -44,8 +27,8 @@ Item {
         implicitHeight: designHeight
 
         transformOrigin: Item.Center
-        scale: root.skipIntroAnimation ? 1.0 : 0.0
-        opacity: root.skipIntroAnimation ? 1.0 : 0.0
+        scale: 0.0
+        opacity: 0.0
         rotation: 0.0
 
         layer.enabled: root.blurAmount > 0
@@ -53,15 +36,6 @@ Item {
             blurEnabled: true
             blur: root.blurAmount
             blurMax: 60
-        }
-
-        Component.onCompleted: {
-            root.star1.opacity = Qt.binding(() => root.star1Opacity);
-            root.star1.scale = Qt.binding(() => root.star1Scale);
-            root.star2.opacity = Qt.binding(() => root.star2Opacity);
-            root.star2.scale = Qt.binding(() => root.star2Scale);
-            root.star3.opacity = Qt.binding(() => root.star3Opacity);
-            root.star3.scale = Qt.binding(() => root.star3Scale);
         }
 
         Behavior on topColour {
@@ -108,61 +82,27 @@ Item {
             }
         }
 
-        Shape {
+        Star {
             id: star1
 
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            opacity: 0.0
-
-            ShapePath {
-                fillColor: logo.topColour
-                strokeColor: "transparent"
-
-                PathSvg {
-                    path: "m98.12.06c-.29,2.08-1.72,8.42-8.36,9.19-.09,0-.09.13,0,.14,6.64.78,8.07,7.11,8.36,9.19.01.08.13.08.14,0,.29-2.08,1.72-8.42,8.36-9.19.09,0,.09-.13,0-.14-6.64-.78-8.07-7.11-8.36-9.19-.01-.08-.13-.08-.14,0Z"
-                }
-            }
+            drawing: "m98.12.06c-.29,2.08-1.72,8.42-8.36,9.19-.09,0-.09.13,0,.14,6.64.78,8.07,7.11,8.36,9.19.01.08.13.08.14,0,.29-2.08,1.72-8.42,8.36-9.19.09,0,.09-.13,0-.14-6.64-.78-8.07-7.11-8.36-9.19-.01-.08-.13-.08-.14,0Z"
         }
 
-        Shape {
+        Star {
             id: star2
 
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            opacity: 0.0
-
-            ShapePath {
-                fillColor: logo.topColour
-                strokeColor: "transparent"
-
-                PathSvg {
-                    path: "m113.36,15.5c-.22,1.29-1.08,4.35-4.38,4.87-.08.01-.08.13,0,.14,3.3.52,4.17,3.58,4.38,4.87.01.08.13.08.14,0,.22-1.29,1.08-4.35,4.38-4.87.08-.01.08-.13,0-.14-3.3-.52-4.17-3.58-4.38-4.87-.01-.08-.13-.08-.14,0Z"
-                }
-            }
+            drawing: "m113.36,15.5c-.22,1.29-1.08,4.35-4.38,4.87-.08.01-.08.13,0,.14,3.3.52,4.17,3.58,4.38,4.87.01.08.13.08.14,0,.22-1.29,1.08-4.35,4.38-4.87.08-.01.08-.13,0-.14-3.3-.52-4.17-3.58-4.38-4.87-.01-.08-.13-.08-.14,0Z"
         }
 
-        Shape {
+        Star {
             id: star3
 
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            opacity: 0.0
-
-            ShapePath {
-                fillColor: logo.topColour
-                strokeColor: "transparent"
-
-                PathSvg {
-                    path: "m112.69,65.22c-.19,1.01-.86,3.15-3.2,3.57-.08.01-.08.13,0,.14,2.34.42,3.01,2.56,3.2,3.57.01.08.13.08.14,0,.19-1.01.86-3.15,3.2-3.57.08-.01.08-.13,0-.14-2.34-.42-3.01-2.56-3.2-3.57-.01-.08-.13-.08-.14,0Z"
-                }
-            }
+            drawing: "m112.69,65.22c-.19,1.01-.86,3.15-3.2,3.57-.08.01-.08.13,0,.14,2.34.42,3.01,2.56,3.2,3.57.01.08.13.08.14,0,.19-1.01.86-3.15,3.2-3.57.08-.01.08-.13,0-.14-2.34-.42-3.01-2.56-3.2-3.57-.01-.08-.13-.08-.14,0Z"
         }
     }
 
     SequentialAnimation {
-        running: !root.skipIntroAnimation && root.visible
-        onFinished: root.animationCompleted()
+        running: root.visible
 
         ParallelAnimation {
             SequentialAnimation {
@@ -255,115 +195,17 @@ Item {
                 easing.type: Easing.OutCubic
             }
 
-            SequentialAnimation {
-                PauseAnimation {
-                    duration: 1100
-                }
-
-                ParallelAnimation {
-                    NumberAnimation {
-                        target: root
-                        property: "star1Opacity"
-                        from: 0.0
-                        to: 1.0
-                        duration: 700
-                        easing.type: Easing.InOutQuad
-                    }
-
-                    SequentialAnimation {
-                        NumberAnimation {
-                            target: root
-                            property: "star1Scale"
-                            from: 0.0
-                            to: 1.08
-                            duration: 500
-                            easing.type: Easing.OutQuad
-                        }
-
-                        NumberAnimation {
-                            target: root
-                            property: "star1Scale"
-                            from: 1.08
-                            to: 1.0
-                            duration: 400
-                            easing.type: Easing.InOutQuad
-                        }
-                    }
-                }
+            StarComes {
+                star: star1
+                after: 1100
             }
-
-            SequentialAnimation {
-                PauseAnimation {
-                    duration: 1250
-                }
-
-                ParallelAnimation {
-                    NumberAnimation {
-                        target: root
-                        property: "star2Opacity"
-                        from: 0.0
-                        to: 1.0
-                        duration: 700
-                        easing.type: Easing.InOutQuad
-                    }
-
-                    SequentialAnimation {
-                        NumberAnimation {
-                            target: root
-                            property: "star2Scale"
-                            from: 0.0
-                            to: 1.08
-                            duration: 500
-                            easing.type: Easing.OutQuad
-                        }
-
-                        NumberAnimation {
-                            target: root
-                            property: "star2Scale"
-                            from: 1.08
-                            to: 1.0
-                            duration: 400
-                            easing.type: Easing.InOutQuad
-                        }
-                    }
-                }
+            StarComes {
+                star: star2
+                after: 1250
             }
-
-            SequentialAnimation {
-                PauseAnimation {
-                    duration: 1400
-                }
-
-                ParallelAnimation {
-                    NumberAnimation {
-                        target: root
-                        property: "star3Opacity"
-                        from: 0.0
-                        to: 1.0
-                        duration: 700
-                        easing.type: Easing.InOutQuad
-                    }
-
-                    SequentialAnimation {
-                        NumberAnimation {
-                            target: root
-                            property: "star3Scale"
-                            from: 0.0
-                            to: 1.08
-                            duration: 500
-                            easing.type: Easing.OutQuad
-                        }
-
-                        NumberAnimation {
-                            target: root
-                            property: "star3Scale"
-                            from: 1.08
-                            to: 1.0
-                            duration: 400
-                            easing.type: Easing.InOutQuad
-                        }
-                    }
-                }
+            StarComes {
+                star: star3
+                after: 1400
             }
         }
     }
@@ -377,137 +219,140 @@ Item {
         }
 
         ParallelAnimation {
-            SequentialAnimation {
-                loops: Animation.Infinite
+            Sway {
+                target: star1
+                moves: "y"
+                rest: star1.y
+                away: star1.y - 5
+                time: 2500
+            }
+            Sway {
+                target: star2
+                moves: "y"
+                rest: star2.y
+                away: star2.y + 5
+                time: 3000
+            }
+            Sway {
+                target: star3
+                moves: "y"
+                rest: star3.y
+                away: star3.y - 5
+                time: 2800
+            }
+            Sway {
+                target: star1
+                moves: "scale"
+                rest: 1.0
+                away: 1.08
+                time: 2500
+            }
+            Sway {
+                target: star2
+                moves: "scale"
+                rest: 1.0
+                away: 1.12
+                time: 3000
+            }
+            Sway {
+                target: star3
+                moves: "scale"
+                rest: 1.0
+                away: 1.08
+                time: 2800
+            }
+        }
+    }
 
-                NumberAnimation {
-                    target: root.star1
-                    property: "y"
-                    from: root.star1.y
-                    to: root.star1.y - 5
-                    duration: 2500
-                    easing.type: Easing.InOutQuad
-                }
+    component Star: Shape {
+        id: star
 
-                NumberAnimation {
-                    target: root.star1
-                    property: "y"
-                    from: root.star1.y - 5
-                    to: root.star1.y
-                    duration: 2500
-                    easing.type: Easing.InOutQuad
-                }
+        required property string drawing
+
+        anchors.fill: parent
+        preferredRendererType: Shape.CurveRenderer
+        opacity: 0.0
+        scale: 0.0
+
+        ShapePath {
+            fillColor: logo.topColour
+            strokeColor: "transparent"
+
+            PathSvg {
+                path: star.drawing
+            }
+        }
+    }
+
+    component StarComes: SequentialAnimation {
+        id: comes
+
+        required property Item star
+        required property int after
+
+        PauseAnimation {
+            duration: comes.after
+        }
+
+        ParallelAnimation {
+            NumberAnimation {
+                target: comes.star
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: 700
+                easing.type: Easing.InOutQuad
             }
 
             SequentialAnimation {
-                loops: Animation.Infinite
-
                 NumberAnimation {
-                    target: root.star2
-                    property: "y"
-                    from: root.star2.y
-                    to: root.star2.y + 5
-                    duration: 3000
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: root.star2
-                    property: "y"
-                    from: root.star2.y + 5
-                    to: root.star2.y
-                    duration: 3000
-                    easing.type: Easing.InOutQuad
-                }
-            }
-
-            SequentialAnimation {
-                loops: Animation.Infinite
-
-                NumberAnimation {
-                    target: root.star3
-                    property: "y"
-                    from: root.star3.y
-                    to: root.star3.y - 5
-                    duration: 2800
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: root.star3
-                    property: "y"
-                    from: root.star3.y - 5
-                    to: root.star3.y
-                    duration: 2800
-                    easing.type: Easing.InOutQuad
-                }
-            }
-
-            SequentialAnimation {
-                loops: Animation.Infinite
-
-                NumberAnimation {
-                    target: root.star1
+                    target: comes.star
                     property: "scale"
-                    from: 1.0
+                    from: 0.0
                     to: 1.08
-                    duration: 2500
-                    easing.type: Easing.InOutQuad
+                    duration: 500
+                    easing.type: Easing.OutQuad
                 }
 
                 NumberAnimation {
-                    target: root.star1
+                    target: comes.star
                     property: "scale"
                     from: 1.08
                     to: 1.0
-                    duration: 2500
+                    duration: 400
                     easing.type: Easing.InOutQuad
                 }
             }
+        }
+    }
 
-            SequentialAnimation {
-                loops: Animation.Infinite
+    component Sway: SequentialAnimation {
+        id: sway
 
-                NumberAnimation {
-                    target: root.star2
-                    property: "scale"
-                    from: 1.0
-                    to: 1.12
-                    duration: 3000
-                    easing.type: Easing.InOutQuad
-                }
+        required property Item target
+        required property string moves
+        required property real rest
+        required property real away
+        required property int time
 
-                NumberAnimation {
-                    target: root.star2
-                    property: "scale"
-                    from: 1.12
-                    to: 1.0
-                    duration: 3000
-                    easing.type: Easing.InOutQuad
-                }
-            }
+        loops: Animation.Infinite
 
-            SequentialAnimation {
-                loops: Animation.Infinite
+        NumberAnimation {
+            target: sway.target
+            property: sway.moves
+            from: sway.rest
+            to: sway.away
+            duration: sway.time
+            easing.type: Easing.InOutQuad
+        }
 
-                NumberAnimation {
-                    target: root.star3
-                    property: "scale"
-                    from: 1.0
-                    to: 1.08
-                    duration: 2800
-                    easing.type: Easing.InOutQuad
-                }
-
-                NumberAnimation {
-                    target: root.star3
-                    property: "scale"
-                    from: 1.08
-                    to: 1.0
-                    duration: 2800
-                    easing.type: Easing.InOutQuad
-                }
-            }
+        NumberAnimation {
+            target: sway.target
+            property: sway.moves
+            from: sway.away
+            to: sway.rest
+            duration: sway.time
+            easing.type: Easing.InOutQuad
         }
     }
 }

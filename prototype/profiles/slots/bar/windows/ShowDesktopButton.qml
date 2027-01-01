@@ -1,64 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The far corner of the taskbar: a thin line under the pointer, a click shows the desktop
 import QtQuick
-import Quickshell
 import "../../../styles/windows"
 import "../menu.js" as Menu
 
-MouseArea {
+BarButton {
     id: root
 
-    required property var bar
-    readonly property var services: root.bar.services
-    readonly property bool barAtBottom: root.bar.barAtBottom
-    property bool tip: false
-
     implicitWidth: 12
-    hoverEnabled: true
-    acceptedButtons: Qt.LeftButton | Qt.RightButton
-    onPressed: {
-        if (OpenPopup.current && !OpenPopup.current.holds(root))
-            OpenPopup.current.close();
-    }
-    onClicked: event => {
-        if (event.button === Qt.RightButton)
-            menu.toggle();
-        else
-            root.services.wm.showDesktop();
-    }
-    onContainsMouseChanged: root.tip = false
+    horizontalPadding: 0
+    plate: false
+    hoverTimer.interval: 600
+    press: () => root.services.wm.showDesktop()
+    tip: root.services.i18n.tr("Show desktop")
+    rows: Menu.items("corner", root.services, "", null)
 
-    Timer {
-        running: root.containsMouse
-        interval: 600
-        onTriggered: root.tip = true
-    }
+    contentItem: Item {
+        Rectangle {
+            anchors.centerIn: parent
+            width: 1
+            height: 16
+            color: root.subfg
+            opacity: root.hovered ? 1 : 0
 
-    Rectangle {
-        anchors.centerIn: parent
-        width: 1
-        height: 16
-        // qmllint disable missing-property
-        color: (root.QsWindow.window?.dark ?? Looks.dark) ? Looks.darkColors.subfg : Looks.lightColors.subfg
-        // qmllint enable missing-property
-        opacity: root.containsMouse ? 1 : 0
-
-        Behavior on opacity {
-            Fade {}
+            Behavior on opacity {
+                Fade {}
+            }
         }
-    }
-
-    BarMenu {
-        id: menu
-
-        anchorItem: root
-        barAtBottom: root.barAtBottom
-        model: Menu.items("corner", root.services, "", null)
-    }
-
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.tip && root.containsMouse && !menu.active
-        text: root.services.i18n.tr("Show desktop")
     }
 }

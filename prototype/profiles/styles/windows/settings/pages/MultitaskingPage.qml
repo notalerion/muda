@@ -14,23 +14,6 @@ Page {
         { text: root.tr("On all desktops"), value: "all" }
     ]
 
-    component Option: InnerRow {
-        id: row
-
-        required property string key
-
-        page: root
-        enabled: Boolean(root.options?.get("snap"))
-        opacity: enabled ? 1 : 0.4
-
-        RowSwitch {
-            page: root
-            anchors.rightMargin: 16
-            on: Boolean(root.options?.get(row.key))
-            onMoved: on => root.options.set(row.key, on)
-        }
-    }
-
     SwitchRow {
         page: root
         icon: "multitasking"
@@ -46,25 +29,17 @@ Page {
         title: root.tr("Snap options")
         sub: root.tr("Dragging, layouts and neighbours")
 
-        Option {
-            key: "snapAssist"
-            title: root.tr("When I snap a window, suggest what I can snap next to it")
-        }
-        Option {
-            key: "snapLayouts"
-            title: root.tr("Show snap layouts when I press Win + Z or rest on the maximize button")
-        }
-        Option {
-            key: "snapBar"
-            title: root.tr("Show snap layouts when I drag a window to the top of my screen")
-        }
-        Option {
-            key: "snapTop"
-            title: root.tr("Maximize a window when I drag it to the top of the screen")
-        }
-        Option {
-            key: "snapResize"
-            title: root.tr("When I resize a snapped window, resize the ones next to it")
+        InnerTable {
+            page: root
+            options: root.options
+            usable: Boolean(root.options?.get("snap"))
+            table: [
+                { key: "snapAssist", title: root.tr("When I snap a window, suggest what I can snap next to it") },
+                { key: "snapLayouts", title: root.tr("Show snap layouts when I press Win + Z or rest on the maximize button") },
+                { key: "snapBar", title: root.tr("Show snap layouts when I drag a window to the top of my screen") },
+                { key: "snapTop", title: root.tr("Maximize a window when I drag it to the top of the screen") },
+                { key: "snapResize", title: root.tr("When I resize a snapped window, resize the ones next to it") }
+            ]
         }
     }
     Expander {

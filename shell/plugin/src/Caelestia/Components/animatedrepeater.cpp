@@ -15,19 +15,11 @@ using Qt::StringLiterals::operator""_s;
 AnimatedRepeaterAttached::AnimatedRepeaterAttached(QObject* parent)
     : QObject(parent) {}
 
-bool AnimatedRepeaterAttached::adding() const {
-    return m_adding;
-}
-
 void AnimatedRepeaterAttached::setAdding(bool adding) {
     if (m_adding == adding)
         return;
     m_adding = adding;
     emit addingChanged();
-}
-
-bool AnimatedRepeaterAttached::removing() const {
-    return m_removing;
 }
 
 void AnimatedRepeaterAttached::setRemoving(bool removing) {
@@ -62,10 +54,6 @@ AnimatedRepeaterAttached* AnimatedRepeater::attachedFor(QQuickItem* item, bool c
 }
 
 // --- Properties ---
-
-QVariant AnimatedRepeater::model() const {
-    return m_model;
-}
 
 void AnimatedRepeater::setModel(const QVariant& model) {
     QVariant m = model;
@@ -118,10 +106,6 @@ void AnimatedRepeater::setModel(const QVariant& model) {
     emit modelChanged();
 }
 
-QQmlComponent* AnimatedRepeater::delegate() const {
-    return m_delegate;
-}
-
 void AnimatedRepeater::setDelegate(QQmlComponent* delegate) {
     if (m_delegate == delegate)
         return;
@@ -133,17 +117,6 @@ void AnimatedRepeater::setDelegate(QQmlComponent* delegate) {
 
 int AnimatedRepeater::count() const {
     return modelCount();
-}
-
-int AnimatedRepeater::removeDuration() const {
-    return m_removeDuration;
-}
-
-void AnimatedRepeater::setRemoveDuration(int duration) {
-    if (m_removeDuration == duration)
-        return;
-    m_removeDuration = duration;
-    emit removeDurationChanged();
 }
 
 // --- QQuickItem Overrides ---

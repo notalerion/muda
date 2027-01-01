@@ -6,7 +6,7 @@ Off by default: while `enabled = false`, both systemd user units skip execution 
 
 ## Components
 
-- `module.json`, `hook.py`, `apply.sh`, `undo.sh`, `check.sh` — `docs/MODULES.md` manifest (`provides: "shared-desk"`, `needs: ["python3", "systemctl", "lan-mouse", "wl-paste"]`) and lifecycle hooks. `apply` syncs module settings into `shared-input.toml` while keeping configured `peers`, verifies a confirmed peer and an answering compositor socket exist, installs and starts muda's own `muda-lan-mouse.service` + `muda-shared-input.service` units (skipping restarts when nothing changed, and never touching a user's unmanaged `lan-mouse.service`); `undo` stops and removes only what muda started and fails if any unit stays active; `check` compares real systemd unit state, installed units, and rendered config against the module switch.
+- `module.json`, `hook.py` — `docs/MODULES.md` manifest (`provides: "shared-desk"`, `needs: ["python3", "systemctl", "lan-mouse", "wl-paste"]`) and lifecycle hooks. `apply` syncs module settings into `shared-input.toml` while keeping configured `peers`, verifies a confirmed peer and an answering compositor socket exist, installs and starts muda's own `muda-lan-mouse.service` + `muda-shared-input.service` units (skipping restarts when nothing changed, and never touching a user's unmanaged `lan-mouse.service`); `undo` stops and removes only what muda started and fails if any unit stays active; `check` compares real systemd unit state, installed units, and rendered config against the module switch.
 - `shared_input.py` — the commands and `status`; what they do stands in `config.py` (settings as one table of checks, both files written atomically, limits and who is trusted), `units.py` (units, on, off, apply), `pairing.py` (finding, adding, moving and removing computers) and `compositor.py` (does the session answer).
 - `companion.py` — the one process beside lan-mouse (`PartOf=muda-lan-mouse.service`, standard library and `python-cryptography` only): the loop, one journal for all, one state file. `waits.py` is the one way to try again later. The rest by subject:
   - **Encrypted clipboard & optional file sync**, `channel.py` (socket, watching, sending, receiving), `clip.py` (kinds, limits, files, lock) and `wire.py` (the protocol): Preserves the `clipsync1` UDP protocol (X25519 ephemeral key exchange authenticated with ECDSA P-256 signatures from `lan-mouse.pem`, HKDF-SHA256 session keys, ChaCha20-Poly1305 AEAD datagrams, 4096-packet anti-replay window, selective-ack transfer, and echo loop suppression). `files` is off by default; when enabled, copied file batches must stay under `file_max_mb` total, non-regular files/symlinks/FIFOs (`O_NOFOLLOW | O_NONBLOCK`) are refused, and received files land in one folder (`~/Downloads/SharedDesk` by default) with mode `0600`, sanitized UTF-8 names, never overwriting or auto-opening.
@@ -15,7 +15,6 @@ Off by default: while `enabled = false`, both systemd user units skip execution 
   - **Held-key & submap guard**, `held.py`: Shares the same journal stream to release locally held keys (`evdev` `EVIOCGKEY`) on capture start, enter Hyprland's `sharedinput` submap while input is captured, suppress edge-crossing ping-pong bounces, nudge the cursor off portal barriers on release, and guarantee submap reset on exit (`ExecStopPost`).
   - **Optional mDNS announce**, `announce.py`: When `announce = true`, supervises `avahi-publish` (`_muda-input._udp`) via `SIGCHLD` with zero polling timers, advertising a neutral fingerprint prefix (`muda-<hex8>`) rather than any machine hostname.
 - `config.example.toml` — Reference configuration using RFC 5737 / RFC 3849 documentation addresses.
-- `systemd/muda-lan-mouse.service` & `systemd/muda-shared-input.service` — Reference templates for the user units installed and removed automatically by `shared_input.py`.
 - `tests/test_shared_input.py` & `tests/test_shared_desk.py` — Offline `unittest` suites using loopback (`127.0.0.1`) and temporary directories only.
 
 ## Security & Wakeup Model
@@ -34,7 +33,7 @@ Off by default: while `enabled = false`, both systemd user units skip execution 
 
 ## Installation (Manual / Optional)
 
-1. Link or copy this directory to `$XDG_CONFIG_HOME/muda/shared-input` and the two units in `systemd/` to `$XDG_CONFIG_HOME/systemd/user/`.
+1. Link or copy this directory to `$XDG_CONFIG_HOME/muda/shared-input`; step 3 writes its two units itself (`units.py`).
 2. Copy `config.example.toml` to `$XDG_CONFIG_HOME/muda/shared-input.toml` (untracked per-machine file), replace the RFC 5737/3849 documentation addresses with your peer's pinned LAN/tunnel IP, set its verified `lan-mouse.pem` fingerprint (`shared_input.py fingerprint`), and set `confirmed = true`.
 3. Enable the module:
    ```sh

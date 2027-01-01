@@ -1,12 +1,11 @@
 AppButton 1.0 AppButton.qml
 BarButton 1.0 BarButton.qml
 BarContent 1.0 BarContent.qml
+BarFrame 1.0 BarFrame.qml
 BarIconButton 1.0 BarIconButton.qml
 BarMenu 1.0 BarMenu.qml
 BarPopup 1.0 BarPopup.qml
-BarToolTip 1.0 BarToolTip.qml
 ClipboardButton 1.0 ClipboardButton.qml
-SearchButton 1.0 SearchButton.qml
 StartButton 1.0 StartButton.qml
 Surface 1.0 Surface.qml
 SystemButton 1.0 SystemButton.qml
@@ -14,7 +13,6 @@ TaskAppButton 1.0 TaskAppButton.qml
 TaskPreview 1.0 TaskPreview.qml
 TaskPreviewList 1.0 TaskPreviewList.qml
 Tasks 1.0 Tasks.qml
-TaskViewButton 1.0 TaskViewButton.qml
 TimeButton 1.0 TimeButton.qml
 Tray 1.0 Tray.qml
 TrayButton 1.0 TrayButton.qml

@@ -21,9 +21,7 @@ Scope {
     property bool committed: false
 
     readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
     readonly property string surfaceNamespace: "muda-proto-desktop"
-    readonly property int reportedExclusiveZone: 0
     readonly property bool visible: root.committed
     readonly property bool backingWindowVisible: canvas.visible && canvas.parent !== null
 
@@ -31,15 +29,16 @@ Scope {
     readonly property string screenName: root.screen?.name ?? ""
     readonly property string mainName: String(root.services.displays?.main || (Quickshell.screens[0]?.name ?? ""))
     readonly property string iconsOn: root.tokens?.iconsOnAllScreens ? "same" : root.files.iconsOn
-    readonly property var desks: {
+    readonly property var desks: JSON.parse(root.desksText)
+    readonly property string desksText: {
         const known = root.services.displays?.list ?? [];
         const all = [...Quickshell.screens];
         const main = all.some(s => s.name === root.mainName) ? root.mainName : all[0]?.name;
-        return all.map(s => {
+        return JSON.stringify(all.map(s => {
             const key = String(known.find(k => k.name === s.name)?.key ?? s.name);
             const room = root.files.canvases[s.name];
             return { name: s.name, key, main: s.name === main, w: room?.w ?? s.width, h: room?.h ?? s.height - 48, view: root.files.view(key) };
-        });
+        }));
     }
     readonly property var desk: root.desks.find(d => d.name === root.screenName) ?? ({ name: root.screenName, key: root.screenName, main: false, w: 0, h: 0, view: root.files.view(root.screenName) })
     readonly property bool holds: root.iconsOn !== "main" || root.desk.main
@@ -53,8 +52,9 @@ Scope {
         return Object.assign({}, root.place, { id: `drive:${v.device}`, path: v.mount, name, displayName: name, isDrive: true, driveId: d.id, device: v.device, size: v.size, iconName: "drive-removable-media" });
     })))
     readonly property var pcEntries: !root.services.devices?.pcOnDesktop ? [] : [Object.assign({}, root.place, { id: "__this_pc__", path: "/", name: root.tr("This PC"), displayName: root.tr("This PC"), isPc: true, size: 0, iconName: "computer" })]
-    readonly property var laid: Icons.layout([...root.pcEntries, ...root.files.entries, ...root.driveEntries], root.files.positions, root.desks, root.iconsOn)
-    readonly property var laidOutItems: root.laid[root.screenName] ?? []
+    readonly property var laid: !root.holds || !root.desks.some(d => d.view.showIcons) ? ({})
+        : Icons.layout([...root.pcEntries, ...root.files.entries, ...root.driveEntries], root.files.positions, root.desks, root.iconsOn)
+    readonly property var laidOutItems: root.shown ? root.laid[root.screenName] ?? [] : []
 
     property var selectedIds: []
     property string focusedId: ""
@@ -374,7 +374,7 @@ Scope {
 
     function dropped(event: var): void {
         const own = root.ownDrag(event);
-        const taker = root.takerAt(event.x, event.y, own);
+        const taker = root.dropId !== "" ? root.itemOf(root.dropId) : null;
         const verb = event.proposedAction === Qt.LinkAction ? "link" : event.proposedAction === Qt.MoveAction ? "move" : own || !(event.supportedActions & Qt.MoveAction) ? "copy" : "auto";
         const bin = Boolean(taker?.entry.isRecycleBin);
         const folder = taker && !bin ? String(taker.entry.path) : "";
@@ -444,8 +444,10 @@ Scope {
             const id = root.files.pendingRenameId;
             if (id === "" || !root.inUse)
                 return;
-            root.pick(id);
-            root.renamingId = id;
+            if (!root.menuOpen) {
+                root.pick(id);
+                root.renamingId = id;
+            }
             root.files.clearPendingRename();
         }
 

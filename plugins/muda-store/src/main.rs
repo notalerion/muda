@@ -302,10 +302,8 @@ fn answer(r: &Value) -> Result<Value, Fault> {
         "hello" => {
             let ready = world::ready();
             let there = |p: &str| util::has(p);
-            let lists_at = ["core", "extra"].iter().map(|n| util::mtime(format!("/var/lib/pacman/sync/{n}.db"))).max();
-            let mut said = json!({"protocol": 1, "ready": ready, "updates": 0, "stale": false,
-                "sources": {"system": there("pacman"), "flathub": there("flatpak") && catalog::flathub().is_some(), "aur": there("makepkg") && there("bwrap")},
-                "listsAt": lists_at});
+            let mut said = json!({"ready": ready, "updates": 0, "stale": false,
+                "sources": {"system": there("pacman"), "flathub": there("flatpak") && catalog::flathub().is_some(), "aur": there("makepkg") && there("bwrap")}});
             if ready {
                 let (_, l) = world::both();
                 said["updates"] = json!(l.newer.len());
@@ -323,8 +321,10 @@ fn answer(r: &Value) -> Result<Value, Fault> {
         }
         "searchAur" => {
             let (cat, l) = world::both();
-            let found = world::found(&cat, &l, aur::search(&text(r, "text"))?);
-            Ok(json!({"text": r["text"], "total": found.len(), "apps": cards(&l, found.iter().take(number(r, "count", 60)))}))
+            let mut all = aur::search(&text(r, "text"))?;
+            let total = all.len();
+            all.truncate(number(r, "count", 60));
+            Ok(json!({"text": r["text"], "total": total, "apps": cards(&l, &world::found(&cat, &l, all))}))
         }
         "app" => {
             let (cat, l) = world::newest();

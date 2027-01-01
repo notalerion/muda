@@ -15,7 +15,6 @@ Item {
     required property OverviewDesktop desk
     readonly property OverviewContent view: wsCard.desk.view
     readonly property var services: wsCard.view.services
-    required property GlyphTheme theme
     property real cardWidth: 200
     property real cardHeight: 136
 
@@ -116,10 +115,10 @@ Item {
                                     anchors.fill: parent
                                     visible: !miniWin.hasContent
                                     radius: 3
-                                    color: wsCard.theme.s2
+                                    color: Theme.s2
                                     border {
                                         width: 1
-                                        color: wsCard.theme.mute
+                                        color: Theme.mute
                                     }
                                 }
                             }
@@ -132,14 +131,14 @@ Item {
                     visible: wsCard.desk.newWorkspace
                     text: "+"
                     px: 30
-                    color: wsMouse.containsMouse ? wsCard.theme.fg : wsCard.theme.grey
+                    color: wsMouse.containsMouse ? Theme.fg : Theme.grey
                 }
 
                 Rectangle {
                     z: 2
                     visible: wsCard.desk.droppable && !wsCard.desk.newWorkspace
                     anchors.fill: parent
-                    color: wsCard.theme.fade(wsCard.theme.accent, 0.16)
+                    color: Theme.fade(Theme.accent, 0.16)
                 }
             }
         }
@@ -190,7 +189,7 @@ Item {
             visible: nameEdit.editing
             height: 24
             radius: 8
-            color: wsCard.theme.s2
+            color: Theme.s2
 
             NameEdit {
                 id: nameEdit
@@ -201,8 +200,8 @@ Item {
                     rightMargin: 8
                 }
                 verticalAlignment: TextInput.AlignVCenter
-                color: wsCard.theme.fg
-                selectionColor: wsCard.theme.accent
+                color: Theme.fg
+                selectionColor: Theme.accent
                 font.pixelSize: 11
                 onRenamed: name => wsCard.desk.rename(name)
             }

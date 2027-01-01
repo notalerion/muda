@@ -7,10 +7,8 @@ import M3Shapes
 import Caelestia
 import Caelestia.Config
 import Caelestia.Scheme
-import Caelestia.Services
 import qs.components
 import qs.components.widgets
-import qs.services
 
 Item {
     id: root
@@ -19,10 +17,6 @@ Item {
     readonly property real centerY: height / 2
     readonly property real spacing: Tokens.spacing.medium
     readonly property real maxMagnitude: (implicitWidth - cover.implicitWidth) / 2 - spacing
-
-    ServiceRef {
-        service: Audio.cava
-    }
 
     Shape {
         anchors.fill: parent
@@ -42,10 +36,9 @@ Item {
             id: bar
 
             required property int modelData
-            readonly property real value: Math.max(1e-2, Math.min(1, Audio.cava.values[modelData]))
 
             readonly property real angle: modelData * 2 * Math.PI / GlobalConfig.services.visualiserBars
-            readonly property real dist: shapeEdgeDist + value * root.maxMagnitude
+            readonly property real dist: shapeEdgeDist + 0.01 * root.maxMagnitude
             readonly property real shapeEdgeDist: {
                 CUtils.dependency(cover.shape.rotation); // Update when shape rotation changes
                 const sDist = cover.shape.distanceAtAngle(modelData * 360 / GlobalConfig.services.visualiserBars + 90);

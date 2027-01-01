@@ -13,21 +13,10 @@ Pieces.WallpaperSurface {
     readonly property int winHeight: Math.max(360, Math.min(Number(root.tokens?.height ?? 560), Math.max(360, root.height - 84)))
     cols: Math.max(2, Math.min(4, Math.floor((root.winWidth - 52) / 168)))
 
-    function syncTheme(): void {
-        Looks.sync(root.tokens, root.services, root.bus);
-    }
-
     style: "windows"
 
-    Component.onCompleted: root.syncTheme()
-    onTokensChanged: root.syncTheme()
-
-    Connections {
-        target: root.services?.profile ?? null
-
-        function onModeChanged(): void {
-            root.syncTheme();
-        }
+    Skin {
+        part: root
     }
 
     content: FocusScope {
@@ -50,7 +39,7 @@ Pieces.WallpaperSurface {
             y: Math.max(16, Math.round((root.height - 48 - height) / 2))
             width: root.winWidth
             height: root.winHeight
-            radius: 8
+            radius: Looks.radius.large
             color: Looks.colors.bg0Base
             border {
                 width: 1
@@ -387,7 +376,7 @@ Pieces.WallpaperSurface {
 
         width: tabLabel.implicitWidth + 20
         height: 28
-        radius: 4
+        radius: Looks.radius.medium
         color: filterTab.selected
             ? Looks.colors.bg2Active
             : (tabMouse.containsMouse ? Looks.colors.bg2Hover : Looks.colors.bg1Base)

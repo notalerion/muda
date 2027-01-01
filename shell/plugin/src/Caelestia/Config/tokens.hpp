@@ -41,21 +41,8 @@ class RoundingTokens : public settings::ObjectNode {
     CONFIG_PROPERTY(int, full, std::numeric_limits<int>::max())
 };
 
-class SpacingTokens : public settings::ObjectNode {
-    CONFIG_NODE(SpacingTokens, settings::ObjectNode)
-
-    CONFIG_PROPERTY(int, extraSmall, 4)
-    CONFIG_PROPERTY(int, small, 8)
-    CONFIG_PROPERTY(int, medium, 12)
-    CONFIG_PROPERTY(int, large, 16)
-    CONFIG_PROPERTY(int, largeIncreased, 20)
-    CONFIG_PROPERTY(int, extraLarge, 28)
-    CONFIG_PROPERTY(int, extraLargeIncreased, 32)
-    CONFIG_PROPERTY(int, extraExtraLarge, 48)
-};
-
-class PaddingTokens : public settings::ObjectNode {
-    CONFIG_NODE(PaddingTokens, settings::ObjectNode)
+class StepTokens : public settings::ObjectNode {
+    CONFIG_NODE(StepTokens, settings::ObjectNode)
 
     CONFIG_PROPERTY(int, extraSmall, 4)
     CONFIG_PROPERTY(int, small, 8)
@@ -98,8 +85,8 @@ class AppearanceTokens : public settings::ObjectNode {
 
     CONFIG_SUBOBJECT(AnimCurves, curves)
     CONFIG_SUBOBJECT(RoundingTokens, rounding)
-    CONFIG_SUBOBJECT(SpacingTokens, spacing)
-    CONFIG_SUBOBJECT(PaddingTokens, padding)
+    CONFIG_SUBOBJECT(StepTokens, spacing)
+    CONFIG_SUBOBJECT(StepTokens, padding)
     CONFIG_SUBOBJECT(FontSizeTokens, fontSize)
     CONFIG_SUBOBJECT(AnimDurationTokens, animDurations)
 };

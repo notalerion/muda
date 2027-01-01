@@ -133,10 +133,6 @@ void SessionManager::watchClock() {
     });
 }
 
-bool SessionManager::locked() const {
-    return m_locked;
-}
-
 void SessionManager::setLocked(bool locked) {
     if (m_locked == locked)
         return;

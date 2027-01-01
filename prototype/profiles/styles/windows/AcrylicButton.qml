@@ -19,8 +19,6 @@ WButton {
     }
 
     background: AcrylicRectangle {
-        id: background
-
         shiny: (root.hovered && !root.down) || root.checked
         color: root.color
         radius: Looks.radius.medium

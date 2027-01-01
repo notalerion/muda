@@ -23,8 +23,8 @@ public:
 
     [[nodiscard]] static bool trsChangedFlag();
 
-    [[nodiscard]] QStringList supportedLanguages() const;
-    [[nodiscard]] QString language() const;
+    [[nodiscard]] QStringList supportedLanguages() const { return m_supportedLanguages; }
+    [[nodiscard]] QString language() const { return m_language; }
     [[nodiscard]] QLocale locale() const;
     static void setLanguageQml(const QString& language);
 

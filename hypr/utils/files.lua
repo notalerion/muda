@@ -28,7 +28,7 @@ function M.cache(name)
 end
 
 function M.state(name)
-    return (MUDA_STATE_HOME or set("XDG_STATE_HOME") or home(".local/state")) .. "/" .. name
+    return (set("XDG_STATE_HOME") or home(".local/state")) .. "/" .. name
 end
 
 function M.lasting(name)
@@ -77,6 +77,13 @@ end
 
 function M.read(path)
     return decoded(path) or last_good(path)
+end
+
+--- What a file of ours holds in this version, and whether it may be written: that of another version stays as it is
+function M.versioned(path, version)
+    local data = M.read(path)
+    local ours = data.version == version
+    return ours and data or {}, ours or data.version == nil
 end
 
 function M.quoted(text)

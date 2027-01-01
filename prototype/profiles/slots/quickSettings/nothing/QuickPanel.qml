@@ -15,11 +15,11 @@ ViewPanel {
     required property var bus
 
     property string pick: ""
-    property real bright: 1
 
     readonly property string screenNameKey: root.screen?.name ?? ""
     readonly property var net: root.services.network
     readonly property var bt: root.services.bluetooth
+    readonly property var brightness: root.services.brightness ?? null
     readonly property var audio: root.services.audio
     readonly property var power: root.services.power
     readonly property var security: root.services.security ?? null
@@ -82,10 +82,6 @@ ViewPanel {
         onLeaving: root.close()
     }
 
-    function readBright(): void {
-        root.bright = Math.min(1, Number(root.services.brightness?.levelFor(root.screenNameKey) ?? 1));
-    }
-
     shade: Theme.bg
     shadeStrength: 0.35
     firstFocus: stage
@@ -93,19 +89,7 @@ ViewPanel {
         root.pick = "";
         body.contentY = 0;
     }
-    onOpening: {
-        root.readBright();
-        root.security?.refresh?.();
-    }
-
-    Connections {
-        target: root.services.brightness ?? null
-
-        function onLevelChanged(screenName: string): void {
-            if (screenName === "" || screenName === root.screenNameKey)
-                root.readBright();
-        }
-    }
+    onOpening: root.security?.refresh?.()
 
     PanelStage {
         id: stage
@@ -314,21 +298,18 @@ ViewPanel {
                     }
 
                     Slider {
-                        visible: Boolean(root.services.brightness?.canSet(root.screenNameKey))
+                        visible: Boolean(root.brightness?.canSet(root.screenNameKey))
                         icon: "\u{F00E0}"
-                        value: root.bright
-                        onMoved: v => {
-                            root.bright = v;
-                            root.services.brightness.setLevel(root.screenNameKey, root.bright);
-                        }
+                        value: root.brightness?.levelFor(root.screenNameKey) ?? 1
+                        onMoved: v => root.brightness.setLevel(root.screenNameKey, v)
                     }
 
                     Choice {
-                        visible: Boolean(root.services.brightness?.canTogether)
+                        visible: Boolean(root.brightness?.canTogether)
                         label: root.tr("Brightness")
                         opts: [root.tr("This screen"), root.tr("All screens")]
-                        cur: root.services.brightness?.together ? 1 : 0
-                        onPicked: i => root.services.brightness.setTogether(i === 1)
+                        cur: root.brightness?.together ? 1 : 0
+                        onPicked: i => root.brightness.setTogether(i === 1)
                     }
 
                     Column {

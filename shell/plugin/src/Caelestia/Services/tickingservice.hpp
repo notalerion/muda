@@ -15,7 +15,7 @@ public:
     explicit TickingService(QBindable<int> interval, QObject* parent = nullptr);
     ~TickingService() override;
 
-    [[nodiscard]] int updateInterval() const;
+    [[nodiscard]] int updateInterval() const { return m_interval; }
     [[nodiscard]] bool isRunning() const { return m_running; }
 
 protected:

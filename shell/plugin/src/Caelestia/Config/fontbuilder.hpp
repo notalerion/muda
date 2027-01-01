@@ -22,7 +22,7 @@ public:
     [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder capitalisation(QFont::Capitalization cap);
     [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder vaxis(const QString& tag, float value);
     [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder vaxes(const QVariantMap& axes);
-    [[nodiscard]] Q_INVOKABLE QFont build() const;
+    [[nodiscard]] Q_INVOKABLE QFont build() const { return m_font; }
 
     // Common vaxes
     [[nodiscard]] Q_INVOKABLE caelestia::shell::config::FontBuilder fill(float value);

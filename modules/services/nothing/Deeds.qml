@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import "parts" as Parts
 
 Flow {
     id: root
@@ -19,7 +20,7 @@ Flow {
             values: root.model.buttons(root.ident)
         }
 
-        Key {
+        Parts.Key {
             required property string modelData
             readonly property var deed: root.model.deed(root.ident, modelData)
 

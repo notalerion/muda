@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.pieces
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 KeyPanel {
     id: root
@@ -37,8 +38,6 @@ KeyPanel {
             x: 20
             y: 20
             width: parent.width - 40
-            tokens: root.tokens
-            theme: root.theme
             hint: root.tr("Search emoji and symbols")
             input.Keys.onPressed: event => choice.press(event)
         }
@@ -58,11 +57,9 @@ KeyPanel {
 
                     required property var modelData
 
-                    tokens: root.tokens
-                    theme: root.theme
                     label: root.tr(tab.modelData.text)
                     lit: choice.tab === tab.modelData.id
-                    quiet: root.theme.grey
+                    quiet: Theme.grey
                     width: tab.wordsWidth + 28
                     height: 30
                     radius: 15
@@ -74,9 +71,8 @@ KeyPanel {
         KeyText {
             anchors.centerIn: list
             visible: choice.unmatched
-            tokens: root.tokens
             text: root.tr("Nothing found")
-            color: root.theme.grey
+            color: Theme.grey
         }
 
         ListView {
@@ -106,9 +102,8 @@ KeyPanel {
                     visible: line.modelData.title !== ""
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 6
-                    tokens: root.tokens
                     text: root.tr(line.modelData.title)
-                    color: root.theme.grey
+                    color: Theme.grey
                     px: 10
                 }
 
@@ -126,7 +121,7 @@ KeyPanel {
                         width: line.width / choice.columns
                         height: 42
                         radius: 14
-                        color: cell.current ? root.theme.s3 : "transparent"
+                        color: cell.current ? Theme.s3 : "transparent"
 
                         Text {
                             anchors.centerIn: parent
@@ -135,7 +130,7 @@ KeyPanel {
                             minimumPixelSize: 7
                             text: cell.modelData[0]
                             textFormat: Text.PlainText
-                            color: root.theme.fg
+                            color: Theme.fg
                             font.pixelSize: choice.faces ? 13 : 23
                         }
 
@@ -155,9 +150,8 @@ KeyPanel {
             y: parent.height - 31
             width: parent.width - 48
             elide: Text.ElideRight
-            tokens: root.tokens
             text: choice.chosen?.[1] ?? ""
-            color: root.theme.grey
+            color: Theme.grey
             px: 10
         }
     }

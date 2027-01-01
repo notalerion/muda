@@ -11,14 +11,18 @@ ScreenPanel {
     style: "windows"
     everywhere: true
 
-    Component.onCompleted: Looks.sync(root.tokens, root.services, root.bus)
-    onTokensChanged: Looks.sync(root.tokens, root.services, root.bus)
+    Skin {
+        part: root
+    }
 
     content: WRegionSelectionPanel {
         services: root.services
         screen: root.screen
         onCancelled: root.close()
-        onFired: action => root.closeAndRun(0, action)
+        onFired: action => {
+            const capture = root.services.capture;
+            root.closeAndRun(0, () => action(capture));
+        }
     }
 
     CaptureCount {

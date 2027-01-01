@@ -30,6 +30,7 @@ Singleton {
             const all = JSON.parse(text());
             root.signs = all.signs;
             root.names = all.names;
+            path = "";
         }
     }
 }

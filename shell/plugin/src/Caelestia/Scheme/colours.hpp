@@ -108,7 +108,7 @@ class ColourPalette : public QObject {
 public:
     explicit ColourPalette(QObject* parent = nullptr);
 
-    [[nodiscard]] const lib::SchemeColours& colours() const;
+    [[nodiscard]] const lib::SchemeColours& colours() const { return m_colours; }
     void setColours(const lib::SchemeColours& colours);
 
 #define GETTER(name, layer) [[nodiscard]] QColor name() const;
@@ -158,7 +158,7 @@ public:
 
     explicit Colours(QObject* parent = nullptr);
 
-    [[nodiscard]] bool committed() const;
+    [[nodiscard]] bool committed() const { return m_committed; }
 
     [[nodiscard]] QString scheme() const;
     [[nodiscard]] QString flavour() const;
@@ -166,15 +166,15 @@ public:
 
     [[nodiscard]] QList<SchemeHandle> schemes() const;
 
-    [[nodiscard]] ColourPalette* palette() const;
-    [[nodiscard]] ColourPalette* tPalette() const;
+    [[nodiscard]] ColourPalette* palette() const { return m_palette; }
+    [[nodiscard]] ColourPalette* tPalette() const { return m_tPalette; }
 
     [[nodiscard]] static bool layerNeedsUpdate();
 
-    [[nodiscard]] bool grey() const;
+    [[nodiscard]] bool grey() const { return m_grey; }
     void setGrey(bool grey);
 
-    [[nodiscard]] bool contrast() const;
+    [[nodiscard]] bool contrast() const { return m_contrast; }
     void setContrast(bool contrast);
 
     Q_INVOKABLE void commit();

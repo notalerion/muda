@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import "parts"
+import ".." as Tasks
 
 Item {
     id: root
@@ -37,6 +38,12 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         reuseItems: true
         model: root.rows.length
+
+        Tasks.Hold {
+            parent: list
+            monitor: root.monitor
+        }
+
         ScrollBar.vertical: Scroller {
             look: root.look
         }

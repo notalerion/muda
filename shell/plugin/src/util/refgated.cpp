@@ -32,10 +32,6 @@ void RefGated::release() {
         deleteLater();
 }
 
-bool RefGated::released() const {
-    return m_released;
-}
-
 void RefGated::dropRef(QObject* ref) {
     if (m_refs.remove(ref) && m_released && m_refs.isEmpty())
         deleteLater();

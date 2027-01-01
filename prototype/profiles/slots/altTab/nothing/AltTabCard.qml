@@ -11,7 +11,6 @@ import "../../../styles/nothing/glyph"
 SwitcherCard {
     id: card
 
-    required property GlyphTheme theme
     readonly property string displayTitle: {
         const fn = card.services?.apps?.identity;
         if (fn && card.appId !== "") {
@@ -50,59 +49,19 @@ SwitcherCard {
                 onCloseRequested: card.closeWindow()
             }
 
-            Item {
-                id: previewViewport
+            WindowFace {
+                id: face
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
-
-                readonly property size fitted: card.fitted(Qt.size(previewViewport.width - 8, previewViewport.height - 8))
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 20
-                    color: card.theme.bg
-                    opacity: card.isMinimized ? 0.72 : 1.0
-                }
-
-                WindowPicture {
-                    id: livePreview
-
-                    anchors.centerIn: parent
-                    width: previewViewport.fitted.width
-                    height: previewViewport.fitted.height
-                    window: card.toplevel
-                    shown: card.panelVisible
-                    live: Boolean(card.services?.wm?.liveWindows)
-                }
-
-                Item {
-                    anchors.fill: parent
-                    visible: !livePreview.hasContent
-
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 8
-
-                        AppSign {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            names: [card.appId]
-                            active: card.panelVisible
-                        }
-
-                        GlyphLabel {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: Math.min(implicitWidth, Math.max(60, previewViewport.width - 20))
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            maximumLineCount: 1
-                            text: card.displayTitle
-                            px: 10
-                            color: card.theme.grey
-                        }
-                    }
-                }
+                ground.radius: 20
+                ground.opacity: card.isMinimized ? 0.72 : 1.0
+                services: card.services
+                window: card.toplevel
+                appId: card.appId
+                title: card.displayTitle
+                shown: card.panelVisible
+                fitted: card.fitted(Qt.size(face.width - 8, face.height - 8))
             }
         }
     }

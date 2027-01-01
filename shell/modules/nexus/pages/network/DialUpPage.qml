@@ -2,7 +2,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -10,7 +9,7 @@ import qs.modules.nexus
 import qs.modules.nexus.common
 
 // A mobile network or PPPoE
-PageBase {
+RowsPage {
     id: root
 
     readonly property var net: SettingsKit.services?.network ?? null
@@ -50,76 +49,70 @@ PageBase {
     }
 
     title: Tr.tr("Add a connection")
-    isSubPage: true
+    firstField: called
+    pageSpacing: Tokens.spacing.large
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.large
+    Group {
+        first: true
 
-        Group {
-            first: true
-
-            ChipRow {
-                label: Tr.tr("Kind")
-                choices: [{ text: Tr.tr("Mobile network"), value: "gsm" }, { text: "PPPoE", value: "pppoe" }]
-                value: root.kind
-                onPicked: value => root.kind = value
-            }
-
-            TextFieldRow {
-                id: called
-
-                label: Tr.tr("Connection name")
-                onAccepted: root.mobile ? apn.takeKeys() : user.takeKeys()
-            }
-
-            TextFieldRow {
-                id: apn
-
-                visible: root.mobile
-                label: "APN"
-                subtext: Tr.tr("Empty: found by itself")
-                onAccepted: user.takeKeys()
-            }
-
-            TextFieldRow {
-                id: user
-
-                label: Tr.tr("User name")
-                onAccepted: word.takeKeys()
-            }
-
-            TextFieldRow {
-                id: word
-
-                label: Tr.tr("Password")
-                secret: true
-                onAccepted: root.mobile ? pin.takeKeys() : root.send()
-            }
-
-            TextFieldRow {
-                id: pin
-
-                visible: root.mobile
-                label: Tr.tr("PIN of the SIM card")
-                secret: true
-                validate: root.isPin
-                onAccepted: root.send()
-            }
+        ChipRow {
+            label: Tr.tr("Kind")
+            choices: [{ text: Tr.tr("Mobile network"), value: "gsm" }, { text: "PPPoE", value: "pppoe" }]
+            value: root.kind
+            onPicked: value => root.kind = value
         }
 
-        NoteText {
-            bad: root.problem !== ""
-            text: root.problem || (root.busy ? Tr.tr("Connecting...") : "")
+        TextFieldRow {
+            id: called
+
+            label: Tr.tr("Connection name")
+            onAccepted: root.mobile ? apn.takeKeys() : user.takeKeys()
         }
 
-        FormButtons {
-            nState: root.nState
-            accept: Tr.tr("Connect")
-            ready: root.ready
+        TextFieldRow {
+            id: apn
+
+            visible: root.mobile
+            label: "APN"
+            subtext: Tr.tr("Empty: found by itself")
+            onAccepted: user.takeKeys()
+        }
+
+        TextFieldRow {
+            id: user
+
+            label: Tr.tr("User name")
+            onAccepted: word.takeKeys()
+        }
+
+        TextFieldRow {
+            id: word
+
+            label: Tr.tr("Password")
+            secret: true
+            onAccepted: root.mobile ? pin.takeKeys() : root.send()
+        }
+
+        TextFieldRow {
+            id: pin
+
+            visible: root.mobile
+            label: Tr.tr("PIN of the SIM card")
+            secret: true
+            validate: root.isPin
             onAccepted: root.send()
         }
+    }
+
+    NoteText {
+        bad: root.problem !== ""
+        text: root.problem || (root.busy ? Tr.tr("Connecting...") : "")
+    }
+
+    FormButtons {
+        nState: root.nState
+        accept: Tr.tr("Connect")
+        ready: root.ready
+        onAccepted: root.send()
     }
 }

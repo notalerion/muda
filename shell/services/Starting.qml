@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Caelestia.Models
 import qs.utils
 
 Singleton {
@@ -45,7 +46,7 @@ Singleton {
     function idOf(windowClass: string): string {
         if (windowClass === "")
             return "";
-        const entry = DesktopEntries.byId(windowClass) ?? DesktopEntries.heuristicLookup(windowClass) ?? DesktopEntries.byId(Icons.apps.idOf(windowClass));
+        const entry = ProgramFiles.byId(windowClass) ?? ProgramFiles.heuristicLookup(windowClass) ?? ProgramFiles.byId(Icons.apps.idOf(windowClass));
         return String(entry?.id ?? "");
     }
 

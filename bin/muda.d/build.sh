@@ -58,7 +58,7 @@ build() { # commit
     local sandbox=1
     ! of_muda || sandbox=''
     # Minutes of building are for nothing when the checks after it cannot run
-    if [[ $sandbox && -e $dir/tools/nested/session ]] && ! "$dir/tools/nested/session" true >"$dir/build/sandbox.log" 2>&1 9>&-; then
+    if [[ $sandbox ]] && ! "$dir/tools/nested/session" true >"$dir/build/sandbox.log" 2>&1 9>&-; then
         tail -n 3 "$dir/build/sandbox.log" >&2
         die "the sandbox for the checks does not run here, nothing changed"
     fi

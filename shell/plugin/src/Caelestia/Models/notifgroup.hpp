@@ -23,10 +23,10 @@ class NotifGroup : public util::RefGated {
 public:
     NotifGroup(QString appName, QObject* parent);
 
-    [[nodiscard]] QString appName() const;
+    [[nodiscard]] QString appName() const { return m_appName; }
     [[nodiscard]] QString image() const;
     [[nodiscard]] QString icon() const;
-    [[nodiscard]] NotifData::Urgency urgency() const;
+    [[nodiscard]] NotifData::Urgency urgency() const { return m_urgency; }
     [[nodiscard]] QQmlListProperty<NotifData> notifs();
 
     [[nodiscard]] Q_INVOKABLE bool isSameImage(const QString& path) const;

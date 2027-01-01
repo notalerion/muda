@@ -98,7 +98,7 @@ StyledRect {
                     type: TextButton.Tonal
                     verticalPadding: Tokens.padding.extraSmall
                     horizontalPadding: Tokens.padding.small
-                    checked: modelData.value === 0 && Power.byHand && Power.awakeUntil === 0
+                    checked: modelData.value === 0 && Power.awakeByHand && Power.awakeUntil === 0
                     text: modelData.text
                     onClicked: Power.keepAwake(modelData.value)
                 }

@@ -54,41 +54,19 @@ BarButton {
             IconHoverArea {
                 id: internetHoverArea
 
-                iconItem: FluentIcon {
-                    anchors.centerIn: parent
+                iconItem: TwoTone {
                     // The weak bars behind the strong ones belong to Wi-Fi only
                     icon: WIcons.internetIcon.startsWith("wifi") ? "wifi-1" : ""
-                    implicitSize: 16
-                    genuine: true
-                    color: root.dark ? Looks.darkColors.inactiveIcon : Looks.lightColors.inactiveIcon
-
-                    FluentIcon {
-                        anchors.fill: parent
-                        icon: WIcons.internetIcon
-                        color: root.fg
-                        implicitSize: 16
-                        genuine: true
-                    }
+                    strong: WIcons.internetIcon
                 }
             }
 
             IconHoverArea {
                 id: volumeHoverArea
 
-                iconItem: FluentIcon {
-                    anchors.centerIn: parent
+                iconItem: TwoTone {
                     icon: "speaker"
-                    implicitSize: 16
-                    genuine: true
-                    color: root.dark ? Looks.darkColors.inactiveIcon : Looks.lightColors.inactiveIcon
-
-                    FluentIcon {
-                        anchors.fill: parent
-                        icon: WIcons.volumeIcon
-                        color: root.fg
-                        implicitSize: 16
-                        genuine: true
-                    }
+                    strong: WIcons.volumeIcon
                 }
 
                 onScrollUp: root.services.audio.stepVolume(0.05)
@@ -153,6 +131,25 @@ BarButton {
         }
     }
 
+    component TwoTone: FluentIcon {
+        id: weak
+
+        required property string strong
+
+        anchors.centerIn: parent
+        implicitSize: 16
+        genuine: true
+        color: root.dark ? Looks.darkColors.inactiveIcon : Looks.lightColors.inactiveIcon
+
+        FluentIcon {
+            anchors.fill: parent
+            icon: weak.strong
+            color: root.fg
+            implicitSize: 16
+            genuine: true
+        }
+    }
+
     component IconHoverArea: FocusedScrollMouseArea {
         id: hoverArea
 
@@ -172,6 +169,6 @@ BarButton {
 
     altAction: () => {
         root.menuFor = volumeHoverArea.containsMouse ? "sound" : batteryHoverArea.containsMouse ? "battery" : "network";
-        root.menu.toggle();
+        root.toggleMenu();
     }
 }

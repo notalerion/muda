@@ -187,6 +187,16 @@ Scope {
         }, null);
     }
 
+    function loadOnce(): void {
+        if (!root.ready && helper.running !== "status")
+            root.load();
+    }
+
+    function loadUnlessMissing(error: int): void {
+        if (error !== FileViewError.FileNotFound)
+            root.loadOnce();
+    }
+
     // For a page or a panel that opens: also how the tunnels are at this moment
     function refresh(): void {
         if (root.placed)
@@ -468,10 +478,26 @@ Scope {
         path: "/run/muda-net/status.json"
         watchChanges: true
         printErrors: false
+        onLoaded: root.loadOnce()
+        onLoadFailed: error => root.loadUnlessMissing(error)
         onFileChanged: {
             reload();
             root.load();
         }
+    }
+
+    FileView {
+        path: `${Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config"}/muda/security.json`
+        printErrors: false
+        onLoaded: root.loadOnce()
+        onLoadFailed: error => root.loadUnlessMissing(error)
+    }
+
+    FileView {
+        path: `${Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share"}/muda/security/vault/gocryptfs.conf`
+        printErrors: false
+        onLoaded: root.loadOnce()
+        onLoadFailed: error => root.loadUnlessMissing(error)
     }
 
     HelperProcess {
@@ -479,6 +505,4 @@ Scope {
 
         script: `file://${root.program}`
     }
-
-    Component.onCompleted: root.load()
 }

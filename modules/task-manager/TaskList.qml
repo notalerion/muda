@@ -26,6 +26,11 @@ ListView {
         Component.onCompleted: fit()
     }
 
+    Hold {
+        parent: root
+        monitor: root.monitor
+    }
+
     Connections {
         target: root.monitor
 

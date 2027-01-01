@@ -3,11 +3,19 @@
 # What the window of a process works on, while it is open (closedWindows.qml): "terminal PID" its folder,
 # "files PID" the folder Dolphin shows, as JSON, "program PID" the files it was started with, one on a line
 # New: looked at openagain.py, which reads the same; to start Python for each window that is used costs 0.15 s of processor
+is_shell() {
+    child=$1
+    stat=$(cat "/proc/$child/stat" 2>/dev/null) || return 1
+    # shellcheck disable=SC2086
+    set -- ${stat##*) }
+    [ "$4" = "$child" ] && [ "$5" != 0 ]
+}
+
 case $1 in
 terminal)
     here=$(readlink "/proc/$2/cwd")
     for child in $(cat /proc/"$2"/task/*/children 2>/dev/null); do
-        here=$(readlink "/proc/$child/cwd" || printf '%s' "$here")
+        ! is_shell "$child" || here=$(readlink "/proc/$child/cwd" || printf '%s' "$here")
     done
     printf '%s\n' "$here"
     ;;

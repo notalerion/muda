@@ -10,6 +10,7 @@ import Caelestia.Services
 import qs.components
 import qs.components.controls
 import qs.modules.nexus
+import qs.pieces
 import qs.services
 import qs.utils
 
@@ -148,15 +149,13 @@ Column {
         property var run: null
         property bool asks: false // ends work: a second press does it
         property bool closes: false
-        property bool armed: false
+        readonly property bool armed: again.sure
 
         function exec(): void {
-            if (asks && !armed) {
+            if (asks && !again.press()) {
                 forceActiveFocus();
-                armed = true;
                 return;
             }
-            armed = false;
             if (closes)
                 root.screenState.session = false;
             if (run)
@@ -169,12 +168,10 @@ Column {
         implicitHeight: Tokens.sizes.session.button
 
         onActiveFocusChanged: if (!activeFocus)
-            armed = false
+            again.sure = false
 
-        Timer {
-            running: button.armed
-            interval: 4000
-            onTriggered: button.armed = false
+        SecondPress {
+            id: again
         }
 
         StyledText {
@@ -194,8 +191,8 @@ Column {
         font: Tokens.font.icon.builders.large.scale(1.3).build()
         onClicked: exec()
 
-        Keys.onEnterPressed: exec()
-        Keys.onReturnPressed: exec()
+        Keys.onEnterPressed: event => event.isAutoRepeat || exec()
+        Keys.onReturnPressed: event => event.isAutoRepeat || exec()
         Keys.onEscapePressed: root.screenState.session = false
         Keys.onPressed: event => {
             if (!Config.session.vimKeybinds)

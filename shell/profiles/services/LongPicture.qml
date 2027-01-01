@@ -4,7 +4,7 @@
 // From: https://github.com/jswysnemc/wayscrollshot
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.pieces
 import qs.utils
 
 Scope {
@@ -74,16 +74,14 @@ Scope {
             root.failed();
     }
 
-    Process {
+    Talker {
         id: joiner
 
         property string file
         property bool saved: false
 
-        stdinEnabled: true
-        stdout: SplitParser {
-            onRead: text => root.hear(JSON.parse(text))
-        }
+        who: "long picture"
+        onHeard: said => root.hear(said)
         onRunningChanged: {
             if (!joiner.running)
                 root.end();

@@ -176,57 +176,11 @@ Item {
         }
     }
 
-    component Popout: Loader {
-        id: popout
-
+    component Popout: ShownLoader {
         required property string name
-        readonly property bool shouldBeActive: root.popouts.currentName === name
-        property bool ready: true
 
+        shouldBeActive: root.popouts.currentName === name
+        inType: Anim.SlowEffects
         anchors.centerIn: parent
-
-        opacity: 0
-        active: false
-
-        states: State {
-            name: "active"
-            when: popout.shouldBeActive
-
-            PropertyChanges {
-                popout.active: true
-                popout.opacity: 1
-            }
-        }
-
-        transitions: [
-            Transition {
-                from: "active"
-                to: ""
-
-                SequentialAnimation {
-                    Anim {
-                        property: "opacity"
-                        type: Anim.DefaultEffects
-                    }
-                    PropertyAction {
-                        property: "active"
-                    }
-                }
-            },
-            Transition {
-                from: ""
-                to: "active"
-
-                SequentialAnimation {
-                    PropertyAction {
-                        property: "active"
-                    }
-                    Anim {
-                        property: "opacity"
-                        type: Anim.SlowEffects
-                    }
-                }
-            }
-        ]
     }
 }

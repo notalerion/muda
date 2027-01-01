@@ -26,12 +26,10 @@ ColumnLayout {
         font: Tokens.font.body.builders.small.weight(Font.Medium).build()
     }
 
-    StyledText {
-        Layout.fillWidth: true
+    Note {
         Layout.bottomMargin: Tokens.spacing.small
         text: root.security?.error || root.security?.sentence || ""
         color: root.security?.error || root.security?.trouble ? Colours.palette.error : Colours.palette.onSurfaceVariant
-        wrapMode: Text.WordWrap
     }
 
     Repeater {

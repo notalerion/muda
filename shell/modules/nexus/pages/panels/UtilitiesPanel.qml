@@ -1,12 +1,11 @@
 pragma ComponentBehavior: Bound
 
-import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-PageBase {
+RowsPage {
     id: root
 
     function isToggleOn(id: string): bool {
@@ -29,143 +28,43 @@ PageBase {
         });
     }
 
+    function quickToggle(id: string, text: string, about: string): var {
+        return { text, about, get: () => root.isToggleOn(id), set: on => root.setToggleOn(id, on) };
+    }
+
     title: Tr.tr("Utilities")
-    isSubPage: true
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    SettingRows {
+        first: true
+        title: Tr.tr("General")
+        table: [
+            { text: Tr.trCtx("Enabled", "toggle label"), about: Tr.tr("Show the utilities panel"), key: "utilities.enabled" },
+            { text: Tr.tr("Show on hover"), about: Tr.tr("Reveal when the cursor reaches the screen edge"), key: "utilities.showOnHover" }
+        ]
+    }
 
-        // General
-        SectionHeader {
-            first: true
-            text: Tr.tr("General")
-        }
+    SettingRows {
+        title: Tr.tr("Cards")
+        table: [
+            { text: Tr.tr("Keep awake"), about: Tr.tr("Show the idle inhibitor card"), key: "utilities.cards.keepAwake" },
+            { text: Tr.tr("Screen recorder"), about: Tr.tr("Show the screen recorder card"), key: "utilities.cards.recorder" },
+            { text: Tr.tr("Quick toggles"), about: Tr.tr("Show the quick toggles card"), key: "utilities.cards.quickToggles" }
+        ]
+    }
 
-        ToggleRow {
-            first: true
-            text: Tr.trCtx("Enabled", "toggle label")
-            subtext: Tr.tr("Show the utilities panel")
-            checked: Config.utilities.enabled
-            onToggled: GlobalConfig.utilities.enabled = checked
-        }
-
-        ToggleRow {
-            last: true
-            text: Tr.tr("Show on hover")
-            subtext: Tr.tr("Reveal when the cursor reaches the screen edge")
-            checked: Config.utilities.showOnHover
-            onToggled: GlobalConfig.utilities.showOnHover = checked
-        }
-
-        // Cards
-        SectionHeader {
-            text: Tr.tr("Cards")
-        }
-
-        ToggleRow {
-            first: true
-            text: Tr.tr("Keep awake")
-            subtext: Tr.tr("Show the idle inhibitor card")
-            checked: Config.utilities.cards.keepAwake
-            onToggled: GlobalConfig.utilities.cards.keepAwake = checked
-        }
-
-        ToggleRow {
-            text: Tr.tr("Screen recorder")
-            subtext: Tr.tr("Show the screen recorder card")
-            checked: Config.utilities.cards.recorder
-            onToggled: GlobalConfig.utilities.cards.recorder = checked
-        }
-
-        ToggleRow {
-            last: true
-            text: Tr.tr("Quick toggles")
-            subtext: Tr.tr("Show the quick toggles card")
-            checked: Config.utilities.cards.quickToggles
-            onToggled: GlobalConfig.utilities.cards.quickToggles = checked
-        }
-
-        // Quick toggles
-        SectionHeader {
-            text: Tr.tr("Quick toggles")
-        }
-
-        ToggleRow {
-            first: true
-            text: Tr.tr("Wi-Fi")
-            subtext: Tr.tr("Toggle wireless networking")
-            disabled: !Config.utilities.cards.quickToggles
-            checked: root.isToggleOn("wifi")
-            onToggled: root.setToggleOn("wifi", checked)
-        }
-
-        ToggleRow {
-            text: Tr.tr("Bluetooth")
-            subtext: Tr.tr("Toggle the Bluetooth adapter")
-            disabled: !Config.utilities.cards.quickToggles
-            checked: root.isToggleOn("bluetooth")
-            onToggled: root.setToggleOn("bluetooth", checked)
-        }
-
-        ToggleRow {
-            text: Tr.tr("Microphone")
-            subtext: Tr.tr("Mute or unmute the default source")
-            disabled: !Config.utilities.cards.quickToggles
-            checked: root.isToggleOn("mic")
-            onToggled: root.setToggleOn("mic", checked)
-        }
-
-        ToggleRow {
-            text: Tr.tr("Settings")
-            subtext: Tr.tr("Open the settings window")
-            disabled: !Config.utilities.cards.quickToggles
-            checked: root.isToggleOn("settings")
-            onToggled: root.setToggleOn("settings", checked)
-        }
-
-        ToggleRow {
-            text: Tr.tr("Game mode")
-            subtext: Tr.tr("Toggle game mode")
-            disabled: !Config.utilities.cards.quickToggles
-            checked: root.isToggleOn("gameMode")
-            onToggled: root.setToggleOn("gameMode", checked)
-        }
-
-        ToggleRow {
-            text: Tr.tr("Live wallpaper")
-            subtext: Tr.tr("Play or pause the live wallpaper")
-            disabled: !Config.utilities.cards.quickToggles
-            checked: root.isToggleOn("wallpaperPlaying")
-            onToggled: root.setToggleOn("wallpaperPlaying", checked)
-        }
-
-        ToggleRow {
-            text: Tr.tr("Do not disturb")
-            subtext: Tr.tr("Silence notifications")
-            disabled: !Config.utilities.cards.quickToggles
-            checked: root.isToggleOn("dnd")
-            onToggled: root.setToggleOn("dnd", checked)
-        }
-
-        ToggleRow {
-            visible: SettingsKit.services?.inputs?.touchThere ?? false
-            text: Tr.tr("Touch screen")
-            subtext: Tr.tr("Switch the touch screen off and on")
-            disabled: !Config.utilities.cards.quickToggles
-            checked: root.isToggleOn("touchScreen")
-            onToggled: root.setToggleOn("touchScreen", checked)
-        }
-
-        ToggleRow {
-            last: true
-            text: Tr.tr("VPN")
-            subtext: Tr.tr("Connect or disconnect the VPN")
-            disabled: !Config.utilities.cards.quickToggles
-            checked: root.isToggleOn("vpn")
-            onToggled: root.setToggleOn("vpn", checked)
-        }
+    SettingRows {
+        title: Tr.tr("Quick toggles")
+        disabled: !Config.utilities.cards.quickToggles
+        table: [
+            root.quickToggle("wifi", Tr.tr("Wi-Fi"), Tr.tr("Toggle wireless networking")),
+            root.quickToggle("bluetooth", Tr.tr("Bluetooth"), Tr.tr("Toggle the Bluetooth adapter")),
+            root.quickToggle("mic", Tr.tr("Microphone"), Tr.tr("Mute or unmute the default source")),
+            root.quickToggle("settings", Tr.tr("Settings"), Tr.tr("Open the settings window")),
+            root.quickToggle("gameMode", Tr.tr("Game mode"), Tr.tr("Toggle game mode")),
+            root.quickToggle("wallpaperPlaying", Tr.tr("Live wallpaper"), Tr.tr("Play or pause the live wallpaper")),
+            root.quickToggle("dnd", Tr.tr("Do not disturb"), Tr.tr("Silence notifications")),
+            ...(SettingsKit.services?.inputs?.touchThere ? [root.quickToggle("touchScreen", Tr.tr("Touch screen"), Tr.tr("Switch the touch screen off and on"))] : []),
+            root.quickToggle("vpn", Tr.tr("VPN"), Tr.tr("Connect or disconnect the VPN"))
+        ]
     }
 }

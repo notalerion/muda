@@ -15,7 +15,7 @@ Pile {
     required property var bar
     required property PowerCard power
     readonly property var services: root.bar.services
-    readonly property GlyphPalette colours: root.bar.colours
+    readonly property GlyphTheme colours: root.bar.colours
     property Sign under: null
     readonly property Item powerSign: root.under?.opensPower ? root.under : null
     readonly property bool onMode: root.under === mode

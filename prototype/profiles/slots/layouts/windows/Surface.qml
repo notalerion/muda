@@ -17,7 +17,7 @@ WKeyPanel {
     passive: true
     onOpenChanged: {
         if (root.open)
-            root.board.load();
+            root.board.askNames();
     }
 
     GoesAway {

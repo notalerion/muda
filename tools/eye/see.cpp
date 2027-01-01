@@ -3,8 +3,10 @@
 // (QT_QPA_GENERIC_PLUGINS=muda-see); nothing of it is in Muda.
 // New: GammaRay and Qt's QML debugger look into items too, but need a client with a window and private headers of one Qt.
 //
-// A connection to $XDG_RUNTIME_DIR/see-PID gets one JSON: { texts: [{ window, text, x, y, w, h, files }], faults: [{ kind, text, over, x, y, files }], covered: [{ text, by, files }], parts: ["FILE < ITS MAKER < ..."], pictures: [SOURCE] }
+// A connection to $XDG_RUNTIME_DIR/see-PID gets one JSON: { texts: [{ window, text, x, y, w, h, files }], faults: [{ kind, text, over, x, y, files }], covered: [{ text, by, files }], parts: ["FILE < ITS MAKER < ..."], pictures: [SOURCE], moving: ["CLASS PROPERTY FILE < ..."], layers: [{ mb, w, h, files }] }
 // parts: the files of all that is painted, pictures: what the painted items show (wallpaper, icons).
+// moving: each animation that runs, seen or not: one of them keeps every window asking for frames.
+// layers: each picture that an item keeps of itself or of another for an effect, by its size on the screen, hidden windows too.
 // files: where the text was written, then who uses that piece, inside to outside.
 #include <QGenericPlugin>
 #include <QGuiApplication>
@@ -142,6 +144,53 @@ struct Walk {
     }
 };
 
+QJsonArray moving() {
+    QSet<QObject*> all;
+    for (auto* w : QGuiApplication::allWindows()) {
+        if (const auto* engine = qmlEngine(w))
+            for (auto* o : engine->findChildren<QObject*>())
+                all.insert(o);
+        auto* top = static_cast<QObject*>(w);
+        while (top->parent())
+            top = top->parent();
+        for (auto* o : top->findChildren<QObject*>())
+            all.insert(o);
+    }
+    QJsonArray out;
+    for (auto* o : std::as_const(all)) {
+        const bool frames = o->inherits("QQuickFrameAnimation");
+        if (!(frames || o->inherits("QQuickAbstractAnimation")) || !o->property("running").toBool() || o->property("paused").toBool())
+            continue;
+        QStringList files;
+        for (const auto* c = qmlContext(o); c; c = c->parentContext())
+            if (const auto f = c->baseUrl().toString().section('/', -1); !f.isEmpty() && !files.contains(f))
+                files.append(f);
+        out.append(QStringLiteral("%1 %2 %3").arg(QString::fromLatin1(o->metaObject()->className()), o->property("property").toString(), files.join(" < ")));
+    }
+    return out;
+}
+
+void layersOf(QQuickItem* item, qreal scale, QJsonArray& out) {
+    if (item->inherits("QQuickShaderEffectSource")) { // Qt makes one for each layer too
+        const auto asked = item->property("textureSize").toSize();
+        auto* source = item->property("sourceItem").value<QQuickItem*>();
+        const QSizeF size = !source ? QSizeF() : asked.isEmpty() ? source->size() * scale : QSizeF(asked);
+        if (!size.isEmpty())
+            out.append(QJsonObject{ { "mb", size.width() * size.height() * 4 / 1048576 }, { "w", qRound(size.width()) }, { "h", qRound(size.height()) },
+                { "files", Walk::files(source) } });
+    }
+    for (auto* child : item->childItems())
+        layersOf(child, scale, out);
+}
+
+QJsonArray layers() {
+    QJsonArray out;
+    for (auto* w : QGuiApplication::allWindows())
+        if (auto* q = qobject_cast<QQuickWindow*>(w))
+            layersOf(q->contentItem(), q->effectiveDevicePixelRatio(), out);
+    return out;
+}
+
 QByteArray look() {
     QJsonArray texts, faults, covered;
     QSet<QString> parts, pictures;
@@ -163,7 +212,7 @@ QByteArray look() {
         pictures += walk.pictures;
     }
     return QJsonDocument(QJsonObject{ { "texts", texts }, { "faults", faults }, { "covered", covered },
-        { "parts", QJsonArray::fromStringList(parts.values()) }, { "pictures", QJsonArray::fromStringList(pictures.values()) } }).toJson(QJsonDocument::Compact);
+        { "parts", QJsonArray::fromStringList(parts.values()) }, { "pictures", QJsonArray::fromStringList(pictures.values()) }, { "moving", moving() }, { "layers", layers() } }).toJson(QJsonDocument::Compact);
 }
 } // namespace
 
@@ -173,7 +222,7 @@ class See : public QGenericPlugin {
 
 public:
     QObject* create(const QString&, const QString&) override {
-        auto* server = new QLocalServer(qApp);
+        auto* server = new QLocalServer;
         const auto path = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/see-" + QString::number(QCoreApplication::applicationPid());
         QLocalServer::removeServer(path);
         server->listen(path);

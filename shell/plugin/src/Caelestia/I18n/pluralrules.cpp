@@ -2,6 +2,9 @@
 
 #include <qbytearray.h>
 
+#include <algorithm>
+#include <iterator>
+
 namespace caelestia::shell::i18n {
 
 namespace {
@@ -171,7 +174,7 @@ bool PluralRules::consume(QByteArrayView token) {
 }
 
 qsizetype PluralRules::parseTernary() {
-    const auto cond = parseOr();
+    const auto cond = parseBinary(0);
     if (!consume("?"))
         return cond;
 
@@ -182,72 +185,36 @@ qsizetype PluralRules::parseTernary() {
     return addNode(Op::Cond, cond, lhs, parseTernary());
 }
 
-qsizetype PluralRules::parseOr() {
-    auto lhs = parseAnd();
-    while (consume("||"))
-        lhs = addNode(Op::Or, lhs, parseAnd());
-    return lhs;
-}
+qsizetype PluralRules::parseBinary(int lowest) {
+    struct Operator {
+        QByteArrayView token;
+        Op op;
+        int precedence;
+    };
+    static constexpr Operator k_longestFirst[] = {
+        { "||", Op::Or, 0 },
+        { "&&", Op::And, 1 },
+        { "==", Op::Eq, 2 },
+        { "!=", Op::Ne, 2 },
+        { "<=", Op::Le, 3 },
+        { ">=", Op::Ge, 3 },
+        { "<", Op::Lt, 3 },
+        { ">", Op::Gt, 3 },
+        { "+", Op::Add, 4 },
+        { "-", Op::Sub, 4 },
+        { "*", Op::Mul, 5 },
+        { "/", Op::Div, 5 },
+        { "%", Op::Mod, 5 },
+    };
 
-qsizetype PluralRules::parseAnd() {
-    auto lhs = parseEquality();
-    while (consume("&&"))
-        lhs = addNode(Op::And, lhs, parseEquality());
-    return lhs;
-}
-
-qsizetype PluralRules::parseEquality() {
-    auto lhs = parseRelational();
-    while (true) {
-        if (consume("=="))
-            lhs = addNode(Op::Eq, lhs, parseRelational());
-        else if (consume("!="))
-            lhs = addNode(Op::Ne, lhs, parseRelational());
-        else
-            return lhs;
-    }
-}
-
-qsizetype PluralRules::parseRelational() {
-    auto lhs = parseAdditive();
-    while (true) {
-        // Two char operators first, otherwise `<=` parses as `<` followed by a stray `=`
-        if (consume("<="))
-            lhs = addNode(Op::Le, lhs, parseAdditive());
-        else if (consume(">="))
-            lhs = addNode(Op::Ge, lhs, parseAdditive());
-        else if (consume("<"))
-            lhs = addNode(Op::Lt, lhs, parseAdditive());
-        else if (consume(">"))
-            lhs = addNode(Op::Gt, lhs, parseAdditive());
-        else
-            return lhs;
-    }
-}
-
-qsizetype PluralRules::parseAdditive() {
-    auto lhs = parseMultiplicative();
-    while (true) {
-        if (consume("+"))
-            lhs = addNode(Op::Add, lhs, parseMultiplicative());
-        else if (consume("-"))
-            lhs = addNode(Op::Sub, lhs, parseMultiplicative());
-        else
-            return lhs;
-    }
-}
-
-qsizetype PluralRules::parseMultiplicative() {
     auto lhs = parseUnary();
     while (true) {
-        if (consume("*"))
-            lhs = addNode(Op::Mul, lhs, parseUnary());
-        else if (consume("/"))
-            lhs = addNode(Op::Div, lhs, parseUnary());
-        else if (consume("%"))
-            lhs = addNode(Op::Mod, lhs, parseUnary());
-        else
+        const auto* const next = std::ranges::find_if(k_longestFirst, [this, lowest](const Operator& candidate) {
+            return candidate.precedence >= lowest && consume(candidate.token);
+        });
+        if (next == std::end(k_longestFirst))
             return lhs;
+        lhs = addNode(next->op, lhs, parseBinary(next->precedence + 1));
     }
 }
 

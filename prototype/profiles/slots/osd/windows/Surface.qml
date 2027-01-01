@@ -18,18 +18,9 @@ PanelWindow {
     property bool committed: false
 
     readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
     readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
 
     readonly property bool barAtBottom: root.services?.taskbar?.get("place") === "top" ? false : root.tokens?.barAtBottom !== undefined ? Boolean(root.tokens.barAtBottom) : true
-
-    function syncTheme(): void {
-        Looks.sync(root.tokens, root.services, root.bus);
-    }
-
-    Component.onCompleted: root.syncTheme()
-    onTokensChanged: root.syncTheme()
 
     visible: shown.standing
     color: "transparent"
@@ -52,12 +43,8 @@ PanelWindow {
     implicitWidth: Math.max(1, osdLoader.implicitWidth)
     implicitHeight: Math.max(1, osdLoader.implicitHeight)
 
-    Connections {
-        target: root.services?.profile ?? null
-
-        function onModeChanged(): void {
-            root.syncTheme();
-        }
+    Skin {
+        part: root
     }
 
     ValueShown {

@@ -19,7 +19,7 @@ Scope {
     readonly property bool working: worker.busy
     readonly property string title: tr("Disk Management")
     readonly property var volumes: [].concat(...disks.map(d => d.parts.filter(p => !p.free)))
-    readonly property var chosen: volumes.find(v => v.device === picked) ?? null
+    readonly property var chosen: volumes.find(v => v.key === picked) ?? null
     readonly property string emptyText: !loaded ? tr("Reading the disks...")
         : failed !== "" ? tr("The disks cannot be read. This needs the service UDisks2 (package udisks2).")
         : disks.length ? "" : tr("No disks found")

@@ -116,6 +116,7 @@ Item {
         anchors {
             fill: parent
             margins: 28
+            topMargin: 44
             bottomMargin: 84
         }
         contentHeight: column.height

@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Caelestia.Models
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
@@ -13,9 +14,9 @@ FloatingWindow {
     id: win
 
     property string initialInner: ""
-    property DesktopEntry initialProgram: null
+    property Program initialProgram: null
 
-    function show(page: int, inner: string, program: DesktopEntry): void {
+    function show(page: int, inner: string, program: Program): void {
         nexus.show(page, inner, program);
     }
 

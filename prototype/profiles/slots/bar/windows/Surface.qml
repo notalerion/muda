@@ -36,12 +36,13 @@ PanelWindow {
         && (root.mainBar || root.options?.get("allScreens") !== false)
     readonly property bool autoHide: Boolean(root.options?.get("autoHide"))
         || (Boolean(root.options?.get("autoHideMaximised")) && root.options.maximisedOn(root.screenName))
-    readonly property bool wanted: pointer.hovered || drags.containsDrag || root.openSlot !== "" || content.busy
+    readonly property bool wanted: pointer.hovered || drags.containsDrag || root.openSlot !== "" || Boolean(root.content?.busy)
     property bool away: false
     readonly property int reportedExclusiveZone: root.committed && root.shown && !root.autoHide ? root.outerSize : 0
     readonly property string screenName: root.screen ? root.screen.name : ""
 
     property string openSlot: ""
+    readonly property BarContent content: place.item as BarContent
 
     function syncStyle(): void {
         Looks.sync(root.tokens, root.services, root.bus);
@@ -112,7 +113,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.exclusionMode: ExclusionMode.Normal
     WlrLayershell.exclusiveZone: root.reportedExclusiveZone
-    WlrLayershell.keyboardFocus: content.byKeys ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: root.content?.byKeys ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     HoverHandler {
         id: pointer
@@ -124,17 +125,15 @@ PanelWindow {
         anchors.fill: parent
     }
 
-    BarContent {
-        id: content
+    Loader {
+        id: place
 
         x: root.gap
+        y: root.away ? (root.barAtBottom ? root.outerSize : -root.outerSize) : root.barAtBottom ? 0 : root.gap
         width: root.width - root.gap * 2
         height: root.thickness
-        look: root.look
-        barAtBottom: root.barAtBottom
-        visible: root.shown
-        mainBar: root.mainBar
-        y: root.away ? (root.barAtBottom ? root.outerSize : -root.outerSize) : root.barAtBottom ? 0 : root.gap
+        focus: true
+        active: root.shown
 
         Behavior on y {
             enabled: root.autoHide || root.away
@@ -145,10 +144,15 @@ PanelWindow {
             }
         }
 
-        tokens: root.tokens
-        services: root.services
-        bus: root.bus
-        screenName: root.screenName
-        openSlot: root.openSlot
+        sourceComponent: BarContent {
+            tokens: root.tokens
+            services: root.services
+            bus: root.bus
+            screenName: root.screenName
+            openSlot: root.openSlot
+            look: root.look
+            barAtBottom: root.barAtBottom
+            mainBar: root.mainBar
+        }
     }
 }

@@ -329,7 +329,14 @@ Scope {
         ...(root.window === "send" ? root.btDevices : []).map(d => ({ id: d.id, name: d.name, icon: "bluetooth", sub: Tr.tr("Bluetooth, slower"), way: "bluetooth" }))
     ]
 
+    property var lastSent: ({ id: "", at: 0 })
+
+    // A double click sends once
     function sendTo(target: var): void {
+        const before = root.lastSent;
+        root.lastSent = { id: target.id, at: Date.now() };
+        if (before.id === target.id && root.lastSent.at - before.at < 1000)
+            return;
         if (target.way === "phone")
             root.sendPhone(target);
         else if (target.way === "bluetooth")
@@ -509,15 +516,13 @@ Scope {
         onTriggered: root.allUntil = 0
     }
 
-    component Told: Process {
+    component Told: Talker {
         id: told
 
         required property bool wanted
         property bool idle: true
         property bool renew: false
         property bool stopping: false
-
-        signal heard(said: var)
 
         function settle(): void {
             if (told.wanted && !told.running) {
@@ -529,21 +534,9 @@ Scope {
             }
         }
 
-        function tell(wish: var): void {
-            if (told.running)
-                told.write(JSON.stringify(wish) + "\n");
-        }
-
+        who: "near"
         onWantedChanged: Qt.callLater(told.settle)
         onIdleChanged: Qt.callLater(told.settle)
-        stdinEnabled: true
-        stdout: SplitParser {
-            onRead: line => {
-                const said = Json.read(line, null, "near");
-                if (said)
-                    told.heard(said);
-            }
-        }
         onExited: { // qmllint disable signal-handler-parameters
             if (told.stopping)
                 Qt.callLater(told.settle);
@@ -633,24 +626,21 @@ Scope {
             helper.call(["bluetooth"], said => root.btDevices = said.devices ?? [], null);
     }
 
-    Process {
+    Talker {
         id: watcher
 
         running: root.loaded && !root.shut && (root.stored.phone === true || root.holders > 0 || root.window === "phone")
-        command: ["python3", `${root.folder}/phone.py`, "watch"]
-        stdinEnabled: true
-        stdout: SplitParser {
-            onRead: line => {
-                const said = Json.read(line, root.phones, "near");
-                if (said.came) {
-                    root.tellFiles(said.came);
-                    return;
-                }
-                root.phones = said;
-                // It ran before Muda knew of it: the user already has it on
-                if (root.phones.running && root.stored.phone === undefined)
-                    root.save({ phone: true });
+        command: [Paths.core, "phones"]
+        who: "near"
+        onHeard: said => {
+            if (said.came) {
+                root.tellFiles(said.came);
+                return;
             }
+            root.phones = said;
+            // It ran before Muda knew of it: the user already has it on
+            if (root.phones.running && root.stored.phone === undefined)
+                root.save({ phone: true });
         }
         onExited: { // qmllint disable signal-handler-parameters
             // Nobody tells any more what the phones do
@@ -658,18 +648,14 @@ Scope {
         }
     }
 
-    Process {
+    Talker {
         id: camera
 
         command: ["python3", `${root.folder}/phone.py`, "webcam"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (!line.startsWith("{"))
-                    return;
-                const said = JSON.parse(line);
-                root.webcamName = said.webcam ?? "";
-                root.error = said.ok ? "" : root.explain(said.error);
-            }
+        stdinEnabled: false
+        onHeard: said => {
+            root.webcamName = said.webcam ?? "";
+            root.error = said.ok ? "" : root.explain(said.error);
         }
     }
 

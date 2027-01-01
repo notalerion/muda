@@ -50,11 +50,11 @@ Item {
             root.area = area;
             return;
         }
-        const capture = root.capture, markup = bar.markup, at = Snip.onDesktop(area, root.screen);
+        const markup = bar.markup, at = Snip.onDesktop(area, root.screen);
         if (bar.mode === "long")
-            return root.fired(() => capture.longArea(at.x, at.y, at.width, at.height, markup));
+            return root.fired(capture => capture.longArea(at.x, at.y, at.width, at.height, markup));
         const stills = root.capture.takeStills();
-        root.fired(() => capture.screenshotArea(at.x, at.y, at.width, at.height, markup, points, stills));
+        root.fired(capture => capture.screenshotArea(at.x, at.y, at.width, at.height, markup, points, stills));
     }
 
     function read(area: rect): void {
@@ -82,8 +82,8 @@ Item {
     function record(): void {
         if (!root.canStart)
             return;
-        const capture = root.capture, at = Snip.onDesktop(root.marked ? root.area : root.whole, root.screen);
-        root.fired(() => capture.recordArea(at.x, at.y, at.width, at.height, false));
+        const at = Snip.onDesktop(root.marked ? root.area : root.whole, root.screen);
+        root.fired(capture => capture.recordArea(at.x, at.y, at.width, at.height));
     }
 
     focus: true
@@ -299,13 +299,10 @@ Item {
         onMenuClosed: root.forceActiveFocus()
         onStarted: root.record()
         onWaitAsked: seconds => {
-            const capture = root.capture, name = root.screen.name;
-            root.fired(() => capture.wait(seconds, name));
+            const name = root.screen.name;
+            root.fired(capture => capture.wait(seconds, name));
         }
-        onColourAsked: {
-            const capture = root.capture;
-            root.fired(() => capture.colorPicker());
-        }
+        onColourAsked: root.fired(capture => capture.colorPicker())
         onClosed: root.cancelled()
     }
 }

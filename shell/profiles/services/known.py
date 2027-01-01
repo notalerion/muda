@@ -18,7 +18,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -99,9 +98,8 @@ def screens():
 
 def ip(*args):
     try:
-        done = subprocess.run(["ip", "-j", *args], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=5)
-        return json.loads(done.stdout or "[]")
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return json.loads(hooks.asked(["ip", "-j", *args], 5)[1])
+    except ValueError:
         return []
 
 

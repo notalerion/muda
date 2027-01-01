@@ -8,7 +8,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 1
 fi
 
-python3 - "$SCRIPT_DIR" <<'PY'
+python3 -I - "$SCRIPT_DIR" <<'PY'
 import json
 import pathlib
 import re
@@ -34,7 +34,7 @@ STYLE_MODULES = ALLOWED_MODULES | {
 }
 ALLOWED_PROFILE_KEYS = {"name", "extends", "mode", "tokens", "look", "slots"}
 ALLOWED_SLOT_KEYS = {"impl", "tokens"}
-ALLOWED_META_KEYS = {"scope", "mustMap", "engineHosted"}
+ALLOWED_META_KEYS = {"scope", "mustMap", "engineHosted", "whenOpened"}
 
 # Strip // and /* */ comments while preserving string literals and line numbers.
 TOKEN_RE = re.compile(
@@ -220,6 +220,8 @@ for meta_file in sorted((root / "slots").glob("*/slot.json")):
         errors.append(f"{meta_file}: invalid scope {data['scope']!r}")
     if "mustMap" in data and not isinstance(data["mustMap"], bool):
         errors.append(f"{meta_file}: mustMap must be bool")
+    if "whenOpened" in data and not isinstance(data["whenOpened"], bool):
+        errors.append(f"{meta_file}: whenOpened must be bool")
     if "engineHosted" in data:
         if not isinstance(data["engineHosted"], bool):
             errors.append(f"{meta_file}: engineHosted must be bool")

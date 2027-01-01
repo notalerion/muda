@@ -9,21 +9,6 @@ namespace caelestia::shell::components {
 LazyListViewAttached::LazyListViewAttached(QObject* parent)
     : LazyViewAttached(parent) {}
 
-qreal LazyListViewAttached::visibleHeight() const {
-    return m_visibleHeight;
-}
-
-void LazyListViewAttached::setVisibleHeight(qreal height) {
-    if (qFuzzyCompare(m_visibleHeight + 1.0, height + 1.0))
-        return;
-    m_visibleHeight = height;
-    emit visibleHeightChanged();
-}
-
-qreal LazyListViewAttached::layoutY() const {
-    return m_layoutY;
-}
-
 void LazyListViewAttached::setLayoutY(qreal y) {
     if (qFuzzyCompare(m_layoutY + 1.0, y + 1.0))
         return;
@@ -34,7 +19,11 @@ void LazyListViewAttached::setLayoutY(qreal y) {
 // --- LazyListView ---
 
 LazyListView::LazyListView(QQuickItem* parent)
-    : LazyViewBase(parent) {}
+    : LazyViewBase(parent) {
+    connect(this, &LazyListView::spacingChanged, this, [this] {
+        requestLayout();
+    });
+}
 
 LazyListViewAttached* LazyListView::qmlAttachedProperties(QObject* object) {
     return new LazyListViewAttached(object);
@@ -50,18 +39,6 @@ LazyViewAttached* LazyListView::attachedFor(QQuickItem* item) const {
 
 LazyViewAttached* LazyListView::attachedForCreate(QQuickItem* item) const {
     return qobject_cast<LazyListViewAttached*>(qmlAttachedPropertiesObject<LazyListView>(item, true));
-}
-
-qreal LazyListView::spacing() const {
-    return m_spacing;
-}
-
-void LazyListView::setSpacing(qreal spacing) {
-    if (qFuzzyCompare(m_spacing, spacing))
-        return;
-    m_spacing = spacing;
-    emit spacingChanged();
-    requestLayout();
 }
 
 // --- Sizing ---

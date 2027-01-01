@@ -29,10 +29,6 @@ int CircularBuffer::count() const {
     return static_cast<int>(m_data.count());
 }
 
-qreal CircularBuffer::maximum() const {
-    return m_max;
-}
-
 void CircularBuffer::push(qreal value) {
     if (m_data.capacity() <= 0)
         return;

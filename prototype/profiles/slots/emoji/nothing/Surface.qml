@@ -31,11 +31,6 @@ KeyPanel {
         height: Math.min(640, root.height - 160)
         focus: true
 
-        Skin {
-            tokens: root.tokens
-            services: root.services
-        }
-
         SearchPill {
             id: search
 

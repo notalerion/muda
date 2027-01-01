@@ -114,7 +114,7 @@ StyledRect {
                         if (hasBatt) {
                             const pct = Reserve.percent;
                             // TRANSLATORS: keep the label padded to 4 chars, (+) marks charging
-                            items.push(Reserve.on ? Tr.tr("BATT: %1").arg(Reserve.leftText) : Power.charging ? Tr.tr("BATT: (+) %1%").arg(pct) : Tr.tr("BATT: %1%").arg(pct));
+                            items.push(Reserve.on ? Tr.tr("BATT: %1").arg(Reserve.leftText) : Power.filling ? Tr.tr("BATT: (+) %1%").arg(pct) : Tr.tr("BATT: %1%").arg(pct));
                         }
 
                         return items;

@@ -83,15 +83,7 @@ Scope {
                 readonly property bool held: place.to !== null
                 property point from
                 property bool hidden: false
-                readonly property bool belowAWindow: {
-                    const wm = cards.board.engine.services?.wm;
-                    const monName = cards.own?.name ?? "";
-                    const at = wm?.activeWorkspaceFor?.(monName);
-                    const sx = cards.own?.x ?? 0, sy = cards.own?.y ?? 0;
-                    const above = (wm?.toplevels ?? []).filter(t => !t.isMinimized && (t.workspaceId === at || (t.pinned && t.monitor === monName)));
-                    return above.some(t => t.wayland?.fullscreen && (t.monitor === "" || t.monitor === monName))
-                        || Cover.hides(above, { x: sx + place.x, y: sy + place.y, width: place.width, height: place.height });
-                }
+                readonly property bool belowAWindow: cards.board.engine.services?.wm?.hides(cards.own?.name ?? "", { x: (cards.own?.x ?? 0) + place.x, y: (cards.own?.y ?? 0) + place.y, width: place.width, height: place.height }) ?? false
 
                 Binding {
                     target: place
@@ -115,7 +107,7 @@ Scope {
                     key: place.modelData
                     screen: cards.own?.name ?? ""
                     onDesktop: true
-                    live: !place.hidden && !cards.board.engine.services?.session?.locked && (!cards.board.engine.still || cards.board.engine.glance || cards.board.engine.item(place.modelData)?.id === "clock") // a clock that stands would lie
+                    live: !place.hidden && !cards.board.engine.asleep && (!cards.board.engine.still || cards.board.engine.glance || cards.board.engine.item(place.modelData)?.id === "clock") // a clock that stands would lie
                     dress: place.spot.dress ?? "card"
                     wears: place.spot.effect
                     zoom: place.spot.zoom ?? 1

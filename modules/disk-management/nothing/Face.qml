@@ -25,9 +25,9 @@ Parts.Skin {
 
     function move(by: int): void {
         const real = root.parts.filter(p => !p.free);
-        const next = real[Math.max(0, Math.min(real.length - 1, real.findIndex(p => p.device === root.model.picked) + by))];
+        const next = real[Math.max(0, Math.min(real.length - 1, real.findIndex(p => p.key === root.model.picked) + by))];
         if (next) {
-            root.model.picked = next.device;
+            root.model.picked = next.key;
             list.positionViewAtIndex(root.parts.indexOf(next), ListView.Contain);
         }
     }
@@ -72,7 +72,7 @@ Parts.Skin {
         onPicked: id => root.chosen = id
         onEntered: {
             list.forceActiveFocus();
-            if (!root.parts.some(p => p.device === root.model.picked))
+            if (!root.parts.some(p => p.key === root.model.picked))
                 root.move(1);
         }
         onBackAsked: root.look.frame.askClose()
@@ -114,7 +114,7 @@ Parts.Skin {
                     width: 10
                     height: 10
                     radius: 5
-                    color: part && !part.free && part.device === root.model.picked ? root.point : part ? root.shadeOf(part, owner) : root.line
+                    color: part && !part.free && part.key === root.model.picked ? root.point : part ? root.shadeOf(part, owner) : root.line
                 }
             }
         }
@@ -132,7 +132,7 @@ Parts.Skin {
             keyNavigationEnabled: false
             activeFocusOnTab: true
             model: Kit.KeyedRows {
-                objectProp: "device"
+                objectProp: "key"
                 rows: root.parts
             }
             ScrollBar.vertical: Parts.Bar {
@@ -145,7 +145,7 @@ Parts.Skin {
                 required property var modelData
                 required property int index
                 readonly property bool free: modelData.free === true
-                readonly property bool open: !free && root.model.picked === modelData.device
+                readonly property bool open: !free && root.model.picked === modelData.key
                 readonly property real spare: root.model.left(modelData)
 
                 width: list.width - 14
@@ -164,7 +164,7 @@ Parts.Skin {
                     enabled: !row.free
                     onTapped: {
                         list.forceActiveFocus();
-                        root.model.picked = row.open ? "" : row.modelData.device;
+                        root.model.picked = row.open ? "" : row.modelData.key;
                     }
                 }
 

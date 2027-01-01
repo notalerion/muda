@@ -24,10 +24,6 @@ SchemeOpener::SchemeOpener(QObject* parent)
     });
 }
 
-QString SchemeOpener::name() const {
-    return m_name;
-}
-
 void SchemeOpener::setName(const QString& name) {
     if (m_name == name)
         return;
@@ -35,10 +31,6 @@ void SchemeOpener::setName(const QString& name) {
     m_name = name;
     emit nameChanged();
     resolve();
-}
-
-QString SchemeOpener::flavour() const {
-    return m_flavour;
 }
 
 void SchemeOpener::setFlavour(const QString& flavour) {
@@ -50,10 +42,6 @@ void SchemeOpener::setFlavour(const QString& flavour) {
     resolve();
 }
 
-Colours::Mode SchemeOpener::mode() const {
-    return m_mode;
-}
-
 void SchemeOpener::setMode(Colours::Mode mode) {
     if (m_mode == mode)
         return;
@@ -63,10 +51,6 @@ void SchemeOpener::setMode(Colours::Mode mode) {
     resolve();
 }
 
-bool SchemeOpener::smart() const {
-    return m_smart;
-}
-
 void SchemeOpener::setSmart(bool smart) {
     if (m_smart == smart)
         return;
@@ -74,10 +58,6 @@ void SchemeOpener::setSmart(bool smart) {
     m_smart = smart;
     emit smartChanged();
     resolve();
-}
-
-ColourPalette* SchemeOpener::palette() const {
-    return m_palette;
 }
 
 void SchemeOpener::classBegin() {}

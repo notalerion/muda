@@ -70,11 +70,7 @@ StyledRect {
             Repeater {
                 model: ["screen", "area", "pause", "mic", "sound"]
 
-                Tile {
-                    required property string modelData
-
-                    what: choices.keys[modelData]
-                }
+                Tile {}
             }
         }
 
@@ -107,7 +103,7 @@ StyledRect {
         }
 
         Choice {
-            what: choices.all.replay
+            modelData: "replay"
         }
         Word {
             visible: root.capture.replaying
@@ -117,14 +113,10 @@ StyledRect {
         Repeater {
             model: ["countdown", "hideNotifications"]
 
-            Choice {
-                required property string modelData
-
-                what: choices.all[modelData]
-            }
+            Choice {}
         }
         Choice {
-            what: choices.all.wantsObs
+            modelData: "wantsObs"
         }
         StyledText {
             Layout.fillWidth: true
@@ -134,11 +126,10 @@ StyledRect {
             font: Tokens.font.body.small
             text: choices.obsNote
         }
-        Choice {
-            what: choices.all.stream
-        }
-        Choice {
-            what: choices.all.camera
+        Repeater {
+            model: ["stream", "camera"]
+
+            Choice {}
         }
         Flow {
             Layout.fillWidth: true
@@ -186,7 +177,8 @@ StyledRect {
     component Tile: ColumnLayout {
         id: tile
 
-        required property var what
+        required property string modelData
+        readonly property var what: choices.keys[tile.modelData]
 
         visible: tile.what.there
         Layout.fillWidth: true
@@ -225,7 +217,8 @@ StyledRect {
     component Choice: RowLayout {
         id: choice
 
-        required property var what
+        required property string modelData
+        readonly property var what: choices.all[choice.modelData]
 
         Layout.fillWidth: true
         visible: choice.what.there

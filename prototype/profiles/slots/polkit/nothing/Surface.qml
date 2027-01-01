@@ -16,21 +16,12 @@ PasswordSurface {
     Component.onCompleted: Motion.services = root.services
 
     Skin {
-        tokens: root.tokens
-        services: root.services
-    }
-
-    GlyphTheme {
-        id: glyphTheme
-
-        tokens: root.tokens
-        services: root.services
+        part: root
     }
 
     content: Component {
         NothingPolkitContent {
             services: root.services
-            theme: glyphTheme
         }
     }
 }

@@ -121,10 +121,7 @@ def recent_clear():
 # ---- Camera, microphone, screen ----
 
 def store(method, *args):
-    done = subprocess.run(["busctl", "--json=short", "--user", "--timeout=20", "call", *STORE, method, *args], capture_output=True, text=True)
-    if done.returncode:
-        raise OSError(done.stderr.strip().removeprefix("Call failed: ") or "missing")
-    return json.loads(done.stdout)["data"] if done.stdout.strip() else None
+    return hooks.bus("call", *STORE, method, *args, options=("--user",))
 
 
 def lookup(table, key):

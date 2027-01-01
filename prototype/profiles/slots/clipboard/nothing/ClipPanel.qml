@@ -249,7 +249,7 @@ ViewPanel {
                     anchors { left: parent.left; right: parent.right; top: kindLb.bottom; bottom: parent.bottom; margins: 30; topMargin: 26 }
                     clip: true
                     active: root.visible
-                    sourceComponent: history.current ? ({ text: textPart, code: codePart, link: linkPart, color: colorPart, image: imagePart, file: filePart })[history.current.type] : emptyPart
+                    sourceComponent: history.current ? ({ text: textPart, code: textPart, link: linkPart, color: colorPart, image: imagePart, file: filePart })[history.current.type] : emptyPart
                 }
             }
 
@@ -374,26 +374,14 @@ ViewPanel {
         id: textPart
 
         Text {
+            readonly property bool code: history.current?.type === "code"
+
             text: history.current?.text ?? ""
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             elide: Text.ElideRight
-            font { family: Theme.ui; pixelSize: 26; weight: Font.Light }
-            lineHeight: 1.2
-            color: Theme.fg
-        }
-    }
-
-    Component {
-        id: codePart
-
-        Text {
-            text: history.current?.text ?? ""
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            elide: Text.ElideRight
-            font { family: Theme.mono; pixelSize: 14 }
-            lineHeight: 1.6
+            font { family: code ? Theme.mono : Theme.ui; pixelSize: code ? 14 : 26; weight: code ? Font.Normal : Font.Light }
+            lineHeight: code ? 1.6 : 1.2
             color: Theme.fg
         }
     }

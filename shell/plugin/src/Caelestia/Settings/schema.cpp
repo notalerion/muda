@@ -121,10 +121,6 @@ void Schema::annotate(const QMetaObject* meta, const QString& key, Annotation an
     annotationCache()[meta].insert(key, std::move(annotation));
 }
 
-const QList<Descriptor>& Schema::descriptors() const {
-    return m_descriptors;
-}
-
 const Descriptor* Schema::get(const QString& key) const {
     const auto it = m_keyToIndex.find(key);
     return it != m_keyToIndex.end() ? &m_descriptors[it.value()] : nullptr;

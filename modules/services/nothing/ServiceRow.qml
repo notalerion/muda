@@ -135,7 +135,7 @@ Fold {
                         values: root.s?.ports ?? []
                     }
 
-                    Key {
+                    Parts.Key {
                         required property string modelData
                         readonly property var port: root.model.portById[modelData] ?? null
 

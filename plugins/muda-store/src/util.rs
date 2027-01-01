@@ -3,8 +3,9 @@
 use std::{
     env, fs,
     io::Read,
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -151,10 +152,28 @@ pub fn told(f: &Fault) -> String {
     format!("{}: {cut}{}", short.trim_end_matches('.'), if line.trim().chars().count() > 160 { "…" } else { "" })
 }
 
+fn still_runs(child: &Child) -> bool {
+    // WNOWAIT: its number, which is also that of its group, goes to nobody else before the last signal
+    let mut said: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let asked = unsafe { libc::waitid(libc::P_PID, child.id(), &mut said, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
+    asked == 0 && unsafe { said.si_pid() } == 0
+}
+
+fn end_group(child: &mut Child) {
+    let group = -(child.id() as libc::pid_t);
+    unsafe { libc::kill(group, libc::SIGTERM) };
+    let late = Instant::now() + Duration::from_secs(3);
+    while still_runs(child) && Instant::now() < late {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    unsafe { libc::kill(group, libc::SIGKILL) };
+    let _ = child.wait();
+}
+
 /// (worked, output, faults); stopped when it takes longer than `secs`.
 pub fn ask(program: &str, args: &[&str], secs: u64) -> (bool, String, String) {
     let mut c = command(program, args);
-    let Ok(mut child) = c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() else {
+    let Ok(mut child) = c.stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).spawn() else {
         return (false, String::new(), format!("{program} is not there"));
     };
     let read = |mut from: Box<dyn Read + Send>| {
@@ -171,8 +190,7 @@ pub fn ask(program: &str, args: &[&str], secs: u64) -> (bool, String, String) {
             Ok(Some(s)) => break s.success(),
             Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(4)),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                end_group(&mut child);
                 break false;
             }
         }

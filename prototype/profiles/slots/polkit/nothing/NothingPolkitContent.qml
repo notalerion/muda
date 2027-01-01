@@ -12,7 +12,6 @@ import "../../../styles/nothing/glyph"
 PasswordContent {
     id: contentRoot
 
-    required property GlyphTheme theme
     readonly property bool hasError: contentRoot.errorText !== ""
 
     field: inputField
@@ -165,8 +164,8 @@ PasswordContent {
                             visible: contentRoot.iconName !== ""
                             services: contentRoot.services
                             iconName: contentRoot.iconName
-                            plateColor: contentRoot.theme.s2
-                            borderColor: contentRoot.theme.s3
+                            plateColor: Theme.s2
+                            borderColor: Theme.s3
                             badgeSize: 62
                         }
 
@@ -176,9 +175,9 @@ PasswordContent {
                                 margins: 18
                             }
                             visible: contentRoot.iconName === ""
-                            fgColor: contentRoot.theme.fg
-                            dimColor: contentRoot.theme.s3
-                            accentColor: contentRoot.theme.accent
+                            fgColor: Theme.fg
+                            dimColor: Theme.s3
+                            accentColor: Theme.accent
                             initial: "A"
                             activeAccent: contentRoot.hasError
                         }
@@ -194,9 +193,9 @@ PasswordContent {
                             elide: Text.ElideRight
                             maximumLineCount: 1
                             text: contentRoot.ownName || contentRoot.tr("Authentication Required")
-                            color: contentRoot.theme.fg
+                            color: Theme.fg
                             font {
-                                family: contentRoot.theme.fonts.ui
+                                family: Theme.ui
                                 pixelSize: 22
                                 weight: Font.Medium
                             }
@@ -207,9 +206,9 @@ PasswordContent {
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap
                             text: contentRoot.wish
-                            color: contentRoot.theme.grey
+                            color: Theme.grey
                             font {
-                                family: contentRoot.theme.fonts.ui
+                                family: Theme.ui
                                 pixelSize: 15
                             }
                             lineHeight: 1.3
@@ -223,9 +222,9 @@ PasswordContent {
                             maximumLineCount: 12
                             elide: Text.ElideRight
                             text: contentRoot.command
-                            color: contentRoot.theme.grey
+                            color: Theme.grey
                             font {
-                                family: contentRoot.theme.fonts.mono
+                                family: Theme.mono
                                 pixelSize: 11
                             }
                         }
@@ -234,7 +233,7 @@ PasswordContent {
                             visible: contentRoot.command !== ""
                             text: contentRoot.detailsShown ? contentRoot.tr("Hide details") : contentRoot.tr("Show more details")
                             px: 10
-                            color: detailsMa.containsMouse ? contentRoot.theme.fg : contentRoot.theme.grey
+                            color: detailsMa.containsMouse ? Theme.fg : Theme.grey
 
                             MouseArea {
                                 id: detailsMa
@@ -282,9 +281,9 @@ PasswordContent {
                             verticalAlignment: TextInput.AlignVCenter
                             focus: true
                             clip: true
-                            color: contentRoot.theme.fg
-                            selectionColor: contentRoot.theme.fade(contentRoot.theme.fg, 0.25)
-                            selectedTextColor: contentRoot.theme.fg
+                            color: Theme.fg
+                            selectionColor: Theme.fade(Theme.fg, 0.25)
+                            selectedTextColor: Theme.fg
                             echoMode: (contentRoot.responseVisible || revealMa.pressed)
                                 ? TextInput.Normal
                                 : TextInput.Password
@@ -315,7 +314,7 @@ PasswordContent {
                                 text: contentRoot.rawPrompt !== ""
                                     ? contentRoot.rawPrompt
                                     : contentRoot.tr("Enter password")
-                                color: contentRoot.theme.grey
+                                color: Theme.grey
                                 font {
                                     family: Theme.ui
                                     pixelSize: 22
@@ -328,10 +327,10 @@ PasswordContent {
                             visible: !contentRoot.responseVisible && inputField.text.length > 0
                             Layout.alignment: Qt.AlignVCenter
                             radius: 12
-                            color: revealMa.pressed ? contentRoot.theme.fg : contentRoot.theme.s1
+                            color: revealMa.pressed ? Theme.fg : Theme.s1
                             border {
                                 width: 1
-                                color: contentRoot.theme.s3
+                                color: Theme.s3
                             }
                             implicitWidth: revealLbl.implicitWidth + 14
                             implicitHeight: 24
@@ -342,7 +341,7 @@ PasswordContent {
                                 anchors.centerIn: parent
                                 text: revealMa.pressed ? contentRoot.tr("hide") : contentRoot.tr("show")
                                 px: 9
-                                color: revealMa.pressed ? contentRoot.theme.ink : contentRoot.theme.fg
+                                color: revealMa.pressed ? Theme.ink : Theme.fg
                             }
 
                             MouseArea {
@@ -361,9 +360,9 @@ PasswordContent {
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     text: contentRoot.keysNote
-                    color: contentRoot.theme.fg
+                    color: Theme.fg
                     font {
-                        family: contentRoot.theme.fonts.mono
+                        family: Theme.mono
                         pixelSize: 11
                     }
                 }
@@ -375,9 +374,9 @@ PasswordContent {
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     text: contentRoot.errorText
-                    color: contentRoot.theme.danger
+                    color: Theme.red
                     font {
-                        family: contentRoot.theme.fonts.mono
+                        family: Theme.mono
                         pixelSize: 11
                     }
                 }
@@ -441,19 +440,19 @@ PasswordContent {
             radius: Theme.corner(24)
             color: {
                 if (!pill.enabled)
-                    return contentRoot.theme.s2;
+                    return Theme.s2;
                 if (pill.primary)
-                    return pillMa.containsMouse ? contentRoot.theme.fade(contentRoot.theme.fg, 0.88) : contentRoot.theme.fg;
-                return pillMa.containsMouse ? contentRoot.theme.s3 : contentRoot.theme.s2;
+                    return pillMa.containsMouse ? Theme.fade(Theme.fg, 0.88) : Theme.fg;
+                return pillMa.containsMouse ? Theme.s3 : Theme.s2;
             }
             border {
                 width: pill.activeFocus ? 2 : 1
                 color: {
                     if (!pill.enabled)
-                        return contentRoot.theme.s3;
+                        return Theme.s3;
                     if (pill.activeFocus)
-                        return contentRoot.theme.accent;
-                    return pill.primary ? contentRoot.theme.fg : contentRoot.theme.s3;
+                        return Theme.accent;
+                    return pill.primary ? Theme.fg : Theme.s3;
                 }
             }
 
@@ -463,8 +462,8 @@ PasswordContent {
                 px: 11
                 color: {
                     if (!pill.enabled)
-                        return contentRoot.theme.mute;
-                    return pill.primary ? contentRoot.theme.ink : contentRoot.theme.fg;
+                        return Theme.mute;
+                    return pill.primary ? Theme.ink : Theme.fg;
                 }
             }
 

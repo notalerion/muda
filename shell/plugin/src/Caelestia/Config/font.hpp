@@ -61,9 +61,9 @@ public:
     virtual void bind(settings::ObjectNode* cfg);
     void setScale(qreal scale);
 
-    [[nodiscard]] QFont large() const;
-    [[nodiscard]] QFont medium() const;
-    [[nodiscard]] QFont small() const;
+    [[nodiscard]] QFont large() const { return m_large; }
+    [[nodiscard]] QFont medium() const { return m_medium; }
+    [[nodiscard]] QFont small() const { return m_small; }
 
 signals:
     void fontsChanged();
@@ -89,7 +89,7 @@ class FontStyle : public FontStyleBase {
 public:
     explicit FontStyle(QObject* parent = nullptr);
 
-    [[nodiscard]] FontBuilders* builders() const;
+    [[nodiscard]] FontBuilders* builders() const { return m_builders; }
 
 private:
     FontBuilders* m_builders;
@@ -109,8 +109,8 @@ public:
 
     void bind(settings::ObjectNode* cfg) override;
 
-    [[nodiscard]] QFont extraLarge() const;
-    [[nodiscard]] IconFontBuilders* builders() const;
+    [[nodiscard]] QFont extraLarge() const { return m_extraLarge; }
+    [[nodiscard]] IconFontBuilders* builders() const { return m_builders; }
 
 protected:
     void rebuild() override;
@@ -141,12 +141,12 @@ public:
 
     static void setTextScale(qreal scale);
 
-    [[nodiscard]] FontStyle* headline() const;
-    [[nodiscard]] FontStyle* title() const;
-    [[nodiscard]] FontStyle* body() const;
-    [[nodiscard]] FontStyle* label() const;
-    [[nodiscard]] FontStyle* mono() const;
-    [[nodiscard]] IconFontStyle* icon() const;
+    [[nodiscard]] FontStyle* headline() const { return m_headline; }
+    [[nodiscard]] FontStyle* title() const { return m_title; }
+    [[nodiscard]] FontStyle* body() const { return m_body; }
+    [[nodiscard]] FontStyle* label() const { return m_label; }
+    [[nodiscard]] FontStyle* mono() const { return m_mono; }
+    [[nodiscard]] IconFontStyle* icon() const { return m_icon; }
     [[nodiscard]] FontBuilder clock() const;
     [[nodiscard]] QString workspaces() const;
 

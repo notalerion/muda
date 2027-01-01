@@ -50,30 +50,6 @@ Toast::Toast(QString title, QString message, QString icon, Type type, int timeou
     }
 }
 
-bool Toast::closed() const {
-    return m_closed;
-}
-
-QString Toast::title() const {
-    return m_title;
-}
-
-QString Toast::message() const {
-    return m_message;
-}
-
-QString Toast::icon() const {
-    return m_icon;
-}
-
-int Toast::timeout() const {
-    return m_timeout;
-}
-
-Toast::Type Toast::type() const {
-    return m_type;
-}
-
 void Toast::close() {
     if (!m_closed) {
         m_closed = true;

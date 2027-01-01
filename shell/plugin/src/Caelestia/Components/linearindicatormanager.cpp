@@ -31,18 +31,6 @@ LinearIndicatorSegment::LinearIndicatorSegment(int gap, QObject* parent)
     , m_endFraction(0)
     , m_gapSize(gap) {}
 
-qreal LinearIndicatorSegment::startFraction() const {
-    return m_startFraction;
-}
-
-qreal LinearIndicatorSegment::endFraction() const {
-    return m_endFraction;
-}
-
-int LinearIndicatorSegment::gapSize() const {
-    return m_gapSize;
-}
-
 LinearIndicatorManager::LinearIndicatorManager(QObject* parent)
     : QObject(parent)
     , m_interpolators({
@@ -70,18 +58,6 @@ QQmlListProperty<LinearIndicatorSegment> LinearIndicatorManager::activeIndicator
         [](QQmlListProperty<LinearIndicatorSegment>* p, qsizetype i) {
             return static_cast<LinearIndicatorManager*>(p->object)->m_activeIndicators[static_cast<size_t>(i)];
         } };
-}
-
-qreal LinearIndicatorManager::progress() const {
-    return m_progress;
-}
-
-qreal LinearIndicatorManager::completeEndProgress() const {
-    return m_completeEndProgress;
-}
-
-int LinearIndicatorManager::gap() const {
-    return m_gap;
 }
 
 void LinearIndicatorManager::setGap(int gap) {

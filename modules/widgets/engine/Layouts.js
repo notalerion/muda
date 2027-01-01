@@ -44,3 +44,7 @@ const all = [
     { name: "Retro", items: [["retrowindow", "", 0.5, 0.35, "bare", 1.5]],
       upright: { stage: [1080, 1920], items: [["retrowindow", "", 0.5, 400, "bare", 2.5]] } }
 ];
+
+function every() {
+    return all;
+}

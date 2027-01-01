@@ -59,9 +59,10 @@ Scope {
         target: root.bus
 
         function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (isOpen)
+            if (isOpen) {
                 Broom.opened();
-            else
+                root.buildAsked(slot, screenName);
+            } else
                 Broom.closed();
         }
     }
@@ -158,7 +159,7 @@ Scope {
         root.dropPending();
         root.pending = next;
         root.switchState = next.isRollback ? "rolling_back" : "staging";
-        for (const slot of Object.keys(next.spec.slots)) {
+        for (const slot of Object.keys(next.spec.slots).filter(s => !next.spec.slots[s].whenOpened)) {
             const component = Qt.createComponent(next.spec.slots[slot].url, Component.PreferSynchronous);
             next.components[slot] = component;
             if (component.status === Component.Loading)
@@ -244,12 +245,45 @@ Scope {
     function buildParts(style: var, screen: ShellScreen, into: var): void {
         for (const slot of Object.keys(style.spec.slots)) {
             const { impl, scope, engineHosted, tokens } = style.spec.slots[slot];
-            if (engineHosted || (scope === "global") !== (screen === null))
+            if (!style.components[slot] || slot in into || engineHosted || (scope === "global") !== (screen === null))
                 continue;
             const part = style.components[slot].createObject(surfaceHost, { screen: screen, tokens: tokens, services: root.services, bus: root.bus, committed: false });
             into[slot] = part;
             Rules.must(part?.surfaceReady === true, `failed to create ${slot}/${impl} on ${screen?.name ?? "global"}`);
             part.reportedExclusiveZoneChanged?.connect(root.roomChanged);
+        }
+    }
+
+    function buildAsked(slot: string, screenName: string): void {
+        const style = root.worn;
+        if (!style.spec?.slots[slot]?.whenOpened || style.components[slot])
+            return;
+        const component = Qt.createComponent(style.spec.slots[slot].url, Component.PreferSynchronous);
+        style.components[slot] = component;
+        if (component.status === Component.Loading)
+            component.statusChanged.connect(() => root.addAsked(slot, screenName, component));
+        else
+            root.addAsked(slot, screenName, component);
+    }
+
+    function addAsked(slot: string, screenName: string, component: Component): void {
+        const { perMonitor, global } = root.worn.surfaces;
+        const places = [...Object.values(perMonitor).map(m => ({ screen: m.screen, into: m.slots })), { screen: null, into: global }];
+        try {
+            Rules.must(component.status === Component.Ready, component.errorString().trim());
+            for (const { screen, into } of places)
+                root.buildParts(root.worn, screen, into);
+            for (const { into } of places.filter(p => p.into[slot]))
+                root.commitPart(slot, into[slot]);
+        } catch (e) {
+            for (const { into } of places) {
+                root.destroyPart(into[slot]);
+                delete into[slot];
+            }
+            delete root.worn.components[slot];
+            component.destroy();
+            root.fail(`${slot} did not open: ${e.message}`);
+            root.bus.close(slot, screenName);
         }
     }
 

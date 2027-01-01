@@ -2,14 +2,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
-import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.pieces
 
-PageBase {
+RowsPage {
     id: root
 
     readonly property var net: SettingsKit.services?.network ?? null
@@ -20,36 +19,31 @@ PageBase {
     }
 
     title: Tr.tr("All networks")
-    isSubPage: true
-    Component.onCompleted: root.net?.watch(true)
-    Component.onDestruction: root.net?.watch(false)
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    Reads {
+        of: root.net
+        by: "watch"
+    }
 
-        Group {
-            first: true
+    Group {
+        first: true
 
-            ChipRow {
-                label: Tr.trCtx("Filters", "network filter heading")
-                choices: [
-                    { text: Tr.tr("All"), value: "" },
-                    { text: Tr.trCtx("Saved", "network filter"), value: "known" },
-                    { text: Tr.trCtx("Secured", "network filter"), value: "secured" },
-                    ...["2.4 GHz", "5 GHz", "6 GHz"].map(b => ({ text: b, value: b }))
-                ]
-                value: root.only
-                onPicked: value => root.only = value
-            }
+        ChipRow {
+            label: Tr.trCtx("Filters", "network filter heading")
+            choices: [
+                { text: Tr.tr("All"), value: "" },
+                { text: Tr.trCtx("Saved", "network filter"), value: "known" },
+                { text: Tr.trCtx("Secured", "network filter"), value: "secured" },
+                ...["2.4 GHz", "5 GHz", "6 GHz"].map(b => ({ text: b, value: b }))
+            ]
+            value: root.only
+            onPicked: value => root.only = value
+        }
 
-            NetworkList {
-                nState: root.nState
-                net: root.net
-                shown: (root.net?.networks ?? []).filter(root.wanted)
-            }
+        NetworkList {
+            nState: root.nState
+            net: root.net
+            shown: (root.net?.networks ?? []).filter(root.wanted)
         }
     }
 }

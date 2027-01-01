@@ -19,8 +19,8 @@ class Memory : public TickingService {
 public:
     explicit Memory(QObject* parent = nullptr);
 
-    [[nodiscard]] qreal used() const;
-    [[nodiscard]] qreal total() const;
+    [[nodiscard]] qreal used() const { return m_used; }
+    [[nodiscard]] qreal total() const { return m_total; }
     [[nodiscard]] qreal percentage() const;
 
 signals:

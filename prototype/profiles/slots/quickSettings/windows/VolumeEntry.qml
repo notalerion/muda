@@ -8,25 +8,23 @@ import "../../../styles/windows"
 RowLayout {
     id: root
 
-    property string label: ""
-    property string iconName: "speaker"
-    property bool monochrome: true
-    property real volume: 0
-    property bool muted: false
+    required property var source
+    readonly property bool isProgram: root.source?.plays !== undefined
+    property string label: root.source?.name ?? ""
+    property string iconName: root.isProgram ? WIcons.audioAppIcon(root.source) : WIcons.audioDeviceIcon(root.source)
 
-    signal muteToggled()
-    signal volumeMoved(value: real)
+    Layout.fillWidth: true
 
     WPanelIconButton {
         id: iconButton
 
         iconName: root.iconName
-        monochrome: root.monochrome
-        genuine: root.monochrome
-        onClicked: root.muteToggled()
+        monochrome: !root.isProgram
+        genuine: !root.isProgram
+        onClicked: root.source?.toggleMute()
 
         FluentIcon {
-            visible: root.muted
+            visible: root.source?.muted ?? false
             anchors {
                 bottom: parent.bottom
                 right: parent.right
@@ -48,9 +46,9 @@ RowLayout {
 
         Layout.fillWidth: true
         Layout.rightMargin: 10
-        to: Looks.services?.audio?.loudest ?? 1
-        level: root.volume
+        to: Looks.services?.audio.loudest ?? 1
+        level: root.source?.volume ?? 0
         scrollable: true
-        onMoved: root.volumeMoved(slider.wanted)
+        onMoved: root.source?.setVolume(slider.wanted)
     }
 }

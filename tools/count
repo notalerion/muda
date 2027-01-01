@@ -14,12 +14,12 @@ found() { # PATTERN [COMMIT] -- AREA...
     { git grep -Ihc "$@" ':!*.json' ':!*.ts' || (($? == 1)); } | awk '{ s += $1 } END { print s + 0 }'
 }
 
-lines=$(found '' -- "$@") clocks=$(found 'Timer [{]' -- "$@")
+lines=$(found '' -- "$@") clocks=$(found '\bTimer [{]' -- "$@")
 if [[ ! $at ]]; then
     echo "$lines lines, $clocks clocks"
     exit
 fi
 git rev-parse -q --verify "$at^{commit}" >/dev/null || { echo "count: no such commit: $at" >&2; exit 2; }
-then_lines=$(found '' "$at" -- "$@") then_clocks=$(found 'Timer [{]' "$at" -- "$@")
+then_lines=$(found '' "$at" -- "$@") then_clocks=$(found '\bTimer [{]' "$at" -- "$@")
 printf '%s lines, %s clocks at %s\n%s lines, %s clocks now\n%+d lines, %+d clocks\n' \
     "$then_lines" "$then_clocks" "$at" "$lines" "$clocks" "$((lines - then_lines))" "$((clocks - then_clocks))"

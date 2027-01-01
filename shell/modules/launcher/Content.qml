@@ -7,7 +7,6 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.components.controls
-import qs.modules.launcher.services
 
 Item {
     id: root
@@ -66,8 +65,8 @@ Item {
                 list.currentList.currentItem?.launch();
         }
 
-        Keys.onUpPressed: list.currentList?.decrementCurrentIndex()
-        Keys.onDownPressed: list.currentList?.incrementCurrentIndex()
+        Keys.onUpPressed: list.currentList?.step(-1)
+        Keys.onDownPressed: list.currentList?.step(1)
 
         Keys.onEscapePressed: root.screenState.launcher = false
         Keys.onMenuPressed: list.currentList?.openMenu?.()
@@ -78,24 +77,24 @@ Item {
 
             if (event.modifiers & Qt.ControlModifier) {
                 if (event.key === Qt.Key_J || event.key === Qt.Key_N) {
-                    list.currentList?.incrementCurrentIndex();
+                    list.currentList?.step(1);
                     event.accepted = true;
                 } else if (event.key === Qt.Key_K || event.key === Qt.Key_P) {
-                    list.currentList?.decrementCurrentIndex();
+                    list.currentList?.step(-1);
                     event.accepted = true;
                 }
             } else if (event.key === Qt.Key_Tab) {
-                list.currentList?.incrementCurrentIndex();
+                list.currentList?.step(1);
                 event.accepted = true;
             } else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))) {
-                list.currentList?.decrementCurrentIndex();
+                list.currentList?.step(-1);
                 event.accepted = true;
             }
         }
 
         function takeStart(): void {
-            text = Actions.startWith;
-            Actions.startWith = "";
+            text = root.screenState.launcherStart;
+            root.screenState.launcherStart = "";
         }
 
         Component.onCompleted: {

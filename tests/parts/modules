@@ -16,8 +16,9 @@ mkdir -p "$tmp/shipped" "$tmp/user/modules" "$tmp/state" "$tmp/plugins" "$tmp/pr
 
 cp -r "$root/modules/pointer" "$tmp/shipped/pointer"
 cp -r "$root/modules/shared-input" "$tmp/shipped/shared-input"
+cp "$root/modules/hooks.py" "$tmp/shipped/hooks.py"
 
-# Stand-in hyprctl wrapper to detect whether pointer/apply.sh calls hyprctl
+# Stand-in hyprctl wrapper to detect whether pointer apply calls hyprctl
 cat >"$tmp/fakebin/hyprctl" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$tmp/hyprctl.calls"
@@ -97,7 +98,7 @@ PY
 if mod enable future-bad --json >/dev/null 2>&1; then echo "FAIL: broken module enabled" >&2; exit 1; fi
 if mod enable odd-type --json >/dev/null 2>&1; then echo "FAIL: odd-type enabled" >&2; exit 1; fi
 
-# 2. Review #6: missing dynamic-cursors.built-for must refuse BOTH apply.sh and check.sh without calling hyprctl
+# 2. Review #6: missing dynamic-cursors.built-for must refuse BOTH apply and check without calling hyprctl
 rm -f "$tmp/hyprctl.calls" "$tmp/plugins/dynamic-cursors.built-for"
 rc=0; mod enable pointer --json >/dev/null 2>&1 || rc=$?
 [[ $rc -ne 0 ]] || { echo "FAIL: pointer enabled without dynamic-cursors.built-for" >&2; exit 1; }
@@ -105,9 +106,9 @@ if [[ -e "$tmp/hyprctl.calls" ]] && grep -q 'plugin\.load' "$tmp/hyprctl.calls";
     echo "FAIL: pointer apply.sh called hyprctl plugin.load without built-for!" >&2
     exit 1
 fi
-# Also verify check.sh refuses without built-for
-rc=0; printf '{"pluginsDir":"%s"}' "$tmp/plugins" | bash "$tmp/shipped/pointer/check.sh" >/dev/null 2>&1 || rc=$?
-[[ $rc -ne 0 ]] || { echo "FAIL: pointer check.sh accepted missing built-for" >&2; exit 1; }
+# Also verify check refuses without built-for
+rc=0; printf '{"pluginsDir":"%s"}' "$tmp/plugins" | PYTHONPATH="$tmp/shipped" python3 "$tmp/shipped/pointer/hook.py" check >/dev/null 2>&1 || rc=$?
+[[ $rc -ne 0 ]] || { echo "FAIL: pointer check accepted missing built-for" >&2; exit 1; }
 write_valid_plugin
 
 # Missing .so keeps pointer off with missingNeeds

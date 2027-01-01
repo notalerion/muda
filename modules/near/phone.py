@@ -2,8 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Phones, through kdeconnectd (KDE Connect) on D-Bus. Never starts it by itself: only `start` does.
 
-  phone.py watch                     the state as one JSON line, again after every change; and what has arrived:
-                                     { came: { name, files, path, folder } }
   phone.py start | stop
   phone.py pair|refuse|unpair|ring|clipboard ID
   phone.py accept ID KEY             only while it asks with this key
@@ -37,14 +35,9 @@ from pathlib import Path
 NAME, ROOT, DAEMON = "org.kde.kdeconnect", "/modules/kdeconnect", "org.kde.kdeconnect.daemon"
 DEVICE = "org.kde.kdeconnect.device"
 PROPS = "org.freedesktop.DBus.Properties"
-# Of all plug-ins, those that mean something to a person; True: on after pairing. The rest let the phone act on
-# this computer or read more than was asked for, so they wait for the user
-ALLOWED = {"battery": True, "connectivity_report": True, "notifications": True, "share": True, "clipboard": True, "findmyphone": True,
-           "mprisremote": True, "sftp": True, "mpriscontrol": True, "telephony": True, "sendnotifications": False, "mousepad": False,
-           "presenter": False, "runcommand": False, "systemvolume": False, "lockdevice": False, "sms": False, "contacts": False,
-           "findthisdevice": False, "pausemusic": False, "screensaver_inhibit": False, "virtualmonitor": False}
+# What a phone may be allowed, and whether it is from the first moment: plugins/muda-core/src/phones.rs, which watches them
+ALLOWED = json.loads((Path(__file__).resolve().parents[2] / "plugins/muda-core/allowed.json").read_text())
 APP = "https://kdeconnect.kde.org/download.html"
-ASKED_AGAIN = 10
 
 
 class Problem(Exception):
@@ -106,59 +99,8 @@ def device_path(who, part=""):
     return f"{ROOT}/devices/{who.replace('-', '_')}" + (f"/{part}" if part else "")
 
 
-def note(bus, who, key):
-    p = bus.all(device_path(who, f"notifications/{key}"), f"{DEVICE}.notifications.notification")
-    icon = str(p.get("iconPath") or "")
-    return {"id": key, "app": str(p.get("appName") or ""), "title": str(p.get("title") or ""), "text": str(p.get("text") or p.get("ticker") or "")[:2000],
-            "icon": icon if icon.startswith("/") and os.path.isfile(icon) else "", "answers": bool(p.get("replyId")), "closes": bool(p.get("dismissable")), "silent": bool(p.get("silent"))}
-
-
-def device(bus, who):
-    path = device_path(who)
-    p = bus.all(path, DEVICE)
-    if not p:
-        return None
-    state = int(p.get("pairState", 0))
-    d = {"id": who, "name": str(p.get("name", "")), "type": str(p.get("type", "phone")), "here": bool(p.get("isReachable")),
-         "paired": state == 3, "asks": state == 2, "waits": state == 1, "key": str(p.get("verificationKey", "")) if state in (1, 2) else "",
-         "allowed": {}, "notes": [], "battery": None, "signal": None, "media": None}
-    if not d["paired"]:
-        return d
-    known = p.get("supportedPlugins", [])
-    for plugin in ALLOWED:
-        if f"kdeconnect_{plugin}" in known:
-            d["allowed"][plugin] = bus.call(path, DEVICE, "isPluginEnabled", GLib.Variant("(s)", (f"kdeconnect_{plugin}",)))[0]
-    if not d["here"]:
-        return d
-    has = lambda plugin: d["allowed"].get(plugin, False)
-    if has("battery"):
-        b = bus.all(f"{path}/battery", f"{DEVICE}.battery")
-        if b.get("charge", -1) >= 0:
-            d["battery"] = {"level": int(b["charge"]), "charging": bool(b.get("isCharging"))}
-    if has("connectivity_report"):
-        c = bus.all(f"{path}/connectivity_report", f"{DEVICE}.connectivity_report")
-        if c.get("cellularNetworkStrength", -1) >= 0 and c.get("cellularNetworkType"):
-            d["signal"] = {"type": str(c["cellularNetworkType"]), "bars": int(c["cellularNetworkStrength"])}
-    if has("notifications"):
-        try:
-            keys = bus.call(f"{path}/notifications", f"{DEVICE}.notifications", "activeNotifications")[0]
-            d["notes"] = [n for n in (note(bus, who, k) for k in keys[:60]) if n["title"] or n["text"]]
-        except Problem:
-            pass
-    if has("mprisremote"):
-        m = bus.all(f"{path}/mprisremote", f"{DEVICE}.mprisremote")
-        if m.get("title"):
-            art = str(m.get("localAlbumArtUrl") or "")
-            d["media"] = {"title": str(m["title"]), "artist": str(m.get("artist") or ""), "player": str(m.get("player") or ""), "playing": bool(m.get("isPlaying")), "art": art if art.startswith("file://") else ""}
-    return d
-
-
 def installed():
     return bool(shutil.which("kdeconnectd") or os.path.exists("/usr/lib/kdeconnectd"))
-
-
-def lacks():
-    return [p for p in ("sshfs", "scrcpy", "qrencode") if not shutil.which(p)]
 
 
 @functools.cache
@@ -187,105 +129,6 @@ def open_wall():
         return
     if subprocess.run(["pkexec", "/bin/sh", "-c", line, "sh", zone], stdin=subprocess.DEVNULL, capture_output=True, check=False).returncode:
         raise Problem("wall")
-
-
-def state(bus):
-    on = bus.running()
-    s = {"ok": True, "installed": installed(), "running": on, "name": "", "devices": [], "lacks": lacks(), "wall": wall()}
-    if on:
-        try:
-            s["name"] = bus.call(ROOT, DAEMON, "announcedName")[0]
-            ids = bus.call(ROOT, DAEMON, "devices", GLib.Variant("(bb)", (False, False)))[0]
-            found = [d for d in (device(bus, i) for i in ids) if d]
-            s["devices"] = sorted((d for d in found if d["paired"] or d["here"]), key=lambda d: (not d["paired"], not d["here"], d["name"].lower()))
-        except Problem as e:
-            s["running"] = str(e) != "off" and s["running"]
-    return s
-
-
-def arrival(address):
-    """The path of a file that has just been written; "" for a link. The other side can send any address as a link,
-    also one of a file that has been here for long."""
-    if not address.startswith("file:///"):
-        return ""
-    try:
-        path = GLib.filename_from_uri(address)[0]
-        return path if os.path.isfile(path) and abs(time.time() - os.stat(path).st_ctime) < 60 else ""
-    except (OSError, GLib.Error):
-        return ""
-
-
-def paired_ids(bus):
-    """None when nobody answers: a slow answer must not make every phone look new"""
-    try:
-        return set(bus.call(ROOT, DAEMON, "devices", GLib.Variant("(bb)", (False, True)))[0])
-    except Problem:
-        return None
-
-
-def careful(bus, who):
-    """A phone that was paired just now: what lets it act on this computer is off until the user wants it. False when not all of it is off"""
-    done = True
-    for plugin, on in ALLOWED.items():
-        if not on:
-            try:
-                bus.call(device_path(who), DEVICE, "setPluginEnabled", GLib.Variant("(sb)", (f"kdeconnect_{plugin}", False)))
-            except Problem:
-                done = False  # the others are switched off all the same
-    return done
-
-
-def watch(bus):
-    last, waiting, paired, unsure = None, 0, None, 0
-
-    def tell():
-        nonlocal last, waiting, paired, unsure
-        waiting = 0
-        here = paired_ids(bus)
-        open_still = set()
-        if here is not None:
-            open_still = {who for who in here - (here if paired is None else paired) if not careful(bus, who)}
-            paired = here - open_still
-        now = state(bus)
-        unsure = unsure + 1 if now["running"] and (here is None or open_still) else 0
-        if 0 < unsure <= ASKED_AGAIN and not waiting:
-            waiting = GLib.timeout_add_seconds(2, tell)
-        if now != last:
-            last = now
-            say(**now)
-        return GLib.SOURCE_REMOVE
-
-    def changed(*_):
-        nonlocal waiting
-        if not waiting:
-            waiting = GLib.timeout_add(200, tell)
-
-    came, closing = {}, {}
-
-    def arrived(_bus, _sender, path, _interface, _signal, args):
-        found = arrival(args.unpack()[0])
-        if not found:
-            return
-        came.setdefault(path, []).append(found)
-        if path in closing:
-            GLib.source_remove(closing.pop(path))
-        closing[path] = GLib.timeout_add(1000, told, path)
-
-    def told(path):
-        closing.pop(path)
-        files = came.pop(path)
-        name = bus.all(path.removesuffix("/share"), DEVICE).get("name", "")
-        say(came={"name": str(name), "files": len(files), "path": files[0], "folder": os.path.dirname(files[0])})
-        return GLib.SOURCE_REMOVE
-
-    bus.bus.signal_subscribe(NAME, None, None, None, None, Gio.DBusSignalFlags.NONE, changed)
-    bus.bus.signal_subscribe(NAME, f"{DEVICE}.share", "shareReceived", None, None, Gio.DBusSignalFlags.NONE, arrived)
-    Gio.bus_watch_name_on_connection(bus.bus, NAME, Gio.BusNameWatcherFlags.NONE, changed, changed)
-    tell()
-    loop = GLib.MainLoop()
-    # The shell has gone
-    GLib.io_add_watch(sys.stdin.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.HUP | GLib.IOCondition.ERR, lambda *_: bool(loop.quit()))
-    loop.run()
 
 
 def start(bus):
@@ -392,8 +235,6 @@ def do(verb, rest):
     bus = Bus()
     text = lambda: sys.stdin.read(100000)
     one = lambda kind, value: GLib.Variant(f"({kind})", (value,))
-    if verb == "watch":
-        return watch(bus)
     if verb == "start":
         start(bus)
     elif verb == "stop":
@@ -445,8 +286,7 @@ def do(verb, rest):
 if __name__ == "__main__":
     try:
         said = do(sys.argv[1] if len(sys.argv) > 1 else "", sys.argv[2:]) or {}
-        if sys.argv[1] != "watch":
-            say(ok=True, **said)
+        say(ok=True, **said)
     except Problem as e:
         say(ok=False, error=str(e))
         sys.exit(1)

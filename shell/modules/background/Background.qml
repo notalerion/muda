@@ -62,20 +62,18 @@ Variants {
                 if (menu.item)
                     menu.item.open();
                 else
-                    menu.active = true;
+                    menu.asked = true;
             }
         }
 
-        LazyLoader {
+        OpenedPart {
             id: menu
 
             property point at
 
-            DesktopMenu {
-                screen: win.modelData
-                at: menu.at
-                onDone: Qt.callLater(() => menu.active = false)
-            }
+            asked: false
+            file: Qt.resolvedUrl("DesktopMenu.qml")
+            given: ({ place: menu, screen: win.modelData })
         }
 
         Item {
@@ -122,121 +120,31 @@ Variants {
                 anchors.fill: parent
                 sourceComponent: win.styleCover
             }
-
-            Loader {
-                asynchronous: true
-                anchors.fill: parent
-                active: !bgRoot.wallpaperOnly
-
-                sourceComponent: Visualiser {
-                    screen: win.modelData
-                    wallpaper: wallpaper
-                }
-            }
         }
 
-        Loader {
+        OpenedPart {
             id: clockLoader
 
             asynchronous: true
-            active: !bgRoot.wallpaperOnly && Config.background.desktopClock.enabled
+            file: Qt.resolvedUrl("DesktopClock.qml")
+            given: ({ wallpaper: behindClock, place: clockLoader })
+            asked: !bgRoot.wallpaperOnly && Config.background.desktopClock.enabled
 
-            anchors.margins: Tokens.padding.extraLargeIncreased
-            anchors.leftMargin: Tokens.padding.extraLargeIncreased + Tokens.sizes.bar.innerWidth + Math.max(Tokens.padding.small, Config.border.thickness)
+            readonly property string place: Config.background.desktopClock.position
+            readonly property real margin: Tokens.padding.extraLargeIncreased
+            readonly property real besideBar: Tokens.sizes.bar.innerWidth + Math.max(Tokens.padding.small, Config.border.thickness)
+            property real across: place.endsWith("-left") ? 0 : place.endsWith("-center") ? 0.5 : 1
+            property real down: place.startsWith("top-") ? 0 : place.startsWith("middle-") ? 0.5 : 1
 
-            state: Config.background.desktopClock.position
-            states: [
-                State {
-                    name: "top-left"
+            x: margin + across * (parent.width - width - 2 * margin) + Math.max(0, 1 - 2 * across) * besideBar
+            y: margin + down * (parent.height - height - 2 * margin)
 
-                    AnchorChanges {
-                        target: clockLoader
-                        anchors.top: parent.top
-                        anchors.left: parent.left
-                    }
-                },
-                State {
-                    name: "top-center"
-
-                    AnchorChanges {
-                        target: clockLoader
-                        anchors.top: parent.top
-                        anchors.horizontalCenter: parent.horizontalCenter
-                    }
-                },
-                State {
-                    name: "top-right"
-
-                    AnchorChanges {
-                        target: clockLoader
-                        anchors.top: parent.top
-                        anchors.right: parent.right
-                    }
-                },
-                State {
-                    name: "middle-left"
-
-                    AnchorChanges {
-                        target: clockLoader
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                    }
-                },
-                State {
-                    name: "middle-center"
-
-                    AnchorChanges {
-                        target: clockLoader
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.horizontalCenter: parent.horizontalCenter
-                    }
-                },
-                State {
-                    name: "middle-right"
-
-                    AnchorChanges {
-                        target: clockLoader
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.right: parent.right
-                    }
-                },
-                State {
-                    name: "bottom-left"
-
-                    AnchorChanges {
-                        target: clockLoader
-                        anchors.bottom: parent.bottom
-                        anchors.left: parent.left
-                    }
-                },
-                State {
-                    name: "bottom-center"
-
-                    AnchorChanges {
-                        target: clockLoader
-                        anchors.bottom: parent.bottom
-                        anchors.horizontalCenter: parent.horizontalCenter
-                    }
-                },
-                State {
-                    name: "bottom-right"
-
-                    AnchorChanges {
-                        target: clockLoader
-                        anchors.bottom: parent.bottom
-                        anchors.right: parent.right
-                    }
-                }
-            ]
-
-            transitions: Transition {
-                AnchorAnim {}
+            Behavior on across {
+                Anim {}
             }
 
-            sourceComponent: DesktopClock {
-                wallpaper: behindClock
-                absX: clockLoader.x
-                absY: clockLoader.y
+            Behavior on down {
+                Anim {}
             }
         }
 

@@ -21,41 +21,16 @@ Item {
 
     readonly property bool showWallpapers: search.text.startsWith(`${GlobalConfig.launcher.actionPrefix}wallpaper `)
     readonly property var currentList: showWallpapers ? wallpaperList.item : appList.item // Can be either ListView or PathView, so can't type properly
-    property string animState: showWallpapers ? "wallpapers" : "apps"
+    property bool showingWallpapers: showWallpapers
 
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
 
     clip: true
-    state: animState
+    implicitWidth: showingWallpapers ? Math.max(Tokens.sizes.launcher.itemWidth * 1.2, wallpaperList.implicitWidth) : Tokens.sizes.launcher.itemWidth
+    implicitHeight: showingWallpapers ? Tokens.sizes.launcher.wallpaperHeight : Math.min(maxHeight, picksRoom.height + (appList.implicitHeight > 0 ? appList.implicitHeight : empty.implicitHeight))
 
-    states: [
-        State {
-            name: "apps"
-
-            PropertyChanges {
-                root.implicitWidth: root.Tokens.sizes.launcher.itemWidth
-                root.implicitHeight: Math.min(root.maxHeight, appList.implicitHeight > 0 ? appList.implicitHeight : empty.implicitHeight)
-                appList.active: true
-            }
-
-            AnchorChanges {
-                anchors.left: root.parent.left
-                anchors.right: root.parent.right
-            }
-        },
-        State {
-            name: "wallpapers"
-
-            PropertyChanges {
-                root.implicitWidth: Math.max(root.Tokens.sizes.launcher.itemWidth * 1.2, wallpaperList.implicitWidth)
-                root.implicitHeight: root.Tokens.sizes.launcher.wallpaperHeight
-                wallpaperList.active: true
-            }
-        }
-    ]
-
-    Behavior on animState {
+    Behavior on showingWallpapers {
         SequentialAnimation {
             Anim {
                 target: root
@@ -75,12 +50,33 @@ Item {
         }
     }
 
+    Item {
+        id: picksRoom
+
+        readonly property AppList list: appList.item as AppList
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: picks.active ? picks.implicitHeight + Tokens.spacing.small : 0
+
+        Loader {
+            id: picks
+
+            active: Boolean(picksRoom.list?.hits.finding && picksRoom.list.hits.finder)
+            sourceComponent: FilePicks {
+                finder: picksRoom.list?.hits.finder ?? null
+            }
+        }
+    }
+
     Loader {
         id: appList
 
-        active: false
+        active: !root.showingWallpapers
+        clip: true
 
         anchors.fill: parent
+        anchors.topMargin: picksRoom.height
 
         sourceComponent: AppList {
             objectName: "launcherAppList"
@@ -94,7 +90,7 @@ Item {
         id: wallpaperList
 
         asynchronous: true
-        active: false
+        active: root.showingWallpapers
 
         anchors.top: parent.top
         anchors.bottom: parent.bottom
@@ -121,9 +117,10 @@ Item {
 
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: picksRoom.height / 2
 
         MaterialIcon {
-            text: root.state === "wallpapers" ? "wallpaper_slideshow" : "manage_search"
+            text: root.showingWallpapers ? "wallpaper_slideshow" : "manage_search"
             color: Colours.palette.onSurfaceVariant
             fontStyle: Tokens.font.icon.extraLarge
 
@@ -134,13 +131,13 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
 
             StyledText {
-                text: root.state === "wallpapers" ? Tr.tr("No wallpapers found") : Tr.tr("No results")
+                text: root.showingWallpapers ? Tr.tr("No wallpapers found") : Tr.tr("No results")
                 color: Colours.palette.onSurfaceVariant
                 font: Tokens.font.body.builders.large.weight(Font.Medium).build()
             }
 
             StyledText {
-                text: root.state === "wallpapers" && Wallpapers.model.entries.length === 0 ? Tr.tr("Try putting some wallpapers in %1").arg(Paths.shortenHome(LibConfig.wallpapersDir)) : Tr.tr("Try searching for something else")
+                text: root.showingWallpapers && Wallpapers.model.entries.length === 0 ? Tr.tr("Try putting some wallpapers in %1").arg(Paths.shortenHome(LibConfig.wallpapersDir)) : Tr.tr("Try searching for something else")
                 color: Colours.palette.onSurfaceVariant
                 font: Tokens.font.body.medium
             }

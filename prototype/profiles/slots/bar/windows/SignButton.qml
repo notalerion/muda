@@ -8,8 +8,7 @@ import "../../../styles/windows"
 BarButton {
     id: root
 
-    required property var modelData
-    readonly property var sign: root.modelData
+    required property var sign
     readonly property var power: root.services.power
     readonly property bool isSwitch: ["pointer", "screen"].includes(root.sign.kind)
     readonly property var pictures: ({
@@ -46,16 +45,15 @@ BarButton {
         };
     }
 
-    visible: root.bar.mainBar && root.sign.on
     implicitWidth: Math.max(32, row.implicitWidth + 12)
     leftPadding: 6
     rightPadding: 6
     slot: root.sign.slot
-    checked: root.menu.active || root.isSwitch && !root.sign.idle
+    checked: root.menuOpen || root.isSwitch && !root.sign.idle
     tipAllowed: !root.isSwitch || root.sign.idle
     tip: root.sign.tip
     rows: root.menus[root.sign.kind] ?? []
-    press: root.sign.kind === "awake" ? () => root.menu.toggle() : root.sign.press ?? (() => root.bus.toggle(root.slot, root.screenName))
+    press: root.sign.kind === "awake" ? () => root.toggleMenu() : root.sign.press ?? (() => root.bus.toggle(root.slot, root.screenName))
 
     contentItem: Item {
         implicitWidth: row.implicitWidth

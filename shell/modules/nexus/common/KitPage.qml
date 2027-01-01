@@ -65,6 +65,8 @@ PageBase {
             onLoaded: {
                 item.services = Qt.binding(() => SettingsKit.services);
                 item.kit = SettingsKit.kit;
+                if (item.flickable !== undefined)
+                    item.flickable = root.flickable;
                 if (root.nState.intoPage)
                     item.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
             }

@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../kit"
 
 Item {
@@ -11,7 +12,7 @@ Item {
     property var w
     readonly property var system: root.w.services.system
     property var history: ({ cpu: [], gpu: [], memory: [], disk: [], down: [], up: [] })
-    property bool holding: false
+    readonly property bool live: root.w.live
     property var ofOneMoment: ({})
     readonly property var rows: {
         const s = root.ofOneMoment, h = root.history;
@@ -41,29 +42,25 @@ Item {
         return root.system?.speed(bytes || 0) ?? "";
     }
 
-    function hold(on: bool): void {
-        if (on === root.holding)
-            return;
-        root.holding = on;
-        root.system?.setStatsActive(on);
-        root.system?.setGraphsActive?.(on);
-        if (on)
+    onLiveChanged: {
+        if (root.live)
             root.ofOneMoment = root.look();
     }
 
-    Component.onCompleted: root.hold(root.w.live)
-    Component.onDestruction: root.hold(false)
+    Reads {
+        of: root.system
+        by: "setStatsActive"
+        when: root.live
+    }
 
-    Connections {
-        target: root.w
-
-        function onLiveChanged(): void {
-            root.hold(root.w.live);
-        }
+    Reads {
+        of: root.system
+        by: "setGraphsActive"
+        when: root.live
     }
 
     Timer {
-        running: root.w.live
+        running: root.live
         interval: 1000
         repeat: true
         onTriggered: {

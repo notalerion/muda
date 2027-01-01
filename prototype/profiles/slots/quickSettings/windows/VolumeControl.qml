@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import qs.pieces
 import "../../../styles/windows"
 
 ControlPage {
@@ -12,49 +13,18 @@ ControlPage {
     property bool output: true
 
     readonly property var audio: root.services?.audio ?? null
-    readonly property var eq: root.services?.equaliser ?? null
-    readonly property var side: root.output ? ({
-            title: root.tr("Sound output"),
-            devicesText: root.tr("Output device"),
-            devices: root.audio?.sinks,
-            master: root.tr("Master output"),
-            icon: WIcons.volumeIcon,
-            volume: root.audio?.volume,
-            muted: root.audio?.muted,
-            toggleMute: () => root.audio.toggleMute(),
-            setVolume: value => root.audio.setVolume(value)
-        }) : ({
-            title: root.tr("Sound input"),
-            devicesText: root.tr("Input device"),
-            devices: root.audio?.sources,
-            master: root.tr("Microphone"),
-            icon: WIcons.micIcon,
-            volume: root.audio?.micVolume,
-            muted: root.audio?.micMuted,
-            toggleMute: () => root.audio.toggleMicMute(),
-            setVolume: value => root.audio.setMicVolume(value)
-        })
+    readonly property var devices: (root.output ? root.audio?.sinks : root.audio?.sources) ?? []
+    readonly property var together: sound.together
 
-    readonly property var together: root.services?.together ?? null
-
-    readonly property var headset: root.services?.headset ?? null
-    readonly property bool wearsHeadset: root.output && Boolean(root.headset?.worn)
-
-    readonly property var unheard: root.output ? root.services?.unheard ?? null : null
-
-    Component.onCompleted: {
-        root.eq?.hold(true);
-        root.unheard?.hold(true);
-        root.headset?.look();
-    }
-    Component.onDestruction: {
-        root.eq?.hold(false);
-        root.unheard?.hold(false);
-    }
-
-    title: root.side.title
+    title: root.output ? root.tr("Sound output") : root.tr("Sound input")
     settingsText: root.tr("More volume settings")
     settingsPage: "audio"
+
+    SoundFacts {
+        id: sound
+
+        services: root.output ? root.services : null
+    }
 
     StyledFlickable {
         id: flickable
@@ -71,31 +41,25 @@ ControlPage {
             width: flickable.width
             spacing: 4
 
-            WText {
-                Layout.fillWidth: true
-                Layout.leftMargin: 12
-                Layout.rightMargin: 12
-                visible: text !== ""
-                text: root.unheard?.text ?? ""
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
+            PanelNote {
+                text: sound.unheard?.text ?? ""
             }
 
             WTextButton {
                 Layout.leftMargin: 12
                 Layout.maximumWidth: contentLayout.width - 24
                 visible: text !== ""
-                text: root.unheard?.press ?? ""
-                onClicked: root.unheard.mend()
+                text: sound.unheard?.press ?? ""
+                onClicked: sound.unheard.mend()
             }
 
             SectionText {
-                text: root.side.devicesText
+                text: root.output ? root.tr("Output device") : root.tr("Input device")
             }
 
             Repeater {
                 model: ScriptModel {
-                    values: root.side.devices ?? []
+                    values: root.devices
                 }
 
                 delegate: WChoiceButton {
@@ -103,7 +67,6 @@ ControlPage {
 
                     required property var modelData
 
-                    Layout.fillWidth: true
                     icon.name: WIcons.audioDeviceIcon(deviceChoice.modelData)
                     text: deviceChoice.modelData?.name ?? ""
                     checked: deviceChoice.modelData?.isDefault ?? false
@@ -121,7 +84,7 @@ ControlPage {
                 id: alsoOn
 
                 model: ScriptModel {
-                    values: root.output ? root.together?.others ?? [] : []
+                    values: root.together?.others ?? []
                 }
 
                 delegate: RowLayout {
@@ -147,54 +110,37 @@ ControlPage {
                 }
             }
 
-            WText {
-                Layout.fillWidth: true
-                Layout.leftMargin: 12
-                Layout.rightMargin: 12
-                visible: root.output && text !== ""
+            PanelNote {
                 text: root.together?.error ?? ""
                 color: Looks.colors.subfg
-                wrapMode: Text.WordWrap
             }
 
             WPanelSeparator {
-                visible: root.wearsHeadset
+                visible: sound.headset !== null
                 color: Looks.colors.bg2Hover
             }
 
             SectionText {
-                visible: root.wearsHeadset
+                visible: sound.headset !== null
                 text: root.tr("Headset quality")
             }
 
-            WText {
-                Layout.fillWidth: true
-                Layout.leftMargin: 12
-                Layout.rightMargin: 12
-                visible: root.wearsHeadset
-                text: root.headset?.error || (root.headset?.state(root.headset.worn) ?? "")
+            PanelNote {
+                text: sound.headsetText
                 color: Looks.colors.subfg
-                wrapMode: Text.WordWrap
             }
 
             WTextButton {
                 Layout.leftMargin: 12
-                visible: root.output && Boolean(root.headset?.offersOther)
+                visible: Boolean(sound.headset?.offersOther)
                 text: root.tr("Use the microphone of this computer")
-                onClicked: root.headset.useOther()
+                onClicked: sound.headset.useOther()
             }
 
-            Repeater {
-                model: root.wearsHeadset ? root.headset.choices : []
-
-                delegate: WChoiceButton {
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    text: modelData.text
-                    checked: root.headset?.worn?.choice === modelData.value
-                    onClicked: root.headset.choose(root.headset.worn.card, modelData.value)
-                }
+            Choices {
+                model: sound.headset?.choices ?? []
+                chosen: sound.headset?.worn?.choice
+                onPicked: value => sound.headset.choose(sound.headset.worn.card, value)
             }
 
             WPanelSeparator {
@@ -206,61 +152,25 @@ ControlPage {
             }
 
             VolumeEntry {
-                Layout.fillWidth: true
-                label: root.side.master
-                iconName: root.side.icon
-                monochrome: true
-                volume: root.side.volume ?? 0
-                muted: Boolean(root.side.muted)
-                onMuteToggled: root.side.toggleMute()
-                onVolumeMoved: value => root.side.setVolume(value)
+                source: root.devices.find(d => d.isDefault) ?? null
+                label: root.output ? root.tr("Master output") : root.tr("Microphone")
+                iconName: root.output ? WIcons.volumeIcon : WIcons.micIcon
             }
 
             Repeater {
                 model: ScriptModel {
-                    values: root.output ? root.together?.alongside ?? [] : []
+                    values: [...(root.together?.alongside ?? []), ...(root.audio?.streams.filter(s => s.plays === root.output) ?? [])]
                 }
 
                 delegate: VolumeEntry {
-                    id: alongside
-
                     required property var modelData
 
-                    Layout.fillWidth: true
-                    label: alongside.modelData?.name ?? ""
-                    iconName: WIcons.audioDeviceIcon(alongside.modelData)
-                    monochrome: true
-                    volume: alongside.modelData?.volume ?? 0
-                    muted: alongside.modelData?.muted ?? false
-                    onMuteToggled: alongside.modelData.toggleMute()
-                    onVolumeMoved: value => alongside.modelData.setVolume(value)
-                }
-            }
-
-            Repeater {
-                model: ScriptModel {
-                    values: root.audio?.streams.filter(s => s.plays === root.output) ?? []
-                }
-
-                delegate: VolumeEntry {
-                    id: streamEntry
-
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    label: streamEntry.modelData?.name ?? ""
-                    iconName: WIcons.audioAppIcon(streamEntry.modelData)
-                    monochrome: false
-                    volume: streamEntry.modelData?.volume ?? 0
-                    muted: streamEntry.modelData?.muted ?? false
-
-                    onMuteToggled: streamEntry.modelData.toggleMute()
-                    onVolumeMoved: value => streamEntry.modelData.setVolume(value)
+                    source: modelData
                 }
             }
 
             WPanelSeparator {
-                visible: root.output && Boolean(root.eq?.available)
+                visible: sound.eq !== null
                 color: Looks.colors.bg2Hover
             }
 
@@ -268,7 +178,7 @@ ControlPage {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.rightMargin: 12
-                visible: root.output && Boolean(root.eq?.available)
+                visible: sound.eq !== null
 
                 SectionText {
                     Layout.fillWidth: true
@@ -276,9 +186,9 @@ ControlPage {
                 }
 
                 WSwitch {
-                    checked: Boolean(root.eq?.on)
+                    checked: Boolean(sound.eq?.on)
                     Accessible.name: root.tr("Equaliser")
-                    onToggled: root.eq.setOn(root.eq.current, checked)
+                    onToggled: sound.eq.setOn(sound.eq.current, checked)
                 }
             }
 
@@ -287,30 +197,23 @@ ControlPage {
                 Layout.leftMargin: 12
                 Layout.rightMargin: 12
                 Layout.preferredHeight: 48
-                active: root.output && Boolean(root.eq?.available)
+                active: sound.eq !== null
                 visible: active
-                sourceComponent: root.eq?.graph ?? null
+                sourceComponent: sound.eq?.graph ?? null
                 onLoaded: {
                     const g = item as Item;
                     g.still = true;
-                    g.gains = Qt.binding(() => root.eq?.gains(root.eq.current) ?? []);
-                    g.lit = Qt.binding(() => Boolean(root.eq?.on));
+                    g.gains = Qt.binding(() => sound.eq?.gains(sound.eq.current) ?? []);
+                    g.lit = Qt.binding(() => Boolean(sound.eq?.on));
                     g.accent = Qt.binding(() => Looks.colors.accent);
                     g.grid = Qt.binding(() => Looks.colors.bg2Hover);
                 }
             }
 
-            Repeater {
-                model: root.output && root.eq?.available ? root.eq.presets : []
-
-                delegate: WChoiceButton {
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    text: modelData.name
-                    checked: Boolean(root.eq?.on) && root.eq.preset(root.eq.current) === modelData.id
-                    onClicked: root.eq.pick(root.eq.current, modelData.id)
-                }
+            Choices {
+                model: (sound.eq?.presets ?? []).map(p => ({ text: p.name, value: p.id }))
+                chosen: sound.preset
+                onPicked: value => sound.eq.pick(sound.eq.current, value)
             }
         }
     }

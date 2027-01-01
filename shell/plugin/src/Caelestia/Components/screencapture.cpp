@@ -44,10 +44,6 @@ void CaptureSession::copy(const QRect& region) {
     m_exporter->copy(compose(region));
 }
 
-AnnotationDocument* CaptureSession::document() const {
-    return m_document;
-}
-
 QImage CaptureSession::compose(const QRect& region) const {
     qreal scale = 0.0;
     for (const auto& shot : m_shotByScreenName) {
@@ -96,20 +92,12 @@ void ScreenCapture::paint(QPainter* painter) {
         painter->drawImage(boundingRect(), m_image);
 }
 
-CaptureSession* ScreenCapture::session() const {
-    return m_session;
-}
-
 void ScreenCapture::setSession(CaptureSession* session) {
     if (m_session == session)
         return;
 
     m_session = session;
     emit sessionChanged();
-}
-
-QImage ScreenCapture::image() const {
-    return m_image;
 }
 
 void ScreenCapture::componentComplete() {

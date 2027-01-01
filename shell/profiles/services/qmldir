@@ -6,13 +6,10 @@ AppsService 1.0 apps.qml
 SessionService 1.0 session.qml
 AudioService 1.0 audio.qml
 BinsService 1.0 bins.qml
-BrightnessService 1.0 brightness.qml
 NetworkService 1.0 network.qml
 BluetoothService 1.0 bluetooth.qml
-PowerService 1.0 power.qml
 PowerChoices 1.0 PowerChoices.qml
 NotificationsService 1.0 notifications.qml
-MediaService 1.0 media.qml
 SystemService 1.0 system.qml
 NightLightService 1.0 nightLight.qml
 TrayService 1.0 tray.qml
@@ -25,7 +22,6 @@ CaptureService 1.0 capture.qml
 LongPicture 1.0 LongPicture.qml
 CodesService 1.0 codes.qml
 ObsService 1.0 obs.qml
-WeatherService 1.0 weather.qml
 FilesService 1.0 files.qml
 AppIcons 1.0 AppIcons.qml
 AccentService 1.0 accent.qml
@@ -85,6 +81,7 @@ AccessService 1.0 access.qml
 KnownService 1.0 known.qml
 NewScreen 1.0 NewScreen.qml
 ScreenCheck 1.0 ScreenCheck.qml
+ScreenCheckWindow 1.0 ScreenCheckWindow.qml
 LastWay 1.0 LastWay.qml
 StillOpen 1.0 StillOpen.qml
 LaterCount 1.0 LaterCount.qml

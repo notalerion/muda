@@ -26,20 +26,25 @@ CHyprColor CHyprBar::fluentBarColor() {
 }
 
 // The red hides what is behind it and gets darker, the grey lets more through
-static CHyprColor plateColor(bool close, bool pressed, float a) {
+static CHyprColor plateColor(bool close, bool pressed) {
     auto col = color(close ? g_pGlobalState->config.closeHoverColor : g_pGlobalState->config.buttonHoverColor);
     if (pressed && close)
         col = CHyprColor(col.r * 0.9, col.g * 0.9, col.b * 0.9, col.a);
-    col.a *= pressed && !close ? a * 0.67F : a;
+    if (pressed && !close)
+        col.a *= 0.67F;
     return col;
 }
 
+static CHyprColor faded(const CHyprColor& col, float a) {
+    return CHyprColor(col.r, col.g, col.b, col.a * a);
+}
+
 // The last button follows the round corner of the window
-static void renderPlate(Render::CRenderContext& ctx, const CBox& plate, const CHyprColor& col, double cornerRadius) {
+static void renderPlate(Render::CRenderContext& ctx, const CBox& plate, const CHyprColor& col, float a, double cornerRadius) {
     if (const auto TEX = cornerRadius > 0 ? Pictures::cornerPlate(col, plate.w, std::round(plate.h), cornerRadius) : nullptr; TEX)
-        g_pHyprOpenGL->renderTexture(ctx, TEX, plate.copy().round(), {});
+        g_pHyprOpenGL->renderTexture(ctx, TEX, plate.copy().round(), {.a = a});
     else
-        g_pHyprOpenGL->renderRect(ctx, plate, col, {});
+        g_pHyprOpenGL->renderRect(ctx, plate, faded(col, a), {});
 }
 
 void CHyprBar::renderFluent(Render::CRenderContext& ctx, const CBox& bar, float scale, float a) {
@@ -98,11 +103,11 @@ void CHyprBar::renderFluentButton(Render::CRenderContext& ctx, const SBarLook& l
     const bool PRESSED = HOVERED && m_iFluentPressed == sc<int>(index);
 
     if (HOVERED) {
-        const auto COL = plateColor(CLOSE, PRESSED, a);
+        const auto COL = plateColor(CLOSE, PRESSED);
         if (const auto DISC = std::round(look.plate * scale); DISC > 0)
-            g_pHyprOpenGL->renderRect(ctx, CBox{std::round((LEFT + RIGHT - DISC) / 2), centred(DISC), DISC, DISC}, COL, {.round = sc<int>(DISC / 2), .roundingPower = 2.F});
+            g_pHyprOpenGL->renderRect(ctx, CBox{std::round((LEFT + RIGHT - DISC) / 2), centred(DISC), DISC, DISC}, faded(COL, a), {.round = sc<int>(DISC / 2), .roundingPower = 2.F});
         else
-            renderPlate(ctx, {LEFT, bar.y, RIGHT - LEFT, bar.h}, COL, index == 0 ? PWINDOW->presentation().rounding() * scale : 0);
+            renderPlate(ctx, {LEFT, bar.y, RIGHT - LEFT, bar.h}, COL, a, index == 0 ? PWINDOW->presentation().rounding() * scale : 0);
     }
 
     const bool MAXIMIZED = *SHAPE == Pictures::MAXIMIZE && Fullscreen::controller()->isFullscreen(PWINDOW);
@@ -195,7 +200,7 @@ void CHyprBar::renderOwnButton(Render::CRenderContext& ctx, const Vector2D& topR
     const double WIDTH   = barLook().buttonWidth;
     const auto   RIGHT = std::round((topRight.x - WIDTH * m_iFluentHovered) * scale), LEFT = std::round((topRight.x - WIDTH * (m_iFluentHovered + 1)) * scale);
     const CBox   PLATE = CBox{LEFT, topRight.y * scale, RIGHT - LEFT, m_ownButtonsHeight * scale}.round();
-    renderPlate(ctx, PLATE, plateColor(CLOSE, PRESSED, a), CLOSE ? PWINDOW->presentation().rounding() * scale : 0);
+    renderPlate(ctx, PLATE, plateColor(CLOSE, PRESSED), a, CLOSE ? PWINDOW->presentation().rounding() * scale : 0);
     if (!CLOSE)
         return;
     if (const auto TEX = Pictures::glyph(Pictures::CLOSE, barLook().dotGlyphs, WHITE, scale); TEX)

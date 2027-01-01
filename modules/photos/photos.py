@@ -683,8 +683,10 @@ class Work:
             parts.append("The device was taken out. The rest comes the next time")
         parts += [words for words in (result["error"], result["why"]) if words]
         title = "Stopped" if result["stopped"] else "Not all photos came over" if len(parts) > 1 + bool(result["deleted"]) else "The photos are here"
-        notice.send(title, ". ".join(parts) + ".", [("default", "Open")] if count else [], 10000)
-        self.answered.wait(60)
+        text = ". ".join(parts) + "."
+        notice.send(title, text, [("default", "Open")] if count else [], 10000)
+        if count and not self.answered.wait(60):
+            notice.send(title, text, timeout=10000)
         notice.monitor.terminate()
         if self.answer == "default":
             subprocess.Popen([str(Path(__file__).resolve().parent.parent / "files" / "open"), result["folder"]], start_new_session=True)

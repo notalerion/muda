@@ -24,32 +24,12 @@ Rectangle {
     signal leaving
     signal done
 
-    readonly property var nets: {
-        const seen = {};
-        return !root.isWifi || !root.on ? [] : Array.from(root.net.networks ?? []).filter(n => n?.ssid && !seen[n.ssid] && (seen[n.ssid] = true)).map(n => ({
-                    id: String(n.ssid),
-                    name: String(n.ssid),
-                    on: Boolean(n.active),
-                    known: Boolean(n.known),
-                    busy: Boolean(n.connecting),
-                    locked: Boolean(n.secured),
-                    needsKey: Boolean(n.needsKey),
-                    refused: Boolean(n.refusedText),
-                    strength: Math.max(0, Math.min(100, Math.round(Number(n.strength ?? 0))))
-                })).sort((a, b) => b.on - a.on || b.known - a.known || b.strength - a.strength).slice(0, 8);
-    }
-    readonly property var devs: root.isWifi || !root.on ? [] : Array.from(root.bt.devices ?? []).filter(d => d.paired || d.name).map(d => ({
-                id: String(d.id),
-                name: String(d.name || d.id),
-                on: Boolean(d.connected),
-                known: Boolean(d.paired),
-                busy: Boolean(d.connecting || d.pairing),
-                icon: String(d.icon),
-                battery: d.percent
-            })).slice(0, 8)
-    readonly property var rows: root.ask !== "" ? root.nets.filter(n => n.name === root.ask) : root.isWifi ? root.nets : root.devs
-    readonly property bool askedIsOn: root.ask !== "" && root.nets.some(n => n.name === root.ask && n.on)
-    readonly property string trouble: root.isWifi ? String(root.net.connectError ?? "") : String(root.bt.error ?? "")
+    readonly property var found: !root.on ? [] : root.isWifi ? root.nets() : root.devices()
+    readonly property var rows: root.ask === "" ? root.found : root.found.filter(o => o.name === root.ask)
+    readonly property bool askedIsOn: root.ask !== "" && root.rows.some(o => o.on)
+    readonly property string trouble: root.isWifi ? root.net.connectError : root.bt.error
+    readonly property string fix: root.isWifi ? root.net.connectFix : ""
+    readonly property bool canSignIn: root.isWifi && root.ask === "" && root.net.canSignIn
 
     function tr(text: string): string {
         return root.services.i18n.tr(text);
@@ -64,13 +44,62 @@ Rectangle {
         root.services[kind]?.watch(true);
     }
 
-    function bars(n: var): string {
-        const i = Math.min(3, Math.floor(n.strength / 25));
-        return (n.locked ? ["\u{F0920}", "\u{F0923}", "\u{F0926}", "\u{F0929}"] : ["\u{F091F}", "\u{F0922}", "\u{F0925}", "\u{F0928}"])[i];
+    function nets(): var {
+        return Array.from(root.net.networks).sort((a, b) => b.active - a.active || b.known - a.known || b.strength - a.strength).slice(0, 8).map(n => ({
+                    id: n.ssid,
+                    name: n.ssid,
+                    on: n.active,
+                    known: n.known,
+                    busy: n.connecting,
+                    needsKey: n.needsKey,
+                    sign: root.bars(n),
+                    state: `${root.netState(n)} · ${n.strength}%`
+                }));
     }
 
-    function btIcon(i: string): string {
-        return /audio|head/.test(i) ? "\u{F02CB}" : /mouse/.test(i) ? "\u{F037D}" : /keyboard/.test(i) ? "\u{F030C}" : /phone/.test(i) ? "\u{F03F2}" : "\u{F00AF}";
+    function devices(): var {
+        return root.bt.devices.filter(d => d.paired || d.name).slice(0, 8).map(d => ({
+                    id: d.id,
+                    name: d.name || d.id,
+                    on: d.connected,
+                    known: d.paired,
+                    busy: d.connecting || d.pairing,
+                    sign: root.deviceSign(d.icon),
+                    state: root.deviceState(d) + (d.percent >= 0 ? ` · ${d.percent}%` : "")
+                }));
+    }
+
+    function netState(n: var): string {
+        if (n.active)
+            return root.net.portal ? root.tr("sign in") : root.net.online === false ? root.tr("no internet") : root.tr("connected");
+        if (n.connecting)
+            return root.tr("connecting");
+        if (n.refusedText)
+            return root.tr("new password");
+        return n.known ? root.tr("saved") : n.secured ? root.tr("secured") : root.tr("open");
+    }
+
+    function deviceState(d: var): string {
+        if (d.disconnecting)
+            return root.tr("disconnecting");
+        if (d.connecting || d.pairing)
+            return root.tr("connecting");
+        return d.connected ? root.tr("connected") : d.paired ? root.tr("paired") : root.tr("pair");
+    }
+
+    function bars(n: var): string {
+        const i = Math.min(3, Math.floor(n.strength / 25));
+        return (n.secured ? ["\u{F0920}", "\u{F0923}", "\u{F0926}", "\u{F0929}"] : ["\u{F091F}", "\u{F0922}", "\u{F0925}", "\u{F0928}"])[i];
+    }
+
+    function deviceSign(icon: string): string {
+        return /audio|head/.test(icon) ? "\u{F02CB}" : /mouse/.test(icon) ? "\u{F037D}" : /keyboard/.test(icon) ? "\u{F030C}" : /phone/.test(icon) ? "\u{F03F2}" : "\u{F00AF}";
+    }
+
+    function emptyText(): string {
+        if (root.isWifi)
+            return root.net.wifiProblemText || (root.net.scanning ? root.tr("looking for networks") : root.tr("no networks found"));
+        return root.bt.problemText || (root.bt.discovering ? root.tr("looking for devices") : root.tr("no devices nearby"));
     }
 
     SecondPress {
@@ -171,8 +200,8 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     text: !root.on ? `${root.isWifi ? root.tr("Wi-Fi") : root.tr("Bluetooth")} · ${root.tr("off")}`
                         : root.ask !== "" ? root.tr("password")
-                        : root.isWifi ? `${root.tr("networks")} · ${root.net.scanning ? root.tr("scanning") : root.nets.length}`
-                        : `${root.tr("devices")} · ${root.bt.discovering ? root.tr("searching") : root.devs.length}`
+                        : root.isWifi ? `${root.tr("networks")} · ${root.net.scanning ? root.tr("scanning") : root.found.length}`
+                        : `${root.tr("devices")} · ${root.bt.discovering ? root.tr("searching") : root.found.length}`
                 }
 
                 Lb {
@@ -231,7 +260,7 @@ Rectangle {
                             id: sign
 
                             anchors.centerIn: parent
-                            text: root.isWifi ? root.bars(row.o) : root.btIcon(row.o.icon ?? "")
+                            text: row.o.sign
                             font.pixelSize: 19
                             color: row.o.on ? Theme.ink : Theme.fg
 
@@ -266,9 +295,7 @@ Rectangle {
                             elide: Text.ElideRight
                             px: 10
                             color: row.sure ? Theme.red : Theme.grey
-                            text: row.sure ? root.tr("press again to forget") : root.isWifi
-                                ? `${row.o.on ? (root.net.portal ? root.tr("sign in") : root.net.online === false ? root.tr("no internet") : root.tr("connected")) : row.o.busy ? root.tr("connecting") : row.o.refused ? root.tr("new password") : row.o.known ? root.tr("saved") : row.o.locked ? root.tr("secured") : root.tr("open")} · ${row.o.strength}%`
-                                : (row.o.busy ? root.tr("connecting") : row.o.on ? root.tr("connected") : row.o.known ? root.tr("paired") : root.tr("pair")) + (row.o.battery >= 0 ? ` · ${row.o.battery}%` : "")
+                            text: row.sure ? root.tr("press again to forget") : row.o.state
                         }
                     }
 
@@ -357,12 +384,10 @@ Rectangle {
                 }
             }
 
-            Lb {
-                visible: root.ask !== "" && text !== ""
+            Note {
                 x: 22
                 width: list.width - 44
-                wrapMode: Text.Wrap
-                text: root.services.layouts?.passwordNote ?? ""
+                text: root.ask !== "" ? root.services.layouts?.passwordNote ?? "" : ""
             }
 
             Column {
@@ -436,12 +461,8 @@ Rectangle {
                 }
             }
 
-            Lb {
-                visible: text !== ""
-                x: 4
-                width: list.width - 8
+            Note {
                 topPadding: 4
-                wrapMode: Text.Wrap
                 px: 11
                 text: root.trouble
                 color: Theme.light ? Theme.red : Qt.lighter(Theme.red, 1.5)
@@ -453,44 +474,33 @@ Rectangle {
                 onTapped: root.bt.tryAgain()
             }
 
-            Lb {
-                visible: root.isWifi && text !== ""
-                x: 4
-                width: list.width - 8
-                wrapMode: Text.Wrap
+            Note {
                 px: 11
-                text: String(root.net.repairText || root.net.repaired || "")
+                text: root.isWifi ? root.net.repairText || root.net.repaired : ""
             }
 
             Row {
-                visible: root.isWifi && root.ask === "" && (fix.visible || Boolean(root.net.canSignIn))
+                visible: root.fix !== "" || root.canSignIn
                 topPadding: 4
                 spacing: 8
 
                 Word {
-                    id: fix
-
-                    visible: String(root.net.connectFix ?? "") !== ""
-                    text: root.tr(String(root.net.connectFix ?? ""))
+                    visible: root.fix !== ""
+                    text: root.tr(root.fix)
                     onTapped: root.net.fixConnect()
                 }
 
                 Word {
-                    visible: Boolean(root.net.canSignIn)
+                    visible: root.canSignIn
                     text: root.tr("open sign-in page")
                     onTapped: root.net.openPortal()
                 }
             }
 
-            Lb {
-                visible: root.rows.length === 0 && root.ask === ""
-                x: 4
-                width: list.width - 8
-                wrapMode: Text.Wrap
+            Note {
                 topPadding: 4
                 bottomPadding: 4
-                text: root.isWifi ? (root.net.wifiProblemText || (root.net.scanning ? root.tr("looking for networks") : root.tr("no networks found")))
-                    : (root.bt.problemText || (root.bt.discovering ? root.tr("looking for devices") : root.tr("no devices nearby")))
+                text: root.rows.length === 0 && root.ask === "" ? root.emptyText() : ""
             }
 
             Row {

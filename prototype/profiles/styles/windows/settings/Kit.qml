@@ -5,25 +5,10 @@ import "pages"
 import ".."
 import qs.pieces
 
-QtObject {
+StyleKit {
     id: root
 
-    property var tokens: ({})
-    property var registry: null
-    property string modeOverride: ""
-    property var translate: null
     property var themeIcon: null
-
-    function tr(text: string): string {
-        if (typeof root.translate === "function")
-            return String(root.translate(text) ?? text);
-        return text;
-    }
-
-    readonly property bool dark: {
-        const mode = root.modeOverride !== "" ? root.modeOverride : String(root.tokens?.mode ?? "dark");
-        return mode !== "light";
-    }
 
     // The colours Windows offers, in its order
     readonly property var accentColors: ["#ffb900", "#ff8c00", "#f7630c", "#ca5010", "#da3b01", "#ef6950", "#d13438", "#ff4343", "#e74856", "#e81123", "#ea005e", "#c30052", "#e3008c", "#bf0077", "#c239b3", "#9a0089", "#0078d4", "#0063b1", "#8e8cd8", "#6b69d6", "#8764b8", "#744da9", "#b146c2", "#881798", "#0099bc", "#2d7d9a", "#00b7c3", "#038387", "#00b294", "#018574", "#00cc6a", "#10893e", "#7a7574", "#5d5a58", "#68768a", "#515c6b", "#567c73", "#486860", "#498205", "#107c10", "#767676", "#4c4a48", "#69797e", "#4a5459", "#647c64", "#525e54", "#847545", "#7e735f"]
@@ -69,8 +54,10 @@ QtObject {
     readonly property color mutedFg: root.own("muted", root.dark ? "#9a9a9a" : "#707070")
     readonly property color sectionColor: root.own("fg", root.dark ? "#ffffff" : "#1a1a1a")
 
-    readonly property color inputBg: root.own("surface", root.tinted(root.dark ? "#2a2a2a" : "#ffffff"))
-    readonly property color inputBorder: root.own("border", root.tinted(root.dark ? "#3d3d3d" : "#d6d6d6"))
+    readonly property color inputBg: root.own("surface", root.dark ? "#0fffffff" : "#b3ffffff")
+    readonly property color inputBorder: root.own("border", root.dark ? "#12ffffff" : "#0f000000")
+    // A control that is dragged over others and must hide them
+    readonly property color solidBg: root.own("surface", root.tinted(root.dark ? "#373737" : "#fdfdfd"))
     readonly property color inputBottomBorder: root.own("fg", root.dark ? "#9a9a9a" : "#868686")
 
     readonly property color trackBg: root.own("border", root.tinted(root.dark ? "#545454" : "#8a8a8a"))
@@ -124,150 +111,125 @@ QtObject {
     readonly property int maxContentWidth: 1000
     readonly property int sectionSpacing: 16
 
-    readonly property var controls: ({
-        WindowFrame: Qt.resolvedUrl("WindowFrame.qml"),
-        NavPane: Qt.resolvedUrl("NavPane.qml"),
-        PageBase: Qt.resolvedUrl("PageBase.qml"),
-        SectionHeader: Qt.resolvedUrl("SectionHeader.qml"),
-        SliderRow: Qt.resolvedUrl("SliderRow.qml"),
-        ToggleRow: Qt.resolvedUrl("ToggleRow.qml"),
-        RowButton: Qt.resolvedUrl("RowButton.qml"),
-        OptionRow: Qt.resolvedUrl("OptionRow.qml"),
-        InfoRow: Qt.resolvedUrl("InfoRow.qml"),
-        StateHead: Qt.resolvedUrl("StateHead.qml"),
-        Headline: Qt.resolvedUrl("Headline.qml"),
-        LevelRow: Qt.resolvedUrl("LevelRow.qml"),
-        LevelBar: Qt.resolvedUrl("LevelBar.qml"),
-        GraphRow: Qt.resolvedUrl("GraphRow.qml"),
-        SelectRow: Qt.resolvedUrl("SelectRow.qml"),
-        StepperRow: Qt.resolvedUrl("StepperRow.qml"),
-        TextFieldRow: Qt.resolvedUrl("TextFieldRow.qml"),
-        FormButtons: Qt.resolvedUrl("FormButtons.qml")
-    })
+    folder: Qt.resolvedUrl(".").toString().replace(/\/$/, "")
+    rows: ["WindowFrame", "NavPane", "PageBase", "SectionHeader", "SliderRow", "ToggleRow", "RowButton", "OptionRow", "InfoRow", "StateHead", "Headline", "LevelRow", "LevelBar", "GraphRow", "SelectRow", "StepperRow", "TextFieldRow", "FormButtons"]
 
-    function icon(materialName: string): string {
-        const name = String(materialName ?? "").trim();
-        if (name === "")
-            return "";
-        const aliases = ({
-            add: "plus",
-            add_link: "link_add",
-            admin_panel_settings: "shield",
-            arrow_upward: "chevron_up",
-            article: "draft",
-            auto_awesome: "startup",
-            backup: "cloud_backup",
-            battery_full: "battery",
-            block: "close",
-            bluetooth_searching: "bluetooth",
-            ios_share: "share",
-            brightness_6: "brightness",
-            bug_report: "error",
-            build_circle: "build",
-            chat: "mail",
-            check_box_outline_blank: "storage",
-            check_circle: "check",
-            checklist: "file_check",
-            cleaning_services: "broom",
-            construction: "build",
-            content_copy: "clipboard",
-            dark_mode: "night_light",
-            delete_forever: "delete",
-            create_new_folder: "folder",
-            deployed_code: "apps",
-            description: "draft",
-            desktop_windows: "monitor",
-            developer_board: "memory",
-            device_thermostat: "temperature",
-            devices: "shared_desk",
-            difference: "file_check",
-            display: "monitor",
-            do_not_disturb: "notifications_off",
-            emergency_home: "power",
-            expand_less: "chevron_up",
-            expand_more: "chevron_down",
-            fact_check: "file_check",
-            file_copy: "folder_copy",
-            folder_open: "folder",
-            format_bold: "text_size",
-            format_size: "text_size",
-            front_hand: "priority_high",
-            gaming: "games",
-            gradient: "palette",
-            hard_drive: "storage",
-            headset: "headphones",
-            help: "info",
-            hotel: "wifi",
-            hourglass_top: "schedule",
-            keyboard_arrow_down: "chevron_down",
-            keyboard_arrow_up: "chevron_up",
-            keyboard_command_key: "keyboard",
-            language: "globe",
-            list: "menu",
-            location_on: "bookmark",
-            logout: "open",
-            mic_none: "mic",
-            mode_fan: "speed",
-            network: "wifi",
-            network_wifi: "wifi",
-            network_wifi_1_bar: "wifi",
-            network_wifi_2_bar: "wifi",
-            network_wifi_3_bar: "wifi",
-            new_releases: "update",
-            no_sound: "volume_off",
-            open_in_new: "open",
-            outgoing_mail: "send",
-            person_add: "people_add",
-            photo_camera: "camera",
-            print: "printer",
-            public: "globe",
-            redeem: "add_circle",
-            refresh: "refresh_rate",
-            remove_moderator: "lock_open",
-            restart_alt: "update",
-            restore_page: "history",
-            school: "home",
-            screen_share: "monitor",
-            security_key: "key",
-            settings_backup_restore: "history",
-            settings_ethernet: "ethernet",
-            shield_lock: "lock",
-            signal_cellular_alt: "signal",
-            signal_wifi_0_bar: "wifi",
-            signal_wifi_4_bar: "wifi",
-            signal_wifi_off: "wifi",
-            sound: "volume_up",
-            spellcheck: "edit",
-            sports_esports: "games",
-            stadia_controller: "games",
-            stop: "close",
-            swap_horiz: "shuffle",
-            swap_vert: "shuffle",
-            swipe: "touchpad",
-            sync: "update",
-            text_fields: "text_size",
-            timer: "schedule",
-            timer_off: "schedule",
-            translate: "globe",
-            travel_explore: "search",
-            undo: "history",
-            verified: "check",
-            visibility: "eye",
-            visibility_off: "eye",
-            vpn_key: "vpn",
-            vpn_key_off: "link_off",
-            vpn_lock: "vpn",
-            wallpaper: "photo_library",
-            warning: "priority_high",
-            waving_hand: "startup",
-            wifi_find: "wifi",
-            wifi_tethering: "hotspot",
-            work: "home",
-            zoom_in: "search"
-        });
-        // SettingsIcon draws nothing for a name it does not know
-        return aliases[name] ?? name;
-    }
+    aliases: ({
+        add: "plus",
+        add_link: "link_add",
+        admin_panel_settings: "shield",
+        arrow_upward: "chevron_up",
+        article: "draft",
+        auto_awesome: "startup",
+        backup: "cloud_backup",
+        battery_full: "battery",
+        block: "close",
+        bluetooth_searching: "bluetooth",
+        ios_share: "share",
+        brightness_6: "brightness",
+        bug_report: "error",
+        build_circle: "build",
+        chat: "mail",
+        check_box_outline_blank: "storage",
+        check_circle: "check",
+        checklist: "file_check",
+        cleaning_services: "broom",
+        construction: "build",
+        content_copy: "clipboard",
+        dark_mode: "night_light",
+        delete_forever: "delete",
+        create_new_folder: "folder",
+        deployed_code: "apps",
+        description: "draft",
+        desktop_windows: "monitor",
+        developer_board: "memory",
+        device_thermostat: "temperature",
+        devices: "shared_desk",
+        difference: "file_check",
+        display: "monitor",
+        do_not_disturb: "notifications_off",
+        emergency_home: "power",
+        expand_less: "chevron_up",
+        expand_more: "chevron_down",
+        fact_check: "file_check",
+        file_copy: "folder_copy",
+        folder_open: "folder",
+        format_bold: "text_size",
+        format_size: "text_size",
+        front_hand: "priority_high",
+        gaming: "games",
+        gradient: "palette",
+        hard_drive: "storage",
+        headset: "headphones",
+        help: "info",
+        hotel: "wifi",
+        hourglass_top: "schedule",
+        keyboard_arrow_down: "chevron_down",
+        keyboard_arrow_up: "chevron_up",
+        keyboard_command_key: "keyboard",
+        language: "globe",
+        list: "menu",
+        location_on: "bookmark",
+        logout: "open",
+        mic_none: "mic",
+        mode_fan: "speed",
+        network: "wifi",
+        network_wifi: "wifi",
+        network_wifi_1_bar: "wifi",
+        network_wifi_2_bar: "wifi",
+        network_wifi_3_bar: "wifi",
+        new_releases: "update",
+        no_sound: "volume_off",
+        open_in_new: "open",
+        outgoing_mail: "send",
+        person_add: "people_add",
+        photo_camera: "camera",
+        print: "printer",
+        public: "globe",
+        redeem: "add_circle",
+        refresh: "refresh_rate",
+        remove_moderator: "lock_open",
+        restart_alt: "update",
+        restore_page: "history",
+        school: "home",
+        screen_share: "monitor",
+        security_key: "key",
+        settings_backup_restore: "history",
+        settings_ethernet: "ethernet",
+        shield_lock: "lock",
+        signal_cellular_alt: "signal",
+        signal_wifi_0_bar: "wifi",
+        signal_wifi_4_bar: "wifi",
+        signal_wifi_off: "wifi",
+        sound: "volume_up",
+        spellcheck: "edit",
+        sports_esports: "games",
+        stadia_controller: "games",
+        stop: "close",
+        swap_horiz: "shuffle",
+        swap_vert: "shuffle",
+        swipe: "touchpad",
+        sync: "update",
+        text_fields: "text_size",
+        timer: "schedule",
+        timer_off: "schedule",
+        translate: "globe",
+        travel_explore: "search",
+        undo: "history",
+        verified: "check",
+        visibility: "eye",
+        visibility_off: "eye",
+        vpn_key: "vpn",
+        vpn_key_off: "link_off",
+        vpn_lock: "vpn",
+        wallpaper: "photo_library",
+        warning: "priority_high",
+        waving_hand: "startup",
+        wifi_find: "wifi",
+        wifi_tethering: "hotspot",
+        work: "home",
+        zoom_in: "search"
+    })
 
     // Pages, their order, names and parents: pages/PageTable.qml
     readonly property PageTable table: PageTable {

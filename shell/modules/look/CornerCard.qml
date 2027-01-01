@@ -11,9 +11,9 @@ import qs.services
 LazyLoader {
     id: root
 
-    property bool wanted: false
     property bool overWindows: false
     property bool crossed: false
+    property bool waits: false
     property string name: ""
     property string title: ""
     property int lasts: 60000
@@ -24,7 +24,7 @@ LazyLoader {
 
     signal closed
 
-    active: Boolean(root.wanted && root.place && (root.overWindows || !root.windowsThere))
+    active: Boolean(root.place && !root.waits && (root.overWindows || !root.windowsThere))
 
     // qmllint disable uncreatable-type
     PanelWindow {

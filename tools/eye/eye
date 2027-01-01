@@ -10,6 +10,10 @@ file. With nothing else to do it goes through everything. Pictures: build/eye/{w
 """
 import collections, fcntl, filecmp, glob, hashlib, json, os, re, subprocess, sys, time
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.dont_write_bytecode = True
+from hook import measuring
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 DIR, LAB = f"{ROOT}/build/eye", f"{ROOT}/tools/nested/lab"
 SEE = f"{ROOT}/tools/eye/see"
@@ -358,6 +362,11 @@ def forget(tree, given):
         write_faults(keep)
 
 
+def as_in_main(tree, path):
+    here, there = f"{tree}/{path}", f"{ROOT}/{path}"
+    return os.path.exists(here) == os.path.exists(there) and (not os.path.exists(here) or filecmp.cmp(there, here, False))
+
+
 def worked_in():
     """the copies in which a process has its folder: an agent lives there"""
     out = set()
@@ -372,7 +381,7 @@ def worked_in():
 
 
 def leave(trees):
-    """nobody works there: what was seen in it is told to nobody"""
+    """nobody works there, or all of it is given: what was seen in it is told to nobody"""
     old = known_faults()
     keep = [f for f in old if not f.get("tree") or f"{ROOT}/build/trees/{f['tree']}" not in trees]
     if len(keep) < len(old):
@@ -600,13 +609,16 @@ def main():
             known.pop(tree, None)
             noticed.pop(tree, None)
         leave(copies - living)
+        faulty = {f.get("tree") for f in known_faults()}
         for tree in copies & living:
             now = files(tree)
             old = known.get(tree, {})
             new = [p for p, t in now.items() if old.get(p) != t]
+            if name(tree) in faulty and all(as_in_main(tree, p) for p in own(tree) if p):
+                leave({tree})
             if new:  # what a copy only has from the main tree, today's or an older one, was looked at there
                 its = own(tree)
-                ours = [p for p in new if p in its and not (os.path.exists(f"{ROOT}/{p}") and filecmp.cmp(f"{ROOT}/{p}", f"{tree}/{p}", False))]
+                ours = [p for p in new if p in its and not as_in_main(tree, p)]
                 forget(tree, set(new) - set(ours))
                 new = ours
             if not new:
@@ -617,6 +629,9 @@ def main():
         return sorted(out, key=lambda job: job[0])
 
     while True:
+        if measuring():  # somebody else needs the computer at rest
+            time.sleep(5)
+            continue
         if outdated() and free() >= 6 and NAME in lab("list")[1].split() and lab("stop", NAME)[0] == 0:
             whole = anew = True  # then our own windows too: their title bars and places come from hypr/
             print("the sandbox opens anew, hypr/ has changed", flush=True)

@@ -40,7 +40,7 @@ public:
     [[nodiscard]] virtual std::shared_ptr<Shape> clone() const = 0;
     [[nodiscard]] virtual bool isEmpty() const;
 
-    [[nodiscard]] const Style& style() const;
+    [[nodiscard]] const Style& style() const { return m_style; }
 
 protected:
     [[nodiscard]] virtual QPainterPath outline() const;
@@ -153,8 +153,8 @@ public:
     [[nodiscard]] std::shared_ptr<Shape> clone() const override;
     [[nodiscard]] bool isEmpty() const override;
 
-    [[nodiscard]] QPointF pos() const;
-    [[nodiscard]] QString text() const;
+    [[nodiscard]] QPointF pos() const { return m_pos; }
+    [[nodiscard]] QString text() const { return m_text; }
     void setText(const QString& text);
 
 private:
@@ -175,7 +175,7 @@ public:
     void update(const QPointF& point, bool constrain) override;
     [[nodiscard]] std::shared_ptr<Shape> clone() const override;
 
-    [[nodiscard]] int number() const;
+    [[nodiscard]] int number() const { return m_number; }
 
 private:
     [[nodiscard]] qreal radius() const;

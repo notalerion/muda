@@ -51,7 +51,8 @@ Scope {
 
     // [{ name, key, model, width, height, rate, x, y, scale, transform, mm, can, modes }], width and height as the panel has them,
     // mm: { w, h } as it stands on the desk, null when the screen does not tell
-    readonly property var list: Screens.listOf(root.monitors.map(m => m.lastIpcObject).filter(o => o?.width > 0), root.sums)
+    readonly property var list: Screens.listOf(JSON.parse(root.told), root.sums)
+    readonly property string told: Screens.told(root.monitors.map(m => m.lastIpcObject).filter(o => o?.width > 0))
 
     // Connector -> checksum of the EDID, only for screens without a serial of their own (ticket 34 fills it)
     property var sums: ({})

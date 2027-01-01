@@ -168,23 +168,31 @@ class Job:
         title = done if self.made else "That did not work"
         text = [self.made[0].name if len(self.made) == 1 else f"{len(self.made)} new files"] if self.made else []
         text += self.problems[:3] + ([f"and {len(self.problems) - 3} more"] if len(self.problems) > 3 else [])
+        if not self.made:
+            self.notice.send(title, "\n".join(text))
+            return
         answer = threading.Event()
 
         def heard(action):
-            if action == "show" and self.made:
+            if action == "show":
                 show(self.made[0])
-            elif action == "open" and self.made:
+            elif action == "open":
                 subprocess.Popen(["gio", "open", str(self.made[0])], start_new_session=True)
             answer.set()
         self.notice.listen(heard)
         time.sleep(0.2)  # until the monitor listens
-        self.notice.send(title, "\n".join(text), [("open", "Open"), ("show", "Show in folder")] if self.made else [])
-        answer.wait(120)
+        self.notice.send(title, "\n".join(text), [("open", "Open"), ("show", "Show in folder")])
+        if not answer.wait(120):
+            self.notice.send(title, "\n".join(text))
 
 
 def percent(share):
     """For the `lines` of a program that writes 42 %"""
     return lambda text: [share(int(p) / 100) for p in re.findall(r"(\d+)%", text)[-1:]]
+
+
+LAST_DATE = 8.64e12  # https://tc39.es/ecma262/#sec-time-values-and-time-range
+DAMAGED = "The archive is damaged or not complete"
 
 
 def problem(said):
@@ -194,7 +202,9 @@ def problem(said):
         return "The password is wrong or missing"
     if "no space left" in low:
         return "The disk is full"
-    found = [line.strip() for line in said.splitlines() if line.strip() and "VIPS-WARNING" not in line]
+    if re.search(r"crc failed|data error|headers error|unexpected end of (archive|data)|is not archive|cannot open the file as archive|zip decompression failed|truncated (tar archive|\w+ input)", low):
+        return DAMAGED
+    found = [line.strip() for line in said.splitlines() if line.strip() and not re.search(r"VIPS-WARNING|^\s*(Sub items|Open) Errors: |^\s*Archives with Errors: ", line)]
     best = [line for line in found if re.search(r"error|invalid|cannot|can't|not |unable|fail", line, re.I)]
     text = (best or found or ["No answer"])[-1]
     return re.sub(r"\S*/\.muda-[^/\s]+/", "", text)[:160]
@@ -605,15 +615,35 @@ def seven(verb, path, *more):
     return ["7z", verb, "-spd", "-bd" if verb == "l" else "-bsp1", *more, "--", str(path)]
 
 
+def tar_contents(path):
+    import lzma
+    import tarfile
+    import zlib
+    from compression import zstd
+
+    @contextlib.contextmanager
+    def opened():
+        if not str(path).lower().endswith(".lz4"):
+            with tarfile.open(path) as tar:
+                yield tar
+            return
+        with open(path, "rb") as file, subprocess.Popen(["lz4", "-dc"], stdin=file, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as lz4:
+            with tarfile.open(fileobj=lz4.stdout, mode="r|") as tar:
+                yield tar
+
+    try:
+        with opened() as tar:
+            return [{"path": m.name.removeprefix("./"), "dir": m.isdir(), "size": m.size, "time": int(m.mtime * 1000) if 0 < m.mtime < LAST_DATE else 0} for m in tar if m.name != "."]
+    except OSError as e:
+        raise Wrong(f"It cannot be read: {e.strerror}" if e.errno else DAMAGED) from None
+    except (tarfile.TarError, EOFError, zlib.error, lzma.LZMAError, zstd.ZstdError):
+        raise Wrong(DAMAGED) from None
+
+
 def contents(path, secret=""):
     """[{ path, dir, size, time }], and whether files in it need a password"""
     if is_tar(path):
-        import tarfile
-        try:
-            with tarfile.open(path) as tar:
-                return [{"path": m.name.removeprefix("./"), "dir": m.isdir(), "size": m.size, "time": int(m.mtime * 1000)} for m in tar if m.name != "."], False
-        except (tarfile.TarError, OSError, EOFError) as e:
-            raise Wrong(f"It cannot be read: {e}") from None
+        return tar_contents(path), False
     if not shutil.which("7z"):
         raise Wrong("7-Zip is missing")
     with tempfile.TemporaryDirectory(prefix="muda-") as folder:

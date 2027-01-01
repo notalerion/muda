@@ -16,7 +16,7 @@ fi
 if (($# == 0)); then
     MUDA_TWIN_FILES='[]'
 else
-    MUDA_TWIN_FILES=$(python3 -c 'import json, os, sys; print(json.dumps([f if f.startswith("app:") else os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
+    MUDA_TWIN_FILES=$(python3 -I -c 'import json, os, sys; print(json.dumps([f if f.startswith("app:") else os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
 fi
 export MUDA_TWIN_FILES
 # "files:" because qs takes an argument that starts with [ apart. Only probe IPC when notepad is running.

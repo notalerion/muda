@@ -16,7 +16,7 @@ MouseArea {
     property real ringRadius: root.parent?.radius ?? 4
 
     hoverEnabled: true
-    activeFocusOnTab: true
+    activeFocusOnTab: root.enabled
 
     onPressed: {
         // The mouse leaves no ring behind
@@ -28,7 +28,7 @@ MouseArea {
     Keys.onPressed: event => {
         if (root.presses && [Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter].includes(event.key)) {
             event.accepted = true;
-            if (!event.isAutoRepeat)
+            if (root.enabled && !event.isAutoRepeat)
                 root.clicked(null);
         } else if (root.listed && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
             event.accepted = true;

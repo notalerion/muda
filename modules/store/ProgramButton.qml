@@ -25,9 +25,9 @@ Rectangle {
     Accessible.role: Accessible.Button
     Accessible.name: `${now.text}, ${store.appById[ident]?.name ?? ""}`
     Accessible.onPressAction: use()
-    Keys.onReturnPressed: use()
-    Keys.onEnterPressed: use()
-    Keys.onSpacePressed: use()
+    Keys.onReturnPressed: event => event.isAutoRepeat || use()
+    Keys.onEnterPressed: event => event.isAutoRepeat || use()
+    Keys.onSpacePressed: event => event.isAutoRepeat || use()
 
     MouseArea {
         id: mouse

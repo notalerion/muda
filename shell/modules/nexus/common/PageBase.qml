@@ -8,6 +8,7 @@ import qs.components
 import qs.components.containers
 import qs.components.controls
 import qs.modules.nexus
+import qs.pieces
 
 ColumnLayout {
     id: root
@@ -15,6 +16,8 @@ ColumnLayout {
     required property string title
     required property NexusState nState
     property bool isSubPage
+    property var reads: null
+    property TextFieldRow firstField: null
     readonly property int maxContentW: SettingsKit.active ? SettingsKit.numberValue("maxContentWidth", Tokens.sizes.nexus.maxContentWidth) : Tokens.sizes.nexus.maxContentWidth
     readonly property int cappedWidth: Math.min(root.maxContentW, root.useKitHeader ? flickable.width : width)
     readonly property alias flickable: flickable
@@ -23,6 +26,10 @@ ColumnLayout {
     default property list<QtObject> contentParts
     readonly property var contentItems: root.contentParts.filter(part => part instanceof Item)
     readonly property Item contentChild: root.contentItems[0] ?? null
+
+    readonly property Reads readers: Reads {
+        of: root.reads
+    }
 
     // What the keyboard is at comes into sight
     Window.onActiveFocusItemChanged: {
@@ -103,8 +110,7 @@ ColumnLayout {
         bottomMargin: Tokens.padding.extraLarge
 
         // A kit's header is see-through: cut the page below it, without a fade
-        layer.enabled: !root.useKitHeader
-        clip: root.useKitHeader
+        layer.enabled: !root.useKitHeader && !(atYBeginning && atYEnd)
 
         contentHeight: root.contentChild?.implicitHeight ?? 0
         contentItem.children: root.contentItems

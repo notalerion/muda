@@ -24,9 +24,9 @@ class LinearIndicatorSegment : public QObject {
 public:
     explicit LinearIndicatorSegment(int gap, QObject* parent = nullptr);
 
-    [[nodiscard]] qreal startFraction() const;
-    [[nodiscard]] qreal endFraction() const;
-    [[nodiscard]] int gapSize() const;
+    [[nodiscard]] qreal startFraction() const { return m_startFraction; }
+    [[nodiscard]] qreal endFraction() const { return m_endFraction; }
+    [[nodiscard]] int gapSize() const { return m_gapSize; }
 
 signals:
     void updated();
@@ -58,10 +58,10 @@ public:
 
     [[nodiscard]] QQmlListProperty<LinearIndicatorSegment> activeIndicators();
 
-    [[nodiscard]] qreal progress() const;
-    [[nodiscard]] qreal completeEndProgress() const;
+    [[nodiscard]] qreal progress() const { return m_progress; }
+    [[nodiscard]] qreal completeEndProgress() const { return m_completeEndProgress; }
 
-    [[nodiscard]] int gap() const;
+    [[nodiscard]] int gap() const { return m_gap; }
     void setGap(int gap);
 
     [[nodiscard]] static int duration();

@@ -211,7 +211,7 @@ Item {
     // Where the PC is, once the internet tells
     property string foundZone
     readonly property string timezone: root.pickedZone || root.foundZone || root.speech.zone
-    readonly property string country: Places.zones.find(z => z.value === root.timezone)?.country ?? root.speech.country
+    readonly property string country: Places.zoneOf(root.timezone)?.country ?? root.speech.country
     readonly property string language: `${T.lang}_${root.speech.countries.split(" ").includes(root.country) ? root.country : root.speech.country}.UTF-8`
     readonly property string keyboard: root.pickedKeyboard || (root.speech.keyboards[root.language.slice(3, 5)] ?? root.speech.keyboard)
     readonly property string keyboardName: Places.keyboards.find(k => k.value === root.keyboard)?.name ?? root.keyboard

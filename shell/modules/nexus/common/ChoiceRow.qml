@@ -5,7 +5,7 @@ import QtQuick
 import Quickshell
 import qs.components.controls
 
-// A row with a choice. choices: [{ text, value }]
+// A row with a choice. choices: [{ text, value, icon }]; `icon` may be missing
 SelectRow {
     id: root
 
@@ -27,6 +27,7 @@ SelectRow {
             required property var modelData
 
             text: modelData.text
+            icon: modelData.icon ?? ""
         }
     }
 }

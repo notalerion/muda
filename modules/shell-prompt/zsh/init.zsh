@@ -17,7 +17,7 @@ typeset -g _MUDA_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/zsh"
 [[ -d "$_MUDA_CACHE_DIR" ]] || mkdir -p "$_MUDA_CACHE_DIR"
 [[ -d "$_MUDA_STATE_DIR" ]] || mkdir -p "$_MUDA_STATE_DIR"
 
-# Managed module settings (written by modules/shell-prompt/apply.sh; optional)
+# Managed module settings (written by modules/shell-prompt/hook.py; optional)
 if [[ -r "$_MUDA_CFG_DIR/zsh/settings.zsh" ]]; then
     source "$_MUDA_CFG_DIR/zsh/settings.zsh"
 fi

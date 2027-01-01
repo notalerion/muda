@@ -30,6 +30,7 @@ Mask {
         anchors.fill: parent
         visible: false
         layer.enabled: true
+        layer.textureSize: Qt.size(1, Math.max(1, Math.ceil(height)))
 
         gradient: Gradient {
             orientation: Gradient.Vertical

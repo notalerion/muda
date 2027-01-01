@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From: the three Log.qml beside it: lines that stay at the end until somebody scrolls up
 import QtQuick
+import QtQuick.Controls.Basic
 
 ListView {
     id: root
@@ -49,4 +50,24 @@ ListView {
     onHeightChanged: Qt.callLater(root.toEnd)
     onContentHeightChanged: if (follow) Qt.callLater(root.toEnd)
     Keys.onPressed: event => event.accepted = root.press(event.key)
+
+    // Neither the wheel nor the bar counts as a movement
+    WheelHandler {
+        blocking: false
+        target: null
+        onWheel: event => {
+            if (event.angleDelta.y > 0)
+                root.follow = root.contentHeight <= root.height;
+            else
+                Qt.callLater(() => root.follow = root.atYEnd);
+        }
+    }
+
+    Connections {
+        target: root.ScrollBar.vertical
+
+        function onPressedChanged(): void {
+            root.follow = !target.pressed && root.atYEnd;
+        }
+    }
 }

@@ -3,11 +3,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import "../../../styles/windows"
 
-AcrylicButton {
+Button {
     id: root
 
     Layout.fillHeight: true
@@ -16,6 +17,9 @@ AcrylicButton {
     leftInset: 0
     rightInset: 0
     horizontalPadding: 8
+    verticalPadding: 6
+    implicitHeight: root.contentItem.implicitHeight + root.verticalPadding * 2 + root.topInset + root.bottomInset
+    implicitWidth: root.contentItem.implicitWidth + root.horizontalPadding * 2 + root.leftInset + root.rightInset
 
     // The taskbar it stands on (BarContent.qml)
     required property var bar
@@ -29,32 +33,67 @@ AcrylicButton {
     property string tip: ""
     property bool tipAllowed: !root.checked
     property var rows: []
-    property alias menu: ownMenu
+    property int menuWidth: 168
+    property var menuHandle: null // the menu a program sends
+    property bool nested: false // in a flyout of the bar
+    readonly property bool menuOpen: (menuPlace.item as BarMenu)?.active ?? false
     property var press: root.slot === "" ? null : () => root.bus.toggle(root.slot, root.screenName)
 
     checked: root.slot !== "" && root.bar.openSlot === root.slot
     onClicked: root.press?.()
-    altAction: () => {
+    property var altAction: () => {
         if (root.rows.length > 0)
-            ownMenu.toggle();
+            root.toggleMenu();
+    }
+    property var middleClickAction: null
+
+    function toggleMenu(): void {
+        menuPlace.active = true;
+        (menuPlace.item as BarMenu).toggle();
+    }
+
+    signal hoverTimedOut()
+    property bool shouldShowTooltip: false
+    property Timer hoverTimer: Timer {
+        running: root.hovered
+        interval: 400
+        onTriggered: {
+            root.shouldShowTooltip = true;
+            root.hoverTimedOut();
+        }
     }
     onHoveredChanged: {
+        if (!root.hovered) {
+            root.shouldShowTooltip = false;
+            root.hoverTimer.stop();
+        }
         if (root.slot !== "")
             root.bus.emit("slot.soon", root.screenName, { slot: root.slot, soon: root.hovered });
     }
 
-    BarMenu {
-        id: ownMenu
+    // Built when it is first asked for
+    Loader {
+        id: menuPlace
 
-        anchorItem: root
-        barAtBottom: root.barAtBottom
-        model: root.rows
+        active: false
+        sourceComponent: BarMenu {
+            anchorItem: root
+            barAtBottom: root.barAtBottom
+            model: root.rows
+            handle: root.menuHandle
+            nested: root.nested
+            minimumWidth: root.menuWidth
+        }
     }
 
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && root.tipAllowed && root.tip !== "" && !ownMenu.active
-        text: root.tip
+    Loader {
+        anchors.fill: parent
+        active: root.shouldShowTooltip && root.tipAllowed && root.tip !== "" && !root.menuOpen
+        sourceComponent: WPopupToolTip {
+            visualMargin: 2
+            anchorEdges: root.barAtBottom ? Edges.Top : Edges.Bottom
+            text: root.tip
+        }
     }
 
     property real far: -1
@@ -92,26 +131,27 @@ AcrylicButton {
 
     background: Item {
         // Only the edge that sticks out: the plates are translucent
-        Item {
-            visible: root.stacked && root.plateVisible
+        Loader {
             anchors {
                 top: parent.top
                 bottom: parent.bottom
                 right: parent.right
             }
             width: 3
+            active: root.stacked && root.plateVisible
             clip: true
-
-            Rectangle {
-                anchors {
-                    top: parent.top
-                    bottom: parent.bottom
-                    right: parent.right
+            sourceComponent: Item {
+                Rectangle {
+                    anchors {
+                        top: parent.top
+                        bottom: parent.bottom
+                        right: parent.right
+                    }
+                    width: 16
+                    radius: Looks.radius.medium
+                    color: root.strong?.bg1Hover ?? root.plateColor("#0AFFFFFF", "#4DFFFFFF")
+                    border.color: root.strong?.bg1Border ?? root.plateColor("#18FFFFFF", "#0F000000")
                 }
-                width: 16
-                radius: Looks.radius.medium
-                color: root.strong?.bg1Hover ?? root.plateColor("#0AFFFFFF", "#4DFFFFFF")
-                border.color: root.strong?.bg1Border ?? root.plateColor("#18FFFFFF", "#0F000000")
             }
         }
 
@@ -132,27 +172,29 @@ AcrylicButton {
             }
         }
 
-        Item {
-            id: filled
+        Loader {
+            anchors.fill: parent
+            anchors.rightMargin: root.stacked ? 4 : 0
+            active: root.far >= 0
+            sourceComponent: Item {
+                id: whole
 
-            readonly property real whole: parent.width - (root.stacked ? 4 : 0)
+                Item {
+                    width: whole.width * Math.max(0, root.far)
+                    height: parent.height
+                    clip: true
 
-            visible: root.far >= 0
-            width: filled.whole * Math.max(0, root.far)
-            height: parent.height
-            clip: true
+                    Rectangle {
+                        width: whole.width
+                        height: parent.height
+                        radius: Looks.radius.medium
+                        color: ColorUtils.applyAlpha(root.failed ? Looks.colors.danger : Looks.colors.success, root.failed ? 0.6 : 0.4)
+                    }
 
-            Rectangle {
-                width: filled.whole
-                height: parent.height
-                radius: Looks.radius.medium
-                color: ColorUtils.applyAlpha(root.failed ? Looks.colors.danger : Looks.colors.success, root.failed ? 0.6 : 0.4)
-            }
-
-            Behavior on width {
-                enabled: filled.visible
-
-                Move {}
+                    Behavior on width {
+                        Move {}
+                    }
+                }
             }
         }
     }

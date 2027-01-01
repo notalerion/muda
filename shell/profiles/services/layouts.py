@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keyboard layouts of the system, for services.layouts. Prints JSON.
 
-  layouts.py list               all of them: [{ layout, variant, name, lang, mark }]
+  layouts.py list [L:V ...]     all of them, or only these: [{ layout, variant, name, lang }]
   layouts.py set L[:V] [...]    use these, now and at the next login
   layouts.py free L|V|O [...]   the keys that can write accents on all these keyboards (layouts, variants, options)
 
@@ -23,7 +23,7 @@ RULES = pathlib.Path("/usr/share/X11/xkb/rules/evdev.xml")
 STATE = hooks.Kept(pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda" / "keyboard.json")
 
 
-def every():
+def every(wanted):
     tr = gettext.translation("xkeyboard-config", "/usr/share/locale", fallback=True).gettext
     out = []
     for layout in ET.parse(RULES).getroot().iter("layout"):
@@ -39,7 +39,7 @@ def every():
         for variant in layout.iter("variant"):
             item = variant.find("configItem")
             out.append(entry(item, item.findtext("name"), [e.text for e in item.iter("iso639Id")] or own))
-    return sorted(out, key=lambda e: e["name"].lower())
+    return sorted((e for e in out if not wanted or f"{e['layout']}:{e['variant']}" in wanted), key=lambda e: e["name"].lower())
 
 
 def use(wanted):
@@ -114,7 +114,7 @@ def free(keyboards):
 
 
 hooks.serve({
-    "list": lambda: {"all": every()},
+    "list": lambda *wanted: {"all": every(wanted)},
     "set": lambda *wanted: use(wanted),
     "free": lambda *names: {"free": free(names)},
 }, ET.ParseError)

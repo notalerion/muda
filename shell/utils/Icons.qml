@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Services.Notifications
+import Caelestia.Models
 import Caelestia.Config
 import qs.profiles.services
 
@@ -165,7 +166,7 @@ Singleton {
     }
 
     function getAppIcon(name: string, fallback: string): string {
-        return appIcons.icon(DesktopEntries.heuristicLookup(name)?.icon ?? "") || appPicture(name);
+        return appIcons.icon(ProgramFiles.heuristicLookup(name)?.icon ?? "") || appPicture(name);
     }
 
     function getAppCategoryIcon(name: string, fallback: string): string {
@@ -173,7 +174,7 @@ Singleton {
         if (match)
             return match;
 
-        const categories = DesktopEntries.heuristicLookup(name)?.categories;
+        const categories = ProgramFiles.heuristicLookup(name)?.categories;
         if (categories)
             for (const [key, value] of _categoryIconEntries)
                 if (categories.includes(key))

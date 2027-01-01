@@ -282,7 +282,7 @@ fn shown(text: &str) -> String {
 /// Everything that would run, for the user to read before.
 pub fn script(cat: &Catalog, name: &str) -> Result<Value, Fault> {
     let plan = plan(cat, name)?;
-    let (mut all, mut files, mut notes, mut first) = (Vec::new(), Vec::new(), Vec::new(), true);
+    let (mut all, mut files, mut notes, mut first, mut unseen) = (Vec::new(), Vec::new(), Vec::new(), true, false);
     for base in bases(&plan) {
         let (workshop, found) = unpack(&base)?;
         let old = seen_before(&base);
@@ -293,11 +293,21 @@ pub fn script(cat: &Catalog, name: &str) -> Result<Value, Fault> {
                 continue;
             };
             notes.extend(unusual(text, f.name.ends_with(".install")));
-            let diff = if old.is_dir() { changes(&old.join(&f.name), &workshop.0.join("script").join(&f.name)) } else { String::new() };
+            let (before, now) = (old.join(&f.name), workshop.0.join("script").join(&f.name));
+            let state = match fs::read(&before) {
+                Ok(content) if hex(&content) == f.sum => "same",
+                Ok(_) => "changed",
+                Err(_) => "new",
+            };
+            let diff = if state == "changed" { changes(&before, &now) } else { String::new() };
+            unseen |= state == "new";
             let name = if base == name { f.name.clone() } else { format!("{base}/{}", f.name) };
-            files.push(json!({"name": shown(&name), "text": shown(text), "diff": shown(&diff)}));
+            files.push(json!({"name": shown(&name), "text": shown(text), "diff": shown(&diff), "state": state}));
         }
         all.push((base, found));
+    }
+    if unseen && !first {
+        notes.push("It brings a file that was not there last time.");
     }
     if let Some(i) = plan.built.last() {
         if i.maintainer.is_none() {
@@ -316,9 +326,6 @@ pub fn script(cat: &Catalog, name: &str) -> Result<Value, Fault> {
 }
 
 fn changes(old: &Path, new: &Path) -> String {
-    if !old.exists() {
-        return String::new();
-    }
     let (_, out, _) = ask("diff", &["-U2", "--", &old.to_string_lossy(), &new.to_string_lossy()], 10);
     out.lines().skip(2).collect::<Vec<_>>().join("\n")
 }

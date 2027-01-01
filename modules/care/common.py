@@ -10,8 +10,6 @@ import contextlib
 import fcntl
 import json
 import os
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -78,8 +76,7 @@ def lock(name, wait=False):
 
 
 def systemctl(*args):
-    if shutil.which("systemctl"):
-        subprocess.run(["systemctl", "--user", *args], capture_output=True, check=False, timeout=30)
+    hooks.asked(["systemctl", "--user", *args], 30)
 
 
 def clock(off=False):
@@ -112,5 +109,4 @@ def clock(off=False):
 
 
 def tell(title, text, icon):
-    if shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-a", "Muda", "-i", icon, "--", title, text], capture_output=True, check=False, timeout=10)
+    hooks.asked(["notify-send", "-a", "Muda", "-i", icon, "--", title, text], 10)

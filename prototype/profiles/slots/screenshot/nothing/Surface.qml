@@ -42,8 +42,7 @@ ScreenPanel {
     }
 
     Skin {
-        tokens: root.tokens
-        services: root.services
+        part: root
     }
 
     Connections {
@@ -83,7 +82,10 @@ ScreenPanel {
             services: root.services
             t: stage.shown
             onCancelled: root.close()
-            onFired: action => root.closeAndRun(0, action)
+            onFired: action => {
+                const capture = root.services.capture;
+                root.closeAndRun(0, () => action(capture));
+            }
         }
     }
 

@@ -20,34 +20,6 @@ NetworkUsage::NetworkUsage(QObject* parent)
     m_uploadBuffer->setCapacity(m_historyLength + 1);
 }
 
-qreal NetworkUsage::downloadSpeed() const {
-    return m_downloadSpeed;
-}
-
-qreal NetworkUsage::uploadSpeed() const {
-    return m_uploadSpeed;
-}
-
-qreal NetworkUsage::downloadTotal() const {
-    return m_downloadTotal;
-}
-
-qreal NetworkUsage::uploadTotal() const {
-    return m_uploadTotal;
-}
-
-int NetworkUsage::historyLength() const {
-    return m_historyLength;
-}
-
-CircularBuffer* NetworkUsage::downloadBuffer() const {
-    return m_downloadBuffer;
-}
-
-CircularBuffer* NetworkUsage::uploadBuffer() const {
-    return m_uploadBuffer;
-}
-
 void NetworkUsage::tick() {
     QFile f(u"/proc/net/dev"_s);
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {

@@ -91,7 +91,7 @@ ClipRect {
                 if (UPower.displayDevice.state === UPowerDeviceState.FullyCharged)
                     return Tr.trCtx("Full", "battery state");
 
-                if (Power.charging)
+                if (Power.filling)
                     return Tr.trCtx("Charging", "battery state");
 
                 const s = Reserve.secondsLeft;
@@ -125,8 +125,8 @@ ClipRect {
                 fontStyle: Tokens.font.icon.large
                 fill: 1
 
-                scale: Power.charging ? 1 : 0
-                opacity: Power.charging ? 1 : 0
+                scale: Power.filling ? 1 : 0
+                opacity: Power.filling ? 1 : 0
 
                 Behavior on scale {
                     Anim {

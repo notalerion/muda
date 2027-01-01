@@ -17,11 +17,13 @@ Scope {
     property var notices: []
     property var pendingSettings: ({})
 
+    function take(said: var): void {
+        root.modules = said.modules ?? root.modules;
+        root.notices = said.notices ?? root.notices;
+    }
+
     function refresh(): void {
-        engine.call(["list", "--json"], said => {
-            root.modules = said.modules ?? root.modules;
-            root.notices = said.notices ?? root.notices;
-        });
+        engine.call(["list", "--json"], root.take);
     }
 
     function change(args: var, worn: var): void {
@@ -32,7 +34,10 @@ Scope {
                 const failed = said.error ? [{ module: args[1], error: said.error }] : (said.results ?? []).filter(r => !r.ok && !r.needsConsent);
                 failed.forEach(r => console.warn(`[modules] ${args[0]} of ${r.module} failed: ${r.error}`));
             }
-            root.refresh();
+            if (said.modules)
+                root.take(said);
+            else
+                root.refresh();
         });
     }
 

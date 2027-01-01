@@ -4,25 +4,12 @@
 to_shell() {
     local pid
     pid=$(cat "$runtime/muda-shell.up" 2>/dev/null) || die "the shell is not running"
-    qs ipc --pid "$pid" call "$@"
-}
-
-running_shell() {
-    local r
-    for r in "$tree" "$releases"/*; do
-        r=$(realpath "$r")
-        ! shell_runs "$r" || { shell_dir "$r"; return; }
-    done
-    die "the shell is not running"
-}
-
-ask() {
-    timeout 5 qs -p "$1" ipc call "${@:2}" 2>/dev/null || die "the shell does not answer"
+    timeout 15 qs ipc --pid "$pid" call "$@" 2>/dev/null || die "the shell does not answer"
 }
 
 near() { # FILES: the window of the running shell
     local files
-    files=$(python3 -c 'import json, os, sys; print(json.dumps([os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
+    files=$(python3 -I -c 'import json, os, sys; print(json.dumps([os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
     # "files:" because qs takes an argument that starts with [ apart
     to_shell near send "files:$files"
 }
@@ -31,11 +18,8 @@ near() { # FILES: the window of the running shell
 # update does not download it again; build() links to it
 twindesk() {
     local script=$tree/modules/twindesk/build
-    [[ -e $script ]] || die "this release has no TwinDesk"
     if [[ $tree == */releases/* ]]; then
         export MUDA_TWINDESK_BUILD=$share/twindesk
-        # Releases from before this command have no link
-        [[ -e $tree/build/twindesk || -L $tree/build/twindesk || ! -w $tree/build ]] || ln -s "$share/twindesk" "$tree/build/twindesk"
         export MUDA_TWINDESK_DIR=$share/twindesk/current
     fi
     case ${1:-} in
@@ -70,37 +54,30 @@ app() { # terminal|audio|explorer|browser|editor|root-copy (the terminal with th
     exec "$run" gtk-launch "${id%.desktop}"
 }
 
-first_start() {
-    local dir
-    dir=$(running_shell)
-    ask "$dir" firstStart open >/dev/null
-}
-
-# Keep awake. The state lives in the shell; this asks it, in whichever release it runs
+# Keep awake. The state lives in the shell; this asks it
 awake() {
-    local dir minutes what=${1:-status} answer
-    dir=$(running_shell)
+    local minutes what=${1:-status} answer
     local bad="awake on, off, status, 90m, 2h, until 18:30, while PROGRAM, screen on|off, lid on|off"
     case $what in
-        on) ask "$dir" idleInhibitor enable ;;
-        off) ask "$dir" idleInhibitor disable ;;
+        on) to_shell idleInhibitor enable ;;
+        off) to_shell idleInhibitor disable ;;
         status) ;;
-        until) [[ $(ask "$dir" idleInhibitor until "${2:-}") == true ]] || die "a time looks like 18:30" ;;
-        while) [[ $(ask "$dir" idleInhibitor program "${2:-}") == true ]] || die "one name of a program, as ps shows it" ;;
+        until) [[ $(to_shell idleInhibitor until "${2:-}") == true ]] || die "a time looks like 18:30" ;;
+        while) [[ $(to_shell idleInhibitor program "${2:-}") == true ]] || die "one name of a program, as ps shows it" ;;
         screen | lid)
             [[ ${2:-} == on || ${2:-} == off ]] || die "$bad"
-            ask "$dir" idleInhibitor set "$what" "$([[ $2 == on ]] && echo true || echo false)" >/dev/null
+            to_shell idleInhibitor set "$what" "$([[ $2 == on ]] && echo true || echo false)" >/dev/null
             ;;
         *)
             [[ $what =~ ^([1-9][0-9]{0,3})([mh])$ ]] || die "$bad"
             minutes=${BASH_REMATCH[1]}
             [[ ${BASH_REMATCH[2]} == m ]] || minutes=$((minutes * 60))
-            ask "$dir" idleInhibitor minutes "$minutes"
+            to_shell idleInhibitor minutes "$minutes"
             ;;
     esac
     # The list of programs is looked through in the background
     [[ $what != while ]] || sleep 0.5
-    answer=$(ask "$dir" idleInhibitor status)
+    answer=$(to_shell idleInhibitor status)
     jq -r 'if .awake then "awake" + (if .program != "" and .minutes < 0 then ", while \(.program) runs" elif .minutes >= 0 then ", \(.minutes) min left" else ", until switched off" end)
         + (if .screen then ", screen on" else ", the screen may go dark" end)
         + (if .lid then ", lid closed too" else "" end)

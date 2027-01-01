@@ -1,5 +1,6 @@
 #pragma once
 
+#include <qjsonarray.h>
 #include <qjsvalue.h>
 #include <qlocalsocket.h>
 #include <qobject.h>
@@ -9,33 +10,33 @@
 
 namespace caelestia::shell::services::hypr {
 
-class HyprDevices;
-
 class HyprExtras : public QObject {
     Q_OBJECT
     QML_ELEMENT
-    Q_MOC_INCLUDE("hyprdevices.hpp")
 
     Q_PROPERTY(QVariantMap options READ options NOTIFY optionsChanged)
-    Q_PROPERTY(caelestia::shell::services::hypr::HyprDevices* devices READ devices CONSTANT)
+    Q_PROPERTY(QJsonArray keyboards READ keyboards NOTIFY keyboardsChanged)
 
 public:
     explicit HyprExtras(QObject* parent = nullptr);
 
-    [[nodiscard]] QVariantMap options() const;
-    [[nodiscard]] HyprDevices* devices() const;
+    [[nodiscard]] QVariantMap options() const { return m_options; }
+    [[nodiscard]] QJsonArray keyboards() const { return m_keyboards; }
 
     Q_INVOKABLE void message(const QString& message);
     Q_INVOKABLE void batchMessage(const QStringList& messages);
     Q_INVOKABLE void batchRequest(const QStringList& requests, const QJSValue& callback);
     Q_INVOKABLE void applyOptions(const QVariantMap& options);
     Q_INVOKABLE void registerLayerRule(const QVariantMap& rule);
+    Q_INVOKABLE void configReloaded();
 
     Q_INVOKABLE void refreshOptions();
     Q_INVOKABLE void refreshDevices();
 
 signals:
     void optionsChanged();
+    void keyboardsChanged();
+    void lockKeyChanged(const QString& key, bool on);
 
 private:
     using SocketPtr = QPointer<QLocalSocket>;
@@ -46,22 +47,15 @@ private:
     };
 
     QString m_requestSocket;
-    QString m_eventSocket;
-    QLocalSocket* m_socket;
-    bool m_socketValid;
 
     QVariantMap m_options;
     QStringList m_layerRules;
-    HyprDevices* const m_devices;
+    QJsonArray m_keyboards;
 
     SocketState m_optionsRefresh;
     SocketState m_devicesRefresh;
 
-    void socketError(QLocalSocket::LocalSocketError error) const;
-    void socketStateChanged(QLocalSocket::LocalSocketState state);
-    void readEvent();
-    void handleEvent(const QString& event);
-    void applyLayerRules();
+    void updateKeyboards(const QJsonArray& keyboards);
 
     void makeSingleRequestJson(
         SocketState& state, const QString& request, const std::function<void(bool, QJsonDocument)>& callback);

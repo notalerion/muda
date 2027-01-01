@@ -17,7 +17,7 @@ set -euo pipefail
 refuse() { echo "env.sh: $1" >&2; echo false; exit 1; }
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-prefix=$(cd "${1:-$root/build/prefix}" && pwd) || refuse "no such prefix"
+prefix=$(cd "${1:-${MUDA_PREFIX:-$root/build/prefix}}" && pwd) || refuse "no such prefix"
 qml=$prefix/lib/qt6/qml
 run=$root/build/run
 data=$run/data

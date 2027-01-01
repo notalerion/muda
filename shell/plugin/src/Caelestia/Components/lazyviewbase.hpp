@@ -21,29 +21,27 @@ class LazyViewAttached : public QObject {
     Q_OBJECT
     QML_ANONYMOUS
 
-    Q_PROPERTY(qreal preferredHeight READ preferredHeight WRITE setPreferredHeight NOTIFY preferredHeightChanged)
+    Q_PROPERTY(qreal preferredHeight MEMBER m_preferredHeight NOTIFY preferredHeightChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
     Q_PROPERTY(bool adding READ adding NOTIFY addingChanged)
     Q_PROPERTY(bool removing READ removing NOTIFY removingChanged)
-    Q_PROPERTY(bool trackViewport READ trackViewport WRITE setTrackViewport NOTIFY trackViewportChanged)
+    Q_PROPERTY(bool trackViewport MEMBER m_trackViewport NOTIFY trackViewportChanged)
 
 public:
     explicit LazyViewAttached(QObject* parent = nullptr);
 
-    [[nodiscard]] qreal preferredHeight() const;
-    void setPreferredHeight(qreal height);
+    [[nodiscard]] qreal preferredHeight() const { return m_preferredHeight; }
 
-    [[nodiscard]] bool ready() const;
+    [[nodiscard]] bool ready() const { return m_ready; }
     void setReady(bool ready);
 
-    [[nodiscard]] bool adding() const;
+    [[nodiscard]] bool adding() const { return m_adding; }
     void setAdding(bool adding);
 
-    [[nodiscard]] bool removing() const;
+    [[nodiscard]] bool removing() const { return m_removing; }
     void setRemoving(bool removing);
 
-    [[nodiscard]] bool trackViewport() const;
-    void setTrackViewport(bool track);
+    [[nodiscard]] bool trackViewport() const { return m_trackViewport; }
 
 signals:
     void preferredHeightChanged();
@@ -75,20 +73,21 @@ class LazyViewBase : public QQuickItem {
 
     // Viewport & Lazy Loading
     Q_PROPERTY(QRectF viewport READ viewport WRITE setViewport NOTIFY viewportChanged)
-    Q_PROPERTY(bool useCustomViewport READ useCustomViewport WRITE setUseCustomViewport NOTIFY useCustomViewportChanged)
-    Q_PROPERTY(qreal cacheBuffer READ cacheBuffer WRITE setCacheBuffer NOTIFY cacheBufferChanged)
-    Q_PROPERTY(bool cullDelegates READ cullDelegates WRITE setCullDelegates NOTIFY cullDelegatesChanged)
+    Q_PROPERTY(bool useCustomViewport MEMBER m_useCustomViewport NOTIFY useCustomViewportChanged)
+    Q_PROPERTY(qreal cacheBuffer MEMBER m_cacheBuffer NOTIFY cacheBufferChanged)
+    Q_PROPERTY(bool cullDelegates MEMBER m_cullDelegates NOTIFY cullDelegatesChanged)
+    Q_PROPERTY(bool tabInOrder MEMBER m_tabInOrder NOTIFY tabInOrderChanged)
 
     // Sizing
     Q_PROPERTY(qreal estimatedItemHeight READ estimatedItemHeight WRITE setEstimatedItemHeight NOTIFY
             estimatedItemHeightChanged)
 
     // Async
-    Q_PROPERTY(bool asynchronous READ asynchronous WRITE setAsynchronous NOTIFY asynchronousChanged)
+    Q_PROPERTY(bool asynchronous MEMBER m_asynchronous NOTIFY asynchronousChanged)
 
     // Animation Durations
-    Q_PROPERTY(int removeDuration READ removeDuration WRITE setRemoveDuration NOTIFY removeDurationChanged)
-    Q_PROPERTY(int readyDelay READ readyDelay WRITE setReadyDelay NOTIFY readyDelayChanged)
+    Q_PROPERTY(int removeDuration MEMBER m_removeDuration NOTIFY removeDurationChanged)
+    Q_PROPERTY(int readyDelay MEMBER m_readyDelay NOTIFY readyDelayChanged)
 
     // State
     Q_PROPERTY(int count READ count NOTIFY countChanged)
@@ -100,43 +99,27 @@ public:
     ~LazyViewBase() override;
 
     // Model & Delegate
-    [[nodiscard]] QAbstractItemModel* model() const;
+    [[nodiscard]] QAbstractItemModel* model() const { return m_model; }
     void setModel(QAbstractItemModel* model);
 
-    [[nodiscard]] QQmlComponent* delegate() const;
+    [[nodiscard]] QQmlComponent* delegate() const { return m_delegate; }
     void setDelegate(QQmlComponent* delegate);
 
     // Layout
-    [[nodiscard]] qreal layoutHeight() const;
-    [[nodiscard]] qreal contentHeight() const;
+    [[nodiscard]] qreal layoutHeight() const { return m_layoutHeight; }
+    [[nodiscard]] qreal contentHeight() const { return m_contentHeight; }
 
     // Viewport
-    [[nodiscard]] QRectF viewport() const;
+    [[nodiscard]] QRectF viewport() const { return m_viewport; }
     void setViewport(const QRectF& viewport);
 
-    [[nodiscard]] bool useCustomViewport() const;
-    void setUseCustomViewport(bool use);
-
-    [[nodiscard]] qreal cacheBuffer() const;
-    void setCacheBuffer(qreal buffer);
-
-    [[nodiscard]] bool cullDelegates() const;
-    void setCullDelegates(bool cull);
-
     // Sizing
-    [[nodiscard]] qreal estimatedItemHeight() const;
+    [[nodiscard]] qreal estimatedItemHeight() const { return m_estimatedItemHeight; }
     void setEstimatedItemHeight(qreal height);
 
     // Async
-    [[nodiscard]] bool asynchronous() const;
-    void setAsynchronous(bool async);
 
     // Animation Durations
-    [[nodiscard]] int removeDuration() const;
-    void setRemoveDuration(int duration);
-
-    [[nodiscard]] int readyDelay() const;
-    void setReadyDelay(int delay);
 
     // State
     [[nodiscard]] int count() const;
@@ -154,6 +137,7 @@ signals:
     void useCustomViewportChanged();
     void cacheBufferChanged();
     void cullDelegatesChanged();
+    void tabInOrderChanged();
     void estimatedItemHeightChanged();
     void asynchronousChanged();
     void removeDurationChanged();
@@ -260,6 +244,7 @@ private:
 
     // Delegate lifecycle
     void syncDelegates();
+    void stackInOrder();
     [[nodiscard]] QList<int> delegatesOutsideViewport(int first, int last, const QRectF& viewport) const;
     [[nodiscard]] QList<int> missingDelegates(int first, int last) const;
     int destroyDelegates(const QList<int>& indices, int budget);
@@ -289,6 +274,7 @@ private:
     bool m_useCustomViewport = false;
     qreal m_cacheBuffer = 0;
     bool m_cullDelegates = true;
+    bool m_tabInOrder = false;
 
     qreal m_estimatedItemHeight = -1;
     qreal m_knownHeightSum = 0;

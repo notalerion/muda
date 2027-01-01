@@ -9,26 +9,22 @@ namespace caelestia::shell::blobs {
 class BlobInvertedRect : public BlobShape {
     Q_OBJECT
     QML_ELEMENT
-    Q_PROPERTY(qreal borderLeft READ borderLeft WRITE setBorderLeft NOTIFY borderLeftChanged)
-    Q_PROPERTY(qreal borderRight READ borderRight WRITE setBorderRight NOTIFY borderRightChanged)
-    Q_PROPERTY(qreal borderTop READ borderTop WRITE setBorderTop NOTIFY borderTopChanged)
-    Q_PROPERTY(qreal borderBottom READ borderBottom WRITE setBorderBottom NOTIFY borderBottomChanged)
+    Q_PROPERTY(qreal borderLeft MEMBER m_borderLeft NOTIFY borderLeftChanged)
+    Q_PROPERTY(qreal borderRight MEMBER m_borderRight NOTIFY borderRightChanged)
+    Q_PROPERTY(qreal borderTop MEMBER m_borderTop NOTIFY borderTopChanged)
+    Q_PROPERTY(qreal borderBottom MEMBER m_borderBottom NOTIFY borderBottomChanged)
 
 public:
     explicit BlobInvertedRect(QQuickItem* parent = nullptr);
     ~BlobInvertedRect() override;
 
-    [[nodiscard]] qreal borderLeft() const;
-    void setBorderLeft(qreal v);
+    [[nodiscard]] qreal borderLeft() const { return m_borderLeft; }
 
-    [[nodiscard]] qreal borderRight() const;
-    void setBorderRight(qreal v);
+    [[nodiscard]] qreal borderRight() const { return m_borderRight; }
 
-    [[nodiscard]] qreal borderTop() const;
-    void setBorderTop(qreal v);
+    [[nodiscard]] qreal borderTop() const { return m_borderTop; }
 
-    [[nodiscard]] qreal borderBottom() const;
-    void setBorderBottom(qreal v);
+    [[nodiscard]] qreal borderBottom() const { return m_borderBottom; }
 
 signals:
     void borderLeftChanged();
@@ -45,7 +41,6 @@ protected:
     void unregisterFromGroup() override;
 
 private:
-    void setBorder(qreal& border, qreal v, void (BlobInvertedRect::*changed)());
 
     qreal m_borderLeft = 0;
     qreal m_borderRight = 0;

@@ -24,7 +24,7 @@ own names and icons.
   never overwriting user config files (`default` has no overlay).
 - `configs/{windows,nothing}-{dark,light}/` — groups added to those files for the
   colour mode: KCalc key colours, name of the editor theme.
-- `editor/*.theme` — editor colours of KWrite and Kate per style and mode, made from
+- `editor.json` — editor colours of KWrite and Kate per style and mode, made from
   Breeze of KSyntaxHighlighting (MIT, Volker Krause and Dominik Haumann).
 - `kxmlgui/kwrite/kateui.rc` — KWrite 26.08's own layout (LGPL-2.0-or-later) with one row
   of icons. It has KWrite's version number, so a newer KWrite uses its own again. Do not

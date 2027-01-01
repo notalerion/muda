@@ -26,7 +26,7 @@ class LauncherEntries : public QObject {
 public:
     explicit LauncherEntries(QObject* parent = nullptr);
 
-    [[nodiscard]] QVariantMap entries() const;
+    [[nodiscard]] QVariantMap entries() const { return m_entries; }
 
 signals:
     void entriesChanged();

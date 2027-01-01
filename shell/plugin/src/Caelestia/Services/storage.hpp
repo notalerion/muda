@@ -1,7 +1,6 @@
 #pragma once
 
 #include <qbytearray.h>
-#include <qbytearrayview.h>
 #include <qfuturewatcher.h>
 #include <qhash.h>
 #include <qpointer.h>
@@ -29,7 +28,7 @@ public:
     explicit Storage(QObject* parent = nullptr);
 
     [[nodiscard]] qreal percentage() const;
-    [[nodiscard]] QQmlListProperty<DiskInfo> disksProp();
+    [[nodiscard]] QQmlListProperty<DiskInfo> disksProp() { return { this, &m_disks }; }
     [[nodiscard]] DiskInfo* manualPrimaryDisk() const;
     void setManualPrimaryDisk(DiskInfo* disk);
     [[nodiscard]] DiskInfo* primaryDisk() const;
@@ -67,12 +66,6 @@ private:
     [[nodiscard]] static AccumHash foldToDisks(const QHash<QByteArray, DeviceEntry>& byDevice);
 
     void applyDisks(const AccumHash& byDisk);
-
-    [[nodiscard]] static bool isPseudoFs(QByteArrayView fsType);
-    [[nodiscard]] static bool sameOrder(const QList<DiskInfo*>& a, const QList<DiskInfo*>& b);
-
-    static qsizetype disksCount(QQmlListProperty<DiskInfo>* prop);
-    static DiskInfo* disksAt(QQmlListProperty<DiskInfo>* prop, qsizetype i);
 
     QList<DiskInfo*> m_disks;
     QPointer<DiskInfo> m_manualPrimaryDisk;

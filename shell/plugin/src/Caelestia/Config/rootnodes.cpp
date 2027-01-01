@@ -80,10 +80,6 @@ ConfigRoot::ConfigRoot(const QString& path, ConfigRoot* fallback, QObject* paren
     bindTokens(fallback ? screenNameFromPath(path) : QString());
 }
 
-const FontTokens* ConfigRoot::fontTokens() const {
-    return m_fontTokens;
-}
-
 void ConfigRoot::bindTokens(const QString& screen) {
     const auto* tokens = screen.isEmpty() ? TokensSingleton::instance()->appearance()
                                           : TokensSingleton::instance()->forScreen(screen)->appearance();

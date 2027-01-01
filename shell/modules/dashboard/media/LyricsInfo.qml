@@ -16,54 +16,32 @@ BlobPopup {
     openGrowth: 0
 
     Item {
+        id: content
+
+        property bool hasLyrics: !Lyrics.loading && Lyrics.hasLyrics
+        property real fade: 1
+
         anchors.fill: parent
         implicitWidth: Math.max(layout.implicitWidth, placeholder.implicitWidth)
         implicitHeight: Math.max(layout.implicitHeight, placeholder.implicitHeight)
-        state: Lyrics.loading || !Lyrics.hasLyrics ? "" : "hasLyrics"
 
-        states: State {
-            name: "hasLyrics"
-
-            PropertyChanges {
-                layout.opacity: 1
-                placeholder.opacity: 0
+        Behavior on hasLyrics {
+            SequentialAnimation {
+                Anim {
+                    target: content
+                    property: "fade"
+                    to: 0
+                    type: Anim.FastEffects
+                }
+                PropertyAction {}
+                Anim {
+                    target: content
+                    property: "fade"
+                    to: 1
+                    type: Anim.DefaultEffects
+                }
             }
         }
-
-        transitions: [
-            Transition {
-                from: "hasLyrics"
-
-                SequentialAnimation {
-                    Anim {
-                        target: layout
-                        property: "opacity"
-                        type: Anim.FastEffects
-                    }
-                    Anim {
-                        target: placeholder
-                        property: "opacity"
-                        type: Anim.DefaultEffects
-                    }
-                }
-            },
-            Transition {
-                to: "hasLyrics"
-
-                SequentialAnimation {
-                    Anim {
-                        target: placeholder
-                        property: "opacity"
-                        type: Anim.FastEffects
-                    }
-                    Anim {
-                        target: layout
-                        property: "opacity"
-                        type: Anim.DefaultEffects
-                    }
-                }
-            }
-        ]
 
         Behavior on implicitWidth {
             Anim {}
@@ -78,7 +56,7 @@ BlobPopup {
 
             anchors.centerIn: parent
             spacing: Tokens.spacing.extraSmall
-            opacity: 0
+            opacity: content.hasLyrics ? content.fade : 0
 
             StyledText {
                 // TRANSLATORS: %1 = lyrics backend name, e.g. LRCLIB
@@ -110,6 +88,7 @@ BlobPopup {
             anchors.centerIn: parent
             implicitWidth: placeholderText.implicitWidth
             implicitHeight: placeholderText.implicitHeight
+            opacity: content.hasLyrics ? 0 : content.fade
 
             StyledText {
                 id: placeholderText

@@ -9,7 +9,11 @@ LookCard {
     property bool takesKeys: true
     default property alias aboveAnswers: above.data
 
-    implicitWidth: 460
+    readonly property int narrowest: 460
+    readonly property int widest: 640
+    readonly property real answersInOneLine: Array.from(answers.children).filter(b => b.implicitWidth > 0).reduce((sum, b) => sum + b.implicitWidth + answers.spacing, -answers.spacing)
+
+    implicitWidth: Math.max(root.narrowest, Math.min(root.widest, Math.ceil(root.answersInOneLine) + 2 * root.pad))
     title: Leaving.title
     about: Leaving.about
     Keys.onEscapePressed: Leaving.cancel()
@@ -24,6 +28,8 @@ LookCard {
         height: 8
     }
     Flow {
+        id: answers
+
         width: parent.width
         spacing: 8
 

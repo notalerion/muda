@@ -20,7 +20,7 @@ PanelWindow {
     color: "transparent"
     anchors.bottom: true
     margins.bottom: 24
-    implicitWidth: 460
+    implicitWidth: card.implicitWidth
     implicitHeight: card.height
     exclusiveZone: 0
     WlrLayershell.namespace: "muda-still-open"

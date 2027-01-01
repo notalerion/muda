@@ -11,7 +11,7 @@ import qs.utils
 Singleton {
     id: root
 
-    function launch(entry: DesktopEntry, another = false, how = ""): void {
+    function launch(entry: Program, another = false, how = ""): void {
         appDb.incrementFrequency(entry.id);
         NewPrograms.opened(entry.id);
 
@@ -45,6 +45,6 @@ Singleton {
 
         path: `${Paths.state}/apps.sqlite`
         favouriteApps: GlobalConfig.launcher.favouriteApps
-        entries: Programs.list.filter(a => !Strings.testRegexList(GlobalConfig.launcher.hiddenApps, a.id) && !ForeignApps.has(a.id))
+        entries: ProgramFiles.list.filter(a => !Strings.testRegexList(GlobalConfig.launcher.hiddenApps, a.id) && !ForeignApps.has(a.id))
     }
 }

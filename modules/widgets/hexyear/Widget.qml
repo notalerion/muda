@@ -118,7 +118,7 @@ Item {
 
         anchors.fill: parent
         w: root.w
-        kind: "drum"
+        fragmentShader: Qt.resolvedUrl("../kit/shaders/hex-drum.frag.qsb")
         pace: beat.running ? 2000 : 500 // the beats are enough to draw
     }
     function at(i: int): vector2d {

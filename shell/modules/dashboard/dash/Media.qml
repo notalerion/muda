@@ -5,7 +5,6 @@ import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
-import Caelestia.Services
 import qs.components
 import qs.components.controls
 import qs.components.widgets
@@ -60,10 +59,6 @@ Item {
     SongBeat {
         song: Players.active
         seen: root.visible
-    }
-
-    ServiceRef {
-        service: Audio.beatTracker
     }
 
     CircularProgress {
@@ -182,7 +177,7 @@ Item {
         anchors.margins: Tokens.padding.extraLargeIncreased
 
         playing: Players.active?.isPlaying ?? false
-        speed: Audio.beatTracker.bpm / Config.general.mediaGifSpeedAdjustment
+        speed: 120 / Config.general.mediaGifSpeedAdjustment
         source: Config.paths.mediaGif.trim() !== "" ? Paths.absolutePath(Config.paths.mediaGif) : ""
         asynchronous: true
         fillMode: AnimatedImage.PreserveAspectFit

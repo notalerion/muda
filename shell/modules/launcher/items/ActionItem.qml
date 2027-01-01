@@ -1,70 +1,16 @@
 import QtQuick
-import Caelestia.Config
-import Caelestia.Scheme
-import qs.components
 
-Item {
+LauncherRow {
     id: root
 
     required property var modelData
     required property var list
 
-    function launch(): void {
-        root.modelData?.onClicked(root.list);
-    }
+    onStarted: root.modelData?.onClicked(root.list)
+    name.text: root.modelData?.name ?? ""
+    desc: root.modelData?.desc ?? ""
 
-    implicitHeight: Tokens.sizes.launcher.itemHeight
-
-    anchors.left: parent?.left
-    anchors.right: parent?.right
-
-    StateLayer {
-        radius: Tokens.rounding.large
-        onClicked: root.launch()
-    }
-
-    Item {
-        anchors.fill: parent
-        anchors.leftMargin: Tokens.padding.medium
-        anchors.rightMargin: Tokens.padding.medium
-        anchors.margins: Tokens.padding.small
-
-        MaterialIcon {
-            id: icon
-
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.modelData?.icon ?? ""
-            color: Colours.palette.onSurfaceVariant
-            fontStyle: Tokens.font.icon.builders.large.scale(1.3).build()
-        }
-
-        Item {
-            anchors.left: icon.right
-            anchors.leftMargin: Tokens.spacing.medium
-            anchors.verticalCenter: icon.verticalCenter
-
-            implicitWidth: parent.width - icon.width
-            implicitHeight: name.implicitHeight + desc.implicitHeight
-
-            StyledText {
-                id: name
-
-                text: root.modelData?.name ?? ""
-                font: Tokens.font.body.medium
-            }
-
-            StyledText {
-                id: desc
-
-                text: root.modelData?.desc ?? ""
-                font: Tokens.font.body.small
-                color: Colours.palette.onSurfaceVariant
-
-                elide: Text.ElideRight
-                width: root.width - icon.width - Tokens.rounding.extraLargeIncreased
-
-                anchors.top: name.bottom
-            }
-        }
+    RowSign {
+        text: root.modelData?.icon ?? ""
     }
 }

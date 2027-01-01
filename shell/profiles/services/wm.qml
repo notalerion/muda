@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import qs.services
 
 QtObject {
@@ -36,10 +37,8 @@ QtObject {
         root.sendBarBlur();
         Sent.hold("barBlur", root.sendBarBlur);
     }
-    onActiveChanged: {
-        root.sendBarBlur();
-        root._rebuildToplevels();
-    }
+    onActiveChanged: root.sendBarBlur()
+    onListsChanged: root._rebuildToplevels()
 
     // Hyprland Lua workspaces may report id == -1 while address holds the positive workspace number.
     function wsNumber(ws, fallbackIpcWs) {
@@ -136,39 +135,26 @@ QtObject {
     readonly property int activeWorkspaceId: root.active && Hypr.activeWsNumber > 0 ? Hypr.activeWsNumber : 1
     readonly property string focusedMonitor: root.active ? (Hypr.focusedMonitor?.name ?? "") : ""
 
-    readonly property bool windowLeaving: root.active && Hypr.windowLeaving
+    readonly property bool windowLeaving: Hypr.windowLeaving
 
     property var toplevels: []
-    property bool _topQueued: false
 
     function _scheduleToplevels(): void {
-        if (!root.lists || root._topQueued)
-            return;
-        root._topQueued = true;
         Qt.callLater(root._rebuildToplevels);
     }
 
     function _sameToplevel(a, b): bool {
-        return a.address === b.address && a.title === b.title && a.appId === b.appId
-            && a.displayName === b.displayName && a.workspaceId === b.workspaceId
-            && a.monitor === b.monitor && a.isMinimized === b.isMinimized
-            && a.activated === b.activated && a.focusHistoryId === b.focusHistoryId
-            && a.floating === b.floating && a.pinned === b.pinned && a.maximized === b.maximized
-            && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
-            && a.waits === b.waits && a.pictured === b.pictured && a.wayland === b.wayland;
+        return Object.keys(b).every(key => a[key] === b[key]);
     }
 
     function _rebuildToplevels(): void {
-        root._topQueued = false;
         if (!root.lists) {
             if (root.toplevels.length > 0)
                 root.toplevels = [];
             return;
         }
         const prev = root.toplevels;
-        const prevByAddr = {};
-        for (let i = 0; i < prev.length; i++)
-            prevByAddr[prev[i].address] = prev[i];
+        const prevByAddr = prev.reduce((all, w) => Object.assign(all, { [w.address]: w }), {});
 
         const out = [];
         for (const t of Hypr.toplevels.values) {
@@ -222,6 +208,9 @@ QtObject {
         function onActiveToplevelChanged(): void {
             root._scheduleToplevels();
         }
+        function onWindowTouched(): void {
+            root._scheduleToplevels();
+        }
     }
 
     readonly property Connections _appsWatch: Connections {
@@ -230,41 +219,6 @@ QtObject {
 
         function onIdentityRevisionChanged(): void {
             root._scheduleToplevels();
-        }
-    }
-
-    readonly property Instantiator _topWatch: Instantiator {
-        model: root.lists ? Hypr.toplevels : []
-        onObjectAdded: root._scheduleToplevels()
-        onObjectRemoved: root._scheduleToplevels()
-
-        delegate: QtObject {
-            id: topDel
-
-            required property var modelData
-
-            readonly property Connections winConn: Connections {
-                target: topDel.modelData
-
-                function onTitleChanged(): void {
-                    root._scheduleToplevels();
-                }
-                function onActivatedChanged(): void {
-                    root._scheduleToplevels();
-                }
-                function onWaylandChanged(): void {
-                    root._scheduleToplevels();
-                }
-            }
-
-            readonly property Connections wlConn: Connections {
-                target: topDel.modelData?.wayland ?? null
-                ignoreUnknownSignals: true
-
-                function onActivatedChanged(): void {
-                    root._scheduleToplevels();
-                }
-            }
         }
     }
 
@@ -295,6 +249,17 @@ QtObject {
 
     function fullscreenOn(screenName) {
         return Hypr.monitors.values.find(m => m.name === screenName)?.activeWorkspace?.hasFullscreen ?? false;
+    }
+
+    // Whether windows hide all of this place, { x, y, width, height } among all screens. Hyprland does not tell when a loose
+    // window is pulled away: it counts only where a style follows the windows
+    function hides(screenName, place) {
+        const mon = Hypr.monitors.values.find(m => m.name === screenName);
+        if (!mon)
+            return false;
+        const shown = [mon.activeWorkspace, Hypr.specialWorkspaceFor(mon)].filter(Boolean);
+        const above = Object.values(Hypr.windowFacts).filter(f => f.ipc?.mapped && f.ipc.class && !Hypr.isMinimizedWorkspace(f.workspace) && (shown.includes(f.workspace) || f.ipc.pinned && f.monitor === screenName)).map(f => f.ipc);
+        return above.some(w => w.fullscreen > 1) || Cover.hides(above.filter(w => root.active || !w.floating).map(w => ({ x: w.at[0], y: w.at[1], width: w.size[0], height: w.size[1] })), place);
     }
 
     function focusWindow(addr) {

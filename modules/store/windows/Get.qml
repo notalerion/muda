@@ -3,6 +3,7 @@
 import QtQuick
 import ".." as Store
 import "kit" as Kit
+import "parts" as Parts
 
 Store.ProgramButton {
     id: root
@@ -45,7 +46,7 @@ Store.ProgramButton {
     }
 
     // Progress along the lower edge
-    Bar {
+    Parts.Runner {
         visible: root.busy
         anchors.left: parent.left
         anchors.right: parent.right

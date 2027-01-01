@@ -11,10 +11,7 @@ Box {
 
     readonly property var net: root.services.network
 
-    Lb {
-        x: 4
-        width: parent.width - 8
-        wrapMode: Text.Wrap
+    Note {
         text: root.net.vpns.length > 0 ? `${root.tr("vpn")} · ${root.net.vpns.length}` : root.tr("no vpn yet. add one in settings")
     }
 
@@ -40,11 +37,7 @@ Box {
                 onTapped: root.net.toggleVpn(way.modelData.index)
             }
 
-            Lb {
-                visible: text !== ""
-                x: 4
-                width: parent.width - 8
-                wrapMode: Text.Wrap
+            Note {
                 px: 10
                 text: String(way.modelData.error ?? "")
                 color: Theme.fg

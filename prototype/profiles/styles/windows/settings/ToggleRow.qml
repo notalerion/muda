@@ -14,6 +14,7 @@ FluentRow {
     property bool interactive: false
     property string iconName: ""
 
+    readonly property bool ticks: Boolean(root.control?.ticks)
     readonly property bool isChecked: Boolean(root.control?.checked ?? false)
 
     heading: String(root.control?.text ?? "")
@@ -23,7 +24,7 @@ FluentRow {
     place: [
         Text {
             text: root.isChecked ? String(root.strings?.on ?? "") : String(root.strings?.off ?? "")
-            visible: text !== ""
+            visible: text !== "" && !root.ticks
             color: root.fgColor
             font.family: root.fontFamily
             font.pixelSize: Style.Looks.text(14)
@@ -34,6 +35,7 @@ FluentRow {
         Rectangle {
             id: pill
 
+            visible: !root.ticks
             implicitWidth: 40
             implicitHeight: 20
             radius: 10
@@ -65,6 +67,34 @@ FluentRow {
             }
         }
     ]
+
+    Binding {
+        target: root
+        property: "leading"
+        when: root.ticks
+        value: box
+    }
+
+    Component {
+        id: box
+
+        Rectangle {
+            implicitWidth: 20
+            implicitHeight: 20
+            radius: 4
+            color: root.isChecked ? root.kit.accent : "transparent"
+            border.width: root.isChecked ? 0 : 1
+            border.color: root.kit.switchOffBorder
+
+            SettingsIcon {
+                anchors.centerIn: parent
+                visible: root.isChecked
+                size: 12
+                name: "check"
+                color: root.kit.accentFg
+            }
+        }
+    }
 
     // Inside a row of the shell, which has the keyboard itself
     Rectangle {

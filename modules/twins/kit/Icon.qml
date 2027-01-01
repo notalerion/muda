@@ -9,7 +9,9 @@ Item {
     property string name: ""
     property int size: 16
     property color color: "white"
-    readonly property bool genuine: Glyphs.family !== "" && name in Glyphs.codes
+    property int code: Glyphs.codes[name] ?? 0
+    property url picture: Qt.resolvedUrl(`icons/${root.name}.svg`)
+    readonly property bool genuine: Glyphs.family !== "" && code > 0
 
     width: size
     height: size
@@ -21,13 +23,13 @@ Item {
         color: root.color
         font.family: Glyphs.family
         font.pixelSize: root.size
-        text: root.genuine ? String.fromCodePoint(Glyphs.codes[root.name]) : ""
+        text: root.genuine ? String.fromCodePoint(root.code) : ""
     }
 
     IconImage {
         visible: !root.genuine && root.name !== ""
         anchors.fill: parent
-        source: root.genuine || !root.name ? "" : Qt.resolvedUrl(`icons/${root.name}.svg`)
+        source: root.genuine || !root.name ? "" : root.picture
         sourceSize: Qt.size(root.size * Screen.devicePixelRatio, root.size * Screen.devicePixelRatio)
         color: root.color
     }

@@ -19,18 +19,6 @@ settings::ObjectNode* style(const settings::ObjectNode* cfg, const QString& key)
 FontStyleBase::FontStyleBase(QObject* parent)
     : QObject(parent) {}
 
-QFont FontStyleBase::large() const {
-    return m_large;
-}
-
-QFont FontStyleBase::medium() const {
-    return m_medium;
-}
-
-QFont FontStyleBase::small() const {
-    return m_small;
-}
-
 QFont FontStyleBase::buildFont(const settings::ObjectNode* cfg, const QString& fallbackFamily, qreal scale) {
     const auto family = cfg->value(u"family"_s).toString();
     const auto size = cfg->value(u"size"_s).toInt();
@@ -106,10 +94,6 @@ FontStyle::FontStyle(QObject* parent)
     : FontStyleBase(parent)
     , m_builders(new FontBuilders(this, this)) {}
 
-FontBuilders* FontStyle::builders() const {
-    return m_builders;
-}
-
 // IconFontStyle
 
 IconFontStyle::IconFontStyle(QObject* parent)
@@ -131,14 +115,6 @@ void IconFontStyle::bind(settings::ObjectNode* cfg) {
 
     if (cfg)
         connect(style(cfg, u"extraLarge"_s), &settings::Node::optionChanged, this, &IconFontStyle::rebuild);
-}
-
-QFont IconFontStyle::extraLarge() const {
-    return m_extraLarge;
-}
-
-IconFontBuilders* IconFontStyle::builders() const {
-    return m_builders;
 }
 
 void IconFontStyle::rebuild() {
@@ -195,30 +171,6 @@ FontTokens::FontTokens(QObject* parent)
 
 FontTokens::~FontTokens() {
     s_all.removeOne(this);
-}
-
-FontStyle* FontTokens::headline() const {
-    return m_headline;
-}
-
-FontStyle* FontTokens::title() const {
-    return m_title;
-}
-
-FontStyle* FontTokens::body() const {
-    return m_body;
-}
-
-FontStyle* FontTokens::label() const {
-    return m_label;
-}
-
-FontStyle* FontTokens::mono() const {
-    return m_mono;
-}
-
-IconFontStyle* FontTokens::icon() const {
-    return m_icon;
 }
 
 FontBuilder FontTokens::clock() const {

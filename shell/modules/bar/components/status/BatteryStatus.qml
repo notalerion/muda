@@ -22,13 +22,13 @@ Item {
         animate: true
         text: {
             if (!Power.hasBattery) {
-                if (Power.mode === "power-saver")
+                if (Power.profile === "power-saver")
                     return "energy_savings_leaf";
-                if (Power.mode === "performance")
+                if (Power.profile === "performance")
                     return "rocket_launch";
                 return "balance";
             }
-            return Icons.getBatteryIcon(Reserve.percent / 100, Power.charging);
+            return Icons.getBatteryIcon(Reserve.percent / 100, Power.filling);
         }
         color: !Power.onBattery || Reserve.percent > 20 ? root.colour : Colours.palette.error
         fill: 1

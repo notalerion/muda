@@ -38,15 +38,15 @@ public:
 
     explicit Lyrics(QObject* parent = nullptr);
 
-    [[nodiscard]] State state() const;
+    [[nodiscard]] State state() const { return m_state; }
     [[nodiscard]] bool loading() const;
     [[nodiscard]] bool hasLyrics() const;
     [[nodiscard]] QStringList lyrics() const;
-    [[nodiscard]] LyricsBackend backend() const;
+    [[nodiscard]] LyricsBackend backend() const { return m_backend; }
     [[nodiscard]] LyricsBackend preferredBackend() const;
     void setPreferredBackend(LyricsBackend value);
-    [[nodiscard]] LyricCandidate selectedCandidate() const;
-    [[nodiscard]] qreal offset() const;
+    [[nodiscard]] LyricCandidate selectedCandidate() const { return m_selected; }
+    [[nodiscard]] qreal offset() const { return m_offset; }
 
     [[nodiscard]] Q_INVOKABLE int indexForTime(qreal time) const;
     [[nodiscard]] Q_INVOKABLE qreal timeForIndex(int index) const;

@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.Models
 import qs.utils
 
 Scope {
@@ -63,9 +64,9 @@ Scope {
     }
 
     Connections {
-        target: root.waiting ? DesktopEntries.applications : null
+        target: root.waiting ? ProgramFiles : null
 
-        function onValuesChanged(): void {
+        function onRevisionChanged(): void {
             root.openWaiting();
         }
     }

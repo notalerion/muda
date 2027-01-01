@@ -32,7 +32,7 @@ ScreenPlaces {
 
         places: root
         radius: root?.bare ? Tokens.rounding.medium : SettingsKit.numberValue("cardRadius", 4)
-        color: tile.selected ? SettingsKit.colorValue("markColor", Colours.palette.primary) : SettingsKit.colorValue("inputBg", Colours.palette.surfaceContainerHigh)
+        color: tile.selected ? SettingsKit.colorValue("markColor", Colours.palette.primary) : SettingsKit.colorValue("solidBg", SettingsKit.colorValue("inputBg", Colours.palette.surfaceContainerHigh))
         border.color: SettingsKit.colorValue("inputBorder", Colours.palette.outlineVariant)
 
         Text {

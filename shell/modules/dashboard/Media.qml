@@ -31,63 +31,36 @@ Item {
         }
 
         Item {
+            id: mediaArea
+
+            property bool hasMedia: Boolean(Players.active)
+
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            state: Players.active ? "" : "noMedia"
-
-            states: State {
-                name: "noMedia"
-
-                PropertyChanges {
-                    noMedia.opacity: 1
-                    content.opacity: 0
+            Behavior on hasMedia {
+                SequentialAnimation {
+                    Anim {
+                        target: mediaArea
+                        property: "opacity"
+                        to: 0
+                        type: Anim.DefaultEffects
+                    }
+                    PropertyAction {}
+                    Anim {
+                        target: mediaArea
+                        property: "opacity"
+                        to: 1
+                        type: Anim.SlowEffects
+                    }
                 }
             }
 
-            transitions: [
-                Transition {
-                    from: ""
-
-                    SequentialAnimation {
-                        Anim {
-                            target: content
-                            property: "opacity"
-                            type: Anim.DefaultEffects
-                        }
-                        Anim {
-                            target: noMedia
-                            property: "opacity"
-                            type: Anim.SlowEffects
-                        }
-                    }
-                },
-                Transition {
-                    to: ""
-
-                    SequentialAnimation {
-                        Anim {
-                            target: noMedia
-                            property: "opacity"
-                            type: Anim.DefaultEffects
-                        }
-                        Anim {
-                            target: content
-                            property: "opacity"
-                            type: Anim.SlowEffects
-                        }
-                    }
-                }
-            ]
-
             Loader {
-                id: noMedia
-
                 anchors.centerIn: parent
                 anchors.horizontalCenterOffset: -Tokens.padding.extraLarge * 2
                 asynchronous: true
-                active: opacity > 0
-                opacity: 0
+                active: !mediaArea.hasMedia
 
                 sourceComponent: ColumnLayout {
                     spacing: Tokens.spacing.small
@@ -129,11 +102,9 @@ Item {
             }
 
             Loader {
-                id: content
-
                 anchors.fill: parent
                 asynchronous: true
-                active: opacity > 0
+                active: mediaArea.hasMedia
 
                 sourceComponent: RowLayout {
                     spacing: Tokens.spacing.extraLarge

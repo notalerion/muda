@@ -151,7 +151,7 @@ Rectangle {
         anchors.margins: 24
         spacing: 8
 
-        Parts.Key {
+        Dots.Key {
             id: no
 
             ui: root.ui
@@ -159,7 +159,7 @@ Rectangle {
             onClicked: root.ui.model.answerScript(false)
         }
 
-        Parts.Key {
+        Dots.Key {
             ui: root.ui
             current: true
             text: root.script?.accept ?? ""

@@ -30,7 +30,7 @@ BarButton {
     SystemClock {
         id: secondClock
 
-        enabled: root.seconds && root.visible && !root.services.session.locked
+        enabled: root.seconds && root.visible && root.services.power.screensOn && !root.services.session.locked
         precision: SystemClock.Seconds
     }
 
@@ -39,6 +39,12 @@ BarButton {
     slot: "notifications"
     rows: Menu.items("clock", root.services, root.screenName, null)
     tip: root.shouldShowTooltip ? [root.uiLocale.toString(root.services.clock.date, root.uiLocale.name === "en_US" ? "dddd, MMMM d, yyyy" : "dddd, d MMMM yyyy"), root.services.notifications.quietText].filter(Boolean).join("\n") : ""
+
+    component Line: WText {
+        height: root.line
+        font.pixelSize: root.line * 0.75
+        color: root.fg
+    }
 
     contentItem: Item {
         implicitHeight: contentRow.implicitHeight
@@ -55,18 +61,13 @@ BarButton {
                 visible: root.zone !== ""
                 anchors.verticalCenter: parent.verticalCenter
 
-                WText {
+                Line {
                     anchors.right: parent.right
-                    height: root.line
-                    font.pixelSize: root.line * 0.75
-                    color: root.fg
                     text: root.zone !== "" ? root.options.timeText(root.options.zoneDate(root.services.clock.date), false) : ""
                 }
 
-                WText {
+                Line {
                     anchors.right: parent.right
-                    height: root.line
-                    font.pixelSize: root.line * 0.75
                     visible: !root.oneLine
                     color: root.subfg
                     text: root.options?.zoneName ?? ""
@@ -79,18 +80,12 @@ BarButton {
                 columnSpacing: 8
                 horizontalItemAlignment: Grid.AlignRight
 
-                WText {
-                    height: root.line
-                    font.pixelSize: root.line * 0.75
-                    color: root.fg
+                Line {
                     text: root.timeText
                 }
 
-                WText {
-                    height: root.line
-                    font.pixelSize: root.line * 0.75
+                Line {
                     visible: text !== ""
-                    color: root.fg
                     text: root.dateText
                 }
             }

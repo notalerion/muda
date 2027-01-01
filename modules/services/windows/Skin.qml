@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From: Face.qml of services and of store. The colours and letters that the parts of this style read
 import QtQuick
-import Quickshell
 
 FocusScope {
     required property var model
@@ -36,15 +35,8 @@ FocusScope {
         return look.underText(Qt.rgba(between("r"), between("g"), between("b"), 1), ground);
     })
     readonly property string font: look.font
-    readonly property string iconFont: segoe.status === FontLoader.Ready ? segoe.name : ""
 
     function time(ms: real): int {
         return look.time(ms);
-    }
-
-    FontLoader {
-        id: segoe
-
-        source: Quickshell.env("MUDA_ICON_FONT") ? `file://${Quickshell.env("MUDA_ICON_FONT")}` : ""
     }
 }

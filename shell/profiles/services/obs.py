@@ -25,8 +25,9 @@ from pathlib import Path
 
 sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(Path(__file__).resolve().parents[3] / "modules"))
 import hooks  # noqa: E402
+import ini  # noqa: E402
 
-HOME = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obs-studio"
+HOME = hooks.xdg("CONFIG") / "obs-studio"
 OURS = "Muda"
 THEME_ID = "org.muda.Style"
 
@@ -278,16 +279,12 @@ def stay():
             if select.select([0], [], [], 1)[0]:
                 new, rest = orders(rest)
                 waiting += new
-            if not asked and waiting and not running():
-                if not shutil.which("obs"):
-                    say(state="missing")
-                    return
-                say(state="start")
-                asked = time.monotonic()
-            elif not asked:
-                if not waiting and not running():
-                    say(state="off")
-                    return
+            if not asked:
+                if not running():
+                    state = "off" if not waiting else "start" if shutil.which("obs") else "missing"
+                    say(state=state)
+                    if state != "start":
+                        return
                 asked = time.monotonic()
             elif time.monotonic() - asked > 40:
                 say(state="silent")
@@ -341,34 +338,23 @@ def theme(file):
 @OBSThemeVars {{
 """ + "\n".join(lines) + "\n}\n"
     file = Path(file)
-    if not file.exists() or file.read_text() != text:
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(text)
+    if hooks.read(file) != text:
+        hooks.write(file, text)
 
 
 def theme_use():
     if running():
         return say(ok=False, error="running")
     file = HOME / "user.ini"
-    try:
-        text = file.read_text()
-    except OSError:
+    if not file.exists():
         return say(ok=False, error="first")
-    if f"Theme={THEME_ID}" in text:
+    text = hooks.read(file)
+    if ini.read(text).get("Appearance", {}).get("Theme") == THEME_ID:
         return say(ok=True)
     backup = file.with_name("user.ini.before-muda")
     if not backup.exists():
         shutil.copy2(file, backup)
-    if re.search(r"(?m)^\[Appearance\]", text):
-        head, tail = re.split(r"(?m)^\[Appearance\][^\n]*\n", text, maxsplit=1)
-        part, *others = re.split(r"(?m)^(?=\[)", tail, maxsplit=1)
-        part = re.sub(r"(?m)^Theme=.*\n?", "", part)
-        text = f"{head}[Appearance]\nTheme={THEME_ID}\n{part}{''.join(others)}"
-    else:
-        text = f"{text.rstrip()}\n\n[Appearance]\nTheme={THEME_ID}\n"
-    work = file.with_name("user.ini.part")
-    work.write_text(text)
-    work.replace(file)
+    hooks.write(file.resolve(), ini.patched(text, {("Appearance", "Theme"): THEME_ID}))
     say(ok=True)
 
 

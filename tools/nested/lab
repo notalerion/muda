@@ -7,7 +7,7 @@
 #   tools/nested/lab stop NAME               stops by itself after 20 minutes without a question
 #   tools/nested/lab list
 #
-# C++ comes from build/prefix. Each question waits for its own end only. Before a picture: `drawn` (all stands still);
+# C++ comes from a copy of build/prefix, made at start and at reload: a build meanwhile changes nothing in it. Each question waits for its own end only. Before a picture: `drawn` (all stands still);
 # for anything else that takes a moment: until-ok SECONDS CMD. Several in one go: do NAME sh -c 'a; drawn; b'
 # One lab for each agent, stopped when its ticket is done: it holds one of the places of `session`.
 set -euo pipefail
@@ -20,18 +20,30 @@ if [[ $what == list ]]; then
     exit 0
 fi
 if [[ $what == fresh ]]; then # inside
-    pkill -x qs && until-ok 5 sh -c '! pgrep -x qs'
+    : "${LAB_DIR:?only inside a lab}"
+    # After a crash its starter, named quickshell, holds the dead one for ever, and everybody finds that one first
+    for how in TERM KILL; do
+        pkill -"$how" -x 'qs|quickshell' || break
+        until-ok 5 sh -c '! pgrep -x "qs|quickshell"' && break
+    done
     pid=$(MUDA_TREE=1 MUDA_SHELL_LOG=${LAB_DIR:?}/shell.log "$root/tools/nested/shell") && drawn && echo "drawn, process $pid"
     exit
 fi
 [[ $name =~ ^[A-Za-z0-9_-]+$ ]] || usage
 dir=$labs/$name
+libraries() { # one copy for each lab; on btrfs it takes no room. The eye and the bus always look at the newest
+    [[ $name != eye && $name != bus ]] || return 0
+    while pgrep -f 'cmake --install .*/obj/tree/' >/dev/null; do sleep 0.2; done
+    rm -rf "$dir/prefix.new"; cp -a --reflink=auto "$root/build/prefix" "$dir/prefix.new"
+    rm -rf "$dir/prefix"; mv "$dir/prefix.new" "$dir/prefix"
+}
 lives() { [[ -e $dir/alive ]] && ! flock -n "$dir/alive" true; }
 
 case $what in
 serve) # inside the sandbox: one question after the other
     exec 8>"$dir/alive"
     flock -n 8 || exit 1
+    trap 'rm -rf "$dir/prefix"' EXIT
     "$0" fresh >"$dir/shell" 2>&1 8>&- || true
     touch "$dir/ready"
     last=$SECONDS
@@ -63,8 +75,10 @@ start)
         export MUDA_SESSION_FREE=6000000 # these two serve everybody
     fi
     rm -rf "$dir"; mkdir -p "$dir"
+    libraries
+    own=(LAB_DIR="$dir"); [[ ! -d $dir/prefix ]] || own+=(MUDA_PREFIX="$dir/prefix")
     # It closes the end of our pipes, else the caller would wait for it
-    setsid "${limited[@]}" "$root/tools/nested/session" "$@" env LAB_DIR="$dir" "$root/tools/nested/lab" serve "$name" >"$dir/log" 2>&1 </dev/null &
+    setsid "${limited[@]}" "$root/tools/nested/session" "$@" env "${own[@]}" "$root/tools/nested/lab" serve "$name" >"$dir/log" 2>&1 </dev/null &
     pid=$!
     for _ in {1..1200}; do
         [[ ! -e $dir/ready ]] || { echo "lab $name is open: $(tail -n1 "$dir/shell")"; exit 0; }
@@ -76,6 +90,7 @@ do | reload)
     shift 2
     lives || { echo "lab: $name is not open" >&2; exit 3; }
     if [[ $what == reload ]]; then
+        libraries
         set -- "$root/tools/nested/lab" fresh
     fi
     (($#)) || usage
@@ -88,6 +103,15 @@ do | reload)
     cat "$dir/out.$id"; s=$(<"$dir/end.$id")
     rm -f "$dir"/{out,end,now}."$id"
     exit "$s" ;;
-stop) lives || exit 0; touch "$dir/ask.stop"; for _ in {1..100}; do lives || exit 0; sleep 0.1; done; exit 1 ;;
+stop)
+    lives || exit 0
+    touch "$dir/ask.stop"
+    for i in {1..130}; do
+        sleep 0.1
+        lives || { rm -rf "$dir/prefix"; exit 0; }
+        # It asks for the next thing only when the command in it is through; who stops it does not wait for that
+        ((i != 30)) || pkill -TERM -f "^timeout --kill-after=5 .*/tools/nested/lab serve $name\$" || true
+    done
+    echo "lab: $name is still open" >&2; exit 1 ;;
 *) usage ;;
 esac

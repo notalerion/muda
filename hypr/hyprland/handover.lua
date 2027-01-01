@@ -8,6 +8,7 @@
 -- New: looked at input:follow_mouse, mouse_refocus and layers_hog_keyboard_focus; none is about the click.
 
 local events   = require("utils.events")
+local windows  = require("utils.windows")
 local minimize = require("hyprland.minimize")
 local typing   = require("hyprland.typing")
 
@@ -15,12 +16,9 @@ local BACKGROUND, BOTTOM, TOP, OVERLAY = 0, 1, 2, 3
 local AFTER_EVENT = 1
 
 local function may_take_keyboard(from, to)
-    for _, layer in ipairs(hl.get_layers()) do
-        if layer.mapped and layer.layer >= from and layer.layer <= to and layer.keyboard_interactivity ~= 0 then
-            return true
-        end
-    end
-    return false
+    return windows.any_layer(function(layer)
+        return layer.layer >= from and layer.layer <= to and layer.keyboard_interactivity ~= 0
+    end)
 end
 
 local function give(win)

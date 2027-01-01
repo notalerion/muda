@@ -183,8 +183,8 @@ Item {
                 color: area.containsMouse ? Look.cardHover : Look.card
                 border.width: activeFocus ? 2 : 1
                 border.color: activeFocus ? Look.fg : Look.line
-                Keys.onReturnPressed: tile.chosen()
-                Keys.onSpacePressed: tile.chosen()
+                Keys.onReturnPressed: event => event.isAutoRepeat || tile.chosen()
+                Keys.onSpacePressed: event => event.isAutoRepeat || tile.chosen()
 
                 Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter

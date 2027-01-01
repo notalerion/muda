@@ -6,49 +6,20 @@
 namespace caelestia::shell::blobs {
 
 BlobGroup::BlobGroup(QObject* parent)
-    : QObject(parent) {}
+    : QObject(parent) {
+    for (const auto signal : {
+             &BlobGroup::smoothingChanged, &BlobGroup::colorChanged, &BlobGroup::cornerFillChanged
+         })
+        connect(this, signal, this, [this] {
+            markDirty();
+        });
+}
 
 BlobGroup::~BlobGroup() {
     for (auto* shape : std::as_const(m_shapes))
         shape->m_group = nullptr;
     if (m_invertedRect)
         static_cast<BlobShape*>(m_invertedRect)->m_group = nullptr;
-}
-
-qreal BlobGroup::smoothing() const {
-    return m_smoothing;
-}
-
-void BlobGroup::setSmoothing(qreal s) {
-    if (qFuzzyCompare(m_smoothing, s))
-        return;
-    m_smoothing = s;
-    emit smoothingChanged();
-    markDirty();
-}
-
-QColor BlobGroup::color() const {
-    return m_color;
-}
-
-void BlobGroup::setColor(const QColor& c) {
-    if (m_color == c)
-        return;
-    m_color = c;
-    emit colorChanged();
-    markDirty();
-}
-
-bool BlobGroup::cornerFill() const {
-    return m_cornerFill;
-}
-
-void BlobGroup::setCornerFill(bool e) {
-    if (m_cornerFill == e)
-        return;
-    m_cornerFill = e;
-    emit cornerFillChanged();
-    markDirty();
 }
 
 void BlobGroup::addShape(BlobShape* shape) {
@@ -75,14 +46,6 @@ void BlobGroup::clearInvertedRect(BlobInvertedRect* rect) {
         return;
     m_invertedRect = nullptr;
     markDirty();
-}
-
-const QList<BlobShape*>& BlobGroup::shapes() const {
-    return m_shapes;
-}
-
-BlobInvertedRect* BlobGroup::invertedRect() const {
-    return m_invertedRect;
 }
 
 void BlobGroup::markDirty() {

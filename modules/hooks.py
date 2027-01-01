@@ -148,6 +148,15 @@ def installed_font(names: Iterable[str], usual: str) -> str:
     return usual
 
 
+def ticks(pid: int | str) -> int | None:
+    """When the process started; None if it is gone"""
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(")")[2].split()
+    except OSError:
+        return None
+    return None if fields[0] == "Z" else int(fields[19])
+
+
 def catches(pid: int | str, number: int) -> bool:
     try:
         caught = re.search(r"^SigCgt:\s*(\w+)", Path(f"/proc/{pid}/status").read_text(errors="replace"), re.MULTILINE)
@@ -191,7 +200,7 @@ def asked(argv: Iterable[str], within: float = 3) -> tuple[int, str]:
         return 127, ""
 
 
-def ran(*argv: str, within: float = 8) -> tuple[int, str, str]:
+def ran(*argv: str, within: float | None = 8) -> tuple[int, str, str]:
     """Status, answer and complaint in English, as somebody reads them by their words; 127 when the program is not there"""
     try:
         done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=within,
@@ -331,10 +340,11 @@ def place(folder: Path, usual: Path, room: int) -> Path:
 
 def to_bin(*paths: str | Path, within: float | None = None) -> None:
     """Into the bin of its disk; nothing is deleted. The error says why it stays"""
-    done = subprocess.run(["gio", "trash", "--", *map(str, paths)], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                          errors="replace", timeout=within)
-    if done.returncode:
-        raise OSError(done.stderr.strip()[-300:] or "It could not be moved to the bin")
+    code, _, why = ran("gio", "trash", "--", *map(str, paths), within=within)
+    if code and re.search("across filesystem boundaries|on system internal mounts|find or create trash directory", why):
+        raise OSError("This disk has no bin, so it stays where it is")
+    if code:
+        raise OSError(re.sub(r"^gio: \S+: ", "", why)[-300:] or "It could not be moved to the bin")
 
 
 def write_json(path: Path, content: dict[str, Any]) -> None:

@@ -6,6 +6,7 @@ import Quickshell.Bluetooth
 import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
+import qs.pieces
 
 Scope {
     id: root
@@ -33,14 +34,7 @@ Scope {
             off: Tr.tr("Bluetooth is turned off")
         })[root.problem] ?? ""
 
-    readonly property int connectedCount: {
-        let count = 0;
-        for (const d of root.available ? Bluetooth.devices.values : []) {
-            if (d.connected)
-                count += 1;
-        }
-        return count;
-    }
+    readonly property int connectedCount: root.devices.filter(d => d.connected).length
     // Connected first, then paired, then those just found; nameless ones last
     readonly property var devices: root.available ? [...Bluetooth.devices.values].map(d => ({
         id: String(d.address ?? ""),
@@ -287,14 +281,11 @@ Scope {
     }
 
     // Quickshell cannot answer the questions of pairing. It pairs and runs only while something is being paired
-    Process {
+    Talker {
         id: agent
 
+        who: "bluetooth"
         command: ["python3", Qt.resolvedUrl("bluetooth_agent.py").toString().replace(/^file:\/\//, ""), root.device(root.pairing?.id ?? "")?.dbusPath ?? ""]
-        stdinEnabled: true
-        stdout: SplitParser {
-            onRead: line => agent.read(line)
-        }
         stderr: SplitParser {
             onRead: line => console.warn(`[bluetooth] ${line}`)
         }
@@ -303,9 +294,7 @@ Scope {
             if (!agent.running && root.pairing)
                 root.endPairing(Tr.tr("Couldn't pair. Try again."));
         }
-
-        function read(line: string): void {
-            const said = JSON.parse(line);
+        onHeard: said => {
             if (!root.pairing)
                 return;
             if (said.step === "paired")

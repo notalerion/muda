@@ -1,12 +1,12 @@
 #pragma once
 
-#include <qquickattachedpropertypropagator.h>
+#include <qqmlintegration.h>
 
-#include "rootnodes.hpp"
+#include "screenattached.hpp"
 
 namespace caelestia::shell::config {
 
-class Config : public QQuickAttachedPropertyPropagator, public QQmlParserStatus {
+class Config : public ScreenAttached<Config> {
     Q_OBJECT
     Q_INTERFACES(QQmlParserStatus)
     QML_ELEMENT
@@ -34,46 +34,27 @@ class Config : public QQuickAttachedPropertyPropagator, public QQmlParserStatus 
 public:
     explicit Config(QObject* parent = nullptr);
 
-    [[nodiscard]] QString screen() const;
-    void inheritScreen(const QString& screen);
-
-    [[nodiscard]] const AppearanceConfig* appearance() const;
-    [[nodiscard]] const GeneralConfig* general() const;
-    [[nodiscard]] const BackgroundConfig* background() const;
-    [[nodiscard]] const BarConfig* bar() const;
-    [[nodiscard]] const BorderConfig* border() const;
-    [[nodiscard]] const DashboardConfig* dashboard() const;
-    [[nodiscard]] const LauncherConfig* launcher() const;
-    [[nodiscard]] const LockConfig* lock() const;
-    [[nodiscard]] const NexusConfig* nexus() const;
-    [[nodiscard]] const NotifsConfig* notifs() const;
-    [[nodiscard]] const OsdConfig* osd() const;
-    [[nodiscard]] const ServiceConfig* services() const;
-    [[nodiscard]] const SessionConfig* session() const;
-    [[nodiscard]] const SidebarConfig* sidebar() const;
-    [[nodiscard]] const UtilitiesConfig* utilities() const;
-    [[nodiscard]] const UserPaths* paths() const;
+    [[nodiscard]] const AppearanceConfig* appearance() const { return configFor("appearance")->appearance(); }
+    [[nodiscard]] const GeneralConfig* general() const { return configFor("general")->general(); }
+    [[nodiscard]] const BackgroundConfig* background() const { return configFor("background")->background(); }
+    [[nodiscard]] const BarConfig* bar() const { return configFor("bar")->bar(); }
+    [[nodiscard]] const BorderConfig* border() const { return configFor("border")->border(); }
+    [[nodiscard]] const DashboardConfig* dashboard() const { return configFor("dashboard")->dashboard(); }
+    [[nodiscard]] const LauncherConfig* launcher() const { return configFor("launcher")->launcher(); }
+    [[nodiscard]] const LockConfig* lock() const { return configFor("lock")->lock(); }
+    [[nodiscard]] const NexusConfig* nexus() const { return configFor("nexus")->nexus(); }
+    [[nodiscard]] const NotifsConfig* notifs() const { return configFor("notifs")->notifs(); }
+    [[nodiscard]] const OsdConfig* osd() const { return configFor("osd")->osd(); }
+    [[nodiscard]] const ServiceConfig* services() const { return configFor("services")->services(); }
+    [[nodiscard]] const SessionConfig* session() const { return configFor("session")->session(); }
+    [[nodiscard]] const SidebarConfig* sidebar() const { return configFor("sidebar")->sidebar(); }
+    [[nodiscard]] const UtilitiesConfig* utilities() const { return configFor("utilities")->utilities(); }
+    [[nodiscard]] const UserPaths* paths() const { return configFor("paths")->paths(); }
 
     [[nodiscard]] Q_INVOKABLE static caelestia::shell::config::ConfigRoot* forScreen(const QString& screen);
 
-    static Config* qmlAttachedProperties(QObject* object);
-
-    void classBegin() override;
-    void componentComplete() override;
-
 signals:
     void sourceChanged();
-
-protected:
-    void attachedParentChange(
-        QQuickAttachedPropertyPropagator* newParent, QQuickAttachedPropertyPropagator* oldParent) override;
-
-private:
-    void propagateScreen();
-
-    bool m_complete = false;
-    QString m_screen;
-    ConfigRoot* m_config = nullptr;
 };
 
 } // namespace caelestia::shell::config

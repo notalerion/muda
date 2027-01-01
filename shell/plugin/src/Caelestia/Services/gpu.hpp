@@ -25,11 +25,11 @@ class Gpu : public TickingService {
 public:
     explicit Gpu(QObject* parent = nullptr);
 
-    [[nodiscard]] GpuType type() const;
-    [[nodiscard]] QString name() const;
-    [[nodiscard]] bool detecting() const;
-    [[nodiscard]] qreal percentage() const;
-    [[nodiscard]] qreal temperature() const;
+    [[nodiscard]] GpuType type() const { return m_type; }
+    [[nodiscard]] QString name() const { return m_name; }
+    [[nodiscard]] bool detecting() const { return m_detecting; }
+    [[nodiscard]] qreal percentage() const { return m_percentage; }
+    [[nodiscard]] qreal temperature() const { return m_temperature; }
 
 signals:
     void typeChanged();

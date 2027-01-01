@@ -136,7 +136,7 @@ FluentRow {
                 radius: 6
                 color: root.kit.flyoutBg
                 border.width: 1
-                border.color: root.kit.inputBorder
+                border.color: root.kit.windowBorder
                 clip: true
 
                 Text {

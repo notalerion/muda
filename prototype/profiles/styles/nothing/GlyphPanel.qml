@@ -12,7 +12,6 @@ PanelSurface {
     Component.onCompleted: Motion.services = root.services
 
     Skin {
-        tokens: root.tokens
-        services: root.services
+        part: root
     }
 }

@@ -123,80 +123,52 @@ CustomMouseArea {
                 screenState.bar = false;
         }
 
-        if (panels.sidebar.offsetScale === 1) {
-            // Show osd on hover
-            const inOsdArea = inRightPanel(panels.osdWrapper, x, y);
-            const showOsd = inOsdArea && (Config.osd.showOnHover || screenState.osd);
+        const sidebarClosed = panels.sidebar.offsetScale === 1;
+        const outOfSidebar = sidebarClosed || x < width - panels.sidebar.width * (1 - panels.sidebar.offsetScale);
 
-            // Always update visibility based on hover if not in shortcut mode
-            if (!osdShortcutActive) {
-                screenState.osd = showOsd;
-                root.panels.osd.hovered = showOsd;
-            } else if (inOsdArea) {
-                // If hovering over OSD area while in shortcut mode, transition to hover control
-                osdShortcutActive = false;
-                root.panels.osd.hovered = true;
-            }
+        // Show osd on hover
+        const inOsdArea = outOfSidebar && inRightPanel(panels.osdWrapper, x, y);
+        const showOsd = inOsdArea && (Config.osd.showOnHover || screenState.osd);
 
-            const showSidebar = pressed && dragStart.x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x);
+        // Always update visibility based on hover if not in shortcut mode
+        if (!osdShortcutActive) {
+            screenState.osd = showOsd;
+            root.panels.osd.hovered = showOsd;
+        } else if (inOsdArea) {
+            // If hovering over OSD area while in shortcut mode, transition to hover control
+            osdShortcutActive = false;
+            root.panels.osd.hovered = true;
+        }
 
-            // Show sidebar on hover (top-right corner, bounded by notification panel height)
-            if (Config.sidebar.showOnHover && Config.sidebar.enabled) {
-                const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, panels.notifications.y + panels.notifications.height + borderThickness);
-                const showSidebarHover = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
-                if (showSidebarHover && !screenState.sidebar)
-                    screenState.sidebar = true;
-            }
+        // Show/hide session on drag
+        const draggingSession = pressed && outOfSidebar && inRightPanel(panels.sessionWrapper, dragStart.x, dragStart.y) && withinPanelHeight(panels.sessionWrapper, x, y);
+        if (draggingSession) {
+            if (dragX < -Config.session.dragThreshold)
+                screenState.session = true;
+            else if (dragX > Config.session.dragThreshold)
+                screenState.session = false;
+        }
 
-            // Show/hide session on drag
-            if (pressed && inRightPanel(panels.sessionWrapper, dragStart.x, dragStart.y) && withinPanelHeight(panels.sessionWrapper, x, y)) {
-                if (dragX < -Config.session.dragThreshold)
-                    screenState.session = true;
-                else if (dragX > Config.session.dragThreshold)
-                    screenState.session = false;
+        const sidebarEdge = Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x);
+        const sidebarOnHover = Config.sidebar.showOnHover && Config.sidebar.enabled;
+        const inSidebarCorner = x > sidebarEdge && y <= Math.max(Config.sidebar.minHoverThreshold, panels.notifications.y + panels.notifications.height + borderThickness);
 
-                // Show sidebar on drag if in session area and session is nearly fully visible
-                if (showSidebar && panels.session.offsetScale <= 0 && dragX < -Config.sidebar.dragThreshold)
-                    screenState.sidebar = true;
-            } else if (showSidebar && dragX < -Config.sidebar.dragThreshold) {
-                // Show sidebar on drag if not in session area
+        if (sidebarClosed) {
+            if (sidebarOnHover && inSidebarCorner)
                 screenState.sidebar = true;
-            }
+
+            if (pressed && dragStart.x > sidebarEdge && dragX < -Config.sidebar.dragThreshold && (!draggingSession || panels.session.offsetScale <= 0))
+                screenState.sidebar = true;
         } else {
-            const outOfSidebar = x < width - panels.sidebar.width * (1 - panels.sidebar.offsetScale);
-            // Show osd on hover
-            const inOsdArea = outOfSidebar && inRightPanel(panels.osdWrapper, x, y);
-            const showOsd = inOsdArea && (Config.osd.showOnHover || screenState.osd);
-
-            // Always update visibility based on hover if not in shortcut mode
-            if (!osdShortcutActive) {
-                screenState.osd = showOsd;
-                root.panels.osd.hovered = showOsd;
-            } else if (inOsdArea) {
-                // If hovering over OSD area while in shortcut mode, transition to hover control
-                osdShortcutActive = false;
-                root.panels.osd.hovered = true;
-            }
-
-            // Show/hide session on drag
-            if (pressed && outOfSidebar && inRightPanel(panels.sessionWrapper, dragStart.x, dragStart.y) && withinPanelHeight(panels.sessionWrapper, x, y)) {
-                if (dragX < -Config.session.dragThreshold)
-                    screenState.session = true;
-                else if (dragX > Config.session.dragThreshold)
-                    screenState.session = false;
-            }
-
             // Show/hide sidebar on hover
-            if (Config.sidebar.showOnHover && Config.sidebar.enabled && !pressed) {
-                const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, panels.notifications.y + panels.notifications.height + borderThickness);
-                const showSidebarHover = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
-                if (showSidebarHover && !screenState.sidebar) {
+            if (sidebarOnHover && !pressed) {
+                if (inSidebarCorner && !screenState.sidebar) {
                     screenState.sidebar = true;
                 } else if (!sidebarShortcutActive) {
                     const inSidebarArea = inRightPanel(panels.sidebar, x, y) || inRightPanel(panels.sessionWrapper, x, y) || inRightPanel(panels.utilities, x, y);
                     if (!inSidebarArea)
                         screenState.sidebar = false;
-                } else if (showSidebarHover) {
+                } else if (inSidebarCorner) {
                     // If hovering over sidebar area while in shortcut mode, transition to hover control
                     sidebarShortcutActive = false;
                 }

@@ -6,7 +6,6 @@ import qs.modules.nexus
 PageBase {
     id: root
 
-    isSubPage: true
     title: PageRegistry.pages[nState.currentPageIdx]?.label ?? ""
 
     FailedNote {

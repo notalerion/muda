@@ -94,7 +94,17 @@ WALK = ("docs/goals/walk.md: parts 0 and 1 are pressed before their version. Wha
         "One short line under the ### PLACE it belongs to; nothing that a picture or a file can show.")
 
 
-SECOND_LAB_MB = 9000
+ONE_LAB = f"{ROOT}/.agents-out/one-lab"
+
+
+def measuring():
+    """who measures right now and needs the computer at rest: its tag stands in .agents-out/measuring. Forgotten there, it ends by itself after 20 minutes"""
+    at = f"{ROOT}/.agents-out/measuring"
+    try:
+        with open(at) as f:
+            return f.read().strip() if time.time() - os.stat(at).st_mtime < 1200 else ""
+    except OSError:
+        return ""
 
 
 def free_mb():
@@ -102,7 +112,46 @@ def free_mb():
         return next(int(l.split()[1]) // 1024 for l in f if l.startswith("MemAvailable"))
 
 
+def lane(tag):
+    """two lanes for labs (bigboss): one measures, one presses"""
+    return "presses" if re.match(r"press|critic|fix", tag) else "measures"
+
+
+def open_labs():
+    """{lab of an agent that stands open now: the tag of its copy}; the eye and the bus serve everybody and do not count"""
+    lines = subprocess.run(["pgrep", "-af", r"^timeout --kill-after=5 .*/tools/nested/lab serve [A-Za-z0-9_-]+$"], capture_output=True, text=True).stdout
+    found = re.findall(r"(\S*)/tools/nested/lab serve ([\w-]+)$", lines, re.M)
+    return {name: m[1] if (m := re.search(r"/build/trees/([a-z]+)", root)) else "" for root, name in found if name not in ("eye", "bus")}
+
+
+def too_many_labs(cmd, cwd):
+    """.agents-out/labs: how many may stand at once, none while the machine stands. Programs of the owner were closed for want of memory, so no reason opens one more"""
+    try:
+        with open(f"{ROOT}/.agents-out/labs") as f:
+            most = int(f.read())
+    except (OSError, ValueError):
+        return ""
+    programs = runs(cmd)[1]
+    starts = r"(?:\S*=\S*\s+)*(?:systemd-run\s.*?\s)?(?:nice\s(?:\S+\s+)*?)?\S*nested/lab[\"']?\s+start\s+[\"']?([\w$-]+)"
+    names = [m[1] for p in programs if (m := re.match(starts, p))]
+    names += [m[1] for text in scripts(cmd, programs, cwd) for m in re.finditer(r"(?m)^[^#\n]*nested/lab[\"']?\s+start\s+[\"']?([\w$-]+)", text)]
+    line = f"Your turn comes by itself: `echo YOURTAG >>{ROOT}/.agents-out/turns`, once (YOURTAG! when it takes more than 5 minutes); the shift writes to you. Ask nobody. Until then write your scripts and read."
+    stand = open_labs()
+    if all(n in stand for n in names):
+        return ""
+    mine = lane(m[1] if (m := re.search(r"/build/trees/([a-z]+)", cwd)) else "")
+    beside = [name for name, tag in stand.items() if lane(tag) == mine]
+    if os.path.exists(ONE_LAB) and (stand or not os.path.exists(f"{ROOT}/.agents-out/beside")):
+        return f"The machine has the memory: one lab at most beside it. {line}"
+    if beside or len(stand) >= most or free_mb() < 8000:
+        return (f"One lab that measures and one that presses stand at a time (bigboss), over 8 GB free: {', '.join(stand) or 'none'} now, {free_mb() / 1000:.1f} GB. {line} "
+                "Close yours with `tools/nested/lab stop NAME` as soon as it has nothing to do.")
+    return ""
+
+
 def refusal(cmd, later, cwd=ROOT):
+    if why := too_many_labs(cmd, cwd):
+        return why
     if "# why:" in cmd:
         return ""
     bare, programs = runs(cmd)
@@ -124,10 +173,10 @@ def refusal(cmd, later, cwd=ROOT):
         return ("There is one place for a virtual machine, and the next version has it. Ask first: `hcom send @better- --intent request -- 'machine for TICKET: what, GB, minutes'` "
                 "and go on with another point. What can wait goes as an [M] line into docs/goals/walk.md, it is pressed in the next run. With the yes: `# why: better said yes`.")
     opens = r"\S*tools/nested/lab\s+start\b"
-    if re.match(re.escape(ROOT) + r"/build/trees/press(files|desk)(-\d+)?(/|$)", home) and free_mb() < SECOND_LAB_MB and (
-            any(re.match(opens, p) for p in programs) or any(re.search(r"(?m)^[^#\n]*nested/lab[\"']?\s+start\b", text) for text in scripts(cmd, programs, cwd))):
-        return (f"{free_mb() / 1000:.1f} GB are free. @press- goes first with its lab, yours opens when {SECOND_LAB_MB // 1000} GB are free, so that room is left for one more (ticket 178). "
-                "Write the scripts of your next lines meanwhile, and let a background run wake you when there is room.")
+    if (who := measuring()) and not re.match(re.escape(ROOT) + rf"/build/trees/{re.escape(who)}(-\d+)?(/|$)", home) and (
+            any(re.match(rf"(?:systemd-run\s.*?\s)?(?:nice\s(?:\S+\s+)*?)?(?:{opens}|\S*tools/build/build\.sh\b|cmake\s+--build\b|ninja\b|cargo\s+build\b)", p) for p in programs) or
+            any(re.search(r"(?m)^[^#\n]*(nested/lab[\"']?\s+start\b|cmake\s+--build\b)", text) for text in scripts(cmd, programs, cwd))):
+        return f"@{who}- measures for some minutes and needs the computer at rest: no lab and no build until then. Go on with reading and changing, try this again in five minutes."
     if later:
         return ""
     if far:
@@ -368,15 +417,21 @@ def goals(files, top):
                 yield f"{p}: {n} rules open"
 
 
-def touched(tool, given, cwd, top):
-    """the files of the tree that this step has just written"""
+def fetched(p, top, began):
+    """it is new on the disk because the work of others came in: as committed, and that before this step"""
+    git = lambda *a: subprocess.run(["git", "-C", top, *a, "--", p], capture_output=True, text=True).stdout.strip()
+    return not git("status", "--porcelain") and int(git("log", "-1", "--format=%ct") or began) < int(began)
+
+
+def touched(tool, given, cwd, top, began):
+    """the files of the tree that this step has written"""
     if tool in ("Edit", "Write"):
         paths = [given.get("file_path", "")]
     else:
         paths = re.findall(r"[\w./-]+\.(?:qml|js|py|lua|md|cpp|hpp|rs|sh)\b", given.get("command", ""))
     for p in paths:
         p = os.path.realpath(os.path.join(cwd, p))
-        if p.startswith(top + "/") and os.path.isfile(p) and time.time() - os.path.getmtime(p) < 90:
+        if p.startswith(top + "/") and os.path.isfile(p) and os.path.getmtime(p) >= began and (tool in ("Edit", "Write") or not fetched(p, top, began)):
             yield os.path.relpath(p, top)
 
 
@@ -411,7 +466,7 @@ def main():
         return
 
     mine = load(own, {"files": [], "told": []})
-    written = sorted(set(touched(d.get("tool_name"), given, cwd, top))) if event == "PostToolUse" else []
+    written = sorted(set(touched(d.get("tool_name"), given, cwd, top, os.path.getmtime(step) if os.path.exists(step) else time.time() - 90))) if event == "PostToolUse" else []
     mine["files"] = sorted(set(mine["files"]) | set(written))
     began, notes = 0, []
     if event == "PostToolUse" and os.path.exists(step):

@@ -13,7 +13,7 @@ class ButtonRow : public QQuickItem {
 public:
     explicit ButtonRow(QQuickItem* parent = nullptr);
 
-    [[nodiscard]] qreal spacing() const;
+    [[nodiscard]] qreal spacing() const { return m_spacing; }
     void setSpacing(qreal spacing);
 
 signals:

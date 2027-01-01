@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Caelestia.Models
 import "../parts"
 
 Tool {
@@ -57,7 +58,7 @@ Tool {
                     width: 28
                     height: 28
                     sourceSize: Qt.size(56, 56)
-                    source: Pictures.program(program.name, DesktopEntries.heuristicLookup(program.name)?.icon ?? "") || Pictures.generic
+                    source: Pictures.program(program.name, ProgramFiles.revision >= 0 ? ProgramFiles.heuristicLookup(program.name)?.icon ?? "" : "") || Pictures.generic
                 }
 
                 Column {

@@ -37,6 +37,7 @@ Rectangle {
     anchors.fill: parent
     visible: false
     color: "#4d000000"
+    Keys.onPressed: event => event.accepted = true
 
     MouseArea {
         anchors.fill: parent
@@ -86,6 +87,7 @@ Rectangle {
             Keys.onUpPressed: root.chosen = Math.max(0, root.chosen - 1)
             Keys.onDownPressed: root.chosen = Math.min(root.apps.length - 1, root.chosen + 1)
             Keys.onReturnPressed: root.take()
+            Keys.onEnterPressed: root.take()
             Keys.onEscapePressed: root.visible = false
 
             delegate: Item {

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Models
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
@@ -151,7 +152,7 @@ QtObject {
         const own = root.ownPrograms[role];
         if (own) {
             const command = [`${Paths.modules}/${own}/open`, ...(role === "dolphin" ? ["--dolphin"] : [])];
-            const entry = DesktopEntries.byId(own === "files" ? "org.kde.dolphin" : `muda-${own}`);
+            const entry = ProgramFiles.byId(own === "files" ? "org.kde.dolphin" : `muda-${own}`);
             if (entry)
                 Starting.run(entry.id, entry.name, { command: command, anyWindow: true });
             else
@@ -175,6 +176,6 @@ QtObject {
     }
 
     function openProgram(id: string): void {
-        WindowFactory.openPage("app-details", DesktopEntries.byId(id));
+        WindowFactory.openPage("app-details", ProgramFiles.byId(id));
     }
 }

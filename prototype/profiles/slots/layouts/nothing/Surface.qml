@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.pieces
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 KeyPanel {
     id: root
@@ -17,7 +18,7 @@ KeyPanel {
     passive: true
     onOpenChanged: {
         if (root.open)
-            root.board.load();
+            root.board.askNames();
     }
 
     GoesAway {
@@ -40,8 +41,6 @@ KeyPanel {
                 required property var modelData
                 required property int index
 
-                tokens: root.tokens
-                theme: root.theme
                 lit: root.board.current === choice.index
                 width: Math.max(108, name.implicitWidth + 28)
                 height: 68
@@ -53,9 +52,8 @@ KeyPanel {
                 KeyText {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 12
-                    tokens: root.tokens
                     text: choice.modelData.mark
-                    color: choice.lit ? root.theme.bg : root.theme.fg
+                    color: choice.lit ? Theme.bg : Theme.fg
                     px: 19
                 }
 
@@ -64,9 +62,8 @@ KeyPanel {
 
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 42
-                    tokens: root.tokens
                     text: choice.modelData.name
-                    color: choice.lit ? root.theme.bg : root.theme.grey
+                    color: choice.lit ? Theme.bg : Theme.grey
                     px: 9
                 }
             }

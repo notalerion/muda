@@ -14,7 +14,6 @@ class AppEntry : public QObject {
     QML_ELEMENT
     QML_UNCREATABLE("AppEntry instances can only be retrieved from an AppDb")
 
-    // The actual DesktopEntry, but we don't have access to the type so it's a QObject
     Q_PROPERTY(QObject* entry READ entry NOTIFY entryChanged)
 
     Q_PROPERTY(quint32 frequency READ frequency NOTIFY frequencyChanged)
@@ -30,22 +29,22 @@ class AppEntry : public QObject {
 public:
     explicit AppEntry(QObject* entry, quint32 frequency, QObject* parent = nullptr);
 
-    [[nodiscard]] QObject* entry() const;
+    [[nodiscard]] QObject* entry() const { return m_entry; }
     // The same program, read anew by Quickshell
     void setEntry(QObject* entry);
 
-    [[nodiscard]] quint32 frequency() const;
+    [[nodiscard]] quint32 frequency() const { return m_frequency; }
     void setFrequency(quint32 frequency);
     void incrementFrequency();
 
-    [[nodiscard]] QString id() const;
-    [[nodiscard]] QString name() const;
-    [[nodiscard]] QString comment() const;
-    [[nodiscard]] QString execString() const;
-    [[nodiscard]] QString startupClass() const;
-    [[nodiscard]] QString genericName() const;
-    [[nodiscard]] QString categories() const;
-    [[nodiscard]] QString keywords() const;
+    [[nodiscard]] QString id() const { return read("id").toString(); }
+    [[nodiscard]] QString name() const { return read("name").toString(); }
+    [[nodiscard]] QString comment() const { return read("comment").toString(); }
+    [[nodiscard]] QString execString() const { return read("execString").toString(); }
+    [[nodiscard]] QString startupClass() const { return read("startupClass").toString(); }
+    [[nodiscard]] QString genericName() const { return read("genericName").toString(); }
+    [[nodiscard]] QString categories() const { return read("categories").toStringList().join(u' '); }
+    [[nodiscard]] QString keywords() const { return read("keywords").toStringList().join(u' '); }
 
 signals:
     void entryChanged();
@@ -59,6 +58,7 @@ signals:
     void keywordsChanged();
 
 private:
+    [[nodiscard]] QVariant read(const char* name) const { return m_entry ? m_entry->property(name) : QVariant(); }
     void watch();
 
     QObject* m_entry;
@@ -78,15 +78,15 @@ class AppDb : public QObject {
 public:
     explicit AppDb(QObject* parent = nullptr);
 
-    [[nodiscard]] QString uuid() const;
+    [[nodiscard]] QString uuid() const { return m_uuid; }
 
-    [[nodiscard]] QString path() const;
+    [[nodiscard]] QString path() const { return m_path; }
     void setPath(const QString& path);
 
-    [[nodiscard]] QObjectList entries() const;
+    [[nodiscard]] QObjectList entries() const { return m_entries; }
     void setEntries(const QObjectList& entries);
 
-    [[nodiscard]] QStringList favouriteApps() const;
+    [[nodiscard]] QStringList favouriteApps() const { return m_favouriteApps; }
     void setFavouriteApps(const QStringList& favApps);
 
     [[nodiscard]] QQmlListProperty<AppEntry> apps();

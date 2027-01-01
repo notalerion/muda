@@ -147,6 +147,8 @@ ShellRoot {
 
         function show(index: int): void {
             window.current = Math.max(0, Math.min(index, window.tabs.length - 1));
+            if (settingsLoader.item)
+                settingsLoader.item.visible = false;
             window.area?.forceActiveFocus();
         }
 
@@ -219,6 +221,13 @@ ShellRoot {
         }
 
         function askToKeep(t: var, then: var): void {
+            if (t.writing) {
+                t.afterWriting = () => {
+                    if (window.tabs.includes(t))
+                        window.askToKeep(t, then);
+                };
+                return;
+            }
             if (!t.changed)
                 return then();
             window.show(window.tabs.indexOf(t));
@@ -352,6 +361,7 @@ ShellRoot {
             Row {
                 id: tabRow
 
+                enabled: window.question.asked === null
                 readonly property real each: Math.min(240, (parent.width - x - 40) / Math.max(1, window.tabs.length))
 
                 x: window.titled ? 44 : 12
@@ -709,7 +719,7 @@ ShellRoot {
                 readonly property var entry: window.keyed[index]
 
                 sequences: entry.keys
-                enabled: window.question.asked === null
+                enabled: window.question.asked === null && !settingsLoader.item?.visible
                 onActivated: entry.act()
             }
         }

@@ -29,7 +29,7 @@ Every control keeps its existing public properties, signals, and critical aliase
 |`ConnectedRect` (`common/ConnectedRect.qml`)|Core|`first`, `last`, `useKitChrome`, `color`|Paints kit card chrome only when `SettingsKit.active && useKitChrome`|
 |`PageBase` (`common/PageBase.qml`)|Core|`title`, `nState`, `isSubPage`, `cappedWidth`, `contentChild`|Keeps `alias flickable` (`AppsPage.qml:81`, `BarStatusIcons.qml:60`); delegates header bar to kit|
 |`SectionHeader` (`common/SectionHeader.qml`)|Core|`text`, `first`|Section heading above row groups (`kit.sectionColor`)|
-|`ToggleRow` (`common/ToggleRow.qml`)|Core|`text`, `subtext`, `checked`, `enabled`, `first`, `last`, `strings`, `toggled()`|Keeps `alias bg`; kit draws switch + translated On/Off text|
+|`ToggleRow` (`common/ToggleRow.qml`)|Core|`text`, `subtext`, `checked`, `enabled`, `first`, `last`, `strings`, `ticks`, `toggled()`|Keeps `alias bg`; kit draws switch + translated On/Off text; `ticks` for one of several things to choose: a check box in front, no switch|
 |`SliderRow` (`common/SliderRow.qml`)|Core|`icon`, `label`, `valueLabel`, `value`, `enabled`, `first`, `last`, `moved(real)`|Wheel scroll + slider|
 |`RowButton` (`common/RowButton.qml`)|Core|`icon`, `text`, `subtext`, `trailingIcon`, `disabled`, `first`, `last`, `clicked(event)`|Covers `NavRow` (`common/NavRow.qml:3`); keeps `alias subLabel`|
 |`OptionRow` (`common/OptionRow.qml`)|Core|`active`, `label`, `icon`, `strings`, `activate()`|Selectable list row (radio button + translated Default badge); fallback uses kit text/accent colors|

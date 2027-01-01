@@ -47,17 +47,35 @@ Item {
         return usual;
     }
 
-    // The ground of the bar, or of one island
-    component Plate: Rectangle {
-        height: root.height
-        color: root.ground
-        radius: root.shape === "full" ? 0 : Math.min(root.height / 2, root.options.get("radius"))
-        border.width: root.shape !== "full" && root.options.get("line") ? 1 : 0
-        border.color: Looks.colors.bg0Border
+    component Part: Loader {
+        Layout.row: 0
+        Layout.fillHeight: true
+        visible: active
+    }
 
-        Behavior on color {
-            ColorAnimation {
-                duration: Motion.fading(167)
+    component OwnButton: AppButton {
+        id: own
+
+        required property string part
+
+        Layout.row: 0
+        Layout.column: root.place("leftOrder", own.part) * 2
+        bar: root
+        plate: Boolean(root.options.get("plateSystem"))
+        separateLightDark: true
+        altAction: () => root.openBarMenu(own.mapToItem(root, own.width / 2, 0).x)
+    }
+
+    component Signs: Repeater {
+        Part {
+            id: place
+
+            required property var modelData
+
+            active: place.modelData.on
+            sourceComponent: SignButton {
+                bar: root
+                sign: place.modelData
             }
         }
     }
@@ -96,24 +114,33 @@ Item {
         }
     }
 
-    Plate {
-        visible: root.shape !== "islands"
-        width: root.width
+    // The ground of the bar, or of each island
+    Repeater {
+        model: root.shape === "islands" ? [leftRow, appsRow, rightRow] : [root]
+
+        Rectangle {
+            id: plate
+
+            required property Item modelData
+            readonly property bool first: plate.modelData === root || plate.modelData === leftRow
+
+            visible: plate.modelData.visible
+            x: plate.first ? 0 : plate.modelData.x - 6
+            width: plate.modelData === root ? root.width : plate.modelData === leftRow ? leftRow.width + 8 : plate.modelData === appsRow ? appsRow.width + 12 : root.width - plate.x
+            height: root.height
+            color: root.ground
+            radius: root.shape === "full" ? 0 : Math.min(root.height / 2, root.options.get("radius"))
+            border.width: root.shape !== "full" && root.options.get("line") ? 1 : 0
+            border.color: Looks.colors.bg0Border
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Motion.fading(167)
+                }
+            }
+        }
     }
-    Plate {
-        visible: root.shape === "islands" && leftRow.visible
-        width: leftRow.width + 8
-    }
-    Plate {
-        visible: root.shape === "islands"
-        x: appsRow.x - 6
-        width: appsRow.width + 12
-    }
-    Plate {
-        visible: root.shape === "islands"
-        x: rightRow.x - 6
-        width: root.width - x
-    }
+
     property bool mainBar: true
     // What the user chose; a style can leave a button out
     readonly property var options: root.services.taskbar
@@ -188,7 +215,7 @@ Item {
             else if (topic === "taskbar.focus")
                 root.takeKeys(tasks.keys);
             else if (topic === "taskbar.tray")
-                root.takeKeys(tray.keys);
+                root.takeKeys((tray.item as Tray).keys);
         }
     }
 
@@ -236,7 +263,7 @@ Item {
 
     // From the buttons themselves: the rows change with the alignment, which would ask itself
     readonly property real sideWidth: Math.max(root.showWidgets ? widgetsButton.implicitWidth : 0,
-        (root.mainBar ? tray.implicitWidth + (systemButton.visible ? systemButton.implicitWidth : 0) : 0) + timeButton.implicitWidth + 12)
+        tray.implicitWidth + systemButton.implicitWidth + timeButton.implicitWidth + 12)
     readonly property real staticAppsWidth: (root.cell + root.gap) * ((root.showStart ? 1 : 0) + (root.showSearch ? 1 : 0) + (root.showTaskView ? 1 : 0))
     // Fall back to left alignment on narrow/portrait monitors so center apps never collide with system tray.
     readonly property bool effectiveLeftAlign: root.preferLeftAlign || (root.width > 0 && root.width < (root.sideWidth * 2 + root.staticAppsWidth + 96))
@@ -244,7 +271,7 @@ Item {
         48,
         root.effectiveLeftAlign
             ? (root.width - rightRow.implicitWidth - root.staticAppsWidth - 20)
-            : (root.width - (root.sideWidth + (root.mainBar ? watchers.implicitWidth : 0)) * 2 - root.staticAppsWidth - 24)
+            : (root.width - Math.max(root.sideWidth, rightRow.implicitWidth + 12) * 2 - root.staticAppsWidth - 24)
     )
 
     implicitHeight: Number(root.tokens?.thickness ?? 48)
@@ -303,24 +330,20 @@ Item {
             bar: root
         }
 
-        SearchButton {
-            id: searchButton
-
-            Layout.row: 0
-            Layout.column: root.place("leftOrder", "search") * 2
-            altAction: () => root.openBarMenu(searchButton.mapToItem(root, searchButton.width / 2, 0).x)
+        OwnButton {
+            part: "search"
+            iconName: "system-search"
             visible: root.showSearch
-            bar: root
+            tip: root.services.i18n.tr("Search")
+            press: () => root.bus.toggle("launcher", root.screenName)
         }
 
-        TaskViewButton {
-            id: taskViewButton
-
-            Layout.row: 0
-            Layout.column: root.place("leftOrder", "taskView") * 2
-            altAction: () => root.openBarMenu(taskViewButton.mapToItem(root, taskViewButton.width / 2, 0).x)
+        OwnButton {
+            part: "taskView"
+            iconName: "task-view"
             visible: root.showTaskView
-            bar: root
+            slot: "taskView"
+            tip: root.services.i18n.tr("Task View")
         }
 
         Tasks {
@@ -348,81 +371,86 @@ Item {
         rowSpacing: 0
         columnSpacing: 0
 
-        WidgetsButton {
-            Layout.row: 0
+        Part {
             Layout.column: root.place("rightOrder", "widgets") * 2
-            visible: root.showWidgets && root.effectiveLeftAlign && root.width >= 540
-            bar: root
-            leftAlignApps: true
+            active: root.showWidgets && root.effectiveLeftAlign && root.width >= 540
+            sourceComponent: WidgetsButton {
+                bar: root
+                leftAlignApps: true
+            }
         }
 
         // The other taskbars only have the clock, as in Windows
-        Tray {
+        Part {
             id: tray
 
-            Layout.row: 0
             Layout.column: root.place("rightOrder", "tray") * 2
-            visible: root.mainBar
-            bar: root
+            active: root.mainBar
+            sourceComponent: Tray {
+                bar: root
+            }
         }
 
         RowLayout {
-            id: watchers
-
             Layout.row: 0
             Layout.column: root.place("rightOrder", "tray") * 2 + 1
             Layout.fillHeight: true
             visible: root.mainBar
             spacing: 0
 
-            // While a program records the screen, ours or another: a click ends it
-            BarIconButton {
-                visible: (root.services.capture?.marks ?? []).length > 0
-                iconName: "record-filled"
-                iconMonochrome: true
-                iconGenuine: true
-                iconColor: Looks.colors.danger
-                bar: root
-                tip: `${root.services.i18n.tr("Stop recording")}: ${root.services.capture?.marksText ?? ""}`
-                press: () => root.services.capture.stopMark()
+            Part {
+                active: root.mainBar && (root.services.capture?.marks ?? []).length > 0
+                sourceComponent: BarIconButton {
+                    iconName: "record-filled"
+                    iconMonochrome: true
+                    iconGenuine: true
+                    iconColor: Looks.colors.danger
+                    bar: root
+                    tip: `${root.services.i18n.tr("Stop recording")}: ${root.services.capture.marksText}`
+                    press: () => root.services.capture.stopMark()
+                }
             }
 
-            Repeater {
-                model: [...signs.uses, ...signs.keys]
+            Signs {
+                model: root.mainBar ? [...signs.uses, ...signs.keys] : []
+            }
+        }
 
-                SignButton {
+        Part {
+            Layout.column: root.place("rightOrder", "clipboard") * 2
+            active: root.mainBar && root.options.get("clipboard") && root.services.clipboard.available
+            sourceComponent: ClipboardButton {
+                bar: root
+            }
+        }
+
+        RowLayout {
+            Layout.row: 0
+            Layout.column: root.place("rightOrder", "clipboard") * 2 + 1
+            Layout.fillHeight: true
+            visible: root.mainBar
+            spacing: 0
+
+            Signs {
+                model: root.mainBar ? signs.goesOn : []
+            }
+
+            Part {
+                active: root.mainBar && root.services.layouts.list.length > 1
+                sourceComponent: LayoutButton {
                     bar: root
                 }
             }
         }
 
-        ClipboardButton {
-            Layout.row: 0
-            Layout.column: root.place("rightOrder", "clipboard") * 2
-            visible: root.mainBar && root.options.get("clipboard") && root.services.clipboard.available
-            bar: root
-        }
-
-        Repeater {
-            model: signs.goesOn
-
-            SignButton {
-                bar: root
-            }
-        }
-
-        LayoutButton {
-            visible: root.mainBar && root.services.layouts.list.length > 1
-            bar: root
-        }
-
-        SystemButton {
+        Part {
             id: systemButton
 
-            Layout.row: 0
             Layout.column: root.place("rightOrder", "system") * 2
-            visible: root.mainBar && root.options.get("system")
-            bar: root
+            active: root.mainBar && root.options.get("system")
+            sourceComponent: SystemButton {
+                bar: root
+            }
         }
 
         TimeButton {

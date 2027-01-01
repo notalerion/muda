@@ -249,14 +249,8 @@ FocusScope {
     ParallelAnimation {
         id: appear
 
-        NumberAnimation {
+        Reveal {
             target: main
-            property: "reveal"
-            from: 0
-            to: 1
-            duration: root.menuIn
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: root.skin.enterCurve
         }
         NumberAnimation {
             target: main
@@ -267,10 +261,13 @@ FocusScope {
         }
     }
 
-    NumberAnimation {
+    Reveal {
         id: subAppear
 
         target: sub
+    }
+
+    component Reveal: NumberAnimation {
         property: "reveal"
         from: 0
         to: 1

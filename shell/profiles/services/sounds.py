@@ -93,13 +93,13 @@ def find(ours, *names):
     return {"ok": True, "files": {event: f for event, f in files.items() if f}}
 
 
-def first():
+def first(ours="", *names):
     session = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "none").replace("/", "_")
     try:
         os.close(os.open(pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / f"muda-signed-in-{session}", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     except FileExistsError:
         return {"ok": True, "first": False}
-    return {"ok": True, "first": True}
+    return {"ok": True, "first": True, **({"files": find(ours, *names)["files"]} if ours else {})}
 
 
 if __name__ == "__main__":

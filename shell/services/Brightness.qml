@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Caelestia.Config
+import Caelestia.I18n
 import qs.profiles.services
 import qs.services
 import qs.utils
@@ -11,6 +12,11 @@ import "../profiles/services/displays.js" as Screens
 
 Singleton {
     id: root
+
+    // byItself: the light of the room moved it, nobody asked. along: it went with the screen where somebody works
+    signal levelChanged(screenName: string, byItself: bool, along: bool)
+    // Only now is it known how its light is changed
+    signal wayFound(screenName: string)
 
     property list<var> ddcMonitors: []
     readonly property var ddcMonitorMap: {
@@ -38,7 +44,7 @@ Singleton {
         standards: ({ together: false })
     }
 
-    readonly property var dimmable: root.monitors.filter(m => m.way !== "" && isFinite(m.brightness))
+    readonly property var dimmable: root.monitors.filter(m => m.canDim)
     readonly property bool canTogether: root.dimmable.length > 1
     readonly property bool together: root.canTogether && choice.values.together
     onTogetherChanged: root.monitors.forEach(m => m.pastEnd = 0)
@@ -56,6 +62,36 @@ Singleton {
         group.forEach((m, i) => m.go(step, ends[i], m !== leader));
         if (leader.brightness === before && Math.abs(leader.pastEnd) > 0.01)
             leader.stuck();
+    }
+
+    function levelFor(screenName: string): real {
+        const level = root.getMonitor(screenName || "active")?.brightness ?? NaN;
+        return isFinite(level) ? level : 1;
+    }
+
+    // False while it is not known how, and where not even the picture can be darkened
+    function canSet(screenName: string): bool {
+        return root.dimmable.includes(root.getMonitor(screenName || "active"));
+    }
+
+    function setLevel(screenName: string, level: real): void {
+        root.getMonitor(screenName || "active")?.setBrightness(level);
+    }
+
+    // Set again, not chosen: no panel shows it
+    function restore(screenName: string, level: real): void {
+        root.getMonitor(screenName)?.follow(level);
+    }
+
+    // A notch of the wheel: 5 % up (1) or down (-1), never to fully dark
+    function turn(screenName: string, by: int): void {
+        const monitor = root.getMonitor(screenName || "active");
+        if (root.dimmable.includes(monitor))
+            monitor.step(by * 0.05, monitor.gentlest);
+    }
+
+    function wayText(screenName: string): string {
+        return root.getMonitor(screenName)?.way === "picture" ? Tr.tr("This display cannot be dimmed itself, so its picture is darkened. That saves no power.") : "";
     }
 
     function getMonitorForScreen(screen: ShellScreen): var {
@@ -93,6 +129,12 @@ Singleton {
         asked = asked.filter(name => names.includes(name));
         answered = answered.filter(name => names.includes(name));
         ddcMonitors = ddcMonitors.filter(m => names.includes(m.connector));
+        if (!appleDisplayPresent && monitors.some(m => m.modelData.model.startsWith("StudioDisplay")))
+            screens.call(["asdbctl", "get"], said => root.appleDisplayPresent = said.text.trim().length > 0);
+        if (names.every(name => Screens.isPanel(name))) {
+            asked = names;
+            return;
+        }
         // One screen that does not say all of it must not hide the others
         screens.call(["ddcutil", "detect", "--brief"], said => {
             root.ddcMonitors = said.text.trim().split("\n\n").filter(d => d.startsWith("Display ")).map(d => ({
@@ -101,7 +143,7 @@ Singleton {
                     })).filter(m => m.busNum && m.connector);
             root.monitors.forEach(m => m.unanswered = 0);
             root.answered = [...new Set([...root.answered, ...root.ddcMonitors.map(m => m.connector)])];
-            root.asked = names;
+            root.asked = names.filter(name => root.monitors.some(m => m.modelData.name === name));
         });
     }
 
@@ -118,7 +160,6 @@ Singleton {
 
         script: "env"
         text: true
-        Component.onCompleted: call(["asdbctl", "get"], said => root.appleDisplayPresent = said.text.trim().length > 0)
     }
 
     Binding {
@@ -186,6 +227,7 @@ Singleton {
         }
         readonly property real light: way === "picture" ? root.pictureLight(brightness) : 1
         property real brightness: NaN
+        readonly property bool canDim: way !== "" && isFinite(brightness)
         property bool known: false
         property bool byItself: false
         property bool along: false
@@ -274,8 +316,9 @@ Singleton {
                         monitor.initBrightness();
                 });
             else if (way === "backlight")
-                asker.call(["sh", "-c", "echo a b c $(brightnessctl -c backlight g) $(brightnessctl -c backlight m)"], said => {
-                    monitor.foundOf(said);
+                asker.call(["brightnessctl", "-c", "backlight", "-m"], said => {
+                    const [, , cur, , max] = said.text.split(",");
+                    monitor.found(parseInt(cur) / parseInt(max));
                     monitor.hasBacklight = monitor.known;
                 });
             else if (way === "picture") {
@@ -292,11 +335,17 @@ Singleton {
             found(parseInt(cur) / parseInt(max));
         }
 
-        onWayChanged: initBrightness()
+        onBrightnessChanged: root.levelChanged(modelData?.name ?? "", byItself, along)
+        onStuck: root.levelChanged(modelData.name, false, false)
+        onKnownChanged: {
+            if (known)
+                root.wayFound(modelData.name);
+        }
+        onWayChanged: Qt.callLater(initBrightness)
         onBusNumChanged: {
             unanswered = 0;
-            initBrightness();
+            Qt.callLater(initBrightness);
         }
-        Component.onCompleted: initBrightness()
+        Component.onCompleted: Qt.callLater(initBrightness)
     }
 }

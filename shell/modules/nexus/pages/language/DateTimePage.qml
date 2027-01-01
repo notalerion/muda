@@ -2,15 +2,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
-import Caelestia.Config
 import Caelestia.I18n
 import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 
 // The clock of the system: by itself or by hand, the zone, the time in other places
-PageBase {
+RowsPage {
     id: root
 
     readonly property var lang: SettingsKit.services?.timelang ?? null
@@ -41,218 +39,148 @@ PageBase {
     }
 
     title: Tr.tr("Date & time")
-    isSubPage: true
     Component.onCompleted: {
         root.day = Qt.formatDate(new Date(), "yyyy-MM-dd");
         root.hour = Qt.formatTime(new Date(), "HH:mm");
         root.lang?.load();
     }
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
+    Headline {
+        text: root.timeText(Time.date)
+        subtext: [Time.date.toLocaleDateString(Tr.locale, Locale.LongFormat), root.clock.zone ? root.lang.zoneName(root.clock.zone) : ""].filter(Boolean).join(" · ")
+    }
 
-        Headline {
-            text: root.timeText(Time.date)
-            subtext: [Time.date.toLocaleDateString(Tr.locale, Locale.LongFormat), root.clock.zone ? root.lang.zoneName(root.clock.zone) : ""].filter(Boolean).join(" · ")
-        }
+    NoteText {
+        bad: true
+        text: root.clock.ok === false ? Tr.tr("The clock can be changed here only with the time service of systemd, which does not answer.") : root.lang?.error ?? ""
+    }
 
-        NoteText {
-            bad: true
-            text: root.clock.ok === false ? Tr.tr("The clock can be changed here only with the time service of systemd, which does not answer.") : root.lang?.error ?? ""
-        }
-
-        Group {
-            title: Tr.tr("Time zone")
-
-            ToggleRow {
-                disabled: root.clock.ok === false
-                icon.name: "globe"
-                text: Tr.tr("Set the time zone by itself")
-                subtext: Tr.tr("Asks ipwho.is where the network is, when you come to a new one")
-                checked: Boolean(root.lang?.autoZone)
-                onToggled: root.lang.setAutoZone(checked)
+    SettingRows {
+        title: Tr.tr("Time zone")
+        page: root
+        table: [
+            {
+                icon: "globe", text: Tr.tr("Set the time zone by itself"), about: Tr.tr("Asks ipwho.is where the network is, when you come to a new one"),
+                off: () => root.clock.ok === false,
+                get: () => root.lang?.autoZone, set: on => root.lang.setAutoZone(on)
+            },
+            {
+                icon: "globe", text: Tr.tr("Time zone"),
+                off: () => !(root.can && !root.lang?.autoZone), long: true, choices: () => root.zones, otherwise: () => root.clock.zone,
+                get: () => root.clock.zone ?? "", set: value => root.lang.setZone(value)
             }
+        ]
+    }
 
-            PickRow {
-                page: root
-                enabled: root.can && !root.lang?.autoZone
-                icon: "globe"
-                label: Tr.tr("Time zone")
-                choices: root.zones
-                value: root.clock.zone ?? ""
-                fallbackText: root.clock.zone ?? ""
-                onPicked: value => root.lang.setZone(value)
+    SettingRows {
+        title: Tr.tr("Clock")
+        table: [
+            {
+                icon: "schedule", text: Tr.tr("Clock format"), about: () => SettingsKit.services?.clock.formsText ?? "",
+                choices: () => SettingsKit.services?.clock.forms ?? [], get: () => SettingsKit.services?.clock.form,
+                set: value => SettingsKit.services.clock.setForm(value)
+            },
+            {
+                icon: "schedule", text: Tr.tr("Set the time by itself"),
+                about: () => root.clock.ok !== false && root.clock.zone && !root.clock.canAuto ? Tr.tr("No program that asks a time server is installed") : root.clock.server ? Tr.tr("Time server: %1").arg(root.clock.server) : "",
+                off: () => !root.clock.canAuto || !root.can, get: () => root.clock.auto, set: on => root.lang.setAuto(on)
+            },
+            {
+                icon: "monitor", text: Tr.tr("Windows is on this computer too: keep its clock right"),
+                about: Tr.tr("The clock of the computer stays in local time, as Windows reads it"),
+                shown: () => Boolean(root.lang?.besideWindows), off: () => !root.can, get: () => root.clock.localBoard, set: on => root.lang.setLocalBoard(on)
+            },
+            {
+                icon: "sync", text: () => root.lang?.busy === "sync" ? Tr.tr("Asking the time server...") : Tr.tr("Set it right now"),
+                about: () => root.clock.last > 0 ? Tr.tr("Last time: %1").arg(new Date(root.clock.last).toLocaleString(Tr.locale, Locale.ShortFormat)) : root.clock.synced ? Tr.tr("The clock is right") : Tr.tr("Not done yet"),
+                off: () => !root.clock.canSync || !root.can, run: () => root.lang.sync()
+            },
+            {
+                text: Tr.tr("Date"), about: Tr.tr("Year-month-day"),
+                shown: () => !root.clock.auto, off: () => !root.can, hint: "", most: 10,
+                get: () => root.day, typing: value => root.day = value
+            },
+            {
+                text: Tr.tr("Time"), about: Tr.tr("Hours:minutes, from 00:00 to 23:59"),
+                shown: () => !root.clock.auto, off: () => !root.can, hint: "", most: 5, small: true,
+                get: () => root.hour, typing: value => root.hour = value
+            },
+            {
+                icon: "check", text: Tr.tr("Set this date and time"),
+                about: () => root.valid ? root.byHand.toLocaleString(Tr.locale, Locale.LongFormat) : Tr.tr("This is not a date and time"),
+                shown: () => !root.clock.auto, off: () => !root.valid || !root.can,
+                run: () => root.lang.setTime(root.byHand)
             }
-        }
+        ]
+    }
 
-        Group {
-            title: Tr.tr("Clock")
-
-            ChoiceRow {
-                icon: "schedule"
-                label: Tr.tr("Clock format")
-                subtext: SettingsKit.services?.clock.formsText ?? ""
-                choices: SettingsKit.services?.clock.forms ?? []
-                value: SettingsKit.services?.clock.form
-                onPicked: value => SettingsKit.services.clock.setForm(value)
+    SettingRows {
+        visible: root.barClock.length > 0
+        title: Tr.tr("In the bar")
+        table: [
+            {
+                icon: "schedule", text: Tr.tr("Seconds"),
+                shown: () => root.barClock.includes("seconds"), get: () => root.options?.get("seconds"), set: on => root.options.set("seconds", on)
+            },
+            {
+                icon: "calendar_month", text: Tr.tr("Day of the week"),
+                shown: () => root.barClock.includes("weekday"), get: () => root.options?.get("weekday"), set: on => root.options.set("weekday", on)
+            },
+            {
+                icon: "calendar_month", text: Tr.tr("Calendar format"),
+                shown: () => root.barClock.includes("dateForm"),
+                choices: [{ text: Tr.tr("Short"), value: "short" }, { text: Tr.tr("With the month's name"), value: "long" }, { text: Tr.tr("Year-month-day"), value: "iso" }, { text: Tr.tr("None"), value: "none" }],
+                get: () => root.options?.get("dateForm"), set: value => root.options.set("dateForm", value)
             }
+        ]
+    }
 
-            ToggleRow {
-                disabled: !root.clock.canAuto || !root.can
-                icon.name: "schedule"
-                text: Tr.tr("Set the time by itself")
-                subtext: root.clock.ok !== false && root.clock.zone && !root.clock.canAuto ? Tr.tr("No program that asks a time server is installed") : root.clock.server ? Tr.tr("Time server: %1").arg(root.clock.server) : ""
-                checked: Boolean(root.clock.auto)
-                onToggled: root.lang.setAuto(checked)
-            }
+    SettingRows {
+        visible: Boolean(root.calendar?.there)
+        title: Tr.tr("Calendar")
+        table: [
+            {
+                icon: "calendar_month", text: Tr.tr("Another calendar"), about: Tr.tr("Address or .ics file. It is only read, and shows in every calendar of the desktop"),
+                hint: "",
+                get: () => root.calendar?.another ?? "", set: value => root.calendar.setAnother(value)
+            },
+            { note: () => root.calendar?.anotherError, bad: true }
+        ]
+    }
 
-            ToggleRow {
-                visible: Boolean(root.lang?.besideWindows)
-                disabled: !root.can
-                icon.name: "monitor"
-                text: Tr.tr("Windows is on this computer too: keep its clock right")
-                subtext: Tr.tr("The clock of the computer stays in local time, as Windows reads it")
-                checked: Boolean(root.clock.localBoard)
-                onToggled: root.lang.setLocalBoard(checked)
-            }
-
-            RowButton {
-                icon: "sync"
-                text: root.lang?.busy === "sync" ? Tr.tr("Asking the time server...") : Tr.tr("Set it right now")
-                subtext: root.clock.last > 0 ? Tr.tr("Last time: %1").arg(new Date(root.clock.last).toLocaleString(Tr.locale, Locale.ShortFormat)) : root.clock.synced ? Tr.tr("The clock is right") : Tr.tr("Not done yet")
-                disabled: !root.clock.canSync || !root.can
-                onClicked: root.lang.sync()
-            }
-
-            TextFieldRow {
-                visible: !root.clock.auto
-                enabled: root.can
-                label: Tr.tr("Date")
-                subtext: Tr.tr("Year-month-day")
-                maximumLength: 10
-                value: root.day
-                onValueEdited: value => root.day = value
-            }
-
-            TextFieldRow {
-                visible: !root.clock.auto
-                enabled: root.can
-                label: Tr.tr("Time")
-                subtext: Tr.tr("Hours:minutes, from 00:00 to 23:59")
-                maximumLength: 5
-                smallField: true
-                value: root.hour
-                onValueEdited: value => root.hour = value
-            }
-
-            RowButton {
-                visible: !root.clock.auto
-                icon: "check"
-                text: Tr.tr("Set this date and time")
-                subtext: root.valid ? root.byHand.toLocaleString(Tr.locale, Locale.LongFormat) : Tr.tr("This is not a date and time")
-                disabled: !root.valid || !root.can
-                onClicked: root.lang.setTime(root.byHand)
-            }
-        }
-
-        Group {
-            visible: root.barClock.length > 0
-            title: Tr.tr("In the bar")
-
-            ToggleRow {
-                visible: root.barClock.includes("seconds")
-                icon.name: "schedule"
-                text: Tr.tr("Seconds")
-                checked: Boolean(root.options?.get("seconds"))
-                onToggled: root.options.set("seconds", checked)
-            }
-
-            ToggleRow {
-                visible: root.barClock.includes("weekday")
-                icon.name: "calendar_month"
-                text: Tr.tr("Day of the week")
-                checked: Boolean(root.options?.get("weekday"))
-                onToggled: root.options.set("weekday", checked)
-            }
-
-            ChoiceRow {
-                visible: root.barClock.includes("dateForm")
-                icon: "calendar_month"
-                label: Tr.tr("Calendar format")
-                choices: [{ text: Tr.tr("Short"), value: "short" }, { text: Tr.tr("With the month's name"), value: "long" }, { text: Tr.tr("Year-month-day"), value: "iso" }, { text: Tr.tr("None"), value: "none" }]
-                value: root.options?.get("dateForm")
-                onPicked: value => root.options.set("dateForm", value)
-            }
-        }
-
-        Group {
-            visible: Boolean(root.calendar?.there)
-            title: Tr.tr("Calendar")
-
-            TextFieldRow {
-                icon: "calendar_month"
-                label: Tr.tr("Another calendar")
-                subtext: Tr.tr("Address or .ics file. It is only read, and shows in every calendar of the desktop")
-                value: root.calendar?.another ?? ""
-                onEditingFinished: value => root.calendar.setAnother(value)
-            }
-
-            NoteText {
-                bad: true
-                text: root.calendar?.anotherError ?? ""
-            }
-        }
-
-        Group {
-            title: Tr.tr("Time in other places")
-
-            Repeater {
-                model: root.lang?.clocks ?? []
-
-                InfoRow {
-                    id: other
-
-                    required property string modelData
-                    readonly property date there: root.lang.dateIn(other.modelData, Time.date)
-                    readonly property bool inBar: root.barClock.includes("secondZone") && root.options?.get("secondZone") === other.modelData
-
-                    icon: "schedule"
-                    label: `${root.timeText(other.there)}  ${root.lang.clockNames[other.modelData] || root.lang.zoneName(other.modelData)}`
-                    subtext: other.there.toLocaleDateString(Tr.locale, Locale.LongFormat)
-                    actions: [
-                        ...(root.barClock.includes("secondZone") ? [{ text: other.inBar ? Tr.tr("Hide in the bar") : Tr.tr("Show in the bar"), run: () => root.options.set("secondZone", other.inBar ? "" : other.modelData) }] : []),
-                        { text: Tr.tr("Remove"), run: () => root.dropClock(other.modelData, other.inBar) }
-                    ]
+    SettingRows {
+        title: Tr.tr("Time in other places")
+        page: root
+        table: [
+            {
+                each: () => root.lang?.clocks,
+                row: other => {
+                    const there = root.lang.dateIn(other, Time.date);
+                    const inBar = root.barClock.includes("secondZone") && root.options?.get("secondZone") === other;
+                    return {
+                        id: other, icon: "schedule", text: `${root.timeText(there)}  ${root.lang.clockNames[other] || root.lang.zoneName(other)}`,
+                        about: there.toLocaleDateString(Tr.locale, Locale.LongFormat),
+                        actions: [
+                            ...(root.barClock.includes("secondZone") ? [{ text: inBar ? Tr.tr("Hide in the bar") : Tr.tr("Show in the bar"), run: () => root.options.set("secondZone", inBar ? "" : other) }] : []),
+                            { text: Tr.tr("Remove"), run: () => root.dropClock(other, inBar) }
+                        ]
+                    };
                 }
+            },
+            {
+                each: () => root.lang?.clocks,
+                row: own => ({
+                    id: own, text: Tr.tr("Name for %1").arg(root.lang.zoneName(own)), about: Tr.tr("Shown in place of the city, for example who lives there"),
+                    hint: "", most: 40,
+                    get: () => root.lang.clockNames[own] ?? "", set: value => root.lang.nameClock(own, value)
+                })
+            },
+            {
+                icon: "add", text: Tr.tr("Add a place"),
+                shown: () => (root.lang?.clocks.length ?? 0) < SettingsKit.numberValue("clockPlaces", 2), long: true,
+                choices: () => root.zones.filter(z => !root.lang.clocks.includes(z.value)), otherwise: Tr.tr("Add"),
+                get: () => null, set: value => root.lang.addClock(value)
             }
-
-            Repeater {
-                model: root.lang?.clocks ?? []
-
-                TextFieldRow {
-                    id: own
-
-                    required property string modelData
-
-                    label: Tr.tr("Name for %1").arg(root.lang.zoneName(own.modelData))
-                    subtext: Tr.tr("Shown in place of the city, for example who lives there")
-                    maximumLength: 40
-                    value: root.lang.clockNames[own.modelData] ?? ""
-                    onEditingFinished: value => root.lang.nameClock(own.modelData, value)
-                }
-            }
-
-            PickRow {
-                visible: (root.lang?.clocks.length ?? 0) < SettingsKit.numberValue("clockPlaces", 2)
-                page: root
-                icon: "add"
-                label: Tr.tr("Add a place")
-                choices: root.zones.filter(z => !root.lang.clocks.includes(z.value))
-                onPicked: value => root.lang.addClock(value)
-            }
-        }
+        ]
     }
 }

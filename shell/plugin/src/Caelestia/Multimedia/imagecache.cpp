@@ -1,6 +1,6 @@
 #include "imagecache.hpp"
 
-#include <caelestia/media/video.hpp>
+#include <qtconcurrenttask.h>
 
 #include <algorithm>
 #include <bit>
@@ -25,10 +25,6 @@ int roundUp(int value) {
     return static_cast<int>((v + step - 1) / step * step);
 }
 
-QByteArray encode(const QImage& image) {
-    return image.isNull() ? QByteArray() : ktx::encodeBc3(image);
-}
-
 } // namespace
 
 ImageCache* ImageCache::instance() {
@@ -37,7 +33,13 @@ ImageCache* ImageCache::instance() {
 }
 
 ImageCache::ImageCache()
-    : FileCache(u"multimedia/image"_s, k_maxBytes, u".ktx"_s, k_version) {}
+    : FileCache(u"multimedia/image"_s, k_maxBytes, u".ktx"_s, k_version) {
+    m_newestFirst.setMaxThreadCount(1);
+}
+
+ImageCache::~ImageCache() {
+    m_newestFirst.clear();
+}
 
 QSize ImageCache::bucketFor(const QSize& devicePixels) {
     return { roundUp(devicePixels.width()), roundUp(devicePixels.height()) };
@@ -49,17 +51,17 @@ QString ImageCache::keyFor(const QString& path, const QSize& bucket, Qt::AspectR
 }
 
 QFuture<bool> ImageCache::store(
-    const QString& key, const QString& path, const QSize& bucket, Qt::AspectRatioMode mode) {
-    return FileCache::store(key, [path, bucket, mode] {
-        return encode(ktx::readFitted(path, bucket, mode));
-    });
-}
-
-QFuture<bool> ImageCache::storeVideo(
-    const QString& key, const QString& path, const QSize& bucket, Qt::AspectRatioMode mode) {
-    return FileCache::store(key, [path, bucket, mode] {
-        return encode(ktx::fitted(media::videoFrame(path, bucket, mode), bucket, mode));
-    });
+    const QString& key, const QString& path, const QSize& bucket, Qt::AspectRatioMode mode, Read read) {
+    const auto make = [path, bucket, mode, read] {
+        const auto image = read(path, bucket, mode);
+        return image.isNull() ? QByteArray() : ktx::encodeBc3(image);
+    };
+    return QtConcurrent::task([this, key, make] {
+        return FileCache::store(key, make).result();
+    })
+        .onThreadPool(m_newestFirst)
+        .withPriority(++m_asked)
+        .spawn();
 }
 
 } // namespace caelestia::shell::multimedia

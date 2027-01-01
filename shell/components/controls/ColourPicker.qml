@@ -40,7 +40,7 @@ RowLayout {
 
     readonly property color lchOnColour: onColourFor(lchColour)
     readonly property font valueLabelFont: Tokens.font.label.builders.medium.letterSpacing(1).build()
-    readonly property real valueLabelWidth: Math.max(rgbLabelMetrics.width, hslLabelMetrics.width, oklchLabelMetrics.width)
+    readonly property real valueLabelWidth: Math.max(...[Tr.tr("RGB"), Tr.tr("HSL"), Tr.tr("OKLCH")].map(t => labelMetrics.advanceWidth(t)))
     readonly property bool dragging: wheel.pressed
 
     signal interaction(colour: color)
@@ -356,25 +356,10 @@ RowLayout {
         }
     }
 
-    TextMetrics {
-        id: rgbLabelMetrics
+    FontMetrics {
+        id: labelMetrics
 
         font: root.valueLabelFont
-        text: Tr.tr("RGB")
-    }
-
-    TextMetrics {
-        id: hslLabelMetrics
-
-        font: root.valueLabelFont
-        text: Tr.tr("HSL")
-    }
-
-    TextMetrics {
-        id: oklchLabelMetrics
-
-        font: root.valueLabelFont
-        text: Tr.tr("OKLCH")
     }
 
     TextMetrics {

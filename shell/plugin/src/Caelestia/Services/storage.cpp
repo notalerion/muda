@@ -4,6 +4,7 @@
 #include <qfile.h>
 #include <qfileinfo.h>
 #include <qhash.h>
+#include <qset.h>
 #include <qstorageinfo.h>
 #include <qtconcurrentrun.h>
 
@@ -118,6 +119,15 @@ QStringList resolveToPhysicalDisksCached(const QByteArray& device) {
     return resolved;
 }
 
+bool isPseudoFs(const QByteArray& fsType) {
+    static const QSet<QByteArray> k_pseudo{
+        "tmpfs", "devtmpfs", "proc", "sysfs", "cgroup", "cgroup2", "overlay", "squashfs", "devpts", "mqueue",
+        "ramfs", "rpc_pipefs", "autofs", "configfs", "debugfs", "tracefs", "securityfs", "pstore", "bpf",
+        "binfmt_misc", "hugetlbfs", "fusectl", "efivarfs", "selinuxfs",
+    };
+    return k_pseudo.contains(fsType) || fsType.startsWith("fuse.");
+}
+
 } // namespace
 
 Storage::Storage(QObject* parent)
@@ -136,30 +146,6 @@ qreal Storage::percentage() const {
         totalSize += d->total();
     }
     return totalSize > 0.0 ? totalUsed / totalSize : 0.0;
-}
-
-bool Storage::sameOrder(const QList<DiskInfo*>& a, const QList<DiskInfo*>& b) {
-    if (a.size() != b.size()) {
-        return false;
-    }
-    for (qsizetype i = 0; i < a.size(); ++i) {
-        if (a.at(i) != b.at(i)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-QQmlListProperty<DiskInfo> Storage::disksProp() {
-    return { this, nullptr, &Storage::disksCount, &Storage::disksAt };
-}
-
-qsizetype Storage::disksCount(QQmlListProperty<DiskInfo>* prop) {
-    return static_cast<Storage*>(prop->object)->m_disks.size();
-}
-
-DiskInfo* Storage::disksAt(QQmlListProperty<DiskInfo>* prop, qsizetype i) {
-    return static_cast<Storage*>(prop->object)->m_disks.at(i);
 }
 
 DiskInfo* Storage::manualPrimaryDisk() const {
@@ -182,41 +168,6 @@ DiskInfo* Storage::primaryDisk() const {
     return m_disks.isEmpty() ? nullptr : m_disks.first();
 }
 
-bool Storage::isPseudoFs(QByteArrayView fsType) {
-    static constexpr const char* k_pseudo[] = {
-        "tmpfs",
-        "devtmpfs",
-        "proc",
-        "sysfs",
-        "cgroup",
-        "cgroup2",
-        "overlay",
-        "squashfs",
-        "devpts",
-        "mqueue",
-        "ramfs",
-        "rpc_pipefs",
-        "autofs",
-        "configfs",
-        "debugfs",
-        "tracefs",
-        "securityfs",
-        "pstore",
-        "bpf",
-        "binfmt_misc",
-        "hugetlbfs",
-        "fusectl",
-        "efivarfs",
-        "selinuxfs",
-    };
-    for (const char* p : k_pseudo) {
-        if (fsType == QByteArrayView(p)) {
-            return true;
-        }
-    }
-    return fsType.startsWith(QByteArrayView("fuse."));
-}
-
 QHash<QByteArray, Storage::DeviceEntry> Storage::collectDevices() {
     QHash<QByteArray, DeviceEntry> byDevice;
 
@@ -224,7 +175,7 @@ QHash<QByteArray, Storage::DeviceEntry> Storage::collectDevices() {
     for (const QStorageInfo& v : mountedVols) {
         if (!v.isReady() || !v.isValid() || v.bytesTotal() <= 0)
             continue;
-        if (isPseudoFs(QByteArrayView(v.fileSystemType())))
+        if (isPseudoFs(v.fileSystemType()))
             continue;
 
         const auto device = v.device();
@@ -336,7 +287,7 @@ void Storage::applyDisks(const AccumHash& byDisk) {
     for (auto* const stale : std::as_const(existing))
         stale->deleteLater();
 
-    const auto listChanged = !sameOrder(m_disks, next);
+    const auto listChanged = m_disks != next;
     const auto* prevPrimary = primaryDisk();
     m_disks = std::move(next);
 

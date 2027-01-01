@@ -2,7 +2,7 @@
 
 | Part | What it does |
 |---|---|
-| `phone.py` | Speaks with kdeconnectd over D-Bus: state as JSON lines (`watch`), one command per call. Also webcam (scrcpy) and Bluetooth (obexd) |
+| `phone.py` | Speaks with kdeconnectd over D-Bus, one command per call; what the phones say is watched by `muda-core phones`. Also webcam (scrcpy) and Bluetooth (obexd) |
 | `nearby.py` | LocalSend 2.2 with the standard library and `openssl`: finds, asks, receives, sends. Wishes on stdin, events on stdout |
 | `bluetooth.py` | Takes files that paired devices send by Bluetooth, through an obexd of its own that offers nothing else |
 | `menu` | "Send to…" in the menu of KDE's file manager: `on` (until the user takes it out), `off`, `status` |

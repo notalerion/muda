@@ -44,11 +44,16 @@ bash_syntax() {
         bash -n "$f"
     done
 }
-export -f bash_syntax
+python_isolated() {
+    local flag="[\"']?-[A-Za-z]*[\"', ]+" call="(?:\\bpython3|sys\\.executable)\\b[\"', ]+"
+    ! git grep -nP "$call(?!(?:$flag)*[\"']?-[A-Za-z]*I)(?:$flag)*[\"']?-(?:[A-Za-z]*[cm])?(?:[\"', ]|\$)" -- . ':!docs' ':!tests' ':!os' ':!tools' ':!*/tests/*' ':!*/test.sh' ':!*.md'
+}
+export -f bash_syntax python_isolated
 
 places=$(nproc)
 if [[ $mode != --release ]]; then
     check 30 bash-syntax bash -c 'set -e; bash_syntax'
+    check 30 python-isolated bash -c python_isolated
     check 60 themes python3 -m unittest discover -s themes/tests
     check 60 shared-input python3 -m unittest discover -s modules/shared-input/tests
     check 60 parts bash prototype/profiles/check.sh

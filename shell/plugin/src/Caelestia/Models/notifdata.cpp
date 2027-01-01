@@ -127,72 +127,8 @@ NotifData::NotifData(QObject* backer, QObject* parent)
     connectBacker();
 }
 
-QString NotifData::id() const {
-    return m_id;
-}
-
-QString NotifData::summary() const {
-    return m_summary;
-}
-
-QString NotifData::body() const {
-    return m_body;
-}
-
-QString NotifData::appIcon() const {
-    return m_appIcon;
-}
-
-QString NotifData::appName() const {
-    return m_appName;
-}
-
-QString NotifData::image() const {
-    return m_image;
-}
-
-QVariantMap NotifData::hints() const {
-    return m_hints;
-}
-
-int NotifData::progress() const {
-    return m_progress;
-}
-
-int NotifData::expireTimeout() const {
-    return m_expireTimeout;
-}
-
-bool NotifData::hasCustomTimeout() const {
-    return m_hasCustomTimeout;
-}
-
 bool NotifData::stands() const {
     return m_hasCustomTimeout ? m_expireTimeout == 0 : m_urgency == Urgency::Critical;
-}
-
-NotifData::Urgency NotifData::urgency() const {
-    return m_urgency;
-}
-
-bool NotifData::resident() const {
-    return m_resident;
-}
-
-bool NotifData::hasActionIcons() const {
-    return m_hasActionIcons;
-}
-
-QList<NotifAction> NotifData::actions() const {
-    return m_actions;
-}
-
-QString NotifData::timeStr() const {
-    return m_timeStr;
-}
-
-qint64 NotifData::createdAt() const {
-    return m_createdAt;
 }
 
 void NotifData::dismiss() {

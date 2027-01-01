@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 KeyPanel {
     id: root
@@ -19,11 +20,6 @@ KeyPanel {
 
     slot: "project"
 
-    component Choice: KeyChoice {
-        tokens: root.tokens
-        theme: root.theme
-    }
-
     card: Column {
         padding: 20
         spacing: 16
@@ -32,18 +28,15 @@ KeyPanel {
 
         KeyText {
             anchors.horizontalCenter: parent.horizontalCenter
-            tokens: root.tokens
             text: root.displays.trying ? root.tr("Keep these display settings?") : root.displays.outputs.length > 1 ? root.tr("Choose the screens") : root.tr("Only one screen is connected")
-            color: root.theme.fg
             px: 14
         }
 
         KeyText {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: root.displays.trying
-            tokens: root.tokens
             text: (root.displays.modeLeft === 1 ? root.tr("Back to before in 1 second") : root.tr("Back to before in %1 seconds").arg(root.displays.modeLeft))
-            color: root.theme.grey
+            color: Theme.grey
             px: 11
         }
 
@@ -55,7 +48,7 @@ KeyPanel {
             Repeater {
                 model: root.displays.modes
 
-                Choice {
+                KeyChoice {
                     id: choice
 
                     required property string modelData
@@ -69,8 +62,6 @@ KeyPanel {
                     KeyIcon {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 18
-                        tokens: root.tokens
-                        theme: root.theme
                         name: root.looks[choice.modelData].icon
                         symbol: root.looks[choice.modelData].symbol
                         size: 28
@@ -81,7 +72,7 @@ KeyPanel {
             }
         }
 
-        Choice {
+        KeyChoice {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: !root.displays.trying && root.displays.elsewhere.offers(root.screen.name)
             lit: root.displays.fetchLit
@@ -94,13 +85,13 @@ KeyPanel {
             visible: root.displays.trying
             spacing: 8
 
-            Choice {
+            KeyChoice {
                 label: root.tr("Go back")
                 lit: !root.displays.keepLit
                 onPressed: root.displays.dropMode()
             }
 
-            Choice {
+            KeyChoice {
                 label: root.tr("Keep")
                 lit: root.displays.keepLit
                 onPressed: root.displays.keepMode()

@@ -5,6 +5,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import qs.pieces
 import ".."
 
 Singleton {
@@ -32,6 +33,9 @@ Singleton {
     readonly property bool contrast: root.tokens?.contrast === true
     readonly property color scrim: root.contrast ? root.bg : root.fade(root.bg, root.light ? 0.8 : 0.74)
 
+    // Caelestia's own look: its letters, corners and signs in the panels that a key opens
+    readonly property bool plain: root.tokens?.plain === true
+    readonly property string words: root.plain ? root.tokens.fontFamily : root.mono
     readonly property string dot: GlyphFontStore.dot
     readonly property string ui: GlyphFontStore.ui
     readonly property string mono: GlyphFontStore.mono
@@ -96,12 +100,8 @@ Singleton {
     function rim(part: string): color {
         return root.contrast ? root.s3 : root.s2;
     }
-    function lum(c: color): real {
-        const f = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
-    }
     function on(c: color): color {
-        return root.lum(c) > 0.18 ? "#000000" : "#ffffff";
+        return Tint.textOn(c);
     }
     function hh(d: date): string {
         return root.services?.clock?.hour(d) ?? "";

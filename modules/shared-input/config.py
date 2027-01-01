@@ -492,14 +492,6 @@ def render_lan_mouse_config(s, keep=None):
     return "\n".join(lines) + "\n"
 
 
-def read_lan_mouse_config():
-    try:
-        with open(lan_mouse_config_path(), "rb") as f:
-            return tomllib.load(f)
-    except (OSError, ValueError):
-        return {}
-
-
 def foreign_keys(cfg):
     """Keys in an existing lan-mouse config.toml that this module does not own (hand-written config)."""
     out = sorted(set(cfg) - OWNED_KEYS)

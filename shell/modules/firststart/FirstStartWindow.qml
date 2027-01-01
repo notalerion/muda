@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Caelestia.I18n
+import qs.modules.look
+import qs.modules.nexus
+
+FloatingWindow {
+    id: root
+
+    readonly property var service: SettingsKit.services?.firstStart ?? null
+
+    title: Tr.tr("Welcome")
+    color: Look.windowBg
+    implicitWidth: 1040
+    implicitHeight: 700
+    // One size only: such a window floats
+    minimumSize: Qt.size(1040, 700)
+    maximumSize: Qt.size(1040, 700)
+    onClosed: root.service.close()
+
+    FirstStart {
+        anchors.fill: parent
+        service: root.service
+    }
+}

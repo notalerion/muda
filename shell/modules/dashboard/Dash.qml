@@ -3,6 +3,7 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.modules.dashboard.dash
+import qs.modules.dashboard.dash as Cards
 
 GridLayout {
     id: root
@@ -90,7 +91,7 @@ GridLayout {
 
         radius: Tokens.rounding.extraLarge * 2
 
-        Media {
+        Cards.Media {
             id: media
         }
     }

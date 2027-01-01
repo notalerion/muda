@@ -25,14 +25,14 @@ class NetworkUsage : public TickingService {
 public:
     explicit NetworkUsage(QObject* parent = nullptr);
 
-    [[nodiscard]] qreal downloadSpeed() const;
-    [[nodiscard]] qreal uploadSpeed() const;
-    [[nodiscard]] qreal downloadTotal() const;
-    [[nodiscard]] qreal uploadTotal() const;
-    [[nodiscard]] int historyLength() const;
+    [[nodiscard]] qreal downloadSpeed() const { return m_downloadSpeed; }
+    [[nodiscard]] qreal uploadSpeed() const { return m_uploadSpeed; }
+    [[nodiscard]] qreal downloadTotal() const { return m_downloadTotal; }
+    [[nodiscard]] qreal uploadTotal() const { return m_uploadTotal; }
+    [[nodiscard]] int historyLength() const { return m_historyLength; }
 
-    [[nodiscard]] CircularBuffer* downloadBuffer() const;
-    [[nodiscard]] CircularBuffer* uploadBuffer() const;
+    [[nodiscard]] CircularBuffer* downloadBuffer() const { return m_downloadBuffer; }
+    [[nodiscard]] CircularBuffer* uploadBuffer() const { return m_uploadBuffer; }
 
 signals:
     void changed();

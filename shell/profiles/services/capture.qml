@@ -21,23 +21,18 @@ Scope {
     property var cast: null
 
     function formatGeometry(x, y, w, h) {
-        const rx = Math.round(Number(x));
-        const ry = Math.round(Number(y));
-        const rw = Math.round(Number(w));
-        const rh = Math.round(Number(h));
-        if (!isFinite(rx) || !isFinite(ry) || !isFinite(rw) || !isFinite(rh) || rw < 1 || rh < 1)
-            return "";
-        return `${rx},${ry} ${rw}x${rh}`;
+        const area = Snip.rounded(Qt.rect(x, y, w, h));
+        return area.width >= 1 && area.height >= 1 ? `${area.x},${area.y} ${area.width}x${area.height}` : "";
     }
 
     // Answered by CaptureHost, in the look of the style: "screen", "region", "color",
     // "record" (the whole screen) and "record-region"
-    signal asked(mode: string, sound: bool)
+    signal asked(mode: string)
     // What the panel shows when it opens
     property bool startWithVideo: false
 
     function screenshot(mode) {
-        root.asked(mode === "region" ? "region" : "screen", false);
+        root.asked(mode === "region" ? "region" : "screen");
     }
 
     readonly property string _snip: Qt.resolvedUrl("snip.py").toString().replace(/^file:\/\//, "")
@@ -367,7 +362,7 @@ Scope {
     signal colorPicked(colour: string)
 
     function colorPicker() {
-        root.asked("color", false);
+        root.asked("color");
     }
 
     // ---- Recording: record.py for the built-in one, obs.qml for OBS ----
@@ -378,7 +373,6 @@ Scope {
         id: recordHelper
 
         script: "record.py"
-        Component.onCompleted: recordHelper.call(["can"], said => root.can = said, null)
     }
 
     function toRecorder(...args): void {
@@ -447,7 +441,14 @@ Scope {
         standards: ({ wantsObs: false, sound: true, mic: false, countdown: true, hideNotifications: false, obsThemed: false, otherEditor: false, keepShots: true, shotsFolder: "", filmsFolder: "" })
         onSaved: root.sendCover()
         onRead: root.sendCover()
-        onSettledChanged: root.toRecorder("rescue", root.folder, root._styledFolder, LibConfig.recordingsDir)
+        onSettledChanged: {
+            const folders = [root.folder, root._styledFolder, LibConfig.recordingsDir];
+            recordHelper.call(["can", ...folders], said => {
+                root.can = said;
+                if (said.rescue)
+                    root.toRecorder("rescue", ...folders);
+            }, null);
+        }
     }
 
     Notices {
@@ -464,8 +465,8 @@ Scope {
         usualFolder: root.usualFolder
         onSavesInstead: notices.tell("The folder for recordings cannot be used", `${root.folder} is gone, full or read only. The recording goes to ${root.usualFolder}`, "media-record")
         themed: root.obsThemed
-        onThemedChanged: {
-            if (themed && !root.obsThemed)
+        onThemeChosen: ok => {
+            if (ok)
                 root.set("obsThemed", true);
         }
     }
@@ -530,8 +531,8 @@ Scope {
             root.job = null;
     }
 
-    function record(region, sound) {
-        root.asked(region ? "record-region" : "record", Boolean(sound));
+    function record(region) {
+        root.asked(region ? "record-region" : "record");
     }
 
     // Asked by a panel that closes first, and may be gone by then
@@ -546,7 +547,7 @@ Scope {
         property bool region: false
 
         interval: 300
-        onTriggered: root.record(soon.region, false)
+        onTriggered: root.record(soon.region)
     }
 
     // 3, 2, 1 before it starts; 0 when nothing waits
@@ -583,11 +584,8 @@ Scope {
         onOver: root._begin()
     }
 
-    // sound: also when it is switched off
-    function recordArea(x, y, w, h, sound) {
+    function recordArea(x, y, w, h) {
         const geom = formatGeometry(x, y, w, h);
-        if (sound && !root.sound)
-            root.set("sound", true);
         if (geom !== "")
             root.startRecording(geom);
     }

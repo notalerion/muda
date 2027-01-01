@@ -65,22 +65,6 @@ CircularIndicatorManager::CircularIndicatorManager(QObject* parent)
     m_curve.addCubicBezierSegment({ 0.4, 0.0 }, { 0.2, 1.0 }, { 1.0, 1.0 });
 }
 
-qreal CircularIndicatorManager::startFraction() const {
-    return m_startFraction;
-}
-
-qreal CircularIndicatorManager::endFraction() const {
-    return m_endFraction;
-}
-
-qreal CircularIndicatorManager::rotation() const {
-    return m_rotation;
-}
-
-qreal CircularIndicatorManager::progress() const {
-    return m_progress;
-}
-
 void CircularIndicatorManager::setProgress(qreal progress) {
     update(progress);
 }
@@ -99,19 +83,11 @@ qreal CircularIndicatorManager::completeEndDuration() const {
     return retreat::k_durationToCompleteEndInMs;
 }
 
-CircularIndicatorManager::IndeterminateAnimationType CircularIndicatorManager::indeterminateAnimationType() const {
-    return m_type;
-}
-
 void CircularIndicatorManager::setIndeterminateAnimationType(IndeterminateAnimationType t) {
     if (m_type != t) {
         m_type = t;
         emit indeterminateAnimationTypeChanged();
     }
-}
-
-qreal CircularIndicatorManager::completeEndProgress() const {
-    return m_completeEndProgress;
 }
 
 void CircularIndicatorManager::setCompleteEndProgress(qreal progress) {

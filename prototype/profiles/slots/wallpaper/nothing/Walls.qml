@@ -160,6 +160,7 @@ Stage {
         visible: !wall.opaque
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
+        sourceSize: Qt.size(Math.max(1, Math.round(width * Screen.devicePixelRatio)), Math.max(1, Math.round(height * Screen.devicePixelRatio)))
         source: Theme.url(root.upright ? root.service.shipped.replace("-landscape.", "-portrait.") : root.service.shipped)
     }
     Wall {

@@ -271,7 +271,7 @@ Item {
             usable: row.usable
             onUsed: root.model.useRow(modelData)
 
-            Bar {
+            Parts.Runner {
                 visible: work.row.working
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(60, Math.min(260, work.width * 0.28))

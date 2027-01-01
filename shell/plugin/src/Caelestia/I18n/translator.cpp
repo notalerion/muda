@@ -79,14 +79,6 @@ bool Translator::trsChangedFlag() {
     return false;
 }
 
-QStringList Translator::supportedLanguages() const {
-    return m_supportedLanguages;
-}
-
-QString Translator::language() const {
-    return m_language;
-}
-
 QLocale Translator::locale() const {
     const auto system = QLocale::system();
     // Without a catalogue for the language of the system the words are English: the names of days and months too,

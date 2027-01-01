@@ -22,15 +22,15 @@ class AnnotationDocument : public QObject {
     QML_NAMED_ELEMENT(AnnotationDocument)
 
     Q_PROPERTY(Tool tool READ tool WRITE setTool NOTIFY toolChanged FINAL)
-    Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged FINAL)
-    Q_PROPERTY(qreal strokeWidth READ strokeWidth WRITE setStrokeWidth NOTIFY strokeWidthChanged FINAL)
-    Q_PROPERTY(bool fill READ fill WRITE setFill NOTIFY fillChanged FINAL)
+    Q_PROPERTY(QColor color MEMBER m_color NOTIFY colorChanged FINAL)
+    Q_PROPERTY(qreal strokeWidth MEMBER m_strokeWidth NOTIFY strokeWidthChanged FINAL)
+    Q_PROPERTY(bool fill MEMBER m_fill NOTIFY fillChanged FINAL)
     Q_PROPERTY(QFont font READ font WRITE setFont NOTIFY fontChanged FINAL)
-    Q_PROPERTY(bool textBackground READ textBackground WRITE setTextBackground NOTIFY textBackgroundChanged FINAL)
-    Q_PROPERTY(QColor backgroundColor READ backgroundColor WRITE setBackgroundColor NOTIFY backgroundColorChanged FINAL)
-    Q_PROPERTY(qreal textPadding READ textPadding WRITE setTextPadding NOTIFY textPaddingChanged FINAL)
-    Q_PROPERTY(qreal radius READ radius WRITE setRadius NOTIFY radiusChanged FINAL)
-    Q_PROPERTY(qreal effectStrength READ effectStrength WRITE setEffectStrength NOTIFY effectStrengthChanged FINAL)
+    Q_PROPERTY(bool textBackground MEMBER m_textBackground NOTIFY textBackgroundChanged FINAL)
+    Q_PROPERTY(QColor backgroundColor MEMBER m_backgroundColor NOTIFY backgroundColorChanged FINAL)
+    Q_PROPERTY(qreal textPadding MEMBER m_textPadding NOTIFY textPaddingChanged FINAL)
+    Q_PROPERTY(qreal radius MEMBER m_radius NOTIFY radiusChanged FINAL)
+    Q_PROPERTY(qreal effectStrength MEMBER m_effectStrength NOTIFY effectStrengthChanged FINAL)
 
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed FINAL)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed FINAL)
@@ -56,40 +56,20 @@ public:
 
     explicit AnnotationDocument(QObject* parent = nullptr);
 
-    [[nodiscard]] Tool tool() const;
+    [[nodiscard]] Tool tool() const { return m_tool; }
     void setTool(Tool tool);
 
-    [[nodiscard]] QColor color() const;
-    void setColor(const QColor& color);
+    [[nodiscard]] QColor color() const { return m_color; }
 
-    [[nodiscard]] qreal strokeWidth() const;
-    void setStrokeWidth(qreal width);
-
-    [[nodiscard]] bool fill() const;
-    void setFill(bool fill);
-
-    [[nodiscard]] QFont font() const;
+    [[nodiscard]] QFont font() const { return m_font; }
     void setFont(const QFont& font);
 
-    [[nodiscard]] bool textBackground() const;
-    void setTextBackground(bool background);
-
-    [[nodiscard]] QColor backgroundColor() const;
-    void setBackgroundColor(const QColor& color);
-
-    [[nodiscard]] qreal textPadding() const;
-    void setTextPadding(qreal padding);
-
-    [[nodiscard]] qreal radius() const;
-    void setRadius(qreal radius);
-
-    [[nodiscard]] qreal effectStrength() const;
-    void setEffectStrength(qreal strength);
+    [[nodiscard]] qreal radius() const { return m_radius; }
 
     [[nodiscard]] bool canUndo() const;
     [[nodiscard]] bool canRedo() const;
     [[nodiscard]] bool isEmpty() const;
-    [[nodiscard]] int selected() const;
+    [[nodiscard]] int selected() const { return m_selected; }
 
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();

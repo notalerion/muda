@@ -23,10 +23,6 @@ VisualAnalyser::VisualAnalyser(QObject* parent)
     });
 }
 
-QString VisualAnalyser::source() const {
-    return m_source;
-}
-
 void VisualAnalyser::setSource(const QString& source) {
     if (m_source == source)
         return;

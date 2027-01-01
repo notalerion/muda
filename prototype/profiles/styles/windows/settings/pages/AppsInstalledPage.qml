@@ -73,12 +73,14 @@ Page {
         }
     }
 
-    Repeater {
-        model: root.shown
+    AppRows {
+        page: root
+        rows: root.shown
 
-        AppRow {
+        delegate: AppRow {
             id: row
 
+            required property int index
             required property var modelData
             readonly property var fact: root.facts[row.modelData.id] ?? null
 

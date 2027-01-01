@@ -26,26 +26,24 @@ PopupWindow {
     property real t: root.open ? 1 : 0
 
     function show(): void {
-        soon.stop();
+        if (root.hot)
+            rest.stop();
         root.open = true;
     }
 
     function close(): void {
-        soon.stop();
+        rest.stop();
         root.open = false;
     }
 
     onHotChanged: {
-        soon.stop();
-        late.stop();
-        if (!root.hot)
-            late.start();
-        else if (root.allowed)
-            soon.start();
+        rest.stop();
+        rest.interval = root.hot ? root.delay : 300;
+        if (!root.hot || root.allowed)
+            rest.start();
     }
 
-    Timer { id: soon; interval: root.delay; onTriggered: root.open = true }
-    Timer { id: late; interval: 300; onTriggered: root.open = false }
+    Timer { id: rest; onTriggered: root.open = root.hot }
 
     Behavior on t { enabled: Theme.moving; Glide {} }
     visible: t > 0

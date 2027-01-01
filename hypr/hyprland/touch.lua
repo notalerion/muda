@@ -6,6 +6,7 @@
 -- What holds in the end goes back to the shell, so that Settings shows it.
 -- New: hl.gesture tells a Lua function how far the fingers are; end4 and hyprland-plugins use none for a panel.
 local files = require("utils.files")
+local windows = require("utils.windows")
 local vars = require("variables")
 local M = {}
 
@@ -61,10 +62,7 @@ function M.run(id)
 end
 
 local function task_view_open()
-    for _, layer in ipairs(hl.get_layers()) do
-        if layer.mapped and layer.namespace:find("taskView", 1, true) then return true end
-    end
-    return false
+    return windows.any_layer(function(layer) return layer.namespace:find("taskView", 1, true) end)
 end
 
 -- Fingers in the direction of the swipe

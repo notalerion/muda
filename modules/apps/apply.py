@@ -371,6 +371,33 @@ def link_private(private: Path, stage: Path) -> bool:
     return icons.is_dir() or sounds.is_dir()
 
 
+def editor_theme(table: dict[str, Any], style: str, mode: str) -> dict[str, Any] | None:
+    """The format of KSyntaxHighlighting, out of the short rows of editor.json"""
+    own, at = table.get("styles", {}).get(style), ("dark", "light").index(mode)
+    if own is None:
+        return None
+    plain = own["text"]["Normal"][at]
+
+    def text_style(row: str) -> dict[str, Any]:
+        colour, *words = row.split()
+        said = {"text-color": colour, "selected-text-color": colour if "kept" in words else plain}
+        said |= {word: True for word in ("bold", "underline") if word in words}
+        return said | ({"background-color": words[words.index("on") + 1]} if "on" in words else {})
+
+    columns = {}
+    for number, pairs in own.get("columns", {}).items():
+        if pairs[at]:
+            colour, selected, *words = pairs[at]
+            said = {"text-color": colour, "selected-text-color": selected}
+            columns |= {f"Column {number}": said | {"bold": False for _ in words}, f"Column {number} Separator": said}
+    return {
+        "metadata": table["metadata"] | {"name": f"Muda {style.capitalize()} {mode.capitalize()}"},
+        "text-styles": {role: text_style(own["text"].get(role, own["text"]["Normal"])[at]) for role in table["roles"]},
+        "custom-styles": {kind: columns for kind in table["tables"]} if columns else {},
+        "editor-colors": {name: pair[at] for name, pair in (table["editor"] | own["editor"]).items()},
+    }
+
+
 def lay_configs(configs_dir: Path, style: str, mode: str, stage: Path) -> None:
     """Settings of programs for the style, read behind those of the user, whose files are never touched"""
     out = stage / "xdg-config"
@@ -385,11 +412,11 @@ def lay_configs(configs_dir: Path, style: str, mode: str, stage: Path) -> None:
     layouts = configs_dir.parent / "kxmlgui"
     if layouts.is_dir():
         shutil.copytree(layouts, stage / "kxmlgui5")
-    theme = configs_dir.parent / "editor" / f"{style}-{mode}.theme"
-    if theme.is_file():
+    theme = editor_theme(hooks.read_json(configs_dir.parent / "editor.json") or {}, style, mode)
+    if theme:
         themes = stage / "org.kde.syntax-highlighting" / "themes"
         themes.mkdir(parents=True)
-        shutil.copy2(theme, themes / "muda.theme")
+        lay(themes / "muda.theme", json.dumps(theme))
 
 
 def apply_style(
@@ -563,7 +590,7 @@ def by_hand(words: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] and sys.argv[1].startswith("hook-"):
-        hooks.run("apps", **{"hook-apply": hook_apply, "hook-undo": hook_undo, "hook-check": hook_check})
+    if sys.argv[1:] in (["apply"], ["undo"], ["check"]):
+        hooks.run("apps", apply=hook_apply, undo=hook_undo, check=hook_check)
     else:
         by_hand(sys.argv[1:])

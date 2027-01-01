@@ -36,14 +36,14 @@ class FileSystemEntry : public util::RefGated {
 public:
     explicit FileSystemEntry(const QString& path, QString relativePath, QObject* parent = nullptr);
 
-    [[nodiscard]] QString path() const;
-    [[nodiscard]] QString relativePath() const;
-    [[nodiscard]] QString name() const;
-    [[nodiscard]] QString baseName() const;
-    [[nodiscard]] QString parentDir() const;
-    [[nodiscard]] QString suffix() const;
-    [[nodiscard]] qint64 size() const;
-    [[nodiscard]] bool isDir() const;
+    [[nodiscard]] QString path() const { return m_path; }
+    [[nodiscard]] QString relativePath() const { return m_relativePath; }
+    [[nodiscard]] QString name() const { return m_fileInfo.fileName(); }
+    [[nodiscard]] QString baseName() const { return m_fileInfo.baseName(); }
+    [[nodiscard]] QString parentDir() const { return m_fileInfo.absolutePath(); }
+    [[nodiscard]] QString suffix() const { return m_fileInfo.suffix(); }
+    [[nodiscard]] qint64 size() const { return m_fileInfo.size(); }
+    [[nodiscard]] bool isDir() const { return m_fileInfo.isDir(); }
     [[nodiscard]] bool isImage() const;
     [[nodiscard]] QString mimeType() const;
     [[nodiscard]] QString mimeComment() const;
@@ -102,26 +102,30 @@ public:
     [[nodiscard]] QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
-    [[nodiscard]] QString path() const;
+    [[nodiscard]] QString path() const { return m_path; }
     void setPath(const QString& path);
 
-    [[nodiscard]] bool recursive() const;
-    void setRecursive(bool recursive);
+    [[nodiscard]] bool recursive() const { return m_recursive; }
+    void setRecursive(bool recursive) { change(m_recursive, recursive, &FileSystemModel::recursiveChanged); }
 
-    [[nodiscard]] bool watchChanges() const;
-    void setWatchChanges(bool watchChanges);
+    [[nodiscard]] bool watchChanges() const { return m_watchChanges; }
+    void setWatchChanges(bool watchChanges) {
+        change(m_watchChanges, watchChanges, &FileSystemModel::watchChangesChanged);
+    }
 
-    [[nodiscard]] bool showHidden() const;
-    void setShowHidden(bool showHidden);
+    [[nodiscard]] bool showHidden() const { return m_showHidden; }
+    void setShowHidden(bool showHidden) { change(m_showHidden, showHidden, &FileSystemModel::showHiddenChanged); }
 
-    [[nodiscard]] bool sortReverse() const;
-    void setSortReverse(bool sortReverse);
+    [[nodiscard]] bool sortReverse() const { return m_sortReverse; }
+    void setSortReverse(bool sortReverse) { change(m_sortReverse, sortReverse, &FileSystemModel::sortReverseChanged); }
 
-    [[nodiscard]] Filters filter() const;
-    void setFilter(Filters filter);
+    [[nodiscard]] Filters filter() const { return m_filter; }
+    void setFilter(Filters filter) { change(m_filter, filter, &FileSystemModel::filterChanged); }
 
-    [[nodiscard]] QStringList nameFilters() const;
-    void setNameFilters(const QStringList& nameFilters);
+    [[nodiscard]] QStringList nameFilters() const { return m_nameFilters; }
+    void setNameFilters(const QStringList& nameFilters) {
+        change(m_nameFilters, nameFilters, &FileSystemModel::nameFiltersChanged);
+    }
 
     [[nodiscard]] QQmlListProperty<FileSystemEntry> entries();
 
@@ -163,6 +167,14 @@ private:
     Filters m_filter;
     QStringList m_nameFilters;
 
+    template <typename T> void change(T& member, const T& value, void (FileSystemModel::*changed)()) {
+        if (member == value)
+            return;
+        member = value;
+        emit (this->*changed)();
+        update();
+    }
+
     void watchDirIfRecursive(const QString& path);
     void update();
     void updateWatcher();
@@ -171,7 +183,7 @@ private:
     [[nodiscard]] static ScanFilters filtersFor(Filters filter, const QStringList& nameFilters, bool showHidden);
     [[nodiscard]] static std::optional<QSet<QString>> scanDir(const QString& dir, const ScanFilters& filters,
         QDirIterator::IteratorFlags flags, const QPromise<PathDiff>& promise, QSet<QString>& unread);
-    void watchUnread(const QSet<QString>& paths);
+    void watchUnread(const QString& dir, const QSet<QString>& paths);
     void applyChanges(const QSet<QString>& removedPaths, const QSet<QString>& addedPaths);
     [[nodiscard]] bool compareEntries(const FileSystemEntry* a, const FileSystemEntry* b) const;
 };

@@ -14,6 +14,11 @@ Column {
     id: root
 
     readonly property var charge: SettingsKit.services?.battery ?? null
+    readonly property var profiles: ({
+            "power-saver": { icon: "energy_savings_leaf", name: Tr.trCtx("Power saver", "power profile") },
+            balanced: { icon: "balance", name: Tr.trCtx("Balanced", "power profile") },
+            performance: { icon: "rocket_launch", name: Tr.trCtx("Performance", "power profile") }
+        })
 
     Component.onCompleted: root.charge?.refresh()
 
@@ -31,19 +36,6 @@ Column {
             comps.push(Tr.trN("%n min", "%n mins", min));
 
         return comps.join(Tr.trCtx(", ", "duration component separator"));
-    }
-
-    function powerProfileToString(mode: string): string {
-        switch (mode) {
-        case "balanced":
-            return Tr.trCtx("Balanced", "power profile");
-        case "performance":
-            return Tr.trCtx("Performance", "power profile");
-        case "power-saver":
-            return Tr.trCtx("Power saver", "power profile");
-        default:
-            return Tr.trCtx("Unknown", "power profile");
-        }
     }
 
     function perfDegradationToString(p: int): string {
@@ -89,20 +81,14 @@ Column {
                 fgColour: Reserve.urgent || Reserve.ending ? Colours.palette.error : Colours.palette.primary
             }
 
-            StyledText {
+            Note {
                 width: parent.width
-                wrapMode: Text.WordWrap
                 text: Tr.tr("The battery shows 0%. This is a part kept back for you to save your work. Plug in the charger and everything is as before.")
-                color: Colours.palette.onSurfaceVariant
-                font: Tokens.font.body.small
             }
 
-            StyledText {
-                visible: text !== ""
+            Note {
                 width: parent.width
-                wrapMode: Text.WordWrap
                 text: Reserve.saving.join("  ·  ")
-                color: Colours.palette.onSurfaceVariant
                 font: Tokens.font.label.small
             }
 
@@ -139,7 +125,7 @@ Column {
         text: {
             const dev = UPower.displayDevice;
             if (!dev.isLaptopBattery)
-                return Tr.tr("Power profile: %1").arg(root.powerProfileToString(Power.mode));
+                return Tr.tr("Power profile: %1").arg(root.profiles[Power.profile]?.name ?? Tr.trCtx("Unknown", "power profile"));
 
             if (UPower.onBattery) {
                 const time = root.formatSeconds(Reserve.secondsLeft);
@@ -167,7 +153,7 @@ Column {
         asynchronous: true
         anchors.horizontalCenter: parent.horizontalCenter
 
-        active: Power.hasProfiles && PowerProfiles.degradationReason !== PerformanceDegradationReason.None
+        active: Power.daemonRuns && PowerProfiles.degradationReason !== PerformanceDegradationReason.None
 
         height: active ? ((item as Item)?.implicitHeight ?? 0) : 0
 
@@ -223,125 +209,79 @@ Column {
     }
 
     StyledRect {
-        id: profiles
+        id: choice
 
-        visible: Power.hasModes && !Reserve.on // the least the computer can do is set already
-        readonly property string current: Power.mode === "power-saver" ? saver.icon : Power.mode === "performance" ? perf.icon : balance.icon
+        readonly property var modes: Object.keys(root.profiles).filter(mode => mode !== "performance" || Power.hasPerformanceProfile)
+        readonly property string current: choice.modes.includes(Power.profile) ? Power.profile : "balanced"
+        readonly property real cell: metrics.implicitHeight + Tokens.padding.small
 
+        function placeOf(index: real): real {
+            return Tokens.padding.extraSmall + index / (choice.modes.length - 1) * (choice.width - choice.cell - Tokens.padding.extraSmall * 2);
+        }
+
+        visible: Power.hasProfiles && !Reserve.on // the least the computer can do is set already
         anchors.horizontalCenter: parent.horizontalCenter
-
-        implicitWidth: saver.implicitHeight + balance.implicitHeight + (perf.visible ? perf.implicitHeight + Tokens.spacing.largeIncreased : 0) + Tokens.padding.medium * 2 + Tokens.spacing.largeIncreased
-        implicitHeight: Math.max(saver.implicitHeight, balance.implicitHeight, perf.implicitHeight) + Tokens.padding.small
-
+        implicitWidth: choice.modes.length * (choice.cell + Tokens.spacing.largeIncreased) - Tokens.spacing.largeIncreased + Tokens.padding.medium * 2
+        implicitHeight: choice.cell + Tokens.padding.small
         color: Colours.tPalette.surfaceContainer
         radius: Tokens.rounding.full
 
         StyledRect {
-            id: indicator
+            property real index: choice.modes.indexOf(choice.current)
 
+            x: choice.placeOf(index)
+            anchors.verticalCenter: parent.verticalCenter
+            width: choice.cell
+            height: choice.cell
             color: Colours.palette.primary
             radius: Tokens.rounding.full
-            state: profiles.current
 
-            states: [
-                State {
-                    name: saver.icon
-
-                    Fill {
-                        item: saver
-                    }
-                },
-                State {
-                    name: balance.icon
-
-                    Fill {
-                        item: balance
-                    }
-                },
-                State {
-                    name: perf.icon
-
-                    Fill {
-                        item: perf
-                    }
-                }
-            ]
-
-            transitions: Transition {
-                AnchorAnim {}
+            Behavior on index {
+                Anim {}
             }
         }
 
-        Profile {
-            id: saver
-
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.left: parent.left
-            anchors.leftMargin: Tokens.padding.extraSmall
-
-            mode: "power-saver"
-            icon: "energy_savings_leaf"
-        }
-
-        Profile {
-            id: balance
-
-            anchors.verticalCenter: parent.verticalCenter
-            x: perf.visible ? (parent.width - width) / 2 : parent.width - width - Tokens.padding.extraSmall
-
-            mode: "balanced"
-            icon: "balance"
-        }
-
-        Profile {
-            id: perf
-
-            visible: Power.canPerform
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.right: parent.right
-            anchors.rightMargin: Tokens.padding.extraSmall
-
-            mode: "performance"
-            icon: "rocket_launch"
-        }
-    }
-
-    component Fill: AnchorChanges {
-        required property Item item
-
-        target: indicator
-        anchors.left: item.left
-        anchors.right: item.right
-        anchors.top: item.top
-        anchors.bottom: item.bottom
-    }
-
-    component Profile: Item {
-        required property string icon
-        required property string mode
-
-        implicitWidth: icon.implicitHeight + Tokens.padding.small
-        implicitHeight: icon.implicitHeight + Tokens.padding.small
-
-        StateLayer {
-            radius: Tokens.rounding.full
-            color: profiles.current === parent.icon ? Colours.palette.onPrimary : Colours.palette.onSurface
-            onClicked: Power.setMode(parent.mode)
-        }
-
         MaterialIcon {
-            id: icon
+            id: metrics
 
-            anchors.centerIn: parent
-
-            text: parent.icon
+            visible: false
+            text: "balance"
             fontStyle: Tokens.font.icon.large
-            color: profiles.current === text ? Colours.palette.onPrimary : Colours.palette.onSurfaceVariant
-            fill: profiles.current === text ? 1 : 0
+        }
 
-            Behavior on fill {
-                Anim {
-                    type: Anim.DefaultEffects
+        Repeater {
+            model: choice.modes
+
+            Item {
+                id: mode
+
+                required property string modelData
+                required property int index
+                readonly property bool on: choice.current === mode.modelData
+
+                x: choice.placeOf(mode.index)
+                anchors.verticalCenter: parent.verticalCenter
+                implicitWidth: choice.cell
+                implicitHeight: choice.cell
+
+                StateLayer {
+                    radius: Tokens.rounding.full
+                    color: mode.on ? Colours.palette.onPrimary : Colours.palette.onSurface
+                    onClicked: Power.setProfile(mode.modelData)
+                }
+
+                MaterialIcon {
+                    anchors.centerIn: parent
+                    text: root.profiles[mode.modelData].icon
+                    fontStyle: Tokens.font.icon.large
+                    color: mode.on ? Colours.palette.onPrimary : Colours.palette.onSurfaceVariant
+                    fill: mode.on ? 1 : 0
+
+                    Behavior on fill {
+                        Anim {
+                            type: Anim.DefaultEffects
+                        }
+                    }
                 }
             }
         }

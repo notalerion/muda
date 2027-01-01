@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Models
 import Caelestia
 import qs.services
 import qs.utils
@@ -39,6 +40,10 @@ Scope {
         return root.index ? list.find(section, key) : "";
     }
 
+    function firstOf(section: string, name: string): string {
+        return Names.spellings(name).reduce((hit, key) => hit || root.has(section, key), "");
+    }
+
     // An icon by its name or address, "" when there is none
     function icon(name: string): string {
         const raw = String(name ?? "").trim();
@@ -51,24 +56,16 @@ Scope {
             return raw;
         if (raw.startsWith("/"))
             return Names.address(has("icons", raw) || raw);
-        for (const key of Names.spellings(themed ? decodeURIComponent(themed[1]) : raw)) {
-            const hit = has("icons", key);
-            if (hit)
-                return Names.address(hit);
-        }
+        const hit = root.firstOf("icons", themed ? decodeURIComponent(themed[1]) : raw);
+        if (hit)
+            return Names.address(hit);
         return ready ? "" : String(Quickshell.iconPath(themed ? themed[1] : raw, true) || "");
     }
 
     // The picture of a window class or desktop id in this style. "" while the list is of another style
     function classIcon(name: string): string {
-        if (index.style !== style || /[/:]/.test(String(name ?? ""))) // an address is no class
-            return "";
-        for (const key of Names.spellings(String(name ?? ""))) {
-            const hit = has("classes", key);
-            if (hit)
-                return Names.address(hit);
-        }
-        return "";
+        const isAddress = /[/:]/.test(name);
+        return index.style !== style || isAddress ? "" : Names.address(root.firstOf("classes", name));
     }
 
     function use(nextStyle: string, nextRoles: var): void {
@@ -92,19 +89,14 @@ Scope {
     function load(): void {
         if (!list.load(root.file))
             return;
-        index = { style: list.find("", "style"), generic: list.find("", "generic") };
         ready = true;
+        index = { style: list.find("", "style"), generic: list.find("", "generic") };
         Hypr.extras.message('eval local ok, bars = pcall(require, "hyprland.titlebars"); if ok then bars.renew() end');
     }
 
     // The .desktop id of a window class, "" when unknown
     function idOf(windowClass: string): string {
-        for (const key of Names.spellings(String(windowClass ?? ""))) {
-            const hit = has("ids", key);
-            if (hit)
-                return hit;
-        }
-        return "";
+        return root.firstOf("ids", windowClass);
     }
 
     // An application by desktop id, window class, program or name. "" when there is none
@@ -112,13 +104,11 @@ Scope {
         const raw = String(name ?? "").trim();
         if (/^(\/|[a-z]+:\/)/i.test(raw))
             return icon(raw);
-        for (const key of Names.spellings(raw)) {
-            const hit = has("apps", key);
-            if (hit)
-                return Names.address(hit);
-        }
+        const known = root.firstOf("apps", raw);
+        if (known)
+            return Names.address(known);
         if (!ready) {
-            const early = raw ? (DesktopEntries.byId(raw) ?? DesktopEntries.heuristicLookup(raw))?.icon ?? "" : "";
+            const early = raw ? ProgramFiles.heuristicLookup(raw)?.icon ?? "" : "";
             const hit = early !== raw ? icon(early) : "";
             if (hit)
                 return hit;
@@ -179,7 +169,7 @@ Scope {
     }
 
     Connections {
-        target: Programs
+        target: ProgramFiles
 
         function onRevisionChanged(): void {
             root.refresh();

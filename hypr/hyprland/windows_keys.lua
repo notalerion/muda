@@ -1,7 +1,6 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
--- Keys of Windows 11, for the windows style (profiles/windows.lua) and for a running foreign
--- session (tools/live/keys.lua). The shell is asked through Hyprland's event socket, at once;
+-- Keys of Windows 11, for the windows style (profiles/windows.lua). The shell is asked through Hyprland's event socket, at once;
 -- `qs ipc` starts a program for every key and takes over a second when the machine is busy.
 -- Win, Win+E, N, L, Tab of groups and Ctrl+Shift+Esc are in keybinds.lua for all styles.
 

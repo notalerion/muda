@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Mode-reactive wrapper around GlyphPalette that tracks services.profile.mode
-// and avoids dark-token bleed when switching the nothing profile to light mode.
-pragma ComponentBehavior: Bound
-
+// From: upstream/glyph-rice/config/quickshell/glyph/Theme.qml: black, white, the greys between and one red
 import QtQuick
+import qs.pieces
 
 QtObject {
     id: root
@@ -11,68 +9,40 @@ QtObject {
     property var tokens: ({})
     property var services: null
 
+    readonly property QtObject fonts: GlyphFontStore
     readonly property bool light: {
-        const svcMode = String(root.services?.profile?.mode ?? "");
-        if (svcMode === "light" || svcMode === "dark")
-            return svcMode === "light";
-        return String(root.tokens?.mode ?? "dark") === "light";
+        const mode = String(root.services?.profile?.mode ?? "");
+        return (mode === "light" || mode === "dark" ? mode : String(root.tokens?.mode ?? "dark")) === "light";
+    }
+    readonly property string ground: String(root.tokens?.bg ?? "")
+    readonly property bool tokensMatchMode: root.ground !== "" && (root.brightness(root.ground) >= 0.5) === root.light
+
+    readonly property color accent: root.tokens?.accent ?? root.fg
+    readonly property color danger: root.light ? "#c4141c" : "#ec3b44"
+    readonly property color bg: root.own("bg", "#000000", "#e9e9e9")
+    readonly property color s1: root.tinted(root.own("surface", "#0e0e0e", "#ffffff"))
+    readonly property color s2: root.tinted(root.own("raised", "#1a1a1a", "#f1f1f1"))
+    readonly property color s3: root.tinted(root.own("border", "#2a2a2a", "#d9d9d9"))
+    readonly property color mute: root.tinted(root.own("quiet", "#4a4a4a", "#b8b8b8"))
+    readonly property color grey: root.own("muted", "#8c8c8c", "#666666")
+    readonly property color fg: root.own("fg", "#f2f2f2", "#0b0b0b")
+    readonly property color ink: root.light ? root.s1 : root.bg
+
+    function brightness(colour: color): real {
+        return 0.2126 * colour.r + 0.7152 * colour.g + 0.0722 * colour.b;
     }
 
-    function colorLuma(hexOrColor: var): real {
-        const c = Qt.color(String(hexOrColor ?? "#000000"));
-        return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    function own(token: string, dark: color, light: color): color {
+        return (root.tokensMatchMode ? root.tokens[token] : undefined) ?? (root.light ? light : dark);
     }
 
-    readonly property bool tokensMatchMode: {
-        const rawBg = root.tokens?.bg;
-        if (rawBg === undefined || rawBg === null || String(rawBg) === "")
-            return false;
-        const luma = root.colorLuma(rawBg);
-        return root.light ? (luma >= 0.5) : (luma < 0.5);
+    function tinted(colour: color): color {
+        return Tint.tinted(colour, root.accent, Number(root.tokens?.tint ?? 0));
     }
 
-    readonly property var effectiveTokens: {
-        const base = root.tokens ?? ({});
-        if (root.tokensMatchMode) {
-            return {
-                mode: root.light ? "light" : "dark",
-                bg: base.bg,
-                surface: base.surface,
-                raised: base.raised,
-                fg: base.fg,
-                muted: base.muted,
-                border: base.border,
-                quiet: base.quiet,
-                tint: base.tint,
-                accent: base.accent
-            };
-        }
-        return {
-            mode: root.light ? "light" : "dark",
-            tint: base.tint,
-            accent: base.accent
-        };
+    function fade(colour: color, alpha: real): color {
+        return Qt.rgba(colour.r, colour.g, colour.b, Math.max(0, Math.min(1, alpha)));
     }
 
-    readonly property GlyphPalette pal: GlyphPalette {
-        tokens: root.effectiveTokens
-    }
-
-    readonly property GlyphFonts fonts: GlyphFonts {}
-
-    readonly property color bg: pal.bg
-    readonly property color s1: pal.s1
-    readonly property color s2: pal.s2
-    readonly property color s3: pal.s3
-    readonly property color mute: pal.mute
-    readonly property color grey: pal.grey
-    readonly property color fg: pal.fg
-    readonly property color ink: pal.ink
-    readonly property color accent: pal.accent
-    readonly property color danger: pal.danger
-    readonly property int glideMs: pal.glideMs
-
-    function fade(c: color, alpha: real): color {
-        return pal.fade(c, alpha);
-    }
+    Component.onCompleted: GlyphFontStore.retain()
 }

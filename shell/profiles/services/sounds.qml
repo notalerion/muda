@@ -124,7 +124,12 @@ Scope {
                 root.loginWaits = false;
                 return;
             }
-            helper.call(["first"], said => {
+            const asked = root.wanted;
+            helper.call(["first", root.folder, ...root.sets], said => {
+                if (said.files && asked === root.wanted) {
+                    root.files = said.files;
+                    root.foundFor = asked;
+                }
                 root.loginWaits = Boolean(said.first);
                 root.signedIn();
                 signIn.asked = true;

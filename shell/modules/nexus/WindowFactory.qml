@@ -23,10 +23,6 @@ Singleton {
         if (root.last === win)
             root.last = null;
         root.count -= 1;
-        if (root.count === 0) {
-            root.comp?.destroy();
-            root.comp = null;
-        }
         Broom.closed();
     }
 
@@ -88,16 +84,12 @@ Singleton {
 
     // Always one more
     function create(parent: Item, props: var): void {
-        comp = comp ?? Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml"), Component.PreferSynchronous, root);
+        SettingsKit.findPicturesOnce();
         const screen = Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0];
-        if (!comp.createObject(parent ?? dummy, Object.assign({ screen }, props)))
-            console.warn(comp.errorString());
+        Parts.made(Qt.resolvedUrl("SettingsWindow.qml"), parent ?? dummy, Object.assign({ screen }, props));
     }
 
     QtObject {
         id: dummy
     }
-
-    // By address: a dozen files that the start of the desktop does not wait for
-    property Component comp: null
 }

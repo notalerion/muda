@@ -28,8 +28,6 @@ import json
 import os
 import pathlib
 import re
-import shutil
-import subprocess
 import sys
 
 sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(pathlib.Path(__file__).resolve().parents[3] / "modules"))
@@ -45,15 +43,13 @@ KINDS = {"out": ("sink", "sinks", "sink-input"), "in": ("source", "sources", "so
 
 
 def run(*args, limit=10):
-    if not shutil.which(args[0]):
-        raise OSError(f"{args[0]} is not installed")
-    done = subprocess.run(args, capture_output=True, text=True, errors="replace", env=ENV, timeout=limit)
-    if done.returncode:
-        if "Connection failure" in done.stderr:
-            print(done.stderr.strip(), file=sys.stderr)
+    status, said, complaint = hooks.ran(*args, within=limit)
+    if status:
+        if "Connection failure" in complaint:
+            print(complaint, file=sys.stderr)
             raise OSError("not-running")
-        raise OSError(done.stderr.strip() or f"{args[0]} failed")
-    return done.stdout
+        raise OSError(complaint or f"{args[0]} failed")
+    return said
 
 
 KNOWN = {}  # What `state` has asked for in one go
@@ -163,7 +159,7 @@ def sockets():
                 found.append({**same, "port": name, "word": port.get("description", ""), "type": type_, "now": name == in_use,
                               "plugged": port["availability"] != "not available" if "availability" in port else None,
                               "screen": "" if re.fullmatch(r"(HDMI|DisplayPort|DP)[\s/\d]*|HDA .*", screen) else screen})
-    return {"ok": True, "sockets": found}
+    return {"sockets": found}
 
 
 def state():
@@ -192,7 +188,7 @@ def state():
             wanted = targets.get((number, "target.object")) or targets.get((number, "target.node")) or "-1"
             streams.append({"id": number, "kind": kind, "device": names[kind].get(s[one], ""), "pinned": wanted != "-1"})
     off = [{"card": c["name"], "name": card_name(c), "kind": kind} for c in cards for kind in KINDS if wake(c, kind, memory) and not rests(c, kind)]
-    return {"ok": True, "devices": out, "off": off, "streams": streams, "events": events_now()}
+    return {"devices": out, "off": off, "streams": streams, "events": events_now()}
 
 
 def stream(number):
@@ -217,7 +213,6 @@ def move(number, device):
         run("pactl", f"move-{what}", index, device)
     else:
         raise OSError("This device is not there any more")
-    return {"ok": True}
 
 
 def balance(device, value):
@@ -230,7 +225,7 @@ def balance(device, value):
             loud = max(v["value"] for v in d["volume"].values())
             part = [min(1, 1 - value) if "left" in n else min(1, 1 + value) if "right" in n else 1 for n in names]
             run("pactl", f"set-{one}-volume", device, *[str(round(loud * p)) for p in part])
-            return {"ok": True}
+            return
     raise OSError("This device has no left and right")
 
 
@@ -245,7 +240,6 @@ def late(output, ms):
         run("pactl", "set-port-latency-offset", card["name"], device["active_port"], str(ms * 1000))
     else:
         run("pw-cli", "set-param", device["properties"]["object.id"], "Props", json.dumps({"latencyOffsetNsec": ms * 1000000}))
-    return {"ok": True}
 
 
 def allow(name, kind, yes):
@@ -266,7 +260,6 @@ def allow(name, kind, yes):
     if wanted and wanted != now:
         run("pactl", "set-card-profile", name, wanted)
         KEPT.write(memory)
-    return {"ok": True}
 
 
 def test(device):
@@ -280,7 +273,6 @@ def test(device):
         if not (SOUNDS / file).exists():
             raise OSError("The test sound is missing: package sound-theme-freedesktop")
         run("pw-play", "--target", device, *(["--channel-map", place] if place else []), str(SOUNDS / file), limit=20)
-    return {"ok": True}
 
 
 def events_now():
@@ -297,7 +289,6 @@ def events(volume, muted):
     level = max(0.0, min(1.0, float(volume))) ** 3
     value = {"mute": muted == "yes", "volumes": [level, level], "channels": ["FL", "FR"]}
     run("pw-metadata", "-n", "route-settings", "0", EVENTS, json.dumps(value), "Spa:String:JSON")
-    return {"ok": True}
 
 
 def reset():
@@ -308,7 +299,6 @@ def reset():
             follow(s["properties"]["object.id"])
     if events_now():
         events("1", "no")
-    return {"ok": True}
 
 
 if __name__ == "__main__":

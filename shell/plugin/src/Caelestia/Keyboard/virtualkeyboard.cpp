@@ -113,10 +113,6 @@ VirtualKeyboard::~VirtualKeyboard() {
     releaseAll();
 }
 
-QString VirtualKeyboard::layout() const {
-    return m_layout;
-}
-
 void VirtualKeyboard::setLayout(const QString& layout) {
     if (m_layout == layout)
         return;
@@ -125,32 +121,12 @@ void VirtualKeyboard::setLayout(const QString& layout) {
     buildKeymap();
 }
 
-QString VirtualKeyboard::variant() const {
-    return m_variant;
-}
-
 void VirtualKeyboard::setVariant(const QString& variant) {
     if (m_variant == variant)
         return;
     m_variant = variant;
     emit layoutChanged();
     buildKeymap();
-}
-
-QVariantMap VirtualKeyboard::labels() const {
-    return m_labels;
-}
-
-bool VirtualKeyboard::ready() const {
-    return m_ready;
-}
-
-bool VirtualKeyboard::capsLock() const {
-    return m_capsLock;
-}
-
-bool VirtualKeyboard::watching() const {
-    return m_watching;
 }
 
 void VirtualKeyboard::setWatching(bool watching) {
@@ -167,10 +143,6 @@ void VirtualKeyboard::setWatching(bool watching) {
         m_fields.reset();
         setFieldActive(false);
     }
-}
-
-bool VirtualKeyboard::fieldActive() const {
-    return m_fieldActive;
 }
 
 void VirtualKeyboard::setFieldActive(bool active) {

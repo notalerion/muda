@@ -25,6 +25,20 @@ its source is the same (`helper-stamp`); only a changed helper, or `build --forc
 Off: its updater, plugins, web access, terminal, sound, camera, Tailscale, logs to others. Its window can switch them on;
 the next change in Settings > Shared desk switches off again what `wanted()` in `twindesk.py` lists.
 
+## While nobody is there
+
+TwinDesk is Electron, eight processes. So `twindesk.py run` first becomes `listen.py`, in the same unit: one small process that
+says every 4 s "I am here" in TwinDesk's own words (beacon, UDP 47801) and answers who asks. It turns into TwinDesk when a paired
+computer is heard, when somebody connects to TCP 47800, or when a computer that is not paired has just started TwinDesk: it may want to
+pair. Our own page, which keeps it running as long as it is open, and the button for the window wake it by such a connection. Two that only listen wake each other.
+
+With TwinDesk a timer starts, `muda-twindesk-rest`: every 5 minutes `twindesk.py rest` looks whether a computer is connected, a window
+of TwinDesk is open, or our page was open in that time. When two looks in a row find nobody, it listens 12 s for a paired one, and then
+`listen.py` takes its place again. One look is not enough: the network may be gone for a moment, with a file on its way.
+No listening with the phone switched on (it comes over Bluetooth) and before TwinDesk's first start, which makes this computer's key.
+Its sign in the tray is there only while it runs. If a computer that is not paired was running TwinDesk all along and asks to pair
+while we listen, its first try says "No TwinDesk" and wakes us; the second one works.
+
 ## Settings
 
 Settings > Shared desk has the switches and the arrangement: every screen of every computer in its real size, moved with

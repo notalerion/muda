@@ -76,7 +76,7 @@ Rectangle {
         // The time is what counts now, no longer the percent
         LookText {
             visible: root.panel || root.end || Look.nothing
-            text: root.end ? String(Math.max(0, Reserve.endsIn)) : Reserve.timeText || "..."
+            text: root.end ? String(Reserve.endsIn) : Reserve.timeText || "..."
             color: Look.nothing && !root.end ? Look.fg : root.tint
             font.family: Look.titleFont
             font.pixelSize: root.end ? 56 : 40
