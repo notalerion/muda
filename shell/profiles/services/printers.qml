@@ -251,6 +251,11 @@ Scope {
         app: Tr.tr("Printers")
     }
 
+    onPrintersChanged: {
+        if (root.printers.length > 0 && !root.held)
+            root.hold();
+    }
+
     FileView {
         id: notifierOfCups
 

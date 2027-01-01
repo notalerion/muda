@@ -27,7 +27,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("test ! -S /run/muda-data.sock || systemctl -q is-active muda-data.target || MUDA_AFTER_WELCOME=1 exec qs -p /usr/lib/muda/current/os/installer/open")
 
     -- A shared mouse that outlived the last session took the empty desktop for a dummy and moves nothing
-    hl.exec_cmd("systemctl --user try-restart lan-mouse.service")
+    hl.exec_cmd("systemctl --user -q is-active lan-mouse.service && systemctl --user restart lan-mouse.service")
 
     -- The clipboard history belongs to the shell, which can switch it off (profiles/services/clipboard.qml)
 
@@ -36,9 +36,6 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("hyprctl setcursor " .. theme .. " " .. size)
     hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme " .. theme)
     hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-size " .. size)
-
-    -- Forward bluetooth media commands to MPRIS
-    hl.exec_cmd("mpris-proxy")
 end)
 
 -- Not after a crash: this start did not fail (bin/muda, safe loading)

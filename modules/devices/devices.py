@@ -44,7 +44,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 sys.dont_write_bytecode = True
 
-import glow  # noqa: E402
 import hooks  # noqa: E402
 from backends import Failed  # noqa: E402
 from backends import file as files  # noqa: E402
@@ -761,6 +760,8 @@ def hidden_models(found):
 
 
 def status():
+    import glow
+
     found = drivers()
     spec, values, now = modes(found)
     curves = curve_spec(found)
@@ -994,6 +995,8 @@ def main(args):
         subprocess.run(["hyprctl", "dispatch", f'hl.dsp.event("muda-shell>>event>>hardware.job{"Failed" if failed else "Done"}")'], capture_output=True, check=False)
         return int(rest[0]) if rest and rest[0].isdigit() and int(rest[0]) < 256 else int(failed)
     if command == "glow":
+        import glow
+
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         glow.Glow(sys.modules[__name__]).run()
         return 0

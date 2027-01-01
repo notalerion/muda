@@ -11,7 +11,8 @@ take_in() { # repository [option of git...]: all its branches and tags, as ours.
 from_home() { GIT_TERMINAL_PROMPT=0 take_in "$1" -c credential.helper=; } # nobody is asked for a password
 
 followed() { cat "$share/channel" 2>/dev/null || echo stable; }
-branch_of() { [[ $1 == dev ]] && echo main || echo stable; } # channel
+is_beta() { [[ $1 == beta || $1 == dev ]]; }
+branch_of() { is_beta "$1" && echo main || echo stable; } # channel
 
 fetch() { # sets `wanted` to the newest commit of the channel
     local branch
@@ -27,7 +28,7 @@ fetch() { # sets `wanted` to the newest commit of the channel
 # Root asks the public repository itself: nothing of a user's folder is believed
 published() { # commit
     local home branch branches=(stable)
-    [[ $(followed) != dev ]] || branches+=(main)
+    ! is_beta "$(followed)" || branches+=(main)
     for home in "${homes[@]}"; do
         from_home "$home" || continue
         for branch in "${branches[@]}"; do

@@ -156,9 +156,10 @@ Scope {
         const names = { muda: "Muda", system: Tr.tr("the package servers"), aur: Tr.tr("AUR"), flatpak: Tr.tr("Flatpak"), firmware: Tr.tr("Firmware"), news: Tr.tr("News of Arch") };
         return root.unanswered.length > 0 ? Tr.tr("Waiting for: %1").arg(root.unanswered.map(w => names[w] ?? w).join(", ")) : "";
     }
+    readonly property bool beta: ["beta", "dev"].includes(muda.channel ?? "")
     // The connection counts what it loads: nothing large comes by itself, a press loads anyway
     readonly property bool metered: Nmcli.metered
-    readonly property bool comesAlone: root.settings.autoMuda === true && root.mudaWaits && !root.wentBack
+    readonly property bool comesAlone: root.settings.autoMuda === true && !root.beta && root.mudaWaits && !root.wentBack
     // Somebody went back from the version that waits
     readonly property bool wentBack: root.newMuda !== null && (root.muda.left ?? []).includes(root.newMuda.to)
     readonly property bool restHeld: root.rest.state === "waiting" && root.rest.error === "metered"
@@ -383,14 +384,19 @@ Scope {
     function look(): void {
         root.haveSeen();
         root.error = "";
-        root.lookNow(() => root.load());
+        root.lookNow(() => root.load(), true);
     }
 
-    function lookNow(then: var): void {
+    function setBeta(on: bool): void {
+        root.haveSeen();
+        root.ask(["channel", on ? "beta" : "stable"], null, looker);
+    }
+
+    function lookNow(then: var, manual = false): void {
         if (root.looking)
             return;
         root.unanswered = [];
-        looker.call(["look"], said => {
+        looker.call(manual ? ["look", "manual"] : ["look"], said => {
             root.unanswered = [];
             root.heard(said);
             then();

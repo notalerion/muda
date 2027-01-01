@@ -245,9 +245,12 @@ def look_flatpak():
     return [{"id": r[0], "name": (r + [""])[1] or r[0], "to": (r + ["", ""])[2], "text": (r + ["", "", ""])[3].replace("\xa0", " ")} for r in rows if re.fullmatch(r"[\w.-]+", r[0])]
 
 
-def look_firmware():
+def look_firmware(force=False):
     if not shutil.which("fwupdmgr"):
         return []
+    old = read(FOUND)
+    if not force and time.time() - old.get("firmwareAt", 0) < 86400 and isinstance(old.get("firmware"), list):
+        return old["firmware"]
     run("fwupdmgr", "refresh", "--no-unreported-check", wait=60)
     code, out, err = run("fwupdmgr", "get-updates", "--json", "--no-unreported-check", wait=60)
     try:
@@ -319,13 +322,13 @@ def tell_waits(names):
     print(json.dumps({"ok": True, "waits": names}), flush=True)
 
 
-def look():
+def look(manual=False):
     from concurrent.futures import ThreadPoolExecutor, as_completed  # here and not above: `status` is asked often and must be quick
     done = last_updates()
     since = max(stamp(done[-1]["at"]) if done else 0, time.time() - 60 * 86400)
-    jobs = {"system": look_system, "aur": look_aur, "flatpak": look_flatpak, "firmware": look_firmware, "news": lambda: look_news(since), "muda": look_muda}
-    found = {"format": 1, "at": int(time.time()), "errors": {}, "trouble": ""}
     old = read(FOUND)
+    jobs = {"system": look_system, "aur": look_aur, "flatpak": look_flatpak, "firmware": lambda: look_firmware(manual), "news": lambda: look_news(since), "muda": look_muda}
+    found = {"format": 1, "at": int(time.time()), "firmwareAt": int(time.time()) if manual or time.time() - old.get("firmwareAt", 0) >= 86400 else old.get("firmwareAt", 0), "errors": {}, "trouble": ""}
     waits = list(jobs)
     signal.signal(signal.SIGTERM, leave)
     tell_waits(waits)
@@ -622,9 +625,22 @@ def blocked(s, found):
     return ""
 
 
+def root_follows_user():
+    if not OF_ROOT.exists():
+        return False
+    user_ch = read_line(muda("facts")[1]).get("channel") or "stable"
+    if user_ch not in ("beta", "dev"):
+        return True
+    try:
+        root_ch = Path("/usr/lib/muda/channel").read_text().strip()
+    except OSError:
+        root_ch = "stable"
+    return root_ch in ("beta", "dev")
+
+
 def steps_for(kind, s, found, alone):
     if kind == "muda":
-        return ["muda", *(["system"] if OF_ROOT.exists() and not alone else [])]
+        return ["muda", *(["system"] if not alone and root_follows_user() else [])]
     if kind == "install":
         if only_apps(s, found):
             return ["flatpak"]
@@ -793,8 +809,17 @@ def main(args):
     match args:
         case ["status"]:
             return status()
-        case ["look"]:
-            return look()
+        case ["look", *how]:
+            return look("manual" in how)
+        case ["channel", which] if which in ("stable", "beta", "dev"):
+            code, out, err = muda("channel", which)
+            if code:
+                raise Problem("muda", (err or out)[-300:])
+            fresh = look_muda()
+            old = read(FOUND)
+            errors = {k: v for k, v in (old.get("errors") or {}).items() if k != "muda"}
+            write(FOUND, {**old, "errors": errors, "muda": fresh})
+            return {"channel": which, "muda": fresh}
         case ["run", *rest] if rest in ([], ["undo"], ["point"], ["muda"], ["muda", "alone"]) or rest[:1] in (["back"], ["undo"]) and len(rest) == 2:
             return start(*(rest or ["install"]))
         case ["follow"]:

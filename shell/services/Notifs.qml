@@ -230,7 +230,7 @@ Singleton {
     }
 
     // { id, name, within, icon } of who sent it, null when nothing can be chosen for it
-    function senderOf(notif: Notification, said: var): var {
+    function senderOf(notif: var, said: var): var {
         const who = Senders.identity(notif.appName, notif.body, notif.hints, root.kindOf(notif.appName, notif.hints));
         return who ? { id: who.id, name: Senders.plain(who.page || said.name || notif.appName), within: who.page ? Senders.plain(said.name) : "", icon: said.icon } : null;
     }
@@ -312,17 +312,25 @@ Singleton {
     }
 
     // Quiet ones: who plays a sound of their own, and what is no news
-    function sounds(notif: Notification): bool {
+    function sounds(notif: var): bool {
         return !notif.hints["suppress-sound"] && root.isNews(notif);
     }
 
     // Not the unimportant, progress and what replaces itself
-    function isNews(notif: Notification): bool {
+    function isNews(notif: var): bool {
         const hints = notif.hints;
         return notif.urgency !== NotificationUrgency.Low && hints["value"] === undefined && hints["x-canonical-private-synchronous"] === undefined;
     }
 
-    function receive(notif: Notification): void {
+    function receive(notif: var): void {
+        const isTransient = Boolean(notif["transient"] || notif.isTransient);
+        const syncTag = notif.hints?.["x-canonical-private-synchronous"];
+        if (syncTag !== undefined && syncTag !== "") {
+            for (const prev of [...store.notifs]) {
+                if (prev.hints?.["x-canonical-private-synchronous"] === syncTag)
+                    prev.dismiss();
+            }
+        }
         const said = root.known(notif.appName, notif.appIcon, notif.summary, notif.body, notif.hints);
         if (said.kind === "memory" && root.isNamelessRun(root.closedProgram(notif.body)))
             return;
@@ -337,9 +345,7 @@ Singleton {
             if (sender && kept)
                 NoticeSenders.heard(sender, kept.id, [...store.notifs].map(n => n.id));
         };
-        // The store asks the message itself whether it may outlive the session ("transient", a word QML keeps for itself):
-        // one that is right already goes there as it is
-        if (notif["transient"]) {
+        if (isTransient) {
             if (said.kind !== "memory" && said.name === notif.appName && said.icon === notif.appIcon) {
                 remember(root.keep(notif, choice.on && root.shouldShowPopup(notif, chosen), chosen));
                 return;
@@ -352,7 +358,7 @@ Singleton {
                 next[key] = root.lately[key];
         }
         // Progress and messages that replace each other look after themselves
-        const counts = !notif["transient"] && clean.hints["value"] === undefined && clean.hints["x-canonical-private-synchronous"] === undefined;
+        const counts = !isTransient && clean.hints["value"] === undefined && clean.hints["x-canonical-private-synchronous"] === undefined;
         const key = root.sameKey(clean.kind, clean);
         const before = counts ? next[key] : undefined;
         const old = before ? [...store.notifs].find(n => n.id === before.id) : null;
@@ -365,7 +371,7 @@ Singleton {
         const kept = root.keep(clean, shown, chosen);
         const heldBack = !shown && root.quiet;
         const goneTooSoon = shown && kept.stands && !root.reachesFreeScreen;
-        if (choice.on && (heldBack || goneTooSoon) && !root.listOpen && !notif["transient"])
+        if (choice.on && (heldBack || goneTooSoon) && !root.listOpen && !isTransient)
             root.missed = [...root.stillThere(root.missed), { id: kept.id, reason: PersistentState.doNotDisturb ? "" : root.holding[0] ?? "" }];
         remember(kept);
         old?.dismiss();
@@ -422,7 +428,7 @@ Singleton {
         QtObject {
             id: clean
 
-            property Notification notif: null
+            property var notif: null
             property string kind: ""
             property int times: 1
             // Memory only: what was closed, now and by the ones before

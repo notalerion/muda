@@ -620,6 +620,7 @@ Scope {
 
         property var added: []
 
+        wanted: root.autoPlay !== "nothing"
         command: ["setpriv", "--pdeathsig", "TERM", "udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device"]
         onBack: phonesSoon.restart()
         stdout: SplitParser {

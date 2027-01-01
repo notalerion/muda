@@ -169,7 +169,12 @@ RowsPage {
                 {
                     icon: "download", text: Tr.tr("Install new versions of Muda by itself"),
                     about: Tr.tr("Built and checked in the background, used after the next sign in. The one before stays"),
-                    off: () => !root.updates?.muda.release, get: () => root.updates?.settings.autoMuda, set: on => root.updates.set("autoMuda", on)
+                    off: () => !root.updates?.muda.release || Boolean(root.updates?.beta), get: () => !root.updates?.beta && root.updates?.settings.autoMuda, set: on => root.updates.set("autoMuda", on)
+                },
+                {
+                    icon: "science", text: Tr.tr("Beta versions"),
+                    about: Tr.tr("Development checkpoints before they become a release; installed only when you press Update"),
+                    off: () => !root.updates?.muda.release || Boolean(root.updates?.busy), get: () => Boolean(root.updates?.beta), set: on => root.updates.setBeta(on)
                 },
                 {
                     icon: "checklist", text: Tr.tr("Check that every part loads"),

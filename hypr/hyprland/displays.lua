@@ -76,11 +76,14 @@ function M.main()
     return best
 end
 
+local x11_guard = 'pgrep -u "$(id -u)" -x Xwayland >/dev/null'
+local x11_ready = false
+
 -- XWayland tells games which screen is the first one
 local function tell_x11()
     local mon = M.main()
     if mon and #screens() > 1 and mon.name:match("^[%w._-]+$") then
-        hl.exec_cmd("command -v xrandr >/dev/null && xrandr --output " .. mon.name .. " --primary")
+        hl.exec_cmd(x11_guard .. " && command -v xrandr >/dev/null && xrandr --output " .. mon.name .. " --primary")
     end
 end
 
@@ -120,11 +123,12 @@ local function draw_x11(mon)
     if dpi and dpi ~= told_dpi then
         told_dpi = dpi
         files.put(dpi_path, tostring(dpi))
-        hl.exec_cmd(string.format("printf 'Xft.dpi: %d\\n' | %s -nocpp -merge", dpi, XRDB))
+        hl.exec_cmd(string.format("%s && printf 'Xft.dpi: %d\\n' | %s -nocpp -merge", x11_guard, dpi, XRDB))
     end
 end
 
 local function tell_main()
+    x11_ready = false
     local mon = M.main()
     if mon then
         hl.config({ cursor = { default_monitor = mon.name } })
@@ -163,6 +167,16 @@ local function sibling(win)
 end
 
 local function opened(win)
+    if win and win.xwayland and not x11_ready then
+        x11_ready = true
+        local mon = M.main()
+        if mon and #screens() > 1 and mon.name:match("^[%w._-]+$") then
+            hl.exec_cmd("command -v xrandr >/dev/null && xrandr --output " .. mon.name .. " --primary")
+        end
+        if told_dpi and files.exists(XRDB) then
+            hl.exec_cmd(string.format("printf 'Xft.dpi: %d\\n' | %s -nocpp -merge", told_dpi, XRDB))
+        end
+    end
     local before = active
     active = true
     -- Dialogs and second windows stay where the program is

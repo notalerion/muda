@@ -131,6 +131,22 @@ def open_wall():
         raise Problem("wall")
 
 
+def stop_daemon():
+    subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "kdeconnectd"], check=False)
+
+
+def has_paired(bus=None):
+    if bus and bus.running():
+        with contextlib.suppress(Problem):
+            return bool(bus.call(ROOT, DAEMON, "devices", GLib.Variant("(bb)", (False, True)))[0])
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kdeconnect"
+    trusted = base / "trusted_devices"
+    if trusted.is_file():
+        if any(s != "General" for s in re.findall(r"^\[([^\]]+)\]", trusted.read_text(errors="ignore"), re.M)):
+            return True
+    return any(p.is_dir() and (p / "config").is_file() for p in base.glob("*"))
+
+
 def start(bus):
     if not installed():
         raise Problem("missing:kdeconnect")
@@ -236,9 +252,18 @@ def do(verb, rest):
     text = lambda: sys.stdin.read(100000)
     one = lambda kind, value: GLib.Variant(f"({kind})", (value,))
     if verb == "start":
+        if "--if-paired" in rest and not has_paired(bus):
+            stop_daemon()
+            return {"paired": False}
         start(bus)
+        return {"paired": has_paired(bus)}
+    elif verb == "rest":
+        paired = has_paired(bus)
+        if not paired:
+            stop_daemon()
+        return {"paired": paired}
     elif verb == "stop":
-        subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "kdeconnectd"], check=False)
+        stop_daemon()
     elif verb == "name" and rest:
         bus.call(ROOT, DAEMON, "setAnnouncedName", one("s", rest[0][:32]))
     elif verb == "search":

@@ -7,6 +7,7 @@ import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
 import qs.pieces
+import qs.utils
 
 Scope {
     id: root
@@ -321,5 +322,10 @@ Scope {
         id: bluez
 
         service: "org.bluez"
+    }
+
+    Companion {
+        wanted: root.connectedCount > 0
+        command: ["setpriv", "--pdeathsig", "TERM", "mpris-proxy"]
     }
 }

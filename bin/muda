@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Install, update and repair the desktop. How it works and why: docs/LTS.md.
 #
-#   muda install [--channel stable|dev] [--from REPO] [--beside] [--yes]
+#   muda install [--channel stable|beta] [--from REPO] [--beside] [--yes]
 #                         --beside: a session of its own; ~/.config/hypr and the look of your programs stay
-#   muda update [--channel stable|dev] [--yes] [--look]   --look: only what is new, as JSON
+#   muda update [--channel stable|beta] [--yes] [--look]   --look: only what is new, as JSON
+#   muda channel [stable|beta]   show or switch the update channel
 #   muda rollback           use the release before this one
 #   muda version            the version that is installed
 #   muda doctor             what is installed, what is missing, what does not fit
@@ -89,7 +90,7 @@ options() {
             --look) look=1; shift ;;
             --beside) beside=1; shift ;;
             --alone) alone=1; shift ;; # nobody asked for it: what somebody went back from stays away
-            --channel) channel=${2:-}; [[ $channel == stable || $channel == dev ]] || die "--channel is stable or dev"; shift 2 ;;
+            --channel) channel=${2:-}; [[ $channel == stable || $channel == beta || $channel == dev ]] || die "--channel is stable or beta"; shift 2 ;;
             --from) from=${2:?--from needs a repository}; shift 2 ;;
             *) die "unknown option: $1" ;;
         esac
@@ -124,6 +125,16 @@ case $action in
         rebuild
         ;;
     rollback | session | ended | facts | version) "$action" ;;
+    channel)
+        if [[ ! ${1:-} ]]; then
+            followed
+        else
+            [[ $1 == stable || $1 == beta || $1 == dev ]] || die "channel is stable or beta"
+            mkdir -p "$share"
+            echo "$1" >"$share/channel"
+            echo "$1"
+        fi
+        ;;
     build-system) build_system "${1:?build-system needs a folder}" ;;
     renew) [[ ${1:-} == --root ]] || die "renew --root COMMIT; muda-update does it by itself"; renew "${2:-}" ;;
     root-copy) root_copy "${1:-$(followed)}" ;;

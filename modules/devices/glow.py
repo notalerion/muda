@@ -286,8 +286,11 @@ class Glow:
         """The desktop is gone: the device keeps a colour that stands still"""
         for want in self.wanted:
             if want["id"] in self.lines:
+                still_already = bool(want.get("base") and want["base"].get("still"))
                 look = want["look"]
                 self.leave(want["id"])
+                if still_already:
+                    continue
                 with contextlib.suppress(Exception):
                     still = {"effect": "static", "color": (look.get("colors") or ["#ffffff"])[0], "zones": look.get("zones"), "level": 100 * float(want.get("scale", 1))}
                     self.engine.set_light(self.engine.find_light(want["id"]), still, keep_level=True)
@@ -299,7 +302,10 @@ class Glow:
                 now = time.monotonic()
                 wait = self.step(now)
                 watched = [0, *(self.keys.open if self.keys else [])]
-                ready, _, _ = select.select(watched, [], [], wait)
+                idle = wait is None and self.wanted and not self.show and len(watched) == 1
+                ready, _, _ = select.select(watched, [], [], 3.0 if idle else wait)
+                if idle and not ready:
+                    return
                 now = time.monotonic()
                 for fd in ready:
                     if fd:

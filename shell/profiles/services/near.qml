@@ -72,8 +72,7 @@ Scope {
 
     onLoadedChanged: {
         root.writeMenu(root.stored.menu === false ? "status" : "on");
-        if (root.stored.phone === true && !root.shut)
-            helper.call(["start"], null, null);
+        root.syncPhoneDaemon();
     }
 
     function setMenu(on: bool): void {
@@ -135,8 +134,48 @@ Scope {
     // ---- Phones ----
 
     property var phones: ({})
+    property bool hasPaired: false
+    readonly property bool lookingAtPhones: root.window === "phone" || root.holders > 0
     readonly property var devices: root.phones.devices ?? []
     readonly property var paired: root.devices.filter(d => d.paired)
+
+    function syncPhoneDaemon(): void {
+        if (!root.loaded)
+            return;
+        if (root.shut || root.stored.phone === false) {
+            helper.call(["stop"], null, null);
+        } else if (root.stored.phone === true) {
+            helper.call(root.lookingAtPhones ? ["start"] : ["start", "--if-paired"], said => {
+                root.hasPaired = Boolean(said.paired) || root.paired.length > 0;
+            }, null);
+        } else if (!root.lookingAtPhones) {
+            helper.call(["rest"], said => {
+                root.hasPaired = Boolean(said.paired);
+            }, null);
+        }
+    }
+
+    onLookingAtPhonesChanged: {
+        if (!root.loaded)
+            return;
+        if (root.lookingAtPhones) {
+            phoneRest.stop();
+            if (root.stored.phone === true && !root.shut)
+                helper.call(["start"], null, null);
+        } else if (root.stored.phone !== true || root.paired.length === 0) {
+            phoneRest.restart();
+        }
+    }
+
+    Timer {
+        id: phoneRest
+
+        interval: 3000
+        onTriggered: {
+            if (!root.lookingAtPhones)
+                root.syncPhoneDaemon();
+        }
+    }
     readonly property var others: root.devices.filter(d => !d.paired)
     // The one in the bar: here and paired
     readonly property var phone: root.paired.find(d => d.here) ?? null
@@ -626,10 +665,18 @@ Scope {
             helper.call(["bluetooth"], said => root.btDevices = said.devices ?? [], null);
     }
 
+    BusWatch {
+        service: "org.kde.kdeconnect"
+        onReceived: {
+            if (root.loaded && !root.lookingAtPhones && (root.shut || root.stored.phone !== true || !root.hasPaired))
+                phoneRest.restart();
+        }
+    }
+
     Talker {
         id: watcher
 
-        running: root.loaded && !root.shut && (root.stored.phone === true || root.holders > 0 || root.window === "phone")
+        running: root.loaded && !root.shut && (root.lookingAtPhones || (root.stored.phone === true && (root.hasPaired || root.paired.length > 0)))
         command: [Paths.core, "phones"]
         who: "near"
         onHeard: said => {
@@ -638,9 +685,15 @@ Scope {
                 return;
             }
             root.phones = said;
-            // It ran before Muda knew of it: the user already has it on
-            if (root.phones.running && root.stored.phone === undefined)
+            const pairedNow = (said.devices ?? []).some(d => d.paired);
+            if (pairedNow)
+                root.hasPaired = true;
+            else if (said.running)
+                root.hasPaired = false;
+            if (root.phones.running && root.stored.phone === undefined && pairedNow)
                 root.save({ phone: true });
+            else if (root.phones.running && !root.lookingAtPhones && !pairedNow)
+                phoneRest.restart();
         }
         onExited: { // qmllint disable signal-handler-parameters
             // Nobody tells any more what the phones do

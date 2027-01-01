@@ -196,14 +196,49 @@ Singleton {
         return ws?.toplevels.values.some(t => ipc(t)?.fullscreen > 1) ?? false;
     }
 
-    // Hardly any wallpaper is left to see: a film there would play for nobody. Windows do not count twice only while they tile
     function isCovered(mon: HyprlandMonitor): bool {
-        const seen = [mon?.activeWorkspace, specialWorkspaceFor(mon)].reduce((all, ws) => all.concat(ws?.toplevels.values.map(t => ipc(t)) ?? []), []);
-        if (seen.some(w => w?.fullscreen > 0))
+        if (!mon)
+            return false;
+        const seen = [mon.activeWorkspace, specialWorkspaceFor(mon)].reduce((all, ws) => all.concat(ws?.toplevels.values.map(t => ipc(t)) ?? []), []).filter(w => w && w.mapped !== false);
+        if (seen.some(w => w.fullscreen > 0))
             return true;
-        const room = mon ? mon.width * mon.height / (mon.scale * mon.scale) : 0;
-        const taken = seen.reduce((sum, w) => sum + (w?.floating ? 0 : (w?.size?.[0] ?? 0) * (w?.size?.[1] ?? 0)), 0);
-        return room > 0 && taken / room > 0.85;
+        const scale = mon.scale > 0 ? mon.scale : 1;
+        const rawW = Math.floor(mon.width / scale), rawH = Math.floor(mon.height / scale);
+        const turned = (mon.lastIpcObject?.transform ?? 0) % 2 === 1;
+        const monW = turned ? rawH : rawW, monH = turned ? rawW : rawH;
+        const res = mon.lastIpcObject?.reserved ?? [0, 0, 0, 0];
+        const x0 = mon.x + (res[0] ?? 0), y0 = mon.y + (res[1] ?? 0);
+        const x1 = mon.x + monW - (res[2] ?? 0), y1 = mon.y + monH - (res[3] ?? 0);
+        const room = Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+        if (room <= 0)
+            return false;
+        const boxes = [];
+        const xs = new Set([x0, x1]);
+        for (const w of seen) {
+            const wx = Number(w.at?.[0] ?? 0), wy = Number(w.at?.[1] ?? 0);
+            const left = Math.max(x0, wx), top = Math.max(y0, wy);
+            const right = Math.min(x1, wx + Math.max(0, Number(w.size?.[0] ?? 0)));
+            const bottom = Math.min(y1, wy + Math.max(0, Number(w.size?.[1] ?? 0)));
+            if (right > left && bottom > top) {
+                boxes.push([left, top, right, bottom]);
+                xs.add(left);
+                xs.add(right);
+            }
+        }
+        const cuts = [...xs].sort((a, b) => a - b);
+        let taken = 0;
+        for (let i = 0; i + 1 < cuts.length; i++) {
+            const a = cuts[i], b = cuts[i + 1];
+            const spans = boxes.filter(r => r[0] <= a && r[2] >= b).map(r => [r[1], r[3]]).sort((u, v) => u[0] - v[0]);
+            let end = y0;
+            for (const [top, bottom] of spans) {
+                if (bottom > end) {
+                    taken += (b - a) * (bottom - Math.max(top, end));
+                    end = bottom;
+                }
+            }
+        }
+        return taken / room > 0.85;
     }
 
     function hasFullscreenWindow(mon: HyprlandMonitor): bool {

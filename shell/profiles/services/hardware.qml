@@ -418,8 +418,16 @@ Scope {
     }
 
     function toGlow(line: string): void {
-        if (glow.running)
+        if (glow.running) {
             glow.write(line + "\n");
+            return;
+        }
+        if (line !== root.glowState)
+            glow.pending = [...glow.pending, line];
+        if (root.glowNeeded || glow.pending.length > 0) {
+            linger.stop();
+            glow.running = true;
+        }
     }
 
     function bar(level: real): void {
@@ -837,12 +845,20 @@ Scope {
     Process {
         id: glow
 
-        command: ["python3", root.engine, "glow"]
+        property var pending: []
+
+        command: ["setpriv", "--pdeathsig", "TERM", "python3", root.engine, "glow"]
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => root.glowSaid(line)
         }
-        onStarted: root.toGlow(root.glowState)
+        onStarted: {
+            const queued = glow.pending;
+            glow.pending = [];
+            if (root.glowState !== "")
+                glow.write(root.glowState + "\n");
+            queued.forEach(line => glow.write(line + "\n"));
+        }
     }
 
     Timer {
@@ -857,7 +873,7 @@ Scope {
         id: stay
 
         running: root.ready && (Object.keys(root.curves).length > 0 || (root.machine.kind === "laptop" && (root.fans.own || root.lights.some(l => l.kind === "keyboard"))))
-        command: ["python3", root.engine, "stay"]
+        command: ["setpriv", "--pdeathsig", "TERM", "python3", root.engine, "stay"]
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {

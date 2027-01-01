@@ -42,9 +42,9 @@ lay_for_root() { # commit [the release that is left]
 }
 
 # The first copy, on a computer where a user installed Muda, or in place of one that cannot renew itself
-root_copy() { # stable|dev
+root_copy() { # stable|beta|dev
     local way=$1 branch home old wanted=''
-    [[ $way == stable || $way == dev ]] || die "root-copy is for stable or dev"
+    [[ $way == stable || $way == beta || $way == dev ]] || die "root-copy is for stable or beta"
     branch=$(branch_of "$way")
     if [[ $EUID != 0 || $share != "$system" ]]; then
         say "this gets the published Muda ($way) from ${homes[0]} and puts it into $system, where only the administrator can change it"

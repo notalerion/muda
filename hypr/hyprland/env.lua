@@ -97,3 +97,6 @@ end
 
 -- Others
 hl.env("_JAVA_AWT_WM_NONREPARENTING", "1")
+if (os.getenv("NO_AT_BRIDGE") or "") == "" and not files.exists("/usr/bin/orca") then
+    hl.env("NO_AT_BRIDGE", "1")
+end

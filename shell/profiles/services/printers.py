@@ -409,8 +409,15 @@ def ipp(operation, *own, subscription=b""):
     return answer if said.status == 200 and len(answer) >= 8 and struct.unpack(">H", answer[2:4])[0] < 0x0100 else None
 
 
+def has_printers():
+    try:
+        return os.path.getsize("/etc/cups/printers.conf") > 0
+    except OSError:
+        return False
+
+
 def hold():
-    if not os.path.exists(SOCKET):
+    if not os.path.exists(SOCKET) or not has_printers():
         return {"ok": True, "held": False}
     lease = attribute(INTEGER, "notify-lease-duration", WEEK)
     mine = ipp(GET, attribute(BOOLEAN, "my-subscriptions", True), attribute(KEYWORD, "requested-attributes", "notify-subscription-id", "notify-user-data"))
