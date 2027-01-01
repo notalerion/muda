@@ -188,7 +188,7 @@ AppButton {
     // The jump list: files opened last, what the app offers, the app, pin, close
     menuWidth: 256
     rows: {
-        if (!root.menuOpen)
+        if (!root.menuOpen || !root.appEntry)
             return [];
         const tr = text => root.services.i18n.tr(text);
         const own = root.appEntry;
@@ -203,7 +203,7 @@ AppButton {
         const place = root.services.programPlaces.lineFor(own);
         return [
             ...offered, ...(offered.length > 0 ? [{ type: "separator" }] : []),
-            { iconSource: own.icon, text: own.name, action: menu[0].run, more: menu.filter(m => glyphs[m.id]).map(m => ({ iconName: glyphs[m.id], text: m.text, action: m.run })) },
+            { iconSource: own.icon, text: own.name, action: menu[0]?.run, more: menu.filter(m => glyphs[m.id]).map(m => ({ iconName: glyphs[m.id], text: m.text, action: m.run })) },
             ...menu.filter(m => m.id === "bar").map(m => ({ iconName: m.on ? "pin-off" : "pin", text: m.text, action: m.run })),
             ...(beside.length > 0 ? [{ iconName: "desktop", text: beside.length > 1 ? tr("Bring them here") : tr("Bring it here"), action: () => beside.forEach(w => root.services.elsewhere.bring(w.address, root.screenName)) }] : []),
             ...(root.sound !== "" ? [{ iconName: root.sound === "on" ? "speaker-mute" : "speaker", text: root.sound === "on" ? tr("Mute") : tr("Sound on"), action: () => root.options.toggleSound(own) }] : []),

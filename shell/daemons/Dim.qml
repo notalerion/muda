@@ -18,12 +18,17 @@ Scope {
     readonly property var panel: Brightness.panel
     readonly property bool leftDark: kept.settled && kept.stored.level > 0 && !root.lowered && Boolean(root.panel?.known)
 
-    onLeftDarkChanged: {
+    function restoreLeftDark(): void {
         if (!root.leftDark)
             return;
         if (root.panel.brightness < 0.15)
             root.panel.follow(kept.stored.level);
         kept.change({ level: undefined });
+    }
+
+    onLeftDarkChanged: {
+        if (root.leftDark)
+            Qt.callLater(root.restoreLeftDark);
     }
 
     Kept {
@@ -46,7 +51,7 @@ Scope {
     }
 
     Variants {
-        model: root.active ? Quickshell.screens.filter(s => s.name !== root.panel?.modelData.name) : []
+        model: root.active ? Quickshell.screens.filter(s => s.name !== root.panel?.modelData?.name) : []
 
         PanelWindow {
             required property ShellScreen modelData

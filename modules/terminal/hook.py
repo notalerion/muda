@@ -26,6 +26,7 @@ DEFAULT_MANAGED_FILES = [
     "windows_tabs.py",
     "windows_menu.qml",
     "command_end.py",
+    "paste.py",
     "themes/default.conf",
     "themes/nothing.conf",
     "themes/windows.conf",
@@ -99,7 +100,7 @@ def cmd_apply(payload: dict) -> None:
         managed_files.add(name)
 
     # The title row of the windows style. A watcher is loaded by its full name; asleep in other styles.
-    for part in (*(source / "themes").glob("*.conf"), source / "windows_tabs.py", source / "windows_menu.qml", source / "command_end.py"):
+    for part in (*(source / "themes").glob("*.conf"), source / "windows_tabs.py", source / "windows_menu.qml", source / "command_end.py", source / "paste.py"):
         lay(str(part.relative_to(source)), part.read_text(encoding="utf-8"))
 
     # Materialize base kitty.conf under user configDir with purely relative includes (zero release paths).
@@ -115,7 +116,7 @@ def cmd_apply(payload: dict) -> None:
         "include remote-control.conf",
         "include user.conf",
     ]
-    lay("kitty.conf", "\n".join([*base_lines, f"watcher {term_cfg_dir / 'windows_tabs.py'}", f"watcher {term_cfg_dir / 'command_end.py'}", *managed_includes]) + "\n")
+    lay("kitty.conf", "\n".join([*base_lines, f"map ctrl+v kitten {term_cfg_dir / 'paste.py'}", f"watcher {term_cfg_dir / 'windows_tabs.py'}", f"watcher {term_cfg_dir / 'command_end.py'}", *managed_includes]) + "\n")
 
     theme = hooks.terminal_colours([*styles, "default"], mode, source / "themes")
     if theme is None:

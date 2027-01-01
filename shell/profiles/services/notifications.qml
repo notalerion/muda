@@ -172,7 +172,7 @@ Scope {
             stands: Boolean(n.stands),
             timeStr: Tr.trMarked(n.timeStr),
             actions,
-            buttons: actions.filter(a => a.identifier !== "default"),
+            buttons: actions.filter(a => a.identifier !== "default" && a.text.trim() !== ""),
             opens: actions.some(a => a.identifier === "default")
         };
     }

@@ -31,10 +31,12 @@ Item {
         return root.broken ? root.services?.apps?.genericIcon ?? "" : root.services?.apps?.iconFor(root.fallback) ?? "";
     }
 
+    readonly property bool hasCustomSvg: ["start-here", "system-search", "task-view", "widgets"].includes(root.iconName)
+
     property url source: {
         if (root.iconName === "")
             return "";
-        if (root.tryCustomIcon && !root.customFailed && !root.isAddress(root.iconName)) {
+        if (root.tryCustomIcon && root.hasCustomSvg && !root.customFailed && !root.isAddress(root.iconName)) {
             const suffix = !root.separateLightDark ? "" : (root.dark ? "-dark" : "-light");
             return `${Looks.iconsPath}/${root.iconName}${suffix}.svg`;
         }

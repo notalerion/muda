@@ -21,6 +21,7 @@ ButtonRow {
     property bool choosing: false
 
     readonly property var copies: NoticeCopy.offer(root.notif)
+    readonly property var buttons: [...root.notif.actions].filter(a => a.identifier !== "default" && (root.notif.hasActionIcons || String(a.text ?? "").trim() !== ""))
 
     readonly property color fillColour: notif.urgency === NotifData.Critical ? Colours.palette.secondary : buttonColour
     readonly property color buttonTextColour: notif.urgency === NotifData.Critical ? Colours.palette.onSecondary : Colours.palette.onSurfaceVariant
@@ -36,7 +37,7 @@ ButtonRow {
     IconButton {
         isRound: true
         shapeMorph: true
-        fillWidth: root.notif.actions.length === 0
+        fillWidth: root.buttons.length === 0
         inactiveColour: root.fillColour
         inactiveOnColour: root.buttonTextColour
         icon: "close"
@@ -45,7 +46,7 @@ ButtonRow {
     }
 
     Repeater {
-        model: root.notif.actions
+        model: root.buttons
 
         delegate: root.notif.hasActionIcons ? iconAction : textAction
     }
@@ -64,7 +65,7 @@ ButtonRow {
         visible: root.choosable
         isRound: true
         shapeMorph: true
-        fillWidth: root.notif.actions.length === 0
+        fillWidth: root.buttons.length === 0
         inactiveColour: root.fillColour
         inactiveOnColour: root.buttonTextColour
         icon: "more_horiz"
@@ -83,7 +84,7 @@ ButtonRow {
         visible: copier.copy !== null
         isRound: true
         shapeMorph: true
-        fillWidth: root.notif.actions.length === 0
+        fillWidth: root.buttons.length === 0
         inactiveColour: root.fillColour
         inactiveOnColour: root.buttonTextColour
         icon: NoticeCopy.done === NoticeCopy.keyOf(root.notif, copier.what) ? "inventory" : copier.sign

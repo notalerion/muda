@@ -344,11 +344,11 @@ Scope {
             id: stateBridge
 
             required property ShellScreen modelData
-            readonly property var screenState: ShellState.forScreen(modelData)
-            readonly property string screenName: modelData.name
+            readonly property var screenState: modelData ? ShellState.forScreen(modelData) : null
+            readonly property string screenName: modelData?.name ?? ""
 
             function forward(asked: string, slot: string): void {
-                if (!stateBridge.screenState?.[asked] || !manager.providesSlot(slot))
+                if (!stateBridge.screenName || !stateBridge.screenState?.[asked] || !manager.providesSlot(slot))
                     return;
                 stateBridge.screenState[asked] = false;
                 shellBus.toggle(slot, stateBridge.screenName);

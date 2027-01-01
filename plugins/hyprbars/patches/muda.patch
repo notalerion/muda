@@ -372,7 +372,7 @@ index 5b6a35e..05fc03f 100644
      void                               onConfigReloaded();
 +    void                               setIcon(const std::string& path);
 +    void                               setOwnButtons(double height);
-+    void                               awaitMove();
++    bool                               awaitMove(bool now = false);
 +    bool                               visible() {
 +        return !m_hidden && g_pGlobalState->config.enabled->value();
 +    }

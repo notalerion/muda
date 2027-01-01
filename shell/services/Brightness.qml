@@ -26,7 +26,7 @@ Singleton {
         return map;
     }
     readonly property list<Monitor> monitors: variants.instances
-    readonly property var panel: root.monitors.find(m => Screens.isPanel(m.modelData.name)) ?? null
+    readonly property var panel: root.monitors.find(m => m.screenName !== "" && Screens.isPanel(m.screenName)) ?? null
     property bool appleDisplayPresent: false
     // Names of the screens that ddcutil has looked for, and of those that ever answered it: one still waking up is no screen without a way
     property list<string> asked: []
@@ -103,10 +103,10 @@ Singleton {
         const [, kind, value] = query.match(/^(model|serial|id):(.*)$/) ?? [null, query === "active" ? query : "name", query];
         const fits = ({
                 active: m => Hypr.monitorFor(m.modelData)?.focused,
-                model: m => m.modelData.model === value,
-                serial: m => m.modelData.serialNumber === value,
+                model: m => m.modelData?.model === value,
+                serial: m => m.modelData?.serialNumber === value,
                 id: m => Hypr.monitorFor(m.modelData)?.id === parseInt(value, 10),
-                name: m => m.modelData.name === value
+                name: m => m.screenName === value
             })[kind];
         return monitors.find(fits);
     }
@@ -125,11 +125,11 @@ Singleton {
     }
 
     onMonitorsChanged: {
-        const names = monitors.map(m => m.modelData.name);
+        const names = monitors.map(m => m.screenName).filter(Boolean);
         asked = asked.filter(name => names.includes(name));
         answered = answered.filter(name => names.includes(name));
         ddcMonitors = ddcMonitors.filter(m => names.includes(m.connector));
-        if (!appleDisplayPresent && monitors.some(m => m.modelData.model.startsWith("StudioDisplay")))
+        if (!appleDisplayPresent && monitors.some(m => m.modelData?.model?.startsWith("StudioDisplay")))
             screens.call(["asdbctl", "get"], said => root.appleDisplayPresent = said.text.trim().length > 0);
         if (names.every(name => Screens.isPanel(name))) {
             asked = names;
@@ -143,7 +143,7 @@ Singleton {
                     })).filter(m => m.busNum && m.connector);
             root.monitors.forEach(m => m.unanswered = 0);
             root.answered = [...new Set([...root.answered, ...root.ddcMonitors.map(m => m.connector)])];
-            root.asked = names.filter(name => root.monitors.some(m => m.modelData.name === name));
+            root.asked = names.filter(name => root.monitors.some(m => m.screenName === name));
         });
     }
 
@@ -165,7 +165,7 @@ Singleton {
     Binding {
         target: ScreenColours
         property: "levels"
-        value: root.monitors.filter(m => m.light < 1).reduce((levels, m) => Object.assign(levels, { [m.modelData.name]: m.light }), {})
+        value: root.monitors.filter(m => m.screenName !== "" && m.light < 1).reduce((levels, m) => Object.assign(levels, { [m.screenName]: m.light }), {})
     }
 
     InternalIpc.Handler {
@@ -198,7 +198,7 @@ Singleton {
             else
                 monitor.setBrightness(amount);
 
-            return `Set monitor ${monitor.modelData.name} brightness to ${+monitor.brightness.toFixed(2)}`;
+            return `Set monitor ${monitor.screenName} brightness to ${+monitor.brightness.toFixed(2)}`;
         }
 
         target: "brightness"
@@ -208,13 +208,14 @@ Singleton {
         id: monitor
 
         required property ShellScreen modelData
-        readonly property var ddcInfo: root.ddcMonitorMap[modelData.name] ?? null
+        readonly property string screenName: modelData?.name ?? ""
+        readonly property var ddcInfo: root.ddcMonitorMap[screenName] ?? null
         readonly property bool isDdc: ddcInfo !== null
         readonly property string busNum: ddcInfo?.busNum ?? ""
-        readonly property bool isAppleDisplay: root.appleDisplayPresent && modelData.model.startsWith("StudioDisplay")
+        readonly property bool isAppleDisplay: root.appleDisplayPresent && Boolean(modelData?.model?.startsWith("StudioDisplay"))
         property int unanswered: 0
         readonly property bool silent: unanswered >= 2
-        property bool hasBacklight: Screens.isPanel(modelData.name)
+        property bool hasBacklight: screenName !== "" && Screens.isPanel(screenName)
         readonly property string way: {
             if (isAppleDisplay)
                 return "apple";
@@ -222,7 +223,7 @@ Singleton {
                 return "ddc";
             if (hasBacklight)
                 return "backlight";
-            const none = root.asked.includes(modelData.name) && (silent || !root.answered.includes(modelData.name));
+            const none = screenName !== "" && root.asked.includes(screenName) && (silent || !root.answered.includes(screenName));
             return none && ScreenColours.there ? "picture" : "";
         }
         readonly property real light: way === "picture" ? root.pictureLight(brightness) : 1
@@ -335,11 +336,11 @@ Singleton {
             found(parseInt(cur) / parseInt(max));
         }
 
-        onBrightnessChanged: root.levelChanged(modelData?.name ?? "", byItself, along)
-        onStuck: root.levelChanged(modelData.name, false, false)
+        onBrightnessChanged: root.levelChanged(screenName, byItself, along)
+        onStuck: root.levelChanged(screenName, false, false)
         onKnownChanged: {
-            if (known)
-                root.wayFound(modelData.name);
+            if (known && screenName !== "")
+                root.wayFound(screenName);
         }
         onWayChanged: Qt.callLater(initBrightness)
         onBusNumChanged: {

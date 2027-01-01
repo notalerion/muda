@@ -23,8 +23,15 @@ Variants {
         id: win
 
         required property ShellScreen modelData
+        property string rememberedName: ""
+        readonly property string screenName: win.modelData?.name || win.rememberedName
         property bool covered: false
-        readonly property Component styleCover: SettingsKit.services?.wallpaper?.covers?.[win.modelData.name] ?? null
+        readonly property Component styleCover: win.screenName ? SettingsKit.services?.wallpaper?.covers?.[win.screenName] ?? null : null
+
+        onScreenNameChanged: {
+            if (win.modelData?.name)
+                win.rememberedName = win.modelData.name;
+        }
 
         Binding {
             target: win
@@ -93,18 +100,23 @@ Variants {
                     id: picture
 
                     function tell(): void {
-                        SettingsKit.services?.wallpaper?.awaitPicture(win.modelData.name, !picture.arrived);
+                        if (win.screenName)
+                            SettingsKit.services?.wallpaper?.awaitPicture(win.screenName, !picture.arrived);
                     }
 
                     onArrivedChanged: picture.tell()
-                    Component.onDestruction: SettingsKit.services?.wallpaper?.awaitPicture(win.modelData.name, false)
+                    Component.onDestruction: {
+                        if (win.screenName)
+                            SettingsKit.services?.wallpaper?.awaitPicture(win.screenName, false);
+                    }
 
-                    screenName: win.modelData.name
+                    screenName: win.screenName
                     source: {
                         Wallpapers.current;
                         Wallpapers.screenWallpapers;
-                        win.modelData.height; // turning the screen can change the picture
-                        return DayNight.pick(Wallpapers.wallpaperForScreen(win.modelData.name), win.modelData.height > win.modelData.width);
+                        const w = win.modelData?.width ?? 0;
+                        const h = win.modelData?.height ?? 0;
+                        return w > 0 ? DayNight.pick(Wallpapers.wallpaperForScreen(win.screenName), h > w) : "";
                     }
                     playing: {
                         // A film takes far more than all the rest together
@@ -152,7 +164,7 @@ Variants {
             id: styleRoom
 
             readonly property var service: SettingsKit.services?.wallpaper ?? null
-            readonly property string screenName: win.modelData.name
+            readonly property string screenName: win.screenName
             readonly property Item above: widgetRoom
             readonly property var taken: Hypr.monitorFor(win.screen)?.lastIpcObject?.reserved ?? [0, 0, 0, 0]
             readonly property int keyboard: styleRoom.children[styleRoom.children.length - 1]?.keyboard ?? WlrKeyboardFocus.None

@@ -55,9 +55,9 @@ Singleton {
     HelperProcess {
         id: finder
 
-        script: `file://${root.program}`
+        script: "sh"
         limit: 10
-        Component.onCompleted: finder.call(["list"], said => root.list = said.systems ?? [])
+        Component.onCompleted: finder.call(["-c", 'test -x "$1" && exec "$1" list || printf "{\\"ok\\":true,\\"systems\\":[]}\\n"', "--", root.program], said => root.list = said.systems ?? [])
     }
 
     Notices {

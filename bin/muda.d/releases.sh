@@ -48,7 +48,7 @@ activate() { # release [the one that is left: it becomes the oldest, so that a s
     # Oldest first, the current one last
     { [[ ! $left ]] || echo "$left"; grep -vxF -e "$id" ${left:+-e "$left"} "$share/history" 2>/dev/null || true; echo "$id"; } >"$share/history.new"
     mv "$share/history.new" "$share/history"
-    bash "$1/tools/build/warm-qmlc.sh" "$1" "${XDG_CACHE_HOME:-$HOME/.cache}" 9>&- || true
+    WAYLAND_DISPLAY= bash "$1/tools/build/warm-qmlc.sh" "$1" "${XDG_CACHE_HOME:-$HOME/.cache}" 9>&- || true
 }
 
 # Commits somebody went back from: they do not come again by themselves, until one is installed by hand or a newer one came

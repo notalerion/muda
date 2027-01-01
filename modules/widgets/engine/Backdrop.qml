@@ -28,6 +28,8 @@ Variants {
         readonly property var look: root.engine.look
         readonly property var picture: ground.item
         readonly property string path: win.picture?.source ?? ""
+        readonly property string fileUrl: win.path !== "" ? "file://" + win.path.split("/").map(encodeURIComponent).join("/") : ""
+        readonly property bool film: root.walls.isFilm(win.path)
         readonly property real aspect: {
             const film = player.metaData.value(MediaMetaData.Resolution);
             if (film?.width > 0 && film?.height > 0)
@@ -81,12 +83,11 @@ Variants {
             }
         }
 
-        // Only to know its shape
         Image {
             id: still
 
             visible: false
-            source: "file://" + win.path.split("/").map(encodeURIComponent).join("/")
+            source: !win.film ? win.fileUrl : ""
             sourceSize.height: 400
             autoTransform: true
             asynchronous: true
@@ -95,7 +96,7 @@ Variants {
         MediaPlayer {
             id: player
 
-            source: still.status === Image.Error ? still.source : ""
+            source: win.film ? win.fileUrl : ""
         }
 
         Loader {

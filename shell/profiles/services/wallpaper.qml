@@ -261,6 +261,18 @@ QtObject {
             root.widgets.engine.adjusting = true;
     }
 
+    function fitOf(screenName: string, path: string): var {
+        return Shell.WallpaperFit.shown(screenName, path);
+    }
+
+    function autoFit(screenName: string, path: string): var {
+        return Shell.WallpaperFit.auto(screenName, path);
+    }
+
+    function setFit(screenName: string, path: string, fit: var): void {
+        Shell.WallpaperFit.put(screenName, path, fit);
+    }
+
     // The wallpaper of a screen (screenName) as it is seen there, and which part of it that is
     readonly property Component picture: FittedVisual {}
 

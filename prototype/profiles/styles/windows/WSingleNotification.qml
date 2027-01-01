@@ -11,7 +11,7 @@ MouseArea {
     id: root
 
     required property var notification
-    property bool expanded: (root.notification?.actions?.length ?? 0) > 0
+    property bool expanded: (root.notification?.buttons?.length ?? 0) > 0
     // In the notification centre: a card under the name of its app
     property bool inCard: false
     property string groupExpandControlMessage: ""
@@ -268,11 +268,11 @@ MouseArea {
     }
 
     component ActionsRow: RowLayout {
-        visible: root.expanded && (root.notification?.actions?.length ?? 0) > 0
+        visible: root.expanded && (root.notification?.buttons?.length ?? 0) > 0
         uniformCellSizes: true
 
         Repeater {
-            model: root.notification?.actions ?? []
+            model: root.notification?.buttons ?? []
 
             delegate: CardButton {
                 id: actionButton

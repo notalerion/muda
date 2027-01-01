@@ -14,8 +14,8 @@ QtObject {
     property color buttonInk: Colours.palette.onPrimaryContainer
     property color strong: Colours.palette.primary
     property color strongInk: Colours.palette.onPrimary
-    property int buttonRadius: Tokens.rounding.large
-    property int sheetRadius: Tokens.rounding.extraExtraLarge
+    property int buttonRadius: GlobalConfig.appearance.rounding.large
+    property int sheetRadius: GlobalConfig.appearance.rounding.extraExtraLarge
     property font words: Tokens.font.body.small
     property font letters: Tokens.font.body.medium
     property color pen: Colours.palette.error

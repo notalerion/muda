@@ -418,12 +418,22 @@ end
 
 -- ── The left button ───────────────────────────────────────────
 
+local function start_move(win)
+    local bars = title_bars()
+    if not bars or not bars.start_move then
+        return false
+    end
+    local ok, taken = pcall(bars.start_move, win, true)
+    return ok and taken == true
+end
+
 local drag = new_drag({
     entries              = M.entries,
     is_managed           = M.is_managed,
     restore_geometry_for = M.restore_geometry_for,
     snap_by_user         = M.snap_by_user,
     snap_zone            = M.snap_zone,
+    start_move           = start_move,
     titlebar_inset_for   = M.titlebar_inset_for,
     usable_area          = M.usable_area,
     allows               = allows,

@@ -121,7 +121,9 @@ local function pull_loose(d, win, size, pos, screen)
     windows.ensure_floating(win)
     snap.forget_snapped(win, d.key)
     windows.put(win, r)
-    d.held = { pos = pos, rect = r }
+    if not snap.start_move(win) then
+        d.held = { pos = pos, rect = r }
+    end
 end
 
 -- At the first movement Hyprland makes a maximized window small by itself and puts its middle under the pointer

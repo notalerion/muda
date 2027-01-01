@@ -247,10 +247,20 @@ def read(path: Path) -> str:
         return ""
 
 
+def ensure_dir(folder: Path) -> None:
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except FileExistsError:
+        if folder.is_symlink():
+            Path(os.path.realpath(folder)).mkdir(parents=True, exist_ok=True)
+        else:
+            raise
+
+
 def write(path: Path, content: str | bytes, *, executable: bool = False, private: bool = False) -> None:
     """Whole or not at all, with the mode the file had; `private` is for the user alone. Takes the place of a link; for the file behind it give path.resolve()"""
     data = content if isinstance(content, bytes) else content.encode("utf-8", "surrogateescape")
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_dir(path.parent)
     ours = path.is_file() and not path.is_symlink()
     had = stat.S_IMODE(path.stat().st_mode) if ours else 0o644
     mode = 0o600 if private else had | 0o111 if executable else had
@@ -314,7 +324,7 @@ def first_free(path: Path, make: Callable[[Path], Any], *, copy: bool = False, f
 
 def reserve(path: Path) -> Path:
     """An empty file of that name, or the next free one"""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_dir(path.parent)
     return first_free(path, lambda free: free.open("xb").close())
 
 
@@ -398,7 +408,7 @@ class Kept(namedtuple("Kept", ("path", "version", "kind", "private"), defaults=(
 
 
 def link(target: str, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_dir(path.parent)
     fresh = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     fresh.unlink(missing_ok=True)
     fresh.symlink_to(target)
@@ -411,7 +421,7 @@ def link(target: str, path: Path) -> None:
 
 @contextlib.contextmanager
 def locked(path: Path) -> Iterator[None]:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_dir(path.parent)
     with open(path, "a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         yield

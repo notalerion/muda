@@ -213,7 +213,7 @@ def shell_logs(state):
         if not config and size < 600:
             continue
         # Shells of somebody else, and those we try things in, are not looked at again
-        if not config or not config[1].startswith(RELEASES):
+        if not config or not config[1].startswith(RELEASES) or "/build/tmp/" in config[1] or "/modules/updates/look/" in config[1]:
             seen[name] = -1
             continue
         version = config[1][len(RELEASES):].split("/")[0]

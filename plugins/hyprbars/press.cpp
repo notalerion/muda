@@ -77,12 +77,25 @@ CBox CHyprBar::ownButtonsBox() {
     return {BOX.x + BOX.w - WIDTH, BOX.y, WIDTH, m_ownButtonsHeight};
 }
 
-// The window moves once the pointer does
-void CHyprBar::awaitMove() {
+bool CHyprBar::awaitMove(bool now) {
+    if (now) {
+        const auto PWINDOW = m_pWindow.lock();
+        if (!validMapped(PWINDOW) || (!g_pInputManager->hasHeldButtons() && !m_bCancelledDown))
+            return false;
+        m_bDragPending = false;
+        m_bTouchEv     = false;
+        m_touchId      = 0;
+        if (m_bCancelledDown)
+            m_bDraggingThis = true;
+        PWINDOW->layoutTarget()->warpPositionSize();
+        g_layoutManager->beginDragTarget(PWINDOW->layoutTarget(), MBIND_MOVE);
+        return g_layoutManager->dragController()->target() == PWINDOW->layoutTarget();
+    }
     m_bTouchEv     = false;
     m_touchId      = 0;
     m_pressedAt    = g_pInputManager->getMouseCoordsInternal();
     m_bDragPending = true;
+    return true;
 }
 
 void CHyprBar::setOwnButtons(double height) {

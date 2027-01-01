@@ -50,9 +50,23 @@ static int hasBar(lua_State* L) {
 // takes hold of it, as with xdg_toplevel.move. Ends with the button, so only while one is held.
 static int startMove(lua_State* L) {
     const auto WINDOW = Internal::windowFromLuaSelectorOrObject(L, 1, "hl.plugin.hyprbars.start_move");
-    if (!WINDOW || !validMapped(WINDOW) || !g_pInputManager->hasHeldButtons() || g_layoutManager->dragController()->target())
+    const auto BAR    = barOf(WINDOW);
+    if (!WINDOW || !validMapped(WINDOW))
         return 0;
-    const auto BAR = barOf(WINDOW);
+    if (lua_toboolean(L, 2)) {
+        if (BAR) {
+            lua_pushboolean(L, BAR->awaitMove(true));
+        } else if (g_pInputManager->hasHeldButtons()) {
+            WINDOW->layoutTarget()->warpPositionSize();
+            g_layoutManager->beginDragTarget(WINDOW->layoutTarget(), MBIND_MOVE);
+            lua_pushboolean(L, g_layoutManager->dragController()->target() == WINDOW->layoutTarget());
+        } else {
+            lua_pushboolean(L, false);
+        }
+        return 1;
+    }
+    if (!g_pInputManager->hasHeldButtons() || g_layoutManager->dragController()->target())
+        return 0;
     if (BAR && g_pGlobalState->config.edges->value())
         BAR->awaitMove();
     else
