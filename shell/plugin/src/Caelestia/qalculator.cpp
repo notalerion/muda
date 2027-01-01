@@ -3,6 +3,7 @@
 #include <qstringlist.h>
 #include <qtconcurrentrun.h>
 
+#include <array>
 #include <libqalculate/qalculate.h>
 
 #include "util/i18n.hpp"
@@ -11,6 +12,12 @@ namespace caelestia::shell {
 
 using Qt::StringLiterals::operator""_s;
 using util::i18n::mark;
+
+namespace {
+
+constexpr std::array REACH_BEYOND_A_SUM{ FUNCTION_ID_COMMAND, FUNCTION_ID_EXPORT, FUNCTION_ID_LOAD, FUNCTION_ID_PLOT };
+
+} // namespace
 
 QMutex Qalculator::s_calculatorMutex;
 
@@ -76,6 +83,10 @@ Qalculator::Answer Qalculator::evaluate(const QString& expr) {
         CALCULATOR->loadExchangeRates();
         CALCULATOR->loadGlobalDefinitions();
         CALCULATOR->loadLocalDefinitions();
+        for (const int id : REACH_BEYOND_A_SUM) {
+            if (auto* const function = CALCULATOR->getFunctionById(id))
+                function->setActive(false);
+        }
         return true;
     }();
     Q_UNUSED(s_loaded)

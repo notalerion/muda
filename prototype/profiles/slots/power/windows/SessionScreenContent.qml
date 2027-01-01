@@ -88,6 +88,7 @@ PowerContent {
 
             services: contentRoot.services
             focusRingShown: contentRoot.chosen?.id === "power"
+            onChosen: contentRoot.closeRequested()
         }
     }
 

@@ -20,6 +20,7 @@ PageBase {
 
     title: Tr.tr("Accounts")
     Component.onCompleted: root.accounts?.refresh()
+    Component.onDestruction: root.accounts?.stopLearning()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter

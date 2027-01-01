@@ -34,6 +34,8 @@ ShellRoot {
 
         property var tabs: []
         property int current: 0
+        property int draftsOnTheWay: 0
+        property bool leaving: false
         readonly property var tab: tabs[current] ?? null
         readonly property var area: tab?.area ?? null
         readonly property real zoom: tab?.zoom ?? 1
@@ -152,9 +154,38 @@ ShellRoot {
             const there = window.tabs.findIndex(t => t.path === path);
             if (there >= 0)
                 return window.show(there);
-            // An untouched empty tab takes the file, as in Windows
-            const t = window.tab && !window.tab.path && !window.tab.changed && window.area.length === 0 ? window.tab : window.newTab();
-            t.load(path);
+            window.emptyTab().load(path);
+        }
+
+        // An untouched empty tab takes the file, as in Windows
+        function emptyTab(): var {
+            return window.tab && !window.tab.path && !window.tab.changed && window.area.length === 0 ? window.tab : window.newTab();
+        }
+
+        function keepDraft(name: string, draft: var): void {
+            window.tellDrafts(["keep", name], null, JSON.stringify(draft));
+        }
+
+        function forgetDraft(name: string): void {
+            window.tellDrafts(["forget", name], null, "");
+        }
+
+        function tellDrafts(args: var, done: var, input: string): void {
+            window.draftsOnTheWay++;
+            drafts.call(args, said => {
+                window.draftsOnTheWay--;
+                if (!said.ok)
+                    console.warn(`notepad/drafts.py ${args[0]}: ${said.error}`);
+                done?.(said);
+                if (window.leaving)
+                    window.leave();
+            }, null, input);
+        }
+
+        function leave(): void {
+            window.leaving = true;
+            if (window.draftsOnTheWay === 0)
+                Qt.quit();
         }
 
         function remember(path: string): void {
@@ -163,10 +194,11 @@ ShellRoot {
 
         function drop(t: var): void {
             const at = window.tabs.indexOf(t);
+            t.forgetDraft();
             window.tabs = window.tabs.filter(x => x !== t);
             t.destroy();
             if (!window.tabs.length)
-                Qt.quit();
+                window.leave();
             else
                 window.show(at < window.current ? window.current - 1 : window.current);
         }
@@ -179,7 +211,7 @@ ShellRoot {
         function closeAll(): void {
             const t = window.tabs.find(x => x.changed);
             if (!t)
-                return Qt.quit();
+                return window.leave();
             window.askToKeep(t, () => {
                 window.drop(t);
                 window.closeAll();
@@ -252,7 +284,19 @@ ShellRoot {
         Component.onCompleted: {
             const list = JSON.parse(Quickshell.env("MUDA_TWIN_FILES") || "[]");
             window.newTab();
-            list.forEach(f => window.openFile(f));
+            window.tellDrafts(["claim", String(Quickshell.processId)], said => {
+                (said.drafts ?? []).forEach(d => window.emptyTab().restore(d));
+                list.forEach(f => window.openFile(f));
+            }, "");
+        }
+
+        Helper {
+            id: drafts
+
+            script: Qt.resolvedUrl("notepad/drafts.py")
+            python: ["python3", "-I"]
+            repeats: true
+            limit: 10
         }
 
         FileView {

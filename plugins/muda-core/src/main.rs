@@ -12,6 +12,14 @@
 //!   muda-core task-monitor ...   numbers of the Task Manager (monitor/)
 //!   muda-core watch              says it before memory or disk are full (watch.rs)
 
+/// Std's own panic when who asked is gone and its pipe is closed, https://doc.rust-lang.org/std/macro.println.html#panics
+macro_rules! println {
+    ($($said:tt)*) => {{ let _ = std::io::Write::write_fmt(&mut std::io::stdout(), format_args!("{}\n", format_args!($($said)*))); }};
+}
+macro_rules! eprintln {
+    ($($said:tt)*) => {{ let _ = std::io::Write::write_fmt(&mut std::io::stderr(), format_args!("{}\n", format_args!($($said)*))); }};
+}
+
 mod clipboard;
 mod desk;
 mod desktop;

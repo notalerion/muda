@@ -33,9 +33,6 @@ hl.on("hyprland.start", function()
 
     -- The clipboard history belongs to the shell, which can switch it off (profiles/services/clipboard.qml)
 
-    -- Auto delete trash 30 days old, once the desktop stands: it reads the whole trash
-    hl.exec_cmd("sleep 60; exec nice trash-empty 30")
-
     -- Cursors
     local theme, size = vars.cursorTheme, vars.cursorSize
     hl.exec_cmd("hyprctl setcursor " .. theme .. " " .. size)

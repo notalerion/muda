@@ -11,6 +11,7 @@ for their files, below anything the user chose. Another style does not list them
   that uses the network: one plain request to www.ecb.europa.eu, only when the page is open and the kept
   rates (`~/.cache/muda/rates.json`) are older than a day, or by "Update rates". Nothing about the user is sent.
 - `calculator/graph.js`, `Graph.qml`: Graphing, up to five curves of y = f(x) in radians; own parser, no `eval`.
+- `notepad/drafts.py`: a second after the last key an unsaved text is kept in `~/.local/state/muda/notepad`, and comes back at the next start until it is saved or not wanted.
 - `notepad/print.py`: Print through the dialog of GTK 4 (`python-gobject`, optional; without it Notepad says so).
 - `notepad/`: tabs, find and replace, encodings. `textfile.py` writes beside the file and swaps, keeps
   rights and links, notices a change on disk, and refuses letters the encoding does not have.

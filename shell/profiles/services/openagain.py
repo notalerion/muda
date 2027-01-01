@@ -4,6 +4,8 @@
 
   openagain.py look              { ok, windows }: what is open now
   openagain.py keep FILE         the same, kept in FILE (only the user can read it)
+  openagain.py leave FILE        { ok, commands }: the same kept in FILE unless it is "", and what still
+                                 runs in the terminals, by the address of their window
   openagain.py open [--take]     windows from stdin: starts the programs and tells Hyprland where
                                  each window belongs (hypr/hyprland/reopen.lua). --take: windows
                                  that are open already are moved instead of started
@@ -30,6 +32,7 @@ OWN_SESSION = re.compile(r"firefox|librewolf|zen|chrom|brave|vivaldi|opera|edge|
 TERMINALS = re.compile(r"^(kitty|foot|alacritty|konsole|org\.kde\.konsole|wezterm|org\.wezfurlong\.wezterm|ghostty|com\.mitchellh\.ghostty|xterm)", re.I)
 # Ours, and helpers that belong to another window
 SKIP = re.compile(r"^(org\.quickshell|muda-(?!notepad|calculator)|polkit|xdg-desktop-portal|gcr-prompter|)$|^org\.quickshell|^muda-task")
+SHELLS = re.compile(r"^-?(sh|bash|zsh|fish|dash|ksh|nu|xonsh|elvish)$")
 SECRET = re.compile(r"pass(word|wd|phrase)?|token|secret|api[-_]?key", re.I)
 
 
@@ -141,6 +144,56 @@ def keep(path):
     return windows
 
 
+def processes():
+    table = {}
+    for path in pathlib.Path("/proc").glob("[0-9]*/stat"):
+        try:
+            head, _, rest = path.read_text(errors="replace").rpartition(")")
+            owner = path.parent.stat().st_uid
+        except OSError:
+            continue
+        ppid, group, _, tty, front = rest.split()[1:6]
+        table[int(path.parent.name)] = {"name": head.partition("(")[2], "ppid": int(ppid), "group": int(group), "tty": int(tty), "front": int(front), "owner": owner}
+    return table
+
+
+def command_in(pid, table):
+    """What runs in front in a terminal, "" for a shell that waits; of tmux what runs in its panes"""
+    for child in (p for p in table.values() if p["ppid"] == pid and p["tty"]):
+        front = [(n, p) for n, p in table.items() if p["tty"] == child["tty"] and p["group"] == child["front"] and not SHELLS.match(p["name"])]
+        if any(p["name"].startswith("tmux: client") for _, p in front):
+            servers = [n for n, p in table.items() if p["name"].startswith("tmux: server") and p["owner"] == os.getuid()]
+            panes = {n: p for n, p in table.items() if not p["name"].startswith("tmux: client")}
+            found = next(filter(None, (command_in(n, panes) for n in servers)), "")
+        else:
+            found = words_of(*front[0]) if front else ""
+        if found:
+            return found
+    return ""
+
+
+def words_of(pid, process):
+    said = " ".join(w.decode(errors="replace") for w in proc(pid, "cmdline").split(b"\0") if w)
+    return process["name"] if not said or SECRET.search(said) else said[:120]
+
+
+def commands():
+    terminals = [w for w in ask("clients") if TERMINALS.match(w.get("initialClass") or w.get("class") or "")]
+    table = processes() if terminals else {}
+    running = {pid: command_in(pid, table) for pid in {w.get("pid", 0) for w in terminals}}
+    return {w["address"].removeprefix("0x"): running[w.get("pid", 0)] for w in terminals if running[w.get("pid", 0)]}
+
+
+def leave(path):
+    running = commands()
+    if path:
+        try:
+            keep(path)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            print(error, file=sys.stderr)
+    return {"ok": True, "commands": running}
+
+
 def start(win):
     runner = pathlib.Path(__file__).resolve().parents[2] / "assets/run-app.sh"
     if win["app"]:
@@ -203,6 +256,8 @@ def main(args):
         return {"ok": True, "windows": look()}
     if args[:1] == ["keep"] and len(args) == 2:
         return {"ok": True, "count": len(keep(args[1]))}
+    if args[:1] == ["leave"] and len(args) == 2:
+        return leave(args[1])
     if args[:1] == ["open"]:
         return open_again(json.loads(sys.stdin.readline() or "[]"), "--take" in args)
     sys.exit(__doc__)

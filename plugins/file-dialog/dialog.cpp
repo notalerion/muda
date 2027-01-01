@@ -31,6 +31,8 @@
 #include <QVBoxLayout>
 #include <QWindow>
 
+#include <wayland-client.h>
+
 #include <cstdio>
 #include <functional>
 
@@ -88,6 +90,15 @@ namespace {
 
 enum class Kind { Open, Save, SaveSeveral };
 enum Response : uint { Success = 0, Cancelled = 1 };
+
+void waitUntilTheCompositorTookIt()
+{
+    auto *wayland = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
+    if (!wayland) return;
+    wl_event_queue *own = wl_display_create_queue(wayland->display());
+    wl_display_roundtrip_queue(wayland->display(), own);
+    wl_event_queue_destroy(own);
+}
 
 QString fromBytes(const QByteArray &nullTerminated) { return QFile::decodeName(nullTerminated.constData()); }
 
@@ -230,6 +241,12 @@ public:
         setWindowModality(modal ? Qt::WindowModal : Qt::NonModal);
     }
 
+    void done(int result) override
+    {
+        hideTheListOfNamesOverIt();
+        QDialog::done(result);
+    }
+
     QVariantMap results() const
     {
         QStringList files = m_files->selectedFiles();
@@ -264,6 +281,12 @@ private:
         const bool folder = m_kind == Kind::SaveSeveral || options.value(QStringLiteral("directory")).toBool();
         const bool several = m_kind == Kind::Open && options.value(QStringLiteral("multiple")).toBool();
         return KFile::ExistingOnly | (folder ? KFile::Directory : several ? KFile::Files : KFile::File);
+    }
+
+    void hideTheListOfNamesOverIt()
+    {
+        for (QWidget *over : findChildren<QWidget *>())
+            if (over->isWindow()) over->hide();
     }
 
     // KFileWidget adds the first ending of the filter to every other one while its box is ticked, and offers no way to say when:
@@ -353,6 +376,7 @@ private:
         auto *window = new Window(kind, program, title, options);
         window->belongTo(parent, options.value(QStringLiteral("modal"), true).toBool());
         connect(window, &QDialog::finished, this, [window, question = message(), bus = connection()](int result) {
+            waitUntilTheCompositorTookIt();
             const QVariantMap results = result == QDialog::Accepted ? window->results() : QVariantMap();
             KSharedConfig::openConfig()->syncNow();
             KSharedConfig::openStateConfig()->syncNow();

@@ -1,5 +1,7 @@
 #include "cutils.hpp"
 
+#include <cstdio>
+
 #include <qdir.h>
 #include <qfileinfo.h>
 #include <qloggingcategory.h>
@@ -10,6 +12,7 @@
 #include <qquickwindow.h>
 #include <qregularexpression.h>
 #include <qtconcurrentrun.h>
+#include <qtemporaryfile.h>
 #include <qtextcursor.h>
 #include <qtextdocument.h>
 #include <qtextlayout.h>
@@ -161,12 +164,33 @@ bool CUtils::copyFile(const QUrl& source, const QUrl& target, bool overwrite) {
         return false;
     }
 
-    if (overwrite && QFile::exists(target.toLocalFile()) && !QFile::remove(target.toLocalFile())) {
-        qCWarning(lcCUtils) << "copyFile: overwrite was specified but failed to remove" << target.toLocalFile();
+    const QString to = target.toLocalFile();
+    const QString same = QFileInfo(source.toLocalFile()).canonicalFilePath();
+    if (!same.isEmpty() && same == QFileInfo(to).canonicalFilePath())
+        return true;
+    if (!overwrite)
+        return QFile::copy(source.toLocalFile(), to);
+
+    QFile from(source.toLocalFile());
+    QTemporaryFile beside(to + QStringLiteral(".XXXXXX"));
+    if (!from.open(QIODevice::ReadOnly) || !beside.open()) {
+        qCWarning(lcCUtils) << "copyFile:" << from.errorString() << beside.errorString();
         return false;
     }
-
-    return QFile::copy(source.toLocalFile(), target.toLocalFile());
+    while (!from.atEnd()) {
+        const QByteArray part = from.read(1 << 20);
+        if (part.isEmpty() || beside.write(part) != part.size()) {
+            qCWarning(lcCUtils) << "copyFile:" << from.errorString() << beside.errorString();
+            return false;
+        }
+    }
+    if (!beside.flush() || !beside.setPermissions(from.permissions()) ||
+        std::rename(QFile::encodeName(beside.fileName()).constData(), QFile::encodeName(to).constData()) != 0) {
+        qCWarning(lcCUtils) << "copyFile: could not put the copy in place of" << to;
+        return false;
+    }
+    beside.setAutoRemove(false);
+    return true;
 }
 
 bool CUtils::deleteFile(const QUrl& path) {

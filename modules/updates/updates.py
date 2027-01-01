@@ -48,7 +48,7 @@ FOUND, RUN, AFTER = STATE / "found.json", STATE / "run.json", STATE / "after"
 SYSTEM = HERE / "system" / "muda-update"
 OF_ROOT = Path("/usr/lib/muda/current/modules/updates/system/muda-update")
 NEWS = "https://archlinux.org/feeds/news/"
-START = {"format": 1, "every": 0, "quiet": False, "quietFrom": 9, "quietTo": 18, "pausedUntil": 0, "aur": True, "flatpak": True,
+START = {"format": 1, "every": 0, "quiet": False, "quietFrom": 9, "quietTo": 18, "pausedUntil": 0, "aur": False, "aurChosen": False, "flatpak": True,
          "point": True, "autoMuda": True, "read": []}
 KERNEL = re.compile(r"linux(-(lts|zen|hardened|rt|rt-lts|cachyos.*))?|nvidia.*|amd-ucode|intel-ucode|linux-firmware.*|systemd|glibc|dbus(-broker)?|cryptsetup|btrfs-progs")
 DRIVER = re.compile(r"nvidia.*|mesa|lib32-mesa|vulkan-.*|xf86-video.*|.*-ucode|linux-firmware.*|sof-firmware")
@@ -133,7 +133,18 @@ def write(path, data):
 def settings():
     mine = CONFIG.read()
     # Only what has the right shape
-    return {**START, **{k: v for k, v in mine.items() if k not in START or type(v) is type(START[k])}}
+    s = {**START, **{k: v for k, v in mine.items() if k not in START or type(v) is type(START[k])}}
+    return {**s, "aur": s["aur"] and s["aurChosen"]}
+
+
+def keep(**changed):
+    CONFIG.write({**CONFIG.read(), "format": START["format"], **changed})
+
+
+def aur_waits(found):
+    """Until 0.0.10 the switch stood on by itself and was saved so with any other choice: only an "off" was a choice then"""
+    mine = CONFIG.read()
+    return bool(not mine.get("aurChosen") and mine.get("aur") is not False and helper() and found.get("aur"))
 
 
 def for_root():
@@ -402,7 +413,7 @@ def status():
     plan = system.undo_plan()
     done = last_updates()
     code, out, _ = muda("facts")
-    return {"settings": s, "found": found, "run": r, "stale": r.get("state") == "working" and not alive(r), "restart": restart(), "pacnew": pacnews(), "ways": ways(),
+    return {"settings": s, "found": found, "run": r, "stale": r.get("state") == "working" and not alive(r), "restart": restart(), "pacnew": pacnews(), "ways": ways(), "aurWaits": aur_waits(found),
             "undo": {"at": stamp(plan["at"]), "count": plan["count"], "missing": plan["missing"]}, "last": stamp(done[-1]["at"]) if done else 0,
             "tools": {"check": bool(shutil.which("checkupdates")), "aur": helper(), "flatpak": bool(shutil.which("flatpak")), "firmware": bool(shutil.which("fwupdmgr")), "pacman": bool(shutil.which("pacman"))},
             "muda": read_line(out), "after": AFTER.exists(), "low": battery_low()}
@@ -671,13 +682,12 @@ def checked():
 
 
 def set_(key, value):
-    s = settings()
     value = json.loads(value)
-    if key not in START or key in ("format", "read") or type(value) is not type(START[key]):
+    if key not in START or key in ("format", "read", "aurChosen") or type(value) is not type(START[key]):
         raise Problem("verb")
     if key in ("quietFrom", "quietTo") and not 0 <= value <= 23 or key == "every" and value not in (0, 1, 7):
         raise Problem("verb")
-    CONFIG.write({**s, key: value})
+    keep(**{key: value}, **({"aurChosen": True} if key == "aur" else {}))
     return {}
 
 
@@ -695,7 +705,7 @@ def main(args):
             return set_(key, value)
         case ["read", *ids]:
             s = settings()
-            CONFIG.write({**s, "read": [*s["read"], *(i for i in ids if i not in s["read"])][-100:]})
+            keep(read=[*s["read"], *(i for i in ids if i not in s["read"])][-100:])
         case ["firmware", device] if re.fullmatch(r"[0-9a-f]{40}", device):
             if battery_low():
                 raise Problem("battery")

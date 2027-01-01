@@ -52,6 +52,7 @@ MagnifierService 1.0 magnifier.qml
 AccessService 1.0 access.qml
 KnownService 1.0 known.qml
 NewScreen 1.0 NewScreen.qml
+StillOpen 1.0 StillOpen.qml
 SafeStrip 1.0 SafeStrip.qml
 AccountsService 1.0 accounts.qml
 TimeLanguageService 1.0 timelang.qml

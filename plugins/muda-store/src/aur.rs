@@ -247,11 +247,15 @@ fn unpack(base: &str) -> Result<(Workshop, Vec<Source>), Fault> {
             files.push(Source { name, text, sum });
         }
     }
-    files.sort_by_key(|f| (f.name != "PKGBUILD", !f.name.ends_with(".install"), f.name.clone()));
+    files.sort_by_key(|f| (f.name != "PKGBUILD", !f.name.ends_with(".install"), seldom_run(&f.name), f.name.clone()));
     if files.first().is_none_or(|f| f.name != "PKGBUILD") {
         return fault("gone", base);
     }
     Ok((workshop, files))
+}
+
+fn seldom_run(name: &str) -> bool {
+    [".SRCINFO", ".gitignore"].contains(&name) || name.starts_with("LICENSE")
 }
 
 fn mark(all: &[(String, Vec<Source>)]) -> String {
@@ -284,9 +288,6 @@ pub fn script(cat: &Catalog, name: &str) -> Result<Value, Fault> {
         let old = seen_before(&base);
         first &= !old.is_dir();
         for f in &found {
-            if [".SRCINFO", ".gitignore"].contains(&f.name.as_str()) || f.name.starts_with("LICENSE") {
-                continue;
-            }
             let Some(text) = &f.text else {
                 notes.push("It brings a file that cannot be read here.");
                 continue;
@@ -352,20 +353,25 @@ fn unusual(text: &str, as_root: bool) -> Vec<&'static str> {
     found
 }
 
+fn not_of_the_system(top: &Path) -> Vec<PathBuf> {
+    const KEPT: [&str; 17] = ["usr", "etc", "opt", "var", "boot", "bin", "sbin", "lib", "lib64", "dev", "proc", "sys", "tmp", "run", "home", "root", "efi"];
+    let folder = |e: &fs::DirEntry| e.file_type().is_ok_and(|t| t.is_dir());
+    fs::read_dir(top).into_iter().flatten().flatten().filter(|e| folder(e) && !KEPT.iter().any(|k| e.file_name() == *k)).map(|e| e.path()).collect()
+}
+
 /// The program that builds, in a space of its own: the network and the system to read, but nothing of the user, no
 /// session, and no way to more rights.
 fn builder(folder: &Path) -> Command {
     let (home, place) = (util::home_dir(), folder.to_string_lossy().into_owned());
     let mut c = command("bwrap", &["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/home", "--tmpfs", "/root"]);
+    for path in not_of_the_system(Path::new("/")) {
+        c.arg("--tmpfs").arg(path);
+    }
     c.arg("--tmpfs").arg(&home).args(["--bind", &place, &place, "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session", "--chdir"]).arg(folder.join("script"));
     // /run is empty: a socket there, such as docker's, is a way to all rights for whoever may use it. Only the file that
     // says who knows the names of the network comes back, where it lies there
     if let Some(names) = fs::canonicalize("/etc/resolv.conf").ok().filter(|p| p.starts_with("/run")) {
         c.arg("--ro-bind").arg(&names).arg(&names);
-    }
-    // Drives with the user's files, and nothing else that lies open outside of the home folder
-    for path in ["/mnt", "/media", "/srv"].iter().filter(|p| Path::new(p).is_dir()) {
-        c.args(["--tmpfs", path]);
     }
     c.args(["--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl", "--setenv", "LC_ALL", "C.UTF-8"]);
     for (key, sub) in [("HOME", "home"), ("PKGDEST", "made"), ("SRCDEST", "sources"), ("BUILDDIR", "build"), ("SRCPKGDEST", "made"), ("LOGDEST", "logs"), ("GNUPGHOME", "keys")] {

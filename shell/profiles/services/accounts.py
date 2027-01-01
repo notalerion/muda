@@ -282,7 +282,9 @@ def finger(what, name):
         if done.returncode:
             raise OSError(reason(done.stderr or done.stdout))
         return {"ok": True}
-    proc = subprocess.Popen(["fprintd-enroll", "-f", name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    PR_SET_PDEATHSIG = 1
+    ctypes.CDLL(None).prctl(PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)
+    proc = subprocess.Popen(["setpriv", "--pdeathsig", "TERM", "fprintd-enroll", "-f", name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, text=True, env={**os.environ, "LC_ALL": "C"})
     last, touches = "", 0
     for line in proc.stdout:

@@ -600,6 +600,14 @@ Scope {
     }
 
     LazyLoader {
+        active: Live.Leaving.state === "asking" && !SessionManager.locked
+
+        StillOpen {
+            apps: appsService
+        }
+    }
+
+    LazyLoader {
         active: knownService.question !== null && !SessionManager.locked
 
         NewScreen {

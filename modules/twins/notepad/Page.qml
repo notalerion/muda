@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import Quickshell
 import "../kit"
 
 Item {
@@ -18,6 +19,9 @@ Item {
     property bool eolPicked: false      // by the user, for all lines
     property bool ready: true
     property real zoom: 1
+    property string draftName: `${Quickshell.processId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
+    property bool drafted: false
+    property bool onlyForAdmin: false
     readonly property alias area: area
     readonly property string firstLine: area.length > 0 && !path ? area.getText(0, Math.min(area.length, 60)).split("\n")[0].trim().slice(0, 40) : ""
     readonly property string name: path ? path.split("/").pop() : firstLine || ui.tr("Untitled")
@@ -50,6 +54,53 @@ Item {
         });
     }
 
+    onChangedChanged: root.changed ? draftSoon.restart() : root.forgetDraft()
+
+    function keepDraft(): void {
+        if (!root.changed || root.onlyForAdmin)
+            return;
+        if (!root.ready || area.inputMethodComposing)
+            return draftSoon.restart();
+        root.drafted = true;
+        root.ui.keepDraft(root.draftName, {
+            format: 1,
+            path: root.path,
+            encoding: root.encoding,
+            eol: root.eol,
+            known: root.known,
+            formChanged: root.formChanged,
+            eolPicked: root.eolPicked,
+            text: root.raw()
+        });
+    }
+
+    function forgetDraft(): void {
+        draftSoon.stop();
+        if (root.drafted)
+            root.ui.forgetDraft(root.draftName);
+        root.drafted = false;
+    }
+
+    function restore(draft: var): void {
+        root.draftName = draft.name;
+        root.path = draft.path;
+        root.encoding = draft.encoding;
+        root.eol = draft.eol;
+        root.known = draft.known;
+        area.text = draft.text;
+        area.textDocument.modified = true;
+        root.formChanged = draft.formChanged;
+        root.eolPicked = draft.eolPicked;
+        root.drafted = true;
+    }
+
+    Timer {
+        id: draftSoon
+
+        interval: 1000
+        onTriggered: root.keepDraft()
+    }
+
     function settled(): void {
         area.textDocument.modified = false;
         root.formChanged = false;
@@ -76,6 +127,7 @@ Item {
         root.encoding = encoding;
         root.eol = eol;
         root.formChanged = root.path !== "";
+        draftSoon.restart();
     }
 
     function save(then: var): void {
@@ -142,6 +194,7 @@ Item {
             textFormat: TextEdit.PlainText
             wrapMode: root.ui.options.wrap ? TextEdit.Wrap : TextEdit.NoWrap
             readOnly: !root.ready
+            onTextChanged: draftSoon.restart()
             persistentSelection: true
             selectByMouse: true
             leftPadding: 8

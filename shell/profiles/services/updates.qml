@@ -9,6 +9,7 @@ import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
 import qs.pieces
+import qs.services
 import qs.utils
 import "updates.js" as Sums
 
@@ -136,14 +137,15 @@ Scope {
         case "warning":
             return Tr.tr("Arch asks for something by hand before this update.");
         case "waiting":
-            return [root.mudaWaits ? root.mudaText : "", root.size > 0 ? Tr.tr("%1 to download").arg(root.sizeText(root.size)) : "", root.restartAfter || root.restart.need === "restart" ? Tr.tr("needs a restart") : "", root.lookedText].filter(Boolean).join(" · ");
+            return [root.mudaWaits ? root.mudaText : "", root.size > 0 ? Tr.tr("%1 to download").arg(root.sizeText(root.size)) : "", root.restartAfter || root.restart.need === "restart" ? Tr.tr("needs a restart") : "", root.aurText, root.lookedText].filter(Boolean).join(" · ");
         case "partly":
-            return [root.silent.length > 0 ? Tr.tr("No answer from: %1").arg(root.silent.join(", ")) : "", root.newMuda ? root.mudaText : "", root.lookedText].filter(Boolean).join(" · ");
+            return [root.silent.length > 0 ? Tr.tr("No answer from: %1").arg(root.silent.join(", ")) : "", root.newMuda ? root.mudaText : "", root.aurText, root.lookedText].filter(Boolean).join(" · ");
         case "none":
             return "";
         }
-        return [root.lookedText, root.last > 0 ? Tr.tr("Last update: %1").arg(root.dayText(root.last)) : ""].filter(Boolean).join(" · ");
+        return [root.aurText, root.lookedText, root.last > 0 ? Tr.tr("Last update: %1").arg(root.dayText(root.last)) : ""].filter(Boolean).join(" · ");
     }
+    readonly property string aurText: state.aurWaits ? Tr.tr("New versions from the AUR wait until you switch on \"Programs from the AUR\"") : ""
     readonly property string waitsText: {
         const names = { muda: "Muda", system: Tr.tr("the package servers"), aur: Tr.tr("AUR"), flatpak: Tr.tr("Flatpak"), firmware: Tr.tr("Firmware"), news: Tr.tr("News of Arch") };
         return root.unanswered.length > 0 ? Tr.tr("Waiting for: %1").arg(root.unanswered.map(w => names[w] ?? w).join(", ")) : "";
@@ -490,7 +492,7 @@ Scope {
     }
 
     function restartNow(): void {
-        Quickshell.execDetached(["systemctl", "reboot"]);
+        Leaving.leave("reboot");
     }
 
     function tryRest(): void {

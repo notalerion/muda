@@ -8,6 +8,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import Caelestia.I18n
+import qs.services
 import qs.utils
 
 Scope {
@@ -104,6 +105,19 @@ Scope {
         root.open(set.windows, true);
     }
 
+    readonly property bool ending: Leaving.state !== ""
+
+    onEndingChanged: {
+        if (!root.ending)
+            quiet.restart();
+    }
+
+    Binding {
+        target: Leaving
+        property: "keepIn"
+        value: root.ready && root.mode !== "off" && !root.asking ? root.list : ""
+    }
+
     HelperProcess {
         id: helper
 
@@ -117,7 +131,7 @@ Scope {
 
         interval: 10000
         onTriggered: {
-            if (root.ready && root.mode !== "off" && !root.asking)
+            if (root.ready && root.mode !== "off" && !root.asking && !root.ending)
                 helper.call(["keep", root.list], null, null);
         }
     }

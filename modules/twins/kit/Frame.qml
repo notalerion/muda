@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The window of a program: colours, title row with the caption buttons, and what is inside.
-// Closing goes through askClose, so a program can ask to save first.
+// Closing goes through askClose, so a program can ask to save first; Alt+F4, the taskbar and shutting down too.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -53,6 +53,16 @@ FloatingWindow {
     color: Qt.alpha(root.base, 1 - root.clear)
     surfaceFormat.opaque: false // it may turn see-through while open
     onClosed: Qt.quit()
+
+    // From: shell/components/annotation/AnnotationWindow.qml. Quickshell's own `closed` comes when the window is gone already
+    Connections {
+        target: overlay.Window.window
+
+        function onClosing(close: var): void {
+            close.accepted = false;
+            root.askClose();
+        }
+    }
 
     Look {
         id: look

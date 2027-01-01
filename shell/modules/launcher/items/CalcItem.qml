@@ -90,7 +90,8 @@ Item {
                 id: stateLayer
 
                 onClicked: {
-                    AppRun.role("terminal", ["-e", "qalc", "-i", String(root.math)]);
+                    const onlyNumbers = /^[\d\s.,+\-*\/^%()]+$/.test(root.math);
+                    AppRun.role("terminal", ["-e", "qalc", "-i", ...(onlyNumbers ? [String(root.math)] : [])]);
                     root.list.screenState.launcher = false;
                 }
 

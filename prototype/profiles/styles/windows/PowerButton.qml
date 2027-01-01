@@ -9,6 +9,8 @@ WSessionScreenTextButton {
     property var services: Looks.services
     readonly property bool menuOpen: powerMenu.visible
 
+    signal chosen
+
     function closeMenu(): void {
         powerMenu.close();
     }
@@ -66,7 +68,10 @@ WSessionScreenTextButton {
 
                 icon.name: root.signs[modelData.id]
                 text: modelData.text
-                onTriggered: modelData.run()
+                onTriggered: {
+                    root.chosen();
+                    modelData.run();
+                }
             }
             onObjectAdded: (index, action) => powerMenu.insertAction(index, action)
             onObjectRemoved: (index, action) => powerMenu.removeAction(action)

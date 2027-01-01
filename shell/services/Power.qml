@@ -351,7 +351,13 @@ Singleton {
 
     // A command of the session menu: ["suspend"], ["systemctl", "hibernate"], ["poweroff"]...
     function exec(command: list<string>): bool {
-        if (!/(suspend|hibernate)$/i.test(command.join(" ").replace(/[-_]/g, "")))
+        const word = command.join(" ").trim().toLowerCase().replace(/^(systemctl|loginctl) /, "").replace(/[-_]/g, "");
+        const ending = word === "terminateuser" ? "logout" : word;
+        if (["poweroff", "reboot", "logout"].includes(ending)) {
+            Leaving.leave(ending);
+            return true;
+        }
+        if (!/(suspend|hibernate)$/.test(word))
             return SessionManager.exec(command);
         letGo(() => {
             if (!SessionManager.exec(command))
@@ -466,7 +472,7 @@ Singleton {
             sleep("hibernate", asked);
             break;
         case "shutdown":
-            SessionManager.poweroff();
+            Leaving.leave("poweroff", asked);
             break;
         }
     }

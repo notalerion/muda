@@ -9,6 +9,7 @@ Page {
     readonly property var accounts: root.services?.accounts ?? null
 
     Component.onCompleted: root.accounts?.refresh()
+    Component.onDestruction: root.accounts?.stopLearning()
 
     AccountError { page: root }
 

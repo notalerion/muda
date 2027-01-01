@@ -92,7 +92,7 @@ QtObject {
     }
 
     function logout() {
-        SessionManager.logout();
+        Leaving.leave("logout");
     }
 
     function suspend() {
@@ -104,11 +104,11 @@ QtObject {
     }
 
     function reboot() {
-        SessionManager.reboot();
+        Leaving.leave("reboot");
     }
 
     function poweroff() {
-        SessionManager.poweroff();
+        Leaving.leave("poweroff");
     }
 
     function needsRootCopy(text: string): bool {

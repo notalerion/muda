@@ -3,6 +3,7 @@
 import QtQuick
 import Quickshell
 import Caelestia.I18n
+import Caelestia.Services
 import qs.services
 import qs.utils
 
@@ -29,6 +30,7 @@ Scope {
     // null without a fingerprint reader, else the names of the enrolled fingers
     property var fingers: null
     property int touches: 0
+    property bool teaching: false
     readonly property bool learning: helper.running === "finger"
     readonly property bool busy: helper.busy && helper.running !== "list" || secrets.busy
     readonly property bool can: root.state === "on" && !root.busy
@@ -227,10 +229,46 @@ Scope {
     function addFinger(name: string): void {
         root.touches = 0;
         root.error = "";
+        root.teaching = true;
         helper.call(["finger", "add", name], said => {
+            root.teaching = false;
             root.error = said.ok ? "" : said.error;
             root.refresh();
-        }, said => root.touches = said.touches ?? root.touches);
+        }, said => {
+            patience.restart();
+            root.touches = said.touches ?? root.touches;
+        });
+    }
+
+    function stopLearning(): void {
+        if (!root.teaching)
+            return;
+        helper.stop();
+        root.teaching = false;
+        root.refresh();
+    }
+
+    Timer {
+        id: patience
+
+        interval: 60000
+        running: root.teaching
+        onTriggered: {
+            root.stopLearning();
+            root.error = "Nobody touched the reader";
+        }
+    }
+
+    Connections {
+        target: SessionManager
+
+        function onLockedChanged(): void {
+            if (SessionManager.locked)
+                root.stopLearning();
+        }
+        function onAboutToSleep(): void {
+            root.stopLearning();
+        }
     }
 
     function removeFinger(name: string): void {
