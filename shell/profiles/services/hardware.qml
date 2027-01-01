@@ -9,6 +9,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Caelestia.I18n
 import Caelestia.Services
+import qs.components.misc
 import qs.services
 import qs.utils
 import "hardware.js" as Sums
@@ -927,11 +928,11 @@ Scope {
     }
 
     // The compositor tells it, nothing is counted here
-    IdleMonitor {
+    IdleClock {
         id: idle
 
-        enabled: root.darkAfter > 0 && root.lights.length > 0
-        timeout: Math.max(1, root.darkAfter * 60)
+        wanted: root.darkAfter > 0 && root.lights.length > 0
+        wait: root.darkAfter * 60
         respectInhibitors: false
     }
 

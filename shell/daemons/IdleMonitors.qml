@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import Caelestia.Config
 import Caelestia.Services
+import qs.components.misc
 import qs.services
 
 // What happens after a time without input: the times of Power.plan, and entries with
@@ -87,23 +88,23 @@ Scope {
         }
     }
 
-    component Step: IdleMonitor {
+    component Step: IdleClock {
         required property string step
         property bool able: true
 
-        enabled: root.enabled && able && Power.plan[step] > 0
-        timeout: Math.max(1, Power.plan[step])
+        wanted: root.enabled && able && Power.plan[step] > 0
+        wait: Power.plan[step]
         respectInhibitors: true
     }
 
     Variants {
         model: GlobalConfig.general.idle.timeouts.values.filter(t => !Power.stepOf(t.idleAction))
 
-        IdleMonitor {
+        IdleClock {
             required property var modelData
 
-            enabled: root.enabled && !Power.awake && (modelData.enabled ?? true) && !(modelData.inhibitWhenAudio && Players.list.some(p => p.isPlaying)) && !(modelData.inhibitWhenCharging && !Power.onBattery)
-            timeout: modelData.timeout
+            wanted: root.enabled && !Power.awake && (modelData.enabled ?? true) && !(modelData.inhibitWhenAudio && Players.list.some(p => p.isPlaying)) && !(modelData.inhibitWhenCharging && !Power.onBattery)
+            wait: modelData.timeout
             respectInhibitors: modelData.respectInhibitors ?? true
             onIsIdleChanged: root.handleIdleAction(isIdle ? modelData.idleAction : modelData.returnAction)
         }
