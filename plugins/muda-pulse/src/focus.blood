@@ -1,0 +1,351 @@
+namespace muda_pulse
+
+@derive(std.Json, Copy)
+pub struct FocusOut {
+    x: f64
+    y: f64
+    zoom: u64
+    aspect: f64
+}
+
+priv fn cbrt_halley(x: f64) -> f64 {
+    if x <= 0.000000001 {
+        return 0.0
+    }
+    let y: f64 = if x < 0.03 {
+        0.15 + x * 5.2
+    } else if x < 0.25 {
+        0.34 + x * 1.18
+    } else {
+        0.52 + x * 0.48
+    }
+    let y3 = y * y * y
+    let y1 = y * (y3 + 2.0 * x) / (2.0 * y3 + x)
+    let y1_3 = y1 * y1 * y1
+    y1 * (y1_3 + 2.0 * x) / (2.0 * y1_3 + x)
+}
+
+priv fn build_srgb_lut() -> Vec<f64> {
+    let lut = Vec.with_capacity<f64>(256)
+    for i in 0u64..256u64 {
+        let v = i.to_f64() / 255.0
+        let lin = if v <= 0.04045 {
+            v / 12.92
+        } else {
+            let t = (v + 0.055) / 1.055
+            let t2 = t * t
+            let c = cbrt_halley(t2)
+            t2 * std.f64.sqrt(c)
+        }
+        lut.push(lin)
+    }
+    lut
+}
+
+priv fn clamp_bin4(v: f64, lo: f64, hi: f64) -> u64 {
+    if v <= lo {
+        return 0
+    }
+    if v >= hi {
+        return 3
+    }
+    let scaled = ((v - lo) / (hi - lo) * 4.0).to_i64()
+    if scaled < 0 {
+        0
+    } else if scaled > 3 {
+        3
+    } else {
+        scaled.to_u64()
+    }
+}
+
+priv fn box_blur_1d_h(src: [f64], mut dst: [f64], w: u64, h: u64, rad: u64) {
+    let diam = (2 * rad + 1).to_f64()
+    for y in 0u64..h {
+        let row = y * w
+        let sum: f64 = 0.0
+        let first = src[row]
+        for _k in 0u64..=rad {
+            sum += first
+        }
+        for k in 1u64..=rad {
+            let idx = if k < w { k } else { w - 1 }
+            sum += src[row + idx]
+        }
+        for x in 0u64..w {
+            dst[row + x] = sum / diam
+            let left_idx = if x >= rad { x - rad } else { 0 }
+            let right_pos = x + rad + 1
+            let right_idx = if right_pos < w { right_pos } else { w - 1 }
+            sum += src[row + right_idx] - src[row + left_idx]
+        }
+    }
+}
+
+priv fn box_blur_1d_v(src: [f64], mut dst: [f64], w: u64, h: u64, rad: u64) {
+    let diam = (2 * rad + 1).to_f64()
+    for x in 0u64..w {
+        let sum: f64 = 0.0
+        let first = src[x]
+        for _k in 0u64..=rad {
+            sum += first
+        }
+        for k in 1u64..=rad {
+            let idx = if k < h { k } else { h - 1 }
+            sum += src[idx * w + x]
+        }
+        for y in 0u64..h {
+            dst[y * w + x] = sum / diam
+            let top_idx = if y >= rad { y - rad } else { 0 }
+            let bot_pos = y + rad + 1
+            let bot_idx = if bot_pos < h { bot_pos } else { h - 1 }
+            sum += src[bot_idx * w + x] - src[top_idx * w + x]
+        }
+    }
+}
+
+priv fn round_n(v: f64, scale: f64) -> f64 {
+    let shifted = v * scale
+    let rounded = if shifted >= 0.0 {
+        (shifted + 0.5).to_i64()
+    } else {
+        (shifted - 0.5).to_i64()
+    }
+    rounded.to_f64() / scale
+}
+
+pub fn compute_focus(data: [u8], shape: f64) -> Option<FocusOut> {
+    let caps = image.Caps {}
+    let .Some(hdr) = image.probe(data, caps) else {
+        return .None
+    }
+    if hdr.w == 0 || hdr.h == 0 {
+        return .None
+    }
+    let orig_aspect = hdr.w.to_f64() / hdr.h.to_f64()
+    let min_dim = if hdr.w < hdr.h { hdr.w } else { hdr.h }
+    let decoded = if hdr.format == .Jpeg {
+        let scale: u32 = if min_dim >= 1600u32 {
+            8u32
+        } else if min_dim >= 800u32 {
+            4u32
+        } else if min_dim >= 400u32 {
+            2u32
+        } else {
+            1u32
+        }
+        try image.jpeg_decode(data, caps, scale)
+    } else {
+        try image.decode(data, caps)
+    }
+    let .Ok(img) = decoded else {
+        return .None
+    }
+    let iw = img.w.to_u64()
+    let ih = img.h.to_u64()
+    if iw < 2 || ih < 2 {
+        return .Some(FocusOut { x: 0.5, y: 0.5, zoom: 1, aspect: round_n(orig_aspect, 10000.0) })
+    }
+
+    let max_dim = if iw > ih { iw } else { ih }
+    let gw = if max_dim > 200 { (iw * 200 + max_dim / 2) / max_dim } else { iw }
+    let gh = if max_dim > 200 { (ih * 200 + max_dim / 2) / max_dim } else { ih }
+    let w = if gw < 2 { 2 } else { gw }
+    let h = if gh < 2 { 2 } else { gh }
+    let n = w * h
+
+    let lut = build_srgb_lut()
+    let lum_grid = Vec.filled<f64>(n, 0.0)
+    let bin_grid = Vec.filled<u64>(n, 0)
+    let cell_count = Vec.filled<u64>(64, 0)
+    let cell_l = Vec.filled<f64>(64, 0.0)
+    let cell_a = Vec.filled<f64>(64, 0.0)
+    let cell_b = Vec.filled<f64>(64, 0.0)
+
+    let px: [u8] = img.pixels
+    let lut_v: [f64] = lut
+
+    for gy in 0u64..h {
+        let sy = (gy * ih) / h
+        for gx in 0u64..w {
+            let sx = (gx * iw) / w
+            let base = (sy * iw + sx) * 4
+            let r = lut_v[px[base].to_u64()]
+            let g = lut_v[px[base + 1].to_u64()]
+            let b = lut_v[px[base + 2].to_u64()]
+
+            let l_cone = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b
+            let m_cone = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b
+            let s_cone = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b
+
+            let l_root = cbrt_halley(l_cone)
+            let m_root = cbrt_halley(m_cone)
+            let s_root = cbrt_halley(s_cone)
+
+            let ok_l = 0.2104542553 * l_root + 0.7936177850 * m_root - 0.0040720468 * s_root
+            let ok_a = 1.9779984951 * l_root - 2.4285922050 * m_root + 0.4505937099 * s_root
+            let ok_b = 0.0259040371 * l_root + 0.7827717662 * m_root - 0.8086757660 * s_root
+
+            let bl = clamp_bin4(ok_l, 0.0, 1.0)
+            let ba = clamp_bin4(ok_a, -0.35, 0.35)
+            let bb = clamp_bin4(ok_b, -0.35, 0.35)
+            let cell = bl * 16 + ba * 4 + bb
+
+            let idx = gy * w + gx
+            lum_grid[idx] = ok_l
+            bin_grid[idx] = cell
+            cell_count[cell] += 1
+            cell_l[cell] += ok_l
+            cell_a[cell] += ok_a
+            cell_b[cell] += ok_b
+        }
+    }
+
+    let occ_cells = Vec.with_capacity<u64>(64)
+    let mean_l = Vec.filled<f64>(64, 0.0)
+    let mean_a = Vec.filled<f64>(64, 0.0)
+    let mean_b = Vec.filled<f64>(64, 0.0)
+    for k in 0u64..64u64 {
+        let cnt = cell_count[k]
+        if cnt > 0 {
+            let inv = 1.0 / cnt.to_f64()
+            mean_l[k] = cell_l[k] * inv
+            mean_a[k] = cell_a[k] * inv
+            mean_b[k] = cell_b[k] * inv
+            occ_cells.push(k)
+        }
+    }
+
+    let cell_far = Vec.filled<f64>(64, 0.0)
+    let far_min: f64 = 1000000000.0
+    let far_max: f64 = 0.0
+    let total_f = n.to_f64()
+    for i in 0u64..occ_cells.len() {
+        let ci = occ_cells[i]
+        let acc: f64 = 0.0
+        for j in 0u64..occ_cells.len() {
+            let cj = occ_cells[j]
+            let dl = mean_l[ci] - mean_l[cj]
+            let da = mean_a[ci] - mean_a[cj]
+            let db = mean_b[ci] - mean_b[cj]
+            let dist = std.f64.sqrt(dl * dl + da * da + db * db)
+            acc += dist * cell_count[cj].to_f64()
+        }
+        let val = acc / total_f
+        cell_far[ci] = val
+        if val < far_min {
+            far_min = val
+        }
+        if val > far_max {
+            far_max = val
+        }
+    }
+    let far_span = if far_max > far_min { far_max - far_min } else { 1.0 }
+    for i in 0u64..occ_cells.len() {
+        let ci = occ_cells[i]
+        cell_far[ci] = (cell_far[ci] - far_min) / far_span
+    }
+
+    let grad = Vec.filled<f64>(n, 0.0)
+    let lum_v: [f64] = lum_grid
+    for y in 0u64..h {
+        let ym = if y > 0 { y - 1 } else { 0 }
+        let yp = if y + 1 < h { y + 1 } else { h - 1 }
+        for x in 0u64..w {
+            let xm = if x > 0 { x - 1 } else { 0 }
+            let xp = if x + 1 < w { x + 1 } else { w - 1 }
+            let gx_val = lum_v[y * w + xp] - lum_v[y * w + xm]
+            let gy_val = lum_v[yp * w + x] - lum_v[ym * w + x]
+            let ax = if gx_val < 0.0 { -gx_val } else { gx_val }
+            let ay = if gy_val < 0.0 { -gy_val } else { gy_val }
+            let e = (ax + ay) * 2.5
+            grad[y * w + x] = if e > 1.0 { 1.0 } else { e }
+        }
+    }
+
+    let tmp_a = Vec.filled<f64>(n, 0.0)
+    let tmp_b = Vec.filled<f64>(n, 0.0)
+    let rad: u64 = if w > 24 && h > 24 { 4 } else { 1 }
+    box_blur_1d_h(grad, mut tmp_a, w, h, rad)
+    box_blur_1d_v(tmp_a, mut tmp_b, w, h, rad)
+    box_blur_1d_h(tmp_b, mut tmp_a, w, h, rad)
+    box_blur_1d_v(tmp_a, mut grad, w, h, rad)
+
+    let sharp_max: f64 = 0.0
+    for idx in 0u64..n {
+        if grad[idx] > sharp_max {
+            sharp_max = grad[idx]
+        }
+    }
+    let sharp_inv = if sharp_max > 0.000001 { 1.0 / sharp_max } else { 1.0 }
+
+    let part_f = h.to_f64() * shape
+    let part = (part_f + 0.5).to_i64()
+    if part <= 0 || part.to_u64() >= w {
+        return .Some(FocusOut { x: 0.5, y: 0.5, zoom: 1, aspect: round_n(orig_aspect, 10000.0) })
+    }
+    let p = part.to_u64()
+
+    let col = Vec.filled<f64>(w, 0.0)
+    let h_denom = if h > 1 { (h - 1).to_f64() } else { 1.0 }
+    for y in 0u64..h {
+        let weight_y = 1.0 - 0.6 * (y.to_f64() / h_denom)
+        let row = y * w
+        for x in 0u64..w {
+            let s = cell_far[bin_grid[row + x]] * (grad[row + x] * sharp_inv)
+            col[x] += weight_y * s
+        }
+    }
+
+    let omega = 6.28318530717958647692 / (p + 1).to_f64()
+    let (ds, dc) = std.f64.sin_cos(omega)
+    let s1 = Vec.filled<f64>(w + 1, 0.0)
+    let sc = Vec.filled<f64>(w + 1, 0.0)
+    let ss = Vec.filled<f64>(w + 1, 0.0)
+
+    let ct: f64 = 1.0
+    let st: f64 = 0.0
+    for t in 0u64..w {
+        let a = col[t]
+        s1[t + 1] = s1[t] + a
+        sc[t + 1] = sc[t] + a * ct
+        ss[t + 1] = ss[t] + a * st
+        let next_c = ct * dc - st * ds
+        let next_s = ct * ds + st * dc
+        ct = next_c
+        st = next_s
+    }
+
+    let positions = w - p + 1
+    let cx = dc
+    let sx = -ds
+    let best_idx: u64 = positions / 2
+    let best_val: f64 = -1.0
+    let pos_denom = if positions > 1 { (positions - 1).to_f64() } else { 1.0 }
+
+    for x in 0u64..positions {
+        let d1 = s1[x + p] - s1[x]
+        let dc_sum = sc[x + p] - sc[x]
+        let ds_sum = ss[x + p] - ss[x]
+        let held = d1 - (cx * dc_sum + sx * ds_sum)
+        let norm_pos = if positions > 1 { (2.0 * x.to_f64() / pos_denom) - 1.0 } else { 0.0 }
+        let off = if norm_pos < 0.0 { -norm_pos } else { norm_pos }
+        let score = held * (1.0 - 0.15 * off)
+        if score > best_val {
+            best_val = score
+            best_idx = x
+        }
+        let next_cx = cx * dc - sx * ds
+        let next_sx = cx * ds + sx * dc
+        cx = next_cx
+        sx = next_sx
+    }
+
+    let best_x = if positions > 1 { best_idx.to_f64() / pos_denom } else { 0.5 }
+    .Some(FocusOut {
+        x: round_n(best_x, 1000.0),
+        y: 0.5,
+        zoom: 1,
+        aspect: round_n(orig_aspect, 10000.0),
+    })
+}

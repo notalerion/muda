@@ -821,6 +821,7 @@ Scope {
     }
 
     readonly property string engine: `${Paths.modules}/devices/devices.py`
+    readonly property string pulse: `${Paths.modules}/../build/plugins/muda-pulse`
 
     HelperProcess {
         id: helper
@@ -868,12 +869,11 @@ Scope {
         onTriggered: glow.running = false
     }
 
-    // Holds the curves and hears what the kernel changes by itself. It sleeps; when the shell ends the fans are automatic again
     Process {
         id: stay
 
         running: root.ready && (Object.keys(root.curves).length > 0 || (root.machine.kind === "laptop" && (root.fans.own || root.lights.some(l => l.kind === "keyboard"))))
-        command: ["setpriv", "--pdeathsig", "TERM", "python3", root.engine, "stay"]
+        command: ["sh", "-c", 'if [ "$3" = "0" ] && [ -x "$1" ]; then BLOOD_THREADS=1 exec setpriv --pdeathsig TERM "$1" stay "$2"; fi; exec setpriv --pdeathsig TERM python3 "$2" stay', "sh", root.pulse, root.engine, String(Object.keys(root.curves).length)]
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {

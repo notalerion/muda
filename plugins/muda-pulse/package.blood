@@ -1,0 +1,16 @@
+Package {
+    name: "muda_pulse"
+    version: "0.1.0"
+    toolchain: "0.0.28"
+    entry: "muda_pulse.main"
+    caps: [.Stdio, .Fs, .Env, .Clock, .Process, .Net]
+    ffi: Ffi {
+        symbols: ["muda_sys_*"]
+        linux: Link {
+            c_sources: ["c/sys.c"]
+        }
+    }
+    deps: [
+        Dep { name: "image", source: .Blood }
+    ]
+}

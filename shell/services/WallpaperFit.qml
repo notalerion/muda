@@ -68,7 +68,7 @@ Singleton {
             required property real shape
 
             running: true
-            command: ["python3", "-B", Quickshell.shellPath("services/wallpaperfocus.py"), proc.path, String(proc.shape)]
+            command: ["sh", "-c", 'if [ -x "$1" ]; then BLOOD_THREADS=1 exec "$1" focus "$2" "$3"; fi; exec python3 -B "$4" "$2" "$3"', "sh", `${Paths.modules}/../build/plugins/muda-pulse`, proc.path, String(proc.shape), Quickshell.shellPath("services/wallpaperfocus.py")]
             stdout: StdioCollector {
                 // A film cannot be read and gives no text: the middle
                 onStreamFinished: {

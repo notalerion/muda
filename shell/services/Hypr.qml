@@ -196,50 +196,63 @@ Singleton {
         return ws?.toplevels.values.some(t => ipc(t)?.fullscreen > 1) ?? false;
     }
 
+    readonly property var coverBoard: new Uint32Array(64)
+
     function isCovered(mon: HyprlandMonitor): bool {
         if (!mon)
             return false;
-        const seen = [mon.activeWorkspace, specialWorkspaceFor(mon)].reduce((all, ws) => all.concat(ws?.toplevels.values.map(t => ipc(t)) ?? []), []).filter(w => w && w.mapped !== false);
-        if (seen.some(w => w.fullscreen > 0))
-            return true;
+        const seen = [mon.activeWorkspace, specialWorkspaceFor(mon)].reduce((all, ws) => all.concat(ws?.toplevels.values.map(t => ipc(t)) ?? []), []);
+        for (let i = 0; i < seen.length; i++) {
+            const w = seen[i];
+            if (w && w.mapped !== false && w.fullscreen > 0)
+                return true;
+        }
         const scale = mon.scale > 0 ? mon.scale : 1;
         const rawW = Math.floor(mon.width / scale), rawH = Math.floor(mon.height / scale);
         const turned = (mon.lastIpcObject?.transform ?? 0) % 2 === 1;
         const monW = turned ? rawH : rawW, monH = turned ? rawW : rawH;
         const res = mon.lastIpcObject?.reserved ?? [0, 0, 0, 0];
         const x0 = mon.x + (res[0] ?? 0), y0 = mon.y + (res[1] ?? 0);
-        const x1 = mon.x + monW - (res[2] ?? 0), y1 = mon.y + monH - (res[3] ?? 0);
-        const room = Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
-        if (room <= 0)
+        const spanW = monW - (res[0] ?? 0) - (res[2] ?? 0);
+        const spanH = monH - (res[1] ?? 0) - (res[3] ?? 0);
+        if (spanW <= 0 || spanH <= 0)
             return false;
-        const boxes = [];
-        const xs = new Set([x0, x1]);
-        for (const w of seen) {
+        const board = root.coverBoard;
+        board.fill(0);
+        for (let i = 0; i < seen.length; i++) {
+            const w = seen[i];
+            if (!w || w.mapped === false)
+                continue;
             const wx = Number(w.at?.[0] ?? 0), wy = Number(w.at?.[1] ?? 0) - (w.floating ? 30 : 0);
-            const left = Math.max(x0, wx), top = Math.max(y0, wy);
-            const right = Math.min(x1, wx + Math.max(0, Number(w.size?.[0] ?? 0)));
-            const bottom = Math.min(y1, Number(w.at?.[1] ?? 0) + Math.max(0, Number(w.size?.[1] ?? 0)));
-            if (right > left && bottom > top) {
-                boxes.push([left, top, right, bottom]);
-                xs.add(left);
-                xs.add(right);
-            }
+            const ww = Math.max(0, Number(w.size?.[0] ?? 0));
+            const wh = Math.max(0, Number(w.size?.[1] ?? 0)) + (w.floating ? 30 : 0);
+            const left = Math.max(0, wx - x0), top = Math.max(0, wy - y0);
+            const right = Math.min(spanW, wx + ww - x0), bottom = Math.min(spanH, wy + wh - y0);
+            if (right <= left || bottom <= top)
+                continue;
+            const gx0 = (left * 64 / spanW) | 0;
+            const gx1 = Math.min(64, ((right * 64 + spanW - 1) / spanW) | 0);
+            const gy0 = (top * 32 / spanH) | 0;
+            const gy1 = Math.min(32, ((bottom * 32 + spanH - 1) / spanH) | 0);
+            if (gx1 <= gx0 || gy1 <= gy0)
+                continue;
+            const hi = gy1 >= 32 ? 0xFFFFFFFF : ((1 << gy1) - 1);
+            const lo = gy0 <= 0 ? 0 : ((1 << gy0) - 1);
+            const mask = (hi ^ lo) >>> 0;
+            for (let gx = gx0; gx < gx1; gx++)
+                board[gx] = (board[gx] | mask) >>> 0;
         }
-        const cuts = [...xs].sort((a, b) => a - b);
-        let taken = 0;
-        for (let i = 0; i + 1 < cuts.length; i++) {
-            const a = cuts[i], b = cuts[i + 1];
-            const spans = boxes.filter(r => r[0] <= a && r[2] >= b).map(r => [r[1], r[3]]).sort((u, v) => u[0] - v[0]);
-            let end = y0;
-            for (const [top, bottom] of spans) {
-                if (bottom > end) {
-                    taken += (b - a) * (bottom - Math.max(top, end));
-                    end = bottom;
-                }
-            }
+        let tiles = 0;
+        for (let gx = 0; gx < 64; gx++) {
+            let v = board[gx];
+            if (v === 0)
+                continue;
+            v = v - ((v >>> 1) & 0x55555555);
+            v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+            tiles += (((v + (v >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24;
         }
-        const threshold = focusedMonitor && focusedMonitor.name !== mon.name ? 0.55 : 0.80;
-        return taken / room > threshold;
+        const threshold = focusedMonitor && focusedMonitor.name !== mon.name ? 1126 : 1638;
+        return tiles > threshold;
     }
 
     function hasFullscreenWindow(mon: HyprlandMonitor): bool {

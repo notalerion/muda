@@ -339,6 +339,21 @@ def environment():
     return {**os.environ, "XDG_DATA_HOME": str(data_dir() / "share"), "MUDA_OFF": " ".join(off_in_pairs())}
 
 
+def exec_listener():
+    folder = data_dir()
+    pulse = HERE.parent.parent / "build" / "plugins" / "muda-pulse"
+    me = listen.introduction(folder)
+    if pulse.is_file() and os.access(pulse, os.X_OK) and me is not None:
+        others = {k: e for k, e in listen.paired(folder).items() if e.get("os") not in listen.PHONES}
+        addrs = [e["address"] for e in others.values() if listen.is_address(e.get("address"))]
+        tcp, udps = listen.ports(folder)
+        u1 = udps[0] if udps else listen.UDP
+        u2 = udps[1] if len(udps) > 1 else 0
+        argv = [str(pulse), "listen", me["id"], json.dumps(me), str(tcp), str(u1), str(u2), ",".join(others), ",".join(addrs), *ourselves("awake")]
+        os.execve(str(pulse), argv, {**os.environ, "BLOOD_THREADS": "1"})
+    os.execv(sys.executable, [sys.executable, "-I", listen.__file__, str(folder), *ourselves("awake")])
+
+
 def run():
     until = time.monotonic() + 60
     while hyprland("j/monitors") == "":
@@ -348,7 +363,7 @@ def run():
     for left in (data_dir() / "local-api.json", idle_before()):
         left.unlink(missing_ok=True)
     if can_rest():
-        os.execv(sys.executable, [sys.executable, "-I", listen.__file__, str(data_dir()), *ourselves("awake")])
+        exec_listener()
     awake()
 
 
