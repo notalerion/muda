@@ -264,7 +264,7 @@ impl SystemIcons {
             themes.sort();
             for theme_path in themes {
                 let Some(name) = theme_path.file_name().and_then(|n| n.to_str()) else { continue };
-                if name == "hicolor" || name == "default" || !theme_path.is_dir() {
+                if name == "hicolor" || theme_path.is_symlink() || !theme_path.is_dir() {
                     continue;
                 }
                 let tlow = name.to_ascii_lowercase();

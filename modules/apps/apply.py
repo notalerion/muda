@@ -37,9 +37,13 @@ DEFAULT_CONFIGS_DIR = MODULE_ROOT / "configs"
 # The optional module beside this one; without it the role goes to the next program in the list
 TASK_MANAGER = MODULE_ROOT.parent / "task-manager" / "open"
 SERVICES = MODULE_ROOT.parent / "services" / "open"
+TRAFFIC = MODULE_ROOT.parent / "traffic" / "open"
 STORE = MODULE_ROOT.parent / "store" / "open"
 # Pictures of our own programs that no icon theme has: name -> file. The folder pixmaps is searched after the themes
-OWN_ICONS = {"muda-store": MODULE_ROOT.parent / "store" / "windows" / "icons" / "store.svg"}
+OWN_ICONS = {
+    "muda-store": MODULE_ROOT.parent / "store" / "windows" / "icons" / "store.svg",
+    "muda-traffic": MODULE_ROOT.parent / "traffic" / "windows" / "icons" / "traffic.svg",
+}
 TWIN = MODULE_ROOT.parent / "twins" / "open"
 GRAPHICS = MODULE_ROOT.parent / "graphics" / "graphics.py"
 NUMBERS = MODULE_ROOT.parent / "games" / "numbers.py"
@@ -49,6 +53,8 @@ OWN_APPS = {
                           "Categories=System;Monitor;\nKeywords=task;process;monitor;cpu;memory;performance;taskmgr;\n"),
     "muda-services": ((SERVICES,), "What runs on this computer and which ports are open",
                       "Categories=System;Monitor;\nKeywords=services;ports;systemd;daemon;server;log;network;services.msc;\n"),
+    "muda-traffic": ((TRAFFIC,), "Outbound network connections, background activity and telemetry",
+                     "Categories=System;Monitor;Network;\nKeywords=traffic;network;telemetry;connections;privacy;outbound;monitor;\n"),
     "muda-store": ((STORE,), "Find, install, update and remove programs",
                    "Categories=System;PackageManager;\nKeywords=store;shop;install;uninstall;download;programs;apps;software;updates;\n"),
     "muda-calculator": ((TWIN, "calculator"), "Standard, scientific and programmer calculator, dates and units",
@@ -147,6 +153,8 @@ def load_effective_roles(
             if (data := hooks.read_json(folder / f"{name}.json")) is not None]
     for data in maps:
         merge_overlay(merged, data)
+    if maps:
+        merged.setdefault("traffic", {"name": "Network Traffic", "icon": "preferences-system-network", "desktopIds": ["muda-traffic"], "preserveOriginal": False})
     put_chosen_first(merged, hooks.read_json(user_apps_dir / "choice.json"))
     for settings in (hooks.read_json(user_apps_dir / "settings.json"), extra_settings):
         merge_flat_settings(merged, settings)

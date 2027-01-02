@@ -1,0 +1,37 @@
+namespace muda_traffic
+
+test "telemetry classifier detects analytics and crash hosts without false positives" {
+    let sentry = classify_connection("Firefox", "tcp", "34.120.208.123", 443, "o0.ingest.sentry.io", true)
+    assert sentry.category == "telemetry"
+    assert sentry.is_telemetry
+    assert sentry.encrypted
+
+    let track = classify_connection("App", "tcp", "93.184.216.34", 443, "track.example.com", true)
+    assert track.category == "telemetry"
+
+    let soundtrack = classify_connection("Music", "tcp", "93.184.216.34", 443, "soundtrack.example.com", true)
+    assert soundtrack.category == "normal"
+    assert !soundtrack.is_telemetry
+}
+
+test "classifier distinguishes unencrypted http, background, local lan, and quic" {
+    let http_conn = classify_connection("curl", "tcp", "93.184.216.34", 80, "example.com", true)
+    assert http_conn.category == "unencrypted"
+    assert http_conn.is_unencrypted
+    assert !http_conn.encrypted
+
+    let bg_conn = classify_connection("Updater", "tcp", "93.184.216.34", 443, "cdn.example.com", false)
+    assert bg_conn.category == "background"
+    assert bg_conn.is_background
+    assert bg_conn.encrypted
+
+    let lan_conn = classify_connection("Avahi", "udp", "192.168.1.42", 5353, "", false)
+    assert lan_conn.category == "local"
+    assert lan_conn.is_local
+    assert !lan_conn.is_background
+
+    let quic_conn = classify_connection("Browser", "udp", "142.250.185.78", 443, "edge.1e100.net", true)
+    assert quic_conn.proto_label == "QUIC"
+    assert quic_conn.encrypted
+    assert quic_conn.category == "normal"
+}

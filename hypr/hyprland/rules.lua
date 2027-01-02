@@ -1,6 +1,6 @@
 local vars = require("variables")
 
-local OUR_WINDOWS = "org.quickshell|muda-(task-manager|services|store|calculator|notepad|properties|system|disk-management|filetools|photos)"
+local OUR_WINDOWS = "org.quickshell|muda-(task-manager|services|traffic|store|calculator|notepad|properties|system|disk-management|filetools|photos)"
 local IMAGE_VIEWERS = "feh|imv|swappy"
 
 local PERCENT = { float_50_60 = { 50, 60 }, float_60_70 = { 60, 70 }, float_70_80 = { 70, 80 } }

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "traffic",
+  "description": "Which programs talk to the internet, background activity and telemetry, in the look of the style",
+  "provides": "traffic",
+  "needs": ["qs"],
+  "settings": [],
+  "hooks": {}
+}

@@ -166,6 +166,7 @@ Scope {
         "muda-calculator": { name: Tr.tr("Calculator"), icon: "accessories-calculator" },
         "muda-task-manager": { name: Tr.tr("Task Manager"), icon: "utilities-system-monitor" },
         "muda-services": { name: Tr.tr("Services"), icon: "preferences-system-services" },
+        "muda-traffic": { name: Tr.tr("Network Traffic"), icon: "preferences-system-network" },
         "muda-store": { name: Tr.tr("Store"), icon: "system-software-install" },
         "muda-disk-management": { name: Tr.tr("Disk Management"), icon: "drive-harddisk" },
         "muda-system": { name: Tr.tr("System Properties"), icon: "computer" },

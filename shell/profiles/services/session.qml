@@ -146,7 +146,7 @@ QtObject {
     }
 
     // Programs of their own, so that they open and stay when the shell is in trouble: modules/NAME/open
-    readonly property var ownPrograms: ({ taskManager: "task-manager", diskManagement: "disk-management", services: "services", store: "store", explorer: "files", dolphin: "files" })
+    readonly property var ownPrograms: ({ taskManager: "task-manager", diskManagement: "disk-management", services: "services", traffic: "traffic", store: "store", explorer: "files", dolphin: "files" })
 
     function execApp(role) {
         const own = root.ownPrograms[role];

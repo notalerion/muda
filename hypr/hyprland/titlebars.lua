@@ -22,6 +22,7 @@ local RIGHT_TO_LEFT = { "close", "maximize", "minimize" }
 local OWN_FRAME_WITHOUT_TELLING = {
     { class = "^org\\.quickshell$" },
     { class = "^muda-task-manager$" },
+    { class = "^muda-traffic$" },
     { class = "^(steam|Spotify|spotify|discord|vesktop|equibop|code|Code|chromium|Chromium|google-chrome|Google-chrome|brave-browser|Brave-browser|vivaldi-stable|Vivaldi-stable|firefox)$", xwayland = true },
 }
 

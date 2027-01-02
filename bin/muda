@@ -160,6 +160,7 @@ case $action in
         fi
         exec python3 -B "$tree/modules/diagnostics/diagnostics.py" vitals "$@"
         ;;
+    traffic) exec bash "$tree/modules/traffic/open" "$@" ;;
     feedback) to_shell feedback open ;;
     twindesk) twindesk "$@" ;;
     start-file) start_file "${1:-$share}" ;;

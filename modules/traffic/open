@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+. "$here/../twins/kit/launch.sh"
+plugin="$here/../../build/plugins/muda-traffic"
+builder="$here/../../plugins/muda-traffic/build.sh"
+if [[ ! -x $plugin && -f $builder ]]; then
+    bash "$builder" >/dev/null 2>&1 || true
+fi
+apps=${XDG_DATA_HOME:-$HOME/.local/share}/muda/apps/current
+[[ ! -d $apps || :${XDG_DATA_DIRS:-}: == *:$apps:* ]] || export XDG_DATA_DIRS=$apps:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
+export BLOOD_THREADS=1
+export MUDA_TRAFFIC_SHOW=${1:-}
+one_window muda-traffic "$here" traffic visit "$MUDA_TRAFFIC_SHOW"

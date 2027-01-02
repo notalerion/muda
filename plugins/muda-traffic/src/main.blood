@@ -1,0 +1,1230 @@
+namespace muda_traffic
+
+extern service Netmon {
+    fn init() = "muda_netmon_init"
+    fn now_sec() -> i64 = "muda_netmon_now_sec"
+    fn wait_tick(ms: i32) -> i32 = "muda_netmon_wait"
+    fn scan(wait_dns_ms: i32, mut out: [u8]) -> i32 = "muda_netmon_scan"
+    fn lookup_host(ip: [u8], mut out: [u8]) -> i32 = "muda_netmon_lookup_host"
+}
+
+@derive(std.Json, Copy)
+pub struct SummaryOut {
+    pub totalApps: u64
+    pub activeApps: u64
+    pub totalConnections: u64
+    pub activeConnections: u64
+    pub telemetryCount: u64
+    pub backgroundCount: u64
+    pub unencryptedCount: u64
+    pub localCount: u64
+}
+
+@derive(std.Json)
+pub struct ConnectionOut {
+    pub id: str
+    pub appKey: str
+    pub appId: str
+    pub appName: str
+    pub pid: i64
+    pub comm: str
+    pub exe: str
+    pub user: str
+    pub hasWindow: bool
+    pub proto: str
+    pub transport: str
+    pub state: str
+    pub remoteIp: str
+    pub remotePort: u64
+    pub host: str
+    pub destination: str
+    pub networkType: str
+    pub encrypted: bool
+    pub category: str
+    pub isTelemetry: bool
+    pub isUnencrypted: bool
+    pub isBackground: bool
+    pub isLocal: bool
+    pub reason: str
+    pub explanation: str
+    pub active: bool
+    pub sockets: u64
+    pub hits: u64
+    pub firstSeen: i64
+    pub lastSeen: i64
+}
+
+@derive(std.Json)
+pub struct AppOut {
+    pub id: str
+    pub appId: str
+    pub name: str
+    pub pid: i64
+    pub comm: str
+    pub exe: str
+    pub user: str
+    pub hasWindow: bool
+    pub active: bool
+    pub activeConnections: u64
+    pub totalConnections: u64
+    pub telemetryCount: u64
+    pub unencryptedCount: u64
+    pub backgroundCount: u64
+    pub localCount: u64
+    pub category: str
+    pub reason: str
+    pub headline: str
+    pub explanation: str
+    pub firstSeen: i64
+    pub lastSeen: i64
+    pub connections: Vec<str>
+}
+
+@derive(std.Json)
+pub struct SnapshotOut {
+    pub now: i64
+    pub summary: SummaryOut
+    pub apps: Vec<AppOut>
+    pub connections: Vec<ConnectionOut>
+}
+
+priv struct RawRow {
+    priv proto: str
+    priv state: str
+    priv local_port: u64
+    priv rem_ip: str
+    priv rem_port: u64
+    priv host: str
+    priv pid: i64
+    priv has_window: bool
+    priv app_id: str
+    priv app_name: str
+    priv comm: str
+    priv exe: str
+    priv user: str
+}
+
+priv struct Classification {
+    priv proto_label: str
+    priv transport: str
+    priv encrypted: bool
+    priv network_type: str
+    priv category: str
+    priv is_telemetry: bool
+    priv is_unencrypted: bool
+    priv is_background: bool
+    priv is_local: bool
+    priv reason: str
+    priv explanation: str
+}
+
+priv fn clone_conn(c: ConnectionOut) -> ConnectionOut {
+    ConnectionOut {
+        id: c.id.clone(),
+        appKey: c.appKey.clone(),
+        appId: c.appId.clone(),
+        appName: c.appName.clone(),
+        pid: c.pid,
+        comm: c.comm.clone(),
+        exe: c.exe.clone(),
+        user: c.user.clone(),
+        hasWindow: c.hasWindow,
+        proto: c.proto.clone(),
+        transport: c.transport.clone(),
+        state: c.state.clone(),
+        remoteIp: c.remoteIp.clone(),
+        remotePort: c.remotePort,
+        host: c.host.clone(),
+        destination: c.destination.clone(),
+        networkType: c.networkType.clone(),
+        encrypted: c.encrypted,
+        category: c.category.clone(),
+        isTelemetry: c.isTelemetry,
+        isUnencrypted: c.isUnencrypted,
+        isBackground: c.isBackground,
+        isLocal: c.isLocal,
+        reason: c.reason.clone(),
+        explanation: c.explanation.clone(),
+        active: c.active,
+        sockets: c.sockets,
+        hits: c.hits,
+        firstSeen: c.firstSeen,
+        lastSeen: c.lastSeen,
+    }
+}
+
+priv fn parse_u64_or(text: str, fb: u64) -> u64 {
+    let parsed: Option<u64> = try std.num.parse_u64(text)
+    let .Some(v) = parsed else {
+        return fb
+    }
+    v
+}
+
+priv fn parse_i64_or(text: str, fb: i64) -> i64 {
+    let parsed: Option<i64> = try std.num.parse_i64(text)
+    let .Some(v) = parsed else {
+        return fb
+    }
+    v
+}
+
+priv fn bytes_to_str(buf: [u8], len: u64) -> str {
+    if len == 0 {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(len)
+    for i in 0u64..len {
+        out.push_byte(buf[i])
+    }
+    let .Ok(s) = try out.to_str() else {
+        return ""
+    }
+    s
+}
+
+priv fn parse_ipv4_octets(ip: str) -> Option<Vec<u64>> {
+    if ip.contains(":") {
+        return .None
+    }
+    let parts = ip.split(".")
+    if parts.len() != 4 {
+        return .None
+    }
+    let nums = Vec.with_capacity<u64>(4)
+    for p in parts {
+        let parsed: Option<u64> = try std.num.parse_u64(p)
+        let .Some(v) = parsed else {
+            return .None
+        }
+        if v > 255 {
+            return .None
+        }
+        nums.push(v)
+    }
+    .Some(nums)
+}
+
+priv fn local_ip_kind(ip: str) -> (bool, str) {
+    if parse_ipv4_octets(ip) is .Some(octs) {
+        let a = octs[0]
+        let b = octs[1]
+        if a == 10 {
+            return (true, "Private local network (10.x LAN)")
+        }
+        if a == 192 && b == 168 {
+            return (true, "Home / local network (192.168.x LAN)")
+        }
+        if a == 172 && b >= 16 && b <= 31 {
+            return (true, "Private local network (172.16-31.x LAN)")
+        }
+        if a == 169 && b == 254 {
+            return (true, "Direct link-local nearby device")
+        }
+        if a >= 224 && a <= 239 {
+            return (true, "Local device discovery (multicast LAN)")
+        }
+        if a == 255 {
+            return (true, "Local network broadcast")
+        }
+        if a == 100 && b >= 64 && b <= 127 {
+            return (true, "Private mesh / VPN network")
+        }
+        return (false, "")
+    }
+    let low = std.text.ascii_lower_str(ip)
+    if low.starts_with("fe8") || low.starts_with("fe9") || low.starts_with("fea") || low.starts_with("feb") {
+        return (true, "Direct link-local IPv6 device")
+    }
+    if low.starts_with("fc") || low.starts_with("fd") {
+        return (true, "Home / local IPv6 network (LAN)")
+    }
+    if low.starts_with("ff") {
+        return (true, "Local IPv6 device discovery (multicast)")
+    }
+    (false, "")
+}
+
+priv fn region_hint(host: str) -> str {
+    if host.is_empty() {
+        return ""
+    }
+    if host.contains("eu-west") || host.contains("eu-central") || host.contains("europe") {
+        return "Europe"
+    }
+    if host.contains("us-east") || host.contains("us-west") || host.contains("us-central") {
+        return "United States"
+    }
+    if host.contains("ap-northeast") || host.contains("ap-southeast") || host.contains("ap-south") {
+        return "Asia-Pacific"
+    }
+    if host.contains("sa-east") {
+        return "South America"
+    }
+    if host.ends_with(".de") {
+        return "Germany (.de)"
+    }
+    if host.ends_with(".uk") {
+        return "United Kingdom (.uk)"
+    }
+    if host.ends_with(".fr") {
+        return "France (.fr)"
+    }
+    if host.ends_with(".nl") {
+        return "Netherlands (.nl)"
+    }
+    if host.ends_with(".ch") {
+        return "Switzerland (.ch)"
+    }
+    if host.ends_with(".se") {
+        return "Sweden (.se)"
+    }
+    if host.ends_with(".jp") {
+        return "Japan (.jp)"
+    }
+    if host.ends_with(".au") {
+        return "Australia (.au)"
+    }
+    if host.ends_with(".ca") {
+        return "Canada (.ca)"
+    }
+    if host.ends_with(".br") {
+        return "Brazil (.br)"
+    }
+    ""
+}
+
+priv fn describe_network(ip: str, host_low: str, is_local: bool, local_label: str) -> str {
+    if is_local {
+        return local_label.clone()
+    }
+    if ip == "1.1.1.1" || ip == "1.0.0.1" || ip == "2606:4700:4700::1111" || ip == "2606:4700:4700::1001" {
+        return "Cloudflare Public DNS"
+    }
+    if ip == "8.8.8.8" || ip == "8.8.4.4" || ip == "2001:4860:4860::8888" || ip == "2001:4860:4860::8844" {
+        return "Google Public DNS"
+    }
+    if ip == "9.9.9.9" || ip == "149.112.112.112" {
+        return "Quad9 Public DNS"
+    }
+    if ip == "208.67.222.222" || ip == "208.67.220.220" {
+        return "OpenDNS Resolver"
+    }
+    let provider = if host_low.contains("1e100.net") || host_low.contains("googleusercontent.com") || host_low.contains("google.com") || host_low.contains("gvt1.com") || host_low.contains("gvt2.com") {
+        "Google Cloud / Global CDN"
+    } else if host_low.contains("amazonaws.com") || host_low.contains("cloudfront.net") {
+        "Amazon Web Services (AWS)"
+    } else if host_low.contains("cloudflare") {
+        "Cloudflare Edge Network"
+    } else if host_low.contains("akamai") || host_low.contains("akadns.net") {
+        "Akamai Content Delivery Network"
+    } else if host_low.contains("fastly.net") || ip.starts_with("151.101.") {
+        "Fastly Edge CDN"
+    } else if host_low.contains("azure.com") || host_low.contains("microsoft.com") || host_low.contains("trafficmanager.net") || host_low.contains("msn.com") {
+        "Microsoft Azure Cloud"
+    } else if host_low.contains("github.com") || host_low.contains("githubusercontent.com") || ip.starts_with("140.82.11") || ip.starts_with("140.82.12") {
+        "GitHub Infrastructure"
+    } else if host_low.contains("fbcdn.net") || host_low.contains("facebook.com") {
+        "Meta Network"
+    } else if ip.starts_with("104.16.") || ip.starts_with("104.17.") || ip.starts_with("104.18.") || ip.starts_with("104.21.") || ip.starts_with("172.64.") || ip.starts_with("172.67.") {
+        "Cloudflare Edge Network"
+    } else {
+        ""
+    }
+    let reg = region_hint(host_low)
+    if !provider.is_empty() && !reg.is_empty() {
+        return "$provider · $reg"
+    }
+    if !provider.is_empty() {
+        return provider
+    }
+    if !reg.is_empty() {
+        return "Public internet · $reg"
+    }
+    if ip.contains(":") {
+        return "Public internet (IPv6)"
+    }
+    "Public internet"
+}
+
+priv fn has_label_prefix(host: str, prefix: str) -> bool {
+    if host.starts_with(prefix) {
+        return true
+    }
+    let dot_pref = ".$prefix"
+    if host.contains(dot_pref) {
+        return true
+    }
+    let dash_pref = "-$prefix"
+    host.contains(dash_pref)
+}
+
+priv fn has_exact_sublabel(host: str, label_dot: str) -> bool {
+    if host.starts_with(label_dot) {
+        return true
+    }
+    let dotted = ".$label_dot"
+    host.contains(dotted)
+}
+
+priv fn telemetry_reason(host_low: str) -> str {
+    if host_low.is_empty() {
+        return ""
+    }
+    if host_low.contains("sentry.io") ||
+        host_low.contains("o0.ingest") ||
+        host_low.contains(".ingest.sentry") ||
+        host_low.contains(".ingest.us.sentry") ||
+        host_low.contains(".ingest.de.sentry") ||
+        host_low.contains("bugsnag") ||
+        host_low.contains("crashlytics") ||
+        host_low.contains("rollbar") ||
+        host_low.contains("raygun") ||
+        host_low.contains("backtrace.io") ||
+        host_low.contains("crashreport") ||
+        host_low.contains("crashdump") {
+        return "Crash & error reporting service"
+    }
+    if host_low.contains("doubleclick") ||
+        host_low.contains("googlesyndication") ||
+        host_low.contains("googleadservices") ||
+        host_low.contains("adservice.") ||
+        host_low.contains("adsrvr.") ||
+        host_low.contains("adnxs.") ||
+        host_low.contains("criteo.") ||
+        host_low.contains("taboola.") ||
+        host_low.contains("outbrain.") ||
+        host_low.contains("scorecardresearch") ||
+        host_low.contains("quantserve") ||
+        host_low.contains("appsflyer") ||
+        host_low.contains("adjust.com") ||
+        host_low.contains("branch.io") ||
+        host_low.contains("moatads") ||
+        host_low.contains("adeventtracker") {
+        return "Advertising / tracking endpoint"
+    }
+    if host_low.contains("events.data.microsoft") ||
+        host_low.contains("aria.microsoft") ||
+        host_low.contains("vortex.data.microsoft") ||
+        host_low.contains("watson.telemetry") ||
+        host_low.contains("visualstudio.com") ||
+        host_low.contains("gvt1.com") ||
+        host_low.contains("gvt2.com") ||
+        host_low.contains("clarity.ms") {
+        return "Vendor diagnostic & usage telemetry endpoint"
+    }
+    if host_low.contains("google-analytics") ||
+        host_low.contains("googletagmanager") ||
+        host_low.contains("app-measurement") ||
+        host_low.contains("mixpanel") ||
+        host_low.contains("segment.io") ||
+        host_low.contains("segment.com") ||
+        host_low.contains("amplitude") ||
+        host_low.contains("datadog") ||
+        host_low.contains("posthog") ||
+        host_low.contains("matomo") ||
+        host_low.contains("plausible") ||
+        host_low.contains("hotjar") ||
+        host_low.contains("fullstory") ||
+        host_low.contains("heapanalytics") ||
+        host_low.contains("newrelic") ||
+        host_low.contains("nr-data.net") ||
+        host_low.contains("launchdarkly") ||
+        host_low.contains("optimizely") ||
+        host_low.contains("telemetry") ||
+        host_low.contains("metrics") ||
+        host_low.contains("analytics") ||
+        host_low.contains("clientmetrics") {
+        return "Analytics / usage telemetry endpoint"
+    }
+    if has_exact_sublabel(host_low, "nel.") {
+        return "Network Error Logging (NEL) telemetry beacon"
+    }
+    if has_label_prefix(host_low, "beacon") {
+        return "Telemetry / tracking beacon endpoint"
+    }
+    if has_label_prefix(host_low, "track") {
+        return "Activity tracking endpoint"
+    }
+    if has_exact_sublabel(host_low, "stats.") ||
+        has_exact_sublabel(host_low, "log.") ||
+        has_exact_sublabel(host_low, "logs.") ||
+        has_exact_sublabel(host_low, "collect.") {
+        return "Usage logging & statistics endpoint"
+    }
+    ""
+}
+
+priv fn protocol_details(raw_proto: str, port: u64) -> (str, str, bool) {
+    let is_udp = raw_proto.starts_with("udp")
+    if is_udp {
+        if port == 443 || port == 8443 {
+            return ("UDP", "QUIC", true)
+        }
+        if port == 53 {
+            return ("UDP", "DNS", false)
+        }
+        if port == 853 {
+            return ("UDP", "DNS-over-QUIC", true)
+        }
+        if port == 5353 {
+            return ("UDP", "mDNS", false)
+        }
+        if port == 123 {
+            return ("UDP", "NTP", false)
+        }
+        if port == 1900 {
+            return ("UDP", "SSDP", false)
+        }
+        if port == 3478 || port == 19302 {
+            return ("UDP", "WebRTC", true)
+        }
+        if port == 51820 {
+            return ("UDP", "WireGuard", true)
+        }
+        if port == 67 || port == 68 {
+            return ("UDP", "DHCP", false)
+        }
+        return ("UDP", "UDP", false)
+    }
+    if port == 443 || port == 8443 {
+        return ("TCP", "HTTPS", true)
+    }
+    if port == 80 || port == 8080 || port == 8000 {
+        return ("TCP", "HTTP", false)
+    }
+    if port == 53 {
+        return ("TCP", "DNS", false)
+    }
+    if port == 853 {
+        return ("TCP", "DNS-over-TLS", true)
+    }
+    if port == 22 {
+        return ("TCP", "SSH", true)
+    }
+    if port == 993 {
+        return ("TCP", "IMAPS", true)
+    }
+    if port == 995 {
+        return ("TCP", "POP3S", true)
+    }
+    if port == 465 || port == 587 {
+        return ("TCP", "SMTP", port == 465)
+    }
+    if port == 21 {
+        return ("TCP", "FTP", false)
+    }
+    if port == 23 {
+        return ("TCP", "Telnet", false)
+    }
+    if port == 110 {
+        return ("TCP", "POP3", false)
+    }
+    if port == 143 {
+        return ("TCP", "IMAP", false)
+    }
+    if port == 5228 || port == 5223 {
+        return ("TCP", "Push TLS", true)
+    }
+    if port == 6697 {
+        return ("TCP", "IRCS", true)
+    }
+    ("TCP", "TCP", false)
+}
+
+priv fn is_unencrypted_public(is_local: bool, transport: str, port: u64, encrypted: bool) -> bool {
+    if is_local || encrypted {
+        return false
+    }
+    if transport == "TCP" {
+        if port == 80 || port == 8080 || port == 8000 || port == 21 || port == 23 || port == 110 || port == 143 || port == 25 || port == 6667 {
+            return true
+        }
+        if port != 53 {
+            return true
+        }
+    }
+    false
+}
+
+priv fn classify_connection(
+    app_name: str,
+    raw_proto: str,
+    rem_ip: str,
+    rem_port: u64,
+    host: str,
+    has_window: bool,
+) -> Classification {
+    let (is_local, local_label) = local_ip_kind(rem_ip)
+    let host_low = std.text.ascii_lower_str(host)
+    let (transport, proto_label, encrypted) = protocol_details(raw_proto, rem_port)
+    let net_type = describe_network(rem_ip, host_low, is_local, local_label)
+    let tel_why = telemetry_reason(host_low)
+    let is_tel = !tel_why.is_empty()
+    let is_unenc = is_unencrypted_public(is_local, transport, rem_port, encrypted)
+    let is_bg = !is_local && !has_window
+    let dest = if host.is_empty() { rem_ip.clone() } else { host.clone() }
+    let enc_word = if encrypted { "encrypted" } else { "unencrypted" }
+
+    let category = if is_tel {
+        "telemetry"
+    } else if is_local {
+        "local"
+    } else if is_unenc {
+        "unencrypted"
+    } else if is_bg {
+        "background"
+    } else {
+        "normal"
+    }
+
+    let reason = if is_tel {
+        tel_why.clone()
+    } else if is_local {
+        local_label.clone()
+    } else if is_unenc {
+        if rem_port == 80 || rem_port == 8080 || rem_port == 8000 {
+            "Unencrypted HTTP connection — data leaves without TLS encryption"
+        } else {
+            "Unencrypted $proto_label connection on port $rem_port — data is sent in plain text"
+        }
+    } else if is_bg {
+        "Talking to the internet silently with no open window"
+    } else if proto_label == "DNS" {
+        "Standard DNS domain name lookup"
+    } else if proto_label == "NTP" {
+        "Standard network clock synchronization"
+    } else {
+        "Standard $enc_word $proto_label connection"
+    }
+
+    let explanation = if is_tel {
+        let bg_note = if is_bg { " while running in the background with no open window" } else { "" }
+        let unenc_note = if is_unenc { " Warning: this traffic is also unencrypted." } else { "" }
+        "$app_name is contacting $dest ($proto_label port $rem_port)$bg_note. Flagged as telemetry: $tel_why.$unenc_note"
+    } else if is_local {
+        "$app_name is communicating with $dest ($proto_label port $rem_port) on your local network ($local_label). No data leaves to the public internet."
+    } else if is_unenc {
+        let bg_note = if is_bg { " It is also running in the background without an open window." } else { "" }
+        "$app_name is sending unencrypted data to $dest ($proto_label port $rem_port). Anyone on the same Wi-Fi or network path could read or alter this traffic.$bg_note"
+    } else if is_bg {
+        "$app_name is talking to $dest ($enc_word $proto_label, port $rem_port) silently in the background while no window of this program is open."
+    } else if proto_label == "DNS" {
+        "$app_name is looking up domain names via $dest (port 53)."
+    } else {
+        "$app_name has a standard $enc_word $proto_label connection to $dest (port $rem_port)."
+    }
+
+    Classification {
+        proto_label: proto_label,
+        transport: transport,
+        encrypted: encrypted,
+        network_type: net_type,
+        category: category,
+        is_telemetry: is_tel,
+        is_unencrypted: is_unenc,
+        is_background: is_bg,
+        is_local: is_local,
+        reason: reason,
+        explanation: explanation,
+    }
+}
+
+priv fn is_socket_state_active(state: str) -> bool {
+    state != "TIME_WAIT" && state != "CLOSE"
+}
+
+priv fn parse_scan_rows(raw: str) -> Vec<RawRow> {
+    let out = Vec.new<RawRow>()
+    if raw.is_empty() {
+        return out
+    }
+    for line in raw.lines() {
+        if line.is_empty() {
+            continue
+        }
+        let cols = line.split("\t")
+        if cols.len() < 15 {
+            continue
+        }
+        out.push(RawRow {
+            proto: cols[0].clone(),
+            state: cols[1].clone(),
+            local_port: parse_u64_or(cols[3], 0),
+            rem_ip: cols[4].clone(),
+            rem_port: parse_u64_or(cols[5], 0),
+            host: cols[6].clone(),
+            pid: parse_i64_or(cols[7], 0),
+            has_window: cols[9] == "1",
+            app_id: cols[10].clone(),
+            app_name: cols[11].clone(),
+            comm: cols[12].clone(),
+            exe: cols[13].clone(),
+            user: cols[14].clone(),
+        })
+    }
+    out
+}
+
+priv fn category_rank(cat: str) -> u64 {
+    if cat == "telemetry" {
+        return 0
+    }
+    if cat == "unencrypted" {
+        return 1
+    }
+    if cat == "background" {
+        return 2
+    }
+    if cat == "normal" {
+        return 3
+    }
+    4
+}
+
+priv fn refresh_missing_hosts(mut history: Map<str, ConnectionOut>) needs { Netmon } {
+    let host_buf = Vec.filled<u8>(256, 0u8)
+    let keys = Vec.new<str>()
+    for k in history.keys_view() {
+        keys.push(k.clone())
+    }
+    for key in keys {
+        let .Some(existing) = history.get_cloned(key) else {
+            continue
+        }
+        if !existing.host.is_empty() {
+            continue
+        }
+        let ip_bytes: [u8] = existing.remoteIp
+        let n = Netmon.lookup_host(ip_bytes, mut host_buf)
+        if n <= 0i32 {
+            continue
+        }
+        let resolved = bytes_to_str(host_buf, n.to_u64())
+        if resolved.is_empty() {
+            continue
+        }
+        let raw_proto = if existing.transport == "UDP" { "udp" } else { "tcp" }
+        let cls = classify_connection(
+            existing.appName,
+            raw_proto,
+            existing.remoteIp,
+            existing.remotePort,
+            resolved,
+            existing.hasWindow,
+        )
+        let updated = ConnectionOut {
+            host: resolved.clone(),
+            destination: resolved,
+            proto: cls.proto_label,
+            transport: cls.transport,
+            encrypted: cls.encrypted,
+            networkType: cls.network_type,
+            category: cls.category,
+            isTelemetry: cls.is_telemetry,
+            isUnencrypted: cls.is_unencrypted,
+            isBackground: cls.is_background,
+            isLocal: cls.is_local,
+            reason: cls.reason,
+            explanation: cls.explanation,
+            ..existing
+        }
+        history.insert(key.clone(), move updated)
+    }
+}
+
+priv fn prune_history(mut history: Map<str, ConnectionOut>, max_inactive: u64) {
+    let inactive_keys = Vec.new<str>()
+    for k in history.keys_view() {
+        if history.get_view(k) is .Some(c) {
+            if !c.active {
+                inactive_keys.push(k.clone())
+            }
+        }
+    }
+    while inactive_keys.len() > max_inactive {
+        let oldest_idx: u64 = 0
+        let oldest_ts: i64 = 9223372036854775807
+        for i in 0u64..inactive_keys.len() {
+            let k = inactive_keys[i].clone()
+            if history.get_view(k) is .Some(c) {
+                if c.lastSeen < oldest_ts {
+                    oldest_ts = c.lastSeen
+                    oldest_idx = i
+                }
+            }
+        }
+        let victim = inactive_keys[oldest_idx].clone()
+        let _ = history.remove(victim)
+        let rebuilt = Vec.new<str>()
+        for i in 0u64..inactive_keys.len() {
+            if i != oldest_idx {
+                rebuilt.push(inactive_keys[i].clone())
+            }
+        }
+        inactive_keys = rebuilt
+    }
+}
+
+priv fn clear_inactive_history(mut history: Map<str, ConnectionOut>) {
+    let drop_keys = Vec.new<str>()
+    for k in history.keys_view() {
+        if history.get_view(k) is .Some(c) {
+            if !c.active {
+                drop_keys.push(k.clone())
+            }
+        }
+    }
+    for k in drop_keys {
+        let _ = history.remove(k)
+    }
+}
+
+priv fn build_snapshot(
+    rows: Vec<RawRow>,
+    now_s: i64,
+    mut history: Map<str, ConnectionOut>,
+    mut seen_ports: Map<str, u64>,
+) -> SnapshotOut needs { Netmon } {
+    let prev_active = Map.new<str, bool>()
+    let reset_keys = Vec.new<str>()
+    for k in history.keys_view() {
+        reset_keys.push(k.clone())
+    }
+    for k in reset_keys {
+        if history.get_cloned(k) is .Some(c) {
+            prev_active.insert(k.clone(), c.active)
+            history.insert(k.clone(), ConnectionOut {
+                active: false,
+                sockets: 0,
+                ..c
+            })
+        }
+    }
+
+    for r in rows {
+        let transport = if r.proto.starts_with("udp") { "UDP" } else { "TCP" }
+        if r.app_id.is_empty() {
+            let suffix = "|$transport|${r.rem_ip}:${r.rem_port}"
+            for hk in reset_keys {
+                if hk.ends_with(suffix) {
+                    if history.get_cloned(hk) is .Some(prev) {
+                        history.insert(hk.clone(), ConnectionOut {
+                            state: r.state.clone(),
+                            lastSeen: now_s,
+                            ..prev
+                        })
+                    }
+                    break
+                }
+            }
+            continue
+        }
+        let app_slug = std.text.ascii_lower_str(r.app_id)
+        let key = "conn:$app_slug|$transport|${r.rem_ip}:${r.rem_port}"
+        let app_key = "app:$app_slug"
+        let sock_active = is_socket_state_active(r.state)
+        let port_prev = seen_ports.get(key) ?? 0u64
+        let new_ephemeral = r.local_port != 0 && r.local_port != port_prev
+        if r.local_port != 0 {
+            seen_ports.insert(key.clone(), r.local_port)
+        }
+
+        if history.get_cloned(key) is .Some(prev) {
+            let eff_host = if !r.host.is_empty() { r.host.clone() } else { prev.host.clone() }
+            let eff_win = r.has_window || (prev.active && prev.hasWindow)
+            let eff_name = if !r.app_name.is_empty() { r.app_name.clone() } else { prev.appName.clone() }
+            let cls = classify_connection(eff_name, r.proto, r.rem_ip, r.rem_port, eff_host, eff_win)
+            let was_active = prev_active.get(key) ?? false
+            let bump = if (!was_active && !prev.active && sock_active) || (!prev.active && new_ephemeral) {
+                1u64
+            } else {
+                0u64
+            }
+            let next_active = prev.active || sock_active
+            let next_sockets = if sock_active { prev.sockets + 1 } else { prev.sockets }
+            let next_dest = if eff_host.is_empty() { r.rem_ip.clone() } else { eff_host.clone() }
+            history.insert(move key, ConnectionOut {
+                id: prev.id,
+                appKey: app_key,
+                appId: r.app_id.clone(),
+                appName: eff_name,
+                pid: if r.pid > 0 { r.pid } else { prev.pid },
+                comm: if !r.comm.is_empty() { r.comm.clone() } else { prev.comm },
+                exe: if !r.exe.is_empty() { r.exe.clone() } else { prev.exe },
+                user: if !r.user.is_empty() { r.user.clone() } else { prev.user },
+                hasWindow: eff_win,
+                proto: cls.proto_label,
+                transport: cls.transport,
+                state: if prev.active && prev.state == "ESTABLISHED" { prev.state } else { r.state.clone() },
+                remoteIp: r.rem_ip.clone(),
+                remotePort: r.rem_port,
+                host: eff_host,
+                destination: next_dest,
+                networkType: cls.network_type,
+                encrypted: cls.encrypted,
+                category: cls.category,
+                isTelemetry: cls.is_telemetry,
+                isUnencrypted: cls.is_unencrypted,
+                isBackground: cls.is_background,
+                isLocal: cls.is_local,
+                reason: cls.reason,
+                explanation: cls.explanation,
+                active: next_active,
+                sockets: next_sockets,
+                hits: prev.hits + bump,
+                firstSeen: prev.firstSeen,
+                lastSeen: now_s,
+            })
+        } else {
+            let eff_name = if r.app_name.is_empty() { r.app_id.clone() } else { r.app_name.clone() }
+            let cls = classify_connection(eff_name, r.proto, r.rem_ip, r.rem_port, r.host, r.has_window)
+            let dest = if r.host.is_empty() { r.rem_ip.clone() } else { r.host.clone() }
+            history.insert(key.clone(), ConnectionOut {
+                id: move key,
+                appKey: app_key,
+                appId: r.app_id.clone(),
+                appName: eff_name,
+                pid: r.pid,
+                comm: r.comm.clone(),
+                exe: r.exe.clone(),
+                user: r.user.clone(),
+                hasWindow: r.has_window,
+                proto: cls.proto_label,
+                transport: cls.transport,
+                state: r.state.clone(),
+                remoteIp: r.rem_ip.clone(),
+                remotePort: r.rem_port,
+                host: r.host.clone(),
+                destination: dest,
+                networkType: cls.network_type,
+                encrypted: cls.encrypted,
+                category: cls.category,
+                isTelemetry: cls.is_telemetry,
+                isUnencrypted: cls.is_unencrypted,
+                isBackground: cls.is_background,
+                isLocal: cls.is_local,
+                reason: cls.reason,
+                explanation: cls.explanation,
+                active: sock_active,
+                sockets: if sock_active { 1 } else { 0 },
+                hits: 1,
+                firstSeen: now_s,
+                lastSeen: now_s,
+            })
+        }
+    }
+
+    refresh_missing_hosts(mut history)
+    prune_history(mut history, 400)
+
+    let conns = Vec.new<ConnectionOut>()
+    for k in history.keys_view() {
+        if history.get_cloned(k) is .Some(c) {
+            conns.push(c)
+        }
+    }
+
+    conns.sort_by { a, b =>
+        let ra = category_rank(a.category)
+        let rb = category_rank(b.category)
+        if ra < rb {
+            return .Less
+        }
+        if ra > rb {
+            return .Greater
+        }
+        if a.active && !b.active {
+            return .Less
+        }
+        if !a.active && b.active {
+            return .Greater
+        }
+        if a.lastSeen > b.lastSeen {
+            return .Less
+        }
+        if a.lastSeen < b.lastSeen {
+            return .Greater
+        }
+        if a.id < b.id {
+            return .Less
+        }
+        if a.id > b.id {
+            return .Greater
+        }
+        .Equal
+    }
+
+    let app_map = Map.new<str, AppOut>()
+    let active_conns_total: u64 = 0
+    let tel_total: u64 = 0
+    let bg_total: u64 = 0
+    let unenc_total: u64 = 0
+    let local_total: u64 = 0
+
+    for c in conns {
+        if c.active {
+            active_conns_total += 1
+        }
+        if c.isTelemetry {
+            tel_total += 1
+        }
+        if c.isBackground {
+            bg_total += 1
+        }
+        if c.isUnencrypted {
+            unenc_total += 1
+        }
+        if c.isLocal {
+            local_total += 1
+        }
+
+        if app_map.get_cloned(c.appKey) is .Some(ap) {
+            let next_ids = ap.connections
+            next_ids.push(c.id.clone())
+            let improved = category_rank(c.category) < category_rank(ap.category)
+            let next_cat = if improved {
+                c.category.clone()
+            } else {
+                ap.category
+            }
+            let next_reason = if improved || ap.reason.is_empty() {
+                c.reason.clone()
+            } else {
+                ap.reason
+            }
+            app_map.insert(c.appKey.clone(), AppOut {
+                id: ap.id,
+                appId: ap.appId,
+                name: ap.name,
+                pid: if ap.pid > 0 { ap.pid } else { c.pid },
+                comm: if !ap.comm.is_empty() { ap.comm } else { c.comm.clone() },
+                exe: if !ap.exe.is_empty() { ap.exe } else { c.exe.clone() },
+                user: if !ap.user.is_empty() { ap.user } else { c.user.clone() },
+                hasWindow: ap.hasWindow || c.hasWindow,
+                active: ap.active || c.active,
+                activeConnections: ap.activeConnections + (if c.active { 1 } else { 0 }),
+                totalConnections: ap.totalConnections + 1,
+                telemetryCount: ap.telemetryCount + (if c.isTelemetry { 1 } else { 0 }),
+                unencryptedCount: ap.unencryptedCount + (if c.isUnencrypted { 1 } else { 0 }),
+                backgroundCount: ap.backgroundCount + (if c.isBackground { 1 } else { 0 }),
+                localCount: ap.localCount + (if c.isLocal { 1 } else { 0 }),
+                category: next_cat,
+                reason: next_reason,
+                headline: "",
+                explanation: "",
+                firstSeen: if c.firstSeen < ap.firstSeen { c.firstSeen } else { ap.firstSeen },
+                lastSeen: if c.lastSeen > ap.lastSeen { c.lastSeen } else { ap.lastSeen },
+                connections: next_ids,
+            })
+        } else {
+            let ids = Vec.new<str>()
+            ids.push(c.id.clone())
+            app_map.insert(c.appKey.clone(), AppOut {
+                id: c.appKey.clone(),
+                appId: c.appId.clone(),
+                name: c.appName.clone(),
+                pid: c.pid,
+                comm: c.comm.clone(),
+                exe: c.exe.clone(),
+                user: c.user.clone(),
+                hasWindow: c.hasWindow,
+                active: c.active,
+                activeConnections: if c.active { 1 } else { 0 },
+                totalConnections: 1,
+                telemetryCount: if c.isTelemetry { 1 } else { 0 },
+                unencryptedCount: if c.isUnencrypted { 1 } else { 0 },
+                backgroundCount: if c.isBackground { 1 } else { 0 },
+                localCount: if c.isLocal { 1 } else { 0 },
+                category: c.category.clone(),
+                reason: c.reason.clone(),
+                headline: "",
+                explanation: "",
+                firstSeen: c.firstSeen,
+                lastSeen: c.lastSeen,
+                connections: ids,
+            })
+        }
+    }
+
+    let apps = Vec.new<AppOut>()
+    let active_apps_total: u64 = 0
+    for ak in app_map.keys_view() {
+        let .Some(ap) = app_map.get_cloned(ak) else {
+            continue
+        }
+        if ap.active {
+            active_apps_total += 1
+        }
+        let parts = Vec.new<str>()
+        if ap.telemetryCount > 0 {
+            let w = if ap.telemetryCount == 1 { "1 telemetry endpoint" } else { "${ap.telemetryCount} telemetry endpoints" }
+            parts.push(w)
+        }
+        if ap.unencryptedCount > 0 {
+            let w = if ap.unencryptedCount == 1 { "1 unencrypted" } else { "${ap.unencryptedCount} unencrypted" }
+            parts.push(w)
+        }
+        if !ap.hasWindow && ap.backgroundCount > 0 {
+            parts.push("Silent in background")
+        }
+        if ap.activeConnections > 0 {
+            let w = if ap.activeConnections == 1 { "1 active connection" } else { "${ap.activeConnections} active connections" }
+            parts.push(w)
+        } else {
+            let w = if ap.totalConnections == 1 { "1 recent connection" } else { "${ap.totalConnections} recent connections" }
+            parts.push(w)
+        }
+        let headline = std.text.join(parts, " · ")
+
+        let win_desc = if ap.hasWindow {
+            "has an open window on your desktop"
+        } else if ap.localCount == ap.totalConnections {
+            "is running on your computer without a window, communicating only on your local network"
+        } else {
+            "is running silently in the background with no open window"
+        }
+        let extra = if ap.telemetryCount > 0 {
+            " Flagged because ${ap.telemetryCount} of its ${ap.totalConnections} destinations match known telemetry, analytics, or crash-reporting services."
+        } else if ap.unencryptedCount > 0 {
+            " Warning: ${ap.unencryptedCount} destination sends data without TLS encryption."
+        } else if !ap.hasWindow && ap.backgroundCount > 0 {
+            " All outbound traffic from this process happened without an open window."
+        } else {
+            " Its network connections use standard protocols."
+        }
+        let explanation = "${ap.name} $win_desc ($headline).$extra"
+
+        apps.push(AppOut {
+            headline: headline,
+            explanation: explanation,
+            ..ap
+        })
+    }
+
+    apps.sort_by { a, b =>
+        let ra = category_rank(a.category)
+        let rb = category_rank(b.category)
+        if ra < rb {
+            return .Less
+        }
+        if ra > rb {
+            return .Greater
+        }
+        if a.active && !b.active {
+            return .Less
+        }
+        if !a.active && b.active {
+            return .Greater
+        }
+        if a.activeConnections > b.activeConnections {
+            return .Less
+        }
+        if a.activeConnections < b.activeConnections {
+            return .Greater
+        }
+        if a.name < b.name {
+            return .Less
+        }
+        if a.name > b.name {
+            return .Greater
+        }
+        .Equal
+    }
+
+    let out_conns = Vec.with_capacity<ConnectionOut>(conns.len())
+    for c in conns {
+        out_conns.push(clone_conn(c))
+    }
+
+    SnapshotOut {
+        now: now_s,
+        summary: SummaryOut {
+            totalApps: apps.len(),
+            activeApps: active_apps_total,
+            totalConnections: out_conns.len(),
+            activeConnections: active_conns_total,
+            telemetryCount: tel_total,
+            backgroundCount: bg_total,
+            unencryptedCount: unenc_total,
+            localCount: local_total,
+        },
+        apps: apps,
+        connections: out_conns,
+    }
+}
+
+priv fn emit_snapshot(
+    wait_dns_ms: i32,
+    mut scan_buf: Vec<u8>,
+    mut history: Map<str, ConnectionOut>,
+    mut seen_ports: Map<str, u64>,
+) -> bool needs { Netmon, std.sys.Stdio } {
+    let n = Netmon.scan(wait_dns_ms, mut scan_buf)
+    if n < 0i32 {
+        return false
+    }
+    let raw = bytes_to_str(scan_buf, n.to_u64())
+    let rows = parse_scan_rows(raw)
+    let now_s = Netmon.now_sec()
+    let snap = build_snapshot(rows, now_s, mut history, mut seen_ports)
+    let line = std.json.encode(snap)
+    let out = std.bytes.Bytes.with_capacity(line.len() + 1)
+    out.push_str(line)
+    out.push_byte('\n')
+    let .Ok(_) = try std.sys.Stdio.write_out(out) else {
+        return false
+    }
+    true
+}
+
+priv fn run_once() -> u8 needs { Netmon, std.sys.Stdio } {
+    Netmon.init()
+    let scan_buf = Vec.filled<u8>(262144, 0u8)
+    let history = Map.new<str, ConnectionOut>()
+    let seen_ports = Map.new<str, u64>()
+    if !emit_snapshot(200i32, mut scan_buf, mut history, mut seen_ports) {
+        return 1
+    }
+    0
+}
+
+priv fn run_watch() -> u8 needs { Netmon, std.sys.Stdio } {
+    Netmon.init()
+    let scan_buf = Vec.filled<u8>(262144, 0u8)
+    let history = Map.new<str, ConnectionOut>()
+    let seen_ports = Map.new<str, u64>()
+    if !emit_snapshot(0i32, mut scan_buf, mut history, mut seen_ports) {
+        return 0
+    }
+    loop {
+        let cmd = Netmon.wait_tick(1500i32)
+        if cmd == 0i32 {
+            break
+        }
+        if cmd == 2i32 {
+            clear_inactive_history(mut history)
+        }
+        if !emit_snapshot(0i32, mut scan_buf, mut history, mut seen_ports) {
+            break
+        }
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Netmon } {
+        let args = std.os.args()
+        if args.len() == 0 {
+            return run_once()
+        }
+        let mode = args[0]
+        if mode == "once" {
+            return run_once()
+        }
+        if mode == "watch" {
+            return run_watch()
+        }
+        2
+    }
+}
