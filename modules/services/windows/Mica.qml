@@ -19,7 +19,7 @@ Rectangle {
     function bake(): void {
         if (!root.wanted)
             return;
-        baker.command = ["sh", "-c", 'exec python3 "$1" --wallpaper "$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/wallpaper/path.txt")" --width 1920 --height 1080 --kind base --mode "$2"', "mica", Quickshell.shellPath("../../tools/mica-bake"), root.mode];
+        baker.command = ["sh", "-c", 'wp=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/wallpaper/path.txt"); if [ -x "$1" ]; then BLOOD_THREADS=1 exec "$1" mica --wallpaper "$wp" --width 1920 --height 1080 --kind base --mode "$3"; fi; exec python3 "$2" --wallpaper "$wp" --width 1920 --height 1080 --kind base --mode "$3"', "mica", Quickshell.shellPath("../../build/plugins/muda-pulse"), Quickshell.shellPath("../../tools/mica-bake"), root.mode];
         baker.running = true; // while it runs: again when it is done
     }
 

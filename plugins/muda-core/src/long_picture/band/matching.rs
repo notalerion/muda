@@ -11,11 +11,46 @@ impl Stitcher {
         if diff(inside) <= ACCEPT_DIFF {
             return Some(inside);
         }
-        let mut seen: Vec<(i32, f32)> = [self.anchor.clamp(0, maximum), maximum].into_iter().chain((0..=maximum).step_by(8)).map(|pos| (pos, diff(pos))).collect();
-        let best = seen.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1)).map_or(inside, |b| b.0);
-        seen.extend(((best - 8).max(0)..=(best + 8).min(maximum)).map(|pos| (pos, diff(pos))));
-        seen.retain(|s| s.1 <= ACCEPT_DIFF);
-        seen.into_iter().min_by(|a, b| (a.0 - inside).abs().cmp(&(b.0 - inside).abs()).then(a.1.total_cmp(&b.1))).map(|s| s.0)
+        let mut best_coarse = (inside, f32::INFINITY);
+        let mut accepted: Option<(i32, i32, f32)> = None;
+        let mut consider = |pos: i32| {
+            let d = diff(pos);
+            if d.total_cmp(&best_coarse.1).is_lt() {
+                best_coarse = (pos, d);
+            }
+            if d <= ACCEPT_DIFF {
+                let dist = (pos - inside).abs();
+                let replace = match accepted {
+                    None => true,
+                    Some((_, best_dist, best_d)) => dist < best_dist || (dist == best_dist && d.total_cmp(&best_d).is_lt()),
+                };
+                if replace {
+                    accepted = Some((pos, dist, d));
+                }
+            }
+        };
+        consider(self.anchor.clamp(0, maximum));
+        consider(maximum);
+        let mut pos = 0;
+        while pos <= maximum {
+            consider(pos);
+            pos += 8;
+        }
+        let best = best_coarse.0;
+        for fine in (best - 8).max(0)..=(best + 8).min(maximum) {
+            let d = diff(fine);
+            if d <= ACCEPT_DIFF {
+                let dist = (fine - inside).abs();
+                let replace = match accepted {
+                    None => true,
+                    Some((_, best_dist, best_d)) => dist < best_dist || (dist == best_dist && d.total_cmp(&best_d).is_lt()),
+                };
+                if replace {
+                    accepted = Some((fine, dist, d));
+                }
+            }
+        }
+        accepted.map(|(p, _, _)| p)
     }
 
     fn visit_edge(&self, cols: &Signature, pos: i32, best: &mut (i32, f32)) {

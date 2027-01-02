@@ -13,11 +13,23 @@ namespace {
 
 constexpr qreal k_hitSlop = 8.0;
 
+qreal distSq(const QPointF& a, const QPointF& b) {
+    const qreal dx = b.x() - a.x();
+    const qreal dy = b.y() - a.y();
+    return dx * dx + dy * dy;
+}
+
 QPointF constrainTo45(const QPointF& start, const QPointF& point) {
     const auto d = point - start;
-    const auto angle = qRound(qAtan2(d.y(), d.x()) / (M_PI / 4)) * (M_PI / 4);
-    const auto len = std::hypot(d.x(), d.y());
-    return start + QPointF(qCos(angle) * len, qSin(angle) * len);
+    const qreal ax = qAbs(d.x());
+    const qreal ay = qAbs(d.y());
+    const qreal len = std::sqrt(d.x() * d.x() + d.y() * d.y());
+    if (ay < 0.41421356237309505 * ax)
+        return start + QPointF(std::copysign(len, d.x()), 0.0);
+    if (ax < 0.41421356237309505 * ay)
+        return start + QPointF(0.0, std::copysign(len, d.y()));
+    const qreal diag = len * 0.70710678118654752;
+    return start + QPointF(std::copysign(diag, d.x()), std::copysign(diag, d.y()));
 }
 
 QPointF constrainSquare(const QPointF& start, const QPointF& point) {
@@ -34,53 +46,79 @@ void boxBlur(QImage& image, int radius) {
     if (radius < 1 || image.isNull())
         return;
 
-    const auto w = image.width();
-    const auto h = image.height();
-    const auto window = radius * 2 + 1;
+    const int w = image.width();
+    const int h = image.height();
+    const quint64 win = static_cast<quint64>(radius * 2 + 1);
+    const quint64 inv = ((1ull << 24) + win - 1ull) / win;
     QImage tmp(image.size(), image.format());
 
-    const auto pass = [&](const QImage& src, QImage& dst, bool horizontal) {
-        const auto outer = horizontal ? h : w;
-        const auto inner = horizontal ? w : h;
-        for (int o = 0; o < outer; ++o) {
-            struct {
-                int alpha = 0;
-                int red = 0;
-                int green = 0;
-                int blue = 0;
-            } sum;
+    const auto passH = [&](const QImage& src, QImage& dst) {
+        for (int y = 0; y < h; ++y) {
+            const auto* row = reinterpret_cast<const QRgb*>(src.constScanLine(y));
+            auto* outRow = reinterpret_cast<QRgb*>(dst.scanLine(y));
+            const QRgb first = row[0];
+            const quint64 lead = static_cast<quint64>(radius + 1);
+            quint64 sa = static_cast<quint64>(qAlpha(first)) * lead;
+            quint64 sr = static_cast<quint64>(qRed(first)) * lead;
+            quint64 sg = static_cast<quint64>(qGreen(first)) * lead;
+            quint64 sb = static_cast<quint64>(qBlue(first)) * lead;
+            for (int k = 1; k <= radius; ++k) {
+                const QRgb c = row[std::min(k, w - 1)];
+                sa += static_cast<quint64>(qAlpha(c));
+                sr += static_cast<quint64>(qRed(c));
+                sg += static_cast<quint64>(qGreen(c));
+                sb += static_cast<quint64>(qBlue(c));
+            }
+            for (int x = 0; x < w; ++x) {
+                outRow[x] = qRgba(
+                    static_cast<int>((sr * inv) >> 24),
+                    static_cast<int>((sg * inv) >> 24),
+                    static_cast<int>((sb * inv) >> 24),
+                    static_cast<int>((sa * inv) >> 24));
+                const QRgb oldPx = row[std::max(x - radius, 0)];
+                const QRgb newPx = row[std::min(x + radius + 1, w - 1)];
+                sa = sa + static_cast<quint64>(qAlpha(newPx)) - static_cast<quint64>(qAlpha(oldPx));
+                sr = sr + static_cast<quint64>(qRed(newPx)) - static_cast<quint64>(qRed(oldPx));
+                sg = sg + static_cast<quint64>(qGreen(newPx)) - static_cast<quint64>(qGreen(oldPx));
+                sb = sb + static_cast<quint64>(qBlue(newPx)) - static_cast<quint64>(qBlue(oldPx));
+            }
+        }
+    };
 
-            const auto px = [&](int i) -> QRgb {
-                i = std::clamp(i, 0, inner - 1);
-                return horizontal ? reinterpret_cast<const QRgb*>(src.constScanLine(o))[i]
-                                  : reinterpret_cast<const QRgb*>(src.constScanLine(i))[o];
-            };
-            const auto add = [&](QRgb c, int sign) {
-                sum.alpha += sign * qAlpha(c);
-                sum.red += sign * qRed(c);
-                sum.green += sign * qGreen(c);
-                sum.blue += sign * qBlue(c);
-            };
-
-            for (int i = -radius; i <= radius; ++i)
-                add(px(i), 1);
-
-            for (int i = 0; i < inner; ++i) {
-                const auto out = qRgba(sum.red / window, sum.green / window, sum.blue / window, sum.alpha / window);
-                if (horizontal)
-                    reinterpret_cast<QRgb*>(dst.scanLine(o))[i] = out;
-                else
-                    reinterpret_cast<QRgb*>(dst.scanLine(i))[o] = out;
-
-                add(px(i - radius), -1);
-                add(px(i + radius + 1), 1);
+    const auto passV = [&](const QImage& src, QImage& dst) {
+        for (int x = 0; x < w; ++x) {
+            const QRgb first = reinterpret_cast<const QRgb*>(src.constScanLine(0))[x];
+            const quint64 lead = static_cast<quint64>(radius + 1);
+            quint64 sa = static_cast<quint64>(qAlpha(first)) * lead;
+            quint64 sr = static_cast<quint64>(qRed(first)) * lead;
+            quint64 sg = static_cast<quint64>(qGreen(first)) * lead;
+            quint64 sb = static_cast<quint64>(qBlue(first)) * lead;
+            for (int k = 1; k <= radius; ++k) {
+                const QRgb c = reinterpret_cast<const QRgb*>(src.constScanLine(std::min(k, h - 1)))[x];
+                sa += static_cast<quint64>(qAlpha(c));
+                sr += static_cast<quint64>(qRed(c));
+                sg += static_cast<quint64>(qGreen(c));
+                sb += static_cast<quint64>(qBlue(c));
+            }
+            for (int y = 0; y < h; ++y) {
+                reinterpret_cast<QRgb*>(dst.scanLine(y))[x] = qRgba(
+                    static_cast<int>((sr * inv) >> 24),
+                    static_cast<int>((sg * inv) >> 24),
+                    static_cast<int>((sb * inv) >> 24),
+                    static_cast<int>((sa * inv) >> 24));
+                const QRgb oldPx = reinterpret_cast<const QRgb*>(src.constScanLine(std::max(y - radius, 0)))[x];
+                const QRgb newPx = reinterpret_cast<const QRgb*>(src.constScanLine(std::min(y + radius + 1, h - 1)))[x];
+                sa = sa + static_cast<quint64>(qAlpha(newPx)) - static_cast<quint64>(qAlpha(oldPx));
+                sr = sr + static_cast<quint64>(qRed(newPx)) - static_cast<quint64>(qRed(oldPx));
+                sg = sg + static_cast<quint64>(qGreen(newPx)) - static_cast<quint64>(qGreen(oldPx));
+                sb = sb + static_cast<quint64>(qBlue(newPx)) - static_cast<quint64>(qBlue(oldPx));
             }
         }
     };
 
     for (int i = 0; i < 3; ++i) {
-        pass(image, tmp, true);
-        pass(tmp, image, false);
+        passH(image, tmp);
+        passV(tmp, image);
     }
 }
 
@@ -158,7 +196,7 @@ void Stroke::translate(const QPointF& delta) {
 void Stroke::update(const QPointF& point, bool constrain) {
     Q_UNUSED(constrain)
     m_segment = QPainterPath();
-    if (QLineF(m_points.last(), point).length() <= 1.0)
+    if (distSq(m_points.last(), point) <= 1.0)
         return;
 
     const auto count = m_points.size();
@@ -286,7 +324,7 @@ std::shared_ptr<Shape> Line::clone() const {
 }
 
 bool Line::isEmpty() const {
-    return QLineF(m_start, m_end).length() < 2.0;
+    return distSq(m_start, m_end) < 4.0;
 }
 
 QPainterPath Line::outline() const {
@@ -524,7 +562,8 @@ QRectF Counter::bounds() const {
 }
 
 bool Counter::hitTest(const QPointF& point) const {
-    return QLineF(m_pos, point).length() <= radius();
+    const qreal r = radius();
+    return distSq(m_pos, point) <= r * r;
 }
 
 void Counter::translate(const QPointF& delta) {

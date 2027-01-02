@@ -31,7 +31,7 @@ Singleton {
             return;
         baker.key = root.wanted.shift();
         baker.said = "";
-        baker.command = ["python3", Quickshell.shellPath("../tools/mica-bake"), "--width", "1920", "--height", "1080", ...JSON.parse(baker.key)];
+        baker.command = ["sh", "-c", 'p=$1; s=$2; shift 2; if [ -x "$p" ]; then BLOOD_THREADS=1 exec "$p" mica "$@"; fi; exec python3 "$s" "$@"', "sh", Quickshell.shellPath("../build/plugins/muda-pulse"), Quickshell.shellPath("../tools/mica-bake"), "--width", "1920", "--height", "1080", ...JSON.parse(baker.key)];
         baker.running = true;
     }
 

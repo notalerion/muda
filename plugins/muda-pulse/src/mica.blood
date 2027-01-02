@@ -1,0 +1,467 @@
+namespace muda_pulse
+
+pub struct MicaArgs {
+    pub wallpaper: str
+    pub width: u64
+    pub height: u64
+    pub mode: str
+    pub kind: str
+    pub out_path: str
+}
+
+@derive(Copy)
+priv struct MicaRecipe {
+    tr: f64
+    tg: f64
+    tb: f64
+    tint_op: f64
+    lum_op: f64
+}
+
+priv fn mica_recipe(kind: str, mode: str) -> Option<MicaRecipe> {
+    if kind == "base" && mode == "dark" {
+        return .Some(MicaRecipe { tr: 32.0 / 255.0, tg: 32.0 / 255.0, tb: 32.0 / 255.0, tint_op: 0.80, lum_op: 1.0 })
+    }
+    if kind == "base" && mode == "light" {
+        return .Some(MicaRecipe { tr: 243.0 / 255.0, tg: 243.0 / 255.0, tb: 243.0 / 255.0, tint_op: 0.50, lum_op: 1.0 })
+    }
+    if kind == "alt" && mode == "dark" {
+        return .Some(MicaRecipe { tr: 10.0 / 255.0, tg: 10.0 / 255.0, tb: 10.0 / 255.0, tint_op: 0.00, lum_op: 1.0 })
+    }
+    if kind == "alt" && mode == "light" {
+        return .Some(MicaRecipe { tr: 218.0 / 255.0, tg: 218.0 / 255.0, tb: 218.0 / 255.0, tint_op: 0.50, lum_op: 1.0 })
+    }
+    .None
+}
+
+priv fn push_u64_dec(mut b: std.bytes.Bytes, v: u64) {
+    if v == 0 {
+        b.push_byte('0')
+        return
+    }
+    let digits: [u8; 24] = [0; 24]
+    let n: u64 = 0
+    let cur = v
+    while cur > 0 {
+        digits[n] = (48u64 + (cur % 10)).to_u8()
+        cur /= 10
+        n += 1
+    }
+    let i = n
+    while i > 0 {
+        i -= 1
+        b.push_byte(digits[i])
+    }
+}
+
+priv fn push_i64_dec(mut b: std.bytes.Bytes, v: i64) {
+    if v < 0 {
+        b.push_byte('-')
+        let mag = (-(v + 1i64)).to_u64() + 1u64
+        push_u64_dec(mut b, mag)
+    } else {
+        push_u64_dec(mut b, v.to_u64())
+    }
+}
+
+priv fn hex_nibble(v: u8) -> u8 {
+    if v < 10u8 {
+        48u8 + v
+    } else {
+        87u8 + v
+    }
+}
+
+priv fn parent_dir(path: str) -> str {
+    let pb: [u8] = path
+    let last: Option<u64> = .None
+    for i in 0u64..pb.len() {
+        if pb[i] == '/' {
+            last = .Some(i)
+        }
+    }
+    let .Some(idx) = last else {
+        return ""
+    }
+    if idx == 0 {
+        return "/"
+    }
+    let out = std.bytes.Bytes.with_capacity(idx)
+    for i in 0u64..idx {
+        out.push_byte(pb[i])
+    }
+    let .Ok(dir_s) = try out.to_str() else {
+        return ""
+    }
+    dir_s
+}
+
+priv fn cache_dir_root() -> Option<str> needs { std.sys.Env } {
+    let xdg_res = try std.os.env("XDG_CACHE_HOME")
+    if xdg_res is .Ok(xdg) {
+        if xdg.len() > 0 {
+            return .Some("{xdg}/muda/mica")
+        }
+    }
+    let .Ok(home) = try std.os.env("HOME") else {
+        return .None
+    }
+    if home.len() == 0 {
+        return .None
+    }
+    .Some("{home}/.cache/muda/mica")
+}
+
+priv fn mica_cache_path(
+    resolved: str,
+    mtime_ns: i64,
+    size: u64,
+    width: u64,
+    height: u64,
+    mode: str,
+    kind: str,
+) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(dir) = cache_dir_root() else {
+        return .None
+    }
+    let .Ok(_) = try std.sys.Fs.make_dir_all(dir) else {
+        return .None
+    }
+    let key = std.bytes.Bytes.with_capacity(resolved.len() + 96)
+    key.push_str("v1|")
+    key.push_str(resolved)
+    key.push_byte('|')
+    push_i64_dec(mut key, mtime_ns)
+    key.push_byte('|')
+    push_u64_dec(mut key, size)
+    key.push_byte('|')
+    push_u64_dec(mut key, width)
+    key.push_byte('x')
+    push_u64_dec(mut key, height)
+    key.push_byte('|')
+    key.push_str(mode)
+    key.push_byte('|')
+    key.push_str(kind)
+
+    let digest = std.crypto.sha256(key)
+    let hex = std.bytes.Bytes.with_capacity(20)
+    for i in 0u64..10u64 {
+        let byte = digest[i]
+        hex.push_byte(hex_nibble(byte >> 4u8))
+        hex.push_byte(hex_nibble(byte & 15u8))
+    }
+    let .Ok(h) = try hex.to_str() else {
+        return .None
+    }
+    .Some("{dir}/mica-{kind}-{mode}-{h}.png")
+}
+
+priv fn clamp_u8_i64(v: i64) -> u8 {
+    if v <= 0i64 {
+        0u8
+    } else if v >= 255i64 {
+        255u8
+    } else {
+        v.to_u8()
+    }
+}
+
+priv fn box_blur_u8_h(src: [u8], mut dst: [u8], w: u64, h: u64, rad: u64) {
+    let win = 2 * rad + 1
+    let inv = ((1u64 << 22u64) + win - 1) / win
+    for y in 0u64..h {
+        let row = y * w
+        let sum = src[row].to_u64() * (rad + 1)
+        for k in 1u64..=rad {
+            let idx = if k < w { k } else { w - 1 }
+            sum += src[row + idx].to_u64()
+        }
+        for x in 0u64..w {
+            dst[row + x] = ((sum * inv) >> 22u64).to_u8()
+            let left_idx = if x >= rad { x - rad } else { 0 }
+            let right_pos = x + rad + 1
+            let right_idx = if right_pos < w { right_pos } else { w - 1 }
+            sum = sum + src[row + right_idx].to_u64() - src[row + left_idx].to_u64()
+        }
+    }
+}
+
+priv fn box_blur_u8_v(src: [u8], mut dst: [u8], w: u64, h: u64, rad: u64) {
+    let win = 2 * rad + 1
+    let inv = ((1u64 << 22u64) + win - 1) / win
+    for x in 0u64..w {
+        let sum = src[x].to_u64() * (rad + 1)
+        for k in 1u64..=rad {
+            let idx = if k < h { k } else { h - 1 }
+            sum += src[idx * w + x].to_u64()
+        }
+        for y in 0u64..h {
+            dst[y * w + x] = ((sum * inv) >> 22u64).to_u8()
+            let top_idx = if y >= rad { y - rad } else { 0 }
+            let bot_pos = y + rad + 1
+            let bot_idx = if bot_pos < h { bot_pos } else { h - 1 }
+            sum = sum + src[bot_idx * w + x].to_u64() - src[top_idx * w + x].to_u64()
+        }
+    }
+}
+
+priv fn blur_plane_sigma24(mut plane: [u8], mut scratch: [u8], w: u64, h: u64) {
+    let radii: [u64; 4] = [20, 20, 20, 21]
+    for p in 0u64..4u64 {
+        let r = radii[p]
+        box_blur_u8_h(plane, mut scratch, w, h, r)
+        box_blur_u8_v(scratch, mut plane, w, h, r)
+    }
+}
+
+priv fn clamp01(v: f64) -> f64 {
+    if v <= 0.0 {
+        0.0
+    } else if v >= 1.0 {
+        1.0
+    } else {
+        v
+    }
+}
+
+priv fn set_lum_blend(r0: f64, g0: f64, b0: f64, target_l: f64) -> (f64, f64, f64) {
+    let cur_l = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0
+    let d = target_l - cur_l
+    let r = r0 + d
+    let g = g0 + d
+    let b = b0 + d
+    let lo_rg = if r < g { r } else { g }
+    let lo = if lo_rg < b { lo_rg } else { b }
+    let hi_rg = if r > g { r } else { g }
+    let hi = if hi_rg > b { hi_rg } else { b }
+    if lo < 0.0 && target_l > lo {
+        let scale = target_l / (target_l - lo)
+        r = target_l + (r - target_l) * scale
+        g = target_l + (g - target_l) * scale
+        b = target_l + (b - target_l) * scale
+    }
+    if hi > 1.0 && hi > target_l {
+        let scale = (1.0 - target_l) / (hi - target_l)
+        r = target_l + (r - target_l) * scale
+        g = target_l + (g - target_l) * scale
+        b = target_l + (b - target_l) * scale
+    }
+    (clamp01(r), clamp01(g), clamp01(b))
+}
+
+priv fn write_line_out(text: str) -> bool needs { std.sys.Stdio } {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 1)
+    out.push_str(text)
+    out.push_byte('\n')
+    let .Ok(_) = try std.sys.Stdio.write_out(out) else {
+        return false
+    }
+    true
+}
+
+pub fn parse_mica_args(args: [str]) -> Option<MicaArgs> {
+    let wp: str = ""
+    let width: u64 = 1920
+    let height: u64 = 1080
+    let mode: str = "dark"
+    let kind: str = "base"
+    let out_path: str = ""
+
+    let i: u64 = 1
+    while i < args.len() {
+        if i + 1 >= args.len() {
+            return .None
+        }
+        if args[i] == "--wallpaper" {
+            wp = args[i + 1].clone()
+        } else if args[i] == "--width" {
+            let parsed_w: Option<u64> = try std.num.parse_u64(args[i + 1])
+            let .Some(v) = parsed_w else {
+                return .None
+            }
+            width = if v > 0 { v } else { 1 }
+        } else if args[i] == "--height" {
+            let parsed_h: Option<u64> = try std.num.parse_u64(args[i + 1])
+            let .Some(v) = parsed_h else {
+                return .None
+            }
+            height = if v > 0 { v } else { 1 }
+        } else if args[i] == "--mode" {
+            mode = args[i + 1].clone()
+        } else if args[i] == "--kind" {
+            kind = args[i + 1].clone()
+        } else if args[i] == "--out" {
+            out_path = args[i + 1].clone()
+        } else {
+            return .None
+        }
+        i += 2
+    }
+
+    if wp.len() == 0 {
+        return .None
+    }
+    .Some(MicaArgs {
+        wallpaper: wp,
+        width: width,
+        height: height,
+        mode: mode,
+        kind: kind,
+        out_path: out_path,
+    })
+}
+
+pub fn run_mica(cfg: MicaArgs) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let .Some(recipe) = mica_recipe(cfg.kind, cfg.mode) else {
+        return 2
+    }
+    let .Ok(resolved) = try std.sys.Fs.resolve(cfg.wallpaper) else {
+        return 1
+    }
+    let .Ok(st) = try std.sys.Fs.stat(resolved) else {
+        return 1
+    }
+
+    let out_path = if cfg.out_path.len() > 0 {
+        cfg.out_path
+    } else {
+        let .Some(p) = mica_cache_path(resolved, st.modified.ns, st.len, cfg.width, cfg.height, cfg.mode, cfg.kind) else {
+            return 1
+        }
+        let ex_res = try std.sys.Fs.exists(p)
+        if ex_res is .Ok(found) {
+            if found {
+                return if write_line_out(p) { 0 } else { 1 }
+            }
+        }
+        p
+    }
+
+    let long_edge: u64 = 320
+    let (work_w, work_h) = if cfg.width >= cfg.height {
+        let denom = if cfg.width > 0 { cfg.width } else { 1 }
+        let scaled = (long_edge * cfg.height + denom / 2) / denom
+        (long_edge, if scaled < 32 { 32 } else { scaled })
+    } else {
+        let denom = if cfg.height > 0 { cfg.height } else { 1 }
+        let scaled = (long_edge * cfg.width + denom / 2) / denom
+        (if scaled < 32 { 32 } else { scaled }, long_edge)
+    }
+
+    let .Ok(bytes) = try std.sys.Fs.read(resolved) else {
+        return 1
+    }
+    let caps = image.Caps {}
+    let .Some(hdr) = image.probe(bytes, caps) else {
+        return 1
+    }
+    if hdr.w == 0 || hdr.h == 0 {
+        return 1
+    }
+
+    let decoded_res = if hdr.format == .Jpeg {
+        let hw = hdr.w.to_u64()
+        let hh = hdr.h.to_u64()
+        let scale: u32 = if hw >= work_w * 16 && hh >= work_h * 16 {
+            8u32
+        } else if hw >= work_w * 8 && hh >= work_h * 8 {
+            4u32
+        } else if hw >= work_w * 4 && hh >= work_h * 4 {
+            2u32
+        } else {
+            1u32
+        }
+        try image.jpeg_decode(bytes, caps, scale)
+    } else {
+        try image.decode(bytes, caps)
+    }
+    let .Ok(raw) = decoded_res else {
+        return 1
+    }
+
+    let iw = raw.w.to_u64()
+    let ih = raw.h.to_u64()
+    if iw == 0 || ih == 0 {
+        return 1
+    }
+
+    let (crop_x, crop_y, crop_w, crop_h) = if iw * work_h >= ih * work_w {
+        let cw_raw = (ih * work_w + work_h / 2) / work_h
+        let cw = if cw_raw < 1 { 1 } else if cw_raw > iw { iw } else { cw_raw }
+        ((iw - cw) / 2, 0u64, cw, ih)
+    } else {
+        let ch_raw = (iw * work_h + work_w / 2) / work_w
+        let ch = if ch_raw < 1 { 1 } else if ch_raw > ih { ih } else { ch_raw }
+        (0u64, (ih - ch) / 2, iw, ch)
+    }
+
+    let rect = image.Rect {
+        x: crop_x.to_u32(),
+        y: crop_y.to_u32(),
+        w: crop_w.to_u32(),
+        h: crop_h.to_u32(),
+    }
+    let .Ok(fitted) = try image.resample_region(raw, rect, work_w.to_u32(), work_h.to_u32(), .Lanczos) else {
+        return 1
+    }
+
+    let n = work_w * work_h
+    let r_plane = Vec.filled<u8>(n, 0u8)
+    let g_plane = Vec.filled<u8>(n, 0u8)
+    let b_plane = Vec.filled<u8>(n, 0u8)
+    let scratch = Vec.filled<u8>(n, 0u8)
+
+    let px: [u8] = fitted.pixels
+    for idx in 0u64..n {
+        let base = idx * 4
+        let a = px[base + 3].to_i64()
+        let r = (px[base].to_i64() * a + 127i64) / 255i64
+        let g = (px[base + 1].to_i64() * a + 127i64) / 255i64
+        let b = (px[base + 2].to_i64() * a + 127i64) / 255i64
+        let luma = (77i64 * r + 150i64 * g + 29i64 * b + 128i64) >> 8i64
+        r_plane[idx] = clamp_u8_i64((5i64 * r - luma + 2i64) >> 2i64)
+        g_plane[idx] = clamp_u8_i64((5i64 * g - luma + 2i64) >> 2i64)
+        b_plane[idx] = clamp_u8_i64((5i64 * b - luma + 2i64) >> 2i64)
+    }
+
+    blur_plane_sigma24(mut r_plane, mut scratch, work_w, work_h)
+    blur_plane_sigma24(mut g_plane, mut scratch, work_w, work_h)
+    blur_plane_sigma24(mut b_plane, mut scratch, work_w, work_h)
+
+    let target_l = 0.2126 * recipe.tr + 0.7152 * recipe.tg + 0.0722 * recipe.tb
+    let inv_lum = 1.0 - recipe.lum_op
+    let inv_tint = 1.0 - recipe.tint_op
+    let inv255 = 1.0 / 255.0
+
+    for idx in 0u64..n {
+        let r0 = r_plane[idx].to_f64() * inv255
+        let g0 = g_plane[idx].to_f64() * inv255
+        let b0 = b_plane[idx].to_f64() * inv255
+        let (lr, lg, lb) = set_lum_blend(r0, g0, b0, target_l)
+        let br = r0 * inv_lum + lr * recipe.lum_op
+        let bg = g0 * inv_lum + lg * recipe.lum_op
+        let bb = b0 * inv_lum + lb * recipe.lum_op
+        let fr = br * inv_tint + recipe.tr * recipe.tint_op
+        let fg = bg * inv_tint + recipe.tg * recipe.tint_op
+        let fb = bb * inv_tint + recipe.tb * recipe.tint_op
+        let base = idx * 4
+        fitted.pixels[base] = clamp_u8_i64((fr * 255.0 + 0.5).to_i64())
+        fitted.pixels[base + 1] = clamp_u8_i64((fg * 255.0 + 0.5).to_i64())
+        fitted.pixels[base + 2] = clamp_u8_i64((fb * 255.0 + 0.5).to_i64())
+        fitted.pixels[base + 3] = 255u8
+    }
+
+    let .Ok(png_bytes) = try image.png.encode(fitted) else {
+        return 1
+    }
+    let dir = parent_dir(out_path)
+    if dir.len() > 0 {
+        let .Ok(_) = try std.sys.Fs.make_dir_all(dir) else {
+            return 1
+        }
+    }
+    let .Ok(_) = try std.sys.Fs.write_atomic(out_path, png_bytes) else {
+        return 1
+    }
+    if write_line_out(out_path) { 0 } else { 1 }
+}

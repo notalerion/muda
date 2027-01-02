@@ -14,10 +14,14 @@ impl Window {
         length >= self.minimum + top_ignore(height) + bottom_ignore(height)
     }
 
-    fn usable(self, y: i32, height: i32, crop: bool) -> bool {
-        y >= self.top
-            && y < height - self.bottom
-            && (!crop || (y >= top_ignore(height) && y < height - bottom_ignore(height)))
+    fn bounds(self, height: i32, crop: bool) -> (i32, i32) {
+        let lo = if crop { self.top.max(top_ignore(height)) } else { self.top };
+        let hi = if crop {
+            (height - self.bottom).min(height - bottom_ignore(height))
+        } else {
+            height - self.bottom
+        };
+        (lo, hi)
     }
 }
 
@@ -67,23 +71,35 @@ fn span_diff(first: &Signature, second: &Signature, span: Span, window: Window, 
         return NO_MATCH;
     }
     let crop = window.crop(span.length, h2);
-    let (mut rows, mut textured_rows) = (0, 0);
+    let minimum = if crop { 24.max(window.minimum / 2) } else { window.minimum };
+    let (lo2, hi2) = window.bounds(h2, crop);
+    let mut i_lo = (lo2 - span.second).max(0);
+    let mut i_hi = (hi2 - span.second).min(span.length);
+    if moves {
+        let (lo1, hi1) = window.bounds(h1, crop);
+        i_lo = i_lo.max(lo1 - span.first);
+        i_hi = i_hi.min(hi1 - span.first);
+    }
+    let rows = i_hi - i_lo;
+    if rows < minimum {
+        return NO_MATCH;
+    }
+    let mut textured_rows = 0;
     let mut sums = [0.0; BAND_COUNT];
-    for i in 0..span.length {
-        let (y1, y2) = (span.first + i, span.second + i);
-        if !window.usable(y2, h2, crop) || moves && !window.usable(y1, h1, crop) {
-            continue;
+    let base1 = (span.first + i_lo) as usize;
+    let base2 = (span.second + i_lo) as usize;
+    let count = rows as usize;
+    for k in 0..count {
+        let r1 = &first[base1 + k];
+        let r2 = &second[base2 + k];
+        for g in 0..BAND_COUNT {
+            sums[g] += (r1[g] - r2[g]).abs();
         }
-        rows += 1;
-        for (g, sum) in sums.iter_mut().enumerate() {
-            *sum += (first[y1 as usize][g] - second[y2 as usize][g]).abs();
-        }
-        if textured_rows < 8 && textured(second, y2 as usize, weights) {
+        if textured_rows < 8 && textured(second, base2 + k, weights) {
             textured_rows += 1;
         }
     }
-    let minimum = if crop { 24.max(window.minimum / 2) } else { window.minimum };
-    if rows < minimum || textured_rows < 8 { NO_MATCH } else { trimmed_mean(&sums, rows, weights) }
+    if textured_rows < 8 { NO_MATCH } else { trimmed_mean(&sums, rows, weights) }
 }
 
 pub(crate) fn frame_diff(first: &Signature, second: &Signature, offset: i32, window: Window, weights: &Weights) -> f32 {
