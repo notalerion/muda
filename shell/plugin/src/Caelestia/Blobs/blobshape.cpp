@@ -38,16 +38,26 @@ float cpuSmoothstep(float edge0, float edge1, float x) {
     return t * t * (3.0f - 2.0f * t);
 }
 
-float cornerFillFactor(float sd, float smoothFactor) {
-    // Continuous two-sided window. The corner is squared (factor -> 0) only within
-    // ±smoothFactor of the neighbour's edge (the visible junction); it keeps its full
-    // radius both far outside the neighbour and deep inside it (where it is buried and
-    // squaring would only crease the interior). C0-continuous across sd = 0 — unlike the
-    // old `if (sd >= 0)` branch, which snapped the radius full<->square (factor 1<->0) on
-    // sub-pixel motion as a corner crossed the edge, flickering the fill bridge in/out.
-    const float outside = cpuSmoothstep(0.0f, smoothFactor, sd); // 0 at edge, ->1 far outside
-    const float inside = cpuSmoothstep(0.0f, -smoothFactor, sd); // 0 at edge, ->1 deep inside
-    return std::max(outside, inside);
+float cornerFillForPoint(float px, float py, float cx, float cy, float hw, float hh, float smoothFactor, float invSmooth) {
+    const float dx = std::abs(px - cx) - hw;
+    const float dy = std::abs(py - cy) - hh;
+    if (dx >= smoothFactor || dy >= smoothFactor)
+        return 1.0f;
+    float absSd;
+    if (dx <= 0.0f && dy <= 0.0f) {
+        absSd = -std::max(dx, dy);
+        if (absSd >= smoothFactor)
+            return 1.0f;
+    } else {
+        const float mdx = std::max(dx, 0.0f);
+        const float mdy = std::max(dy, 0.0f);
+        const float d2 = mdx * mdx + mdy * mdy;
+        if (d2 >= smoothFactor * smoothFactor)
+            return 1.0f;
+        absSd = std::sqrt(d2);
+    }
+    const float t = absSd * invSmooth;
+    return t * t * (3.0f - 2.0f * t);
 }
 
 // Corner order matches BlobRectData::radius: TR, BR, BL, TL
@@ -112,10 +122,9 @@ void BlobShape::geometryChange(const QRectF& newGeometry, const QRectF& oldGeome
 void BlobShape::updateCenteredDeformMatrix() {
     const auto cx = static_cast<float>(width()) * 0.5f;
     const auto cy = static_cast<float>(height()) * 0.5f;
-    QMatrix4x4 result;
-    result.translate(cx, cy);
-    result *= m_deformMatrix;
-    result.translate(-cx, -cy);
+    QMatrix4x4 result = m_deformMatrix;
+    result(0, 3) += cx - (m_deformMatrix(0, 0) * cx + m_deformMatrix(0, 1) * cy);
+    result(1, 3) += cy - (m_deformMatrix(1, 0) * cx + m_deformMatrix(1, 1) * cy);
     if (m_centeredDeformMatrix != result) {
         m_centeredDeformMatrix = result;
         emit deformMatrixChanged();
@@ -274,20 +283,18 @@ void BlobShape::collectNearbyRects(float pad, QVector<BlobShape*>& rectShapes) {
 }
 
 void BlobShape::computeExcludeMasks(const QVector<BlobShape*>& rectShapes) {
-    // Bit j in entry i is set iff rect i excludes rect j or rect j excludes rect i.
-    // The shader uses this to avoid smin between excluded pairs.
     const auto cachedCount = m_cachedRects.size();
+    for (qsizetype i = 0; i < cachedCount; ++i)
+        m_cachedRects[i].excludeMask = 0;
     for (qsizetype i = 0; i < cachedCount; ++i) {
-        quint32 mask = 0;
         const BlobShape* si = rectShapes[i];
-        for (qsizetype j = 0; j < cachedCount; ++j) {
-            if (j == i)
-                continue;
+        for (qsizetype j = i + 1; j < cachedCount; ++j) {
             const BlobShape* sj = rectShapes[j];
-            if (si->isExcluded(sj) || sj->isExcluded(si))
-                mask |= (1u << static_cast<quint32>(j));
+            if (si->isExcluded(sj) || sj->isExcluded(si)) {
+                m_cachedRects[i].excludeMask |= (1u << static_cast<quint32>(j));
+                m_cachedRects[j].excludeMask |= (1u << static_cast<quint32>(i));
+            }
         }
-        m_cachedRects[i].excludeMask = mask;
     }
 }
 
@@ -343,6 +350,9 @@ void BlobShape::cacheInvertedRect(float pad) {
 
 void BlobShape::accumulateNeighbourFill(
     qsizetype index, const float cornerX[4], const float cornerY[4], float smoothFactor, float factors[4]) const {
+    if (smoothFactor <= 1e-6f)
+        return;
+    const float invSmooth = 1.0f / smoothFactor;
     const auto rectCount = m_cachedRects.size();
     const quint32 excludeMask = m_cachedRects[index].excludeMask;
 
@@ -352,12 +362,9 @@ void BlobShape::accumulateNeighbourFill(
         if (excludeMask & (1u << static_cast<quint32>(j)))
             continue;
 
-        // Square each corner only near rj's edge; keep full radius far outside AND
-        // deep inside rj (buried, so it can't crease the visible junction).
         const auto& rj = m_cachedRects[j];
         for (int k = 0; k < 4; ++k) {
-            const float sd = cpuSdBox(cornerX[k], cornerY[k], rj.cx, rj.cy, rj.hw, rj.hh);
-            factors[k] = std::min(factors[k], cornerFillFactor(sd, smoothFactor));
+            factors[k] = std::min(factors[k], cornerFillForPoint(cornerX[k], cornerY[k], rj.cx, rj.cy, rj.hw, rj.hh, smoothFactor, invSmooth));
         }
     }
 }

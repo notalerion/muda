@@ -93,20 +93,33 @@ void WavyLine::paintLinear(QPainter* painter) {
     const auto start = m_lineWidth / 2.0;
     const auto fullEnd = width() - m_lineWidth / 2.0;
     const auto drawEnd = start + (fullEnd - start) * m_value;
+    const int xStart = static_cast<int>(m_lineWidth / 2);
+    if (xStart > drawEnd)
+        return;
+
+    const int step = (m_frequency > 0 && len / m_frequency >= 16.0) ? 2 : 1;
+    const auto omega = m_frequency * 2 * M_PI / len;
+    const auto theta0 = omega * (xStart + m_startX) + phase;
+    const auto dTheta = omega * step;
+    auto sinT = qSin(theta0);
+    auto cosT = qCos(theta0);
+    const auto dSin = qSin(dTheta);
+    const auto dCos = qCos(dTheta);
 
     QPainterPath path;
-    bool first = true;
+    path.moveTo(xStart, centerY + amplitude * sinT);
 
-    for (int x = m_lineWidth / 2; x <= drawEnd; ++x) {
-        const auto theta = m_frequency * 2 * M_PI * (x + m_startX) / len + phase;
-        const auto waveY = centerY + amplitude * qSin(theta);
-        if (first) {
-            path.moveTo(x, waveY);
-            first = false;
-        } else {
-            path.lineTo(x, waveY);
-        }
+    int lastX = xStart;
+    for (int x = xStart + step; x <= drawEnd; x += step) {
+        const auto nextSin = sinT * dCos + cosT * dSin;
+        const auto nextCos = cosT * dCos - sinT * dSin;
+        sinT = nextSin;
+        cosT = nextCos;
+        path.lineTo(x, centerY + amplitude * sinT);
+        lastX = x;
     }
+    if (drawEnd > lastX)
+        path.lineTo(drawEnd, centerY + amplitude * qSin(omega * (drawEnd + m_startX) + phase));
 
     painter->drawPath(path);
 }
@@ -136,21 +149,36 @@ void WavyLine::paintArc(QPainter* painter) {
 
     const auto segments = qMax(64, qCeil(radius * drawAngleRad));
     const auto dTheta = drawAngleRad / segments;
+    const auto dPhi = (m_frequency * 2 * M_PI * radius * dTheta) / len;
+    const auto phi0 = m_frequency * 2 * M_PI * m_startX / len + phase;
+
+    auto sinTh = qSin(m_startAngleRad);
+    auto cosTh = qCos(m_startAngleRad);
+    const auto dSinTh = qSin(dTheta);
+    const auto dCosTh = qCos(dTheta);
+
+    auto sinPh = qSin(phi0);
+    auto cosPh = qCos(phi0);
+    const auto dSinPh = qSin(dPhi);
+    const auto dCosPh = qCos(dPhi);
 
     QPainterPath path;
+    const auto r0 = radius + amplitude * sinPh;
+    path.moveTo(cx + r0 * cosTh, cy + r0 * sinTh);
 
-    for (int i = 0; i <= segments; ++i) {
-        const auto theta = m_startAngleRad + i * dTheta;
-        const auto s = i * dTheta * radius;
-        const auto phi = m_frequency * 2 * M_PI * (s + m_startX) / len + phase;
-        const auto r = radius + amplitude * qSin(phi);
-        const auto px = cx + r * qCos(theta);
-        const auto py = cy + r * qSin(theta);
-        if (i == 0) {
-            path.moveTo(px, py);
-        } else {
-            path.lineTo(px, py);
-        }
+    for (int i = 1; i <= segments; ++i) {
+        const auto nextSinPh = sinPh * dCosPh + cosPh * dSinPh;
+        const auto nextCosPh = cosPh * dCosPh - sinPh * dSinPh;
+        sinPh = nextSinPh;
+        cosPh = nextCosPh;
+
+        const auto nextSinTh = sinTh * dCosTh + cosTh * dSinTh;
+        const auto nextCosTh = cosTh * dCosTh - sinTh * dSinTh;
+        sinTh = nextSinTh;
+        cosTh = nextCosTh;
+
+        const auto r = radius + amplitude * sinPh;
+        path.lineTo(cx + r * cosTh, cy + r * sinTh);
     }
 
     painter->drawPath(path);

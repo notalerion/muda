@@ -8,6 +8,7 @@
 #include <caelestia/wallpaper/wallpaper.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -50,6 +51,22 @@ bool inGamut(const LinearRgb& rgb) {
     return rgb.r >= 0 && rgb.r <= 1 && rgb.g >= 0 && rgb.g <= 1 && rgb.b >= 0 && rgb.b <= 1;
 }
 
+qreal cube(qreal x) {
+    return x * x * x;
+}
+
+const std::array<qreal, 256>& srgbToLinearLut() {
+    static const std::array<qreal, 256> lut = [] {
+        std::array<qreal, 256> t{};
+        for (size_t i = 0; i < 256; ++i) {
+            const qreal v = static_cast<qreal>(i) / 255.0;
+            t[i] = v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+        }
+        return t;
+    }();
+    return lut;
+}
+
 qreal toLinear(qreal v) {
     return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
 }
@@ -59,20 +76,21 @@ qreal fromLinear(qreal v) {
     return v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1 / 2.4) - 0.055;
 }
 
-LinearRgb oklchToLinear(qreal l, qreal c, qreal h) {
-    const auto rad = h * std::numbers::pi / 180;
-    const auto a = c * std::cos(rad);
-    const auto b = c * std::sin(rad);
-
-    const auto lmsL = std::pow(l + 0.3963377774 * a + 0.2158037573 * b, 3);
-    const auto lmsM = std::pow(l - 0.1055613458 * a - 0.0638541728 * b, 3);
-    const auto lmsS = std::pow(l - 0.0894841775 * a - 1.2914855480 * b, 3);
+LinearRgb oklabToLinear(qreal l, qreal a, qreal b) {
+    const auto lmsL = cube(l + 0.3963377774 * a + 0.2158037573 * b);
+    const auto lmsM = cube(l - 0.1055613458 * a - 0.0638541728 * b);
+    const auto lmsS = cube(l - 0.0894841775 * a - 1.2914855480 * b);
 
     return {
         .r = 4.0767416621 * lmsL - 3.3077115913 * lmsM + 0.2309699292 * lmsS,
         .g = -1.2684380046 * lmsL + 2.6097574011 * lmsM - 0.3413193965 * lmsS,
         .b = -0.0041960863 * lmsL - 0.7034186147 * lmsM + 1.7076147010 * lmsS,
     };
+}
+
+LinearRgb oklchToLinear(qreal l, qreal c, qreal h) {
+    const auto rad = h * std::numbers::pi / 180;
+    return oklabToLinear(l, c * std::cos(rad), c * std::sin(rad));
 }
 
 QFuture<lib::SchemeData> getSchemeData(
@@ -149,25 +167,44 @@ CAELESTIA_PALETTE_COLOURS(GETTER)
 namespace {
 
 qreal brightness(const QColor& c) {
-    return 0.2126 * toLinear(static_cast<qreal>(c.redF())) + 0.7152 * toLinear(static_cast<qreal>(c.greenF())) +
-           0.0722 * toLinear(static_cast<qreal>(c.blueF()));
+    const auto& lut = srgbToLinearLut();
+    return 0.2126 * lut[static_cast<size_t>(std::clamp(c.red(), 0, 255))] +
+           0.7152 * lut[static_cast<size_t>(std::clamp(c.green(), 0, 255))] +
+           0.0722 * lut[static_cast<size_t>(std::clamp(c.blue(), 0, 255))];
 }
 
-qreal contrastOf(const QColor& a, const QColor& b) {
-    const auto [low, high] = std::minmax({ brightness(a), brightness(b) });
+qreal contrastLum(qreal a, qreal b) {
+    const auto [low, high] = std::minmax(a, b);
     return (high + 0.05) / (low + 0.05);
 }
 
-/// Lighter or darker only as far as it takes to read it on the ground
 QColor legible(const QColor& colour, const QColor& ground, bool light) {
+    const qreal gLum = brightness(ground);
+    if (contrastLum(brightness(colour), gLum) >= 7.0)
+        return colour;
     const auto lch = Colours::toOklch(colour);
-    auto out = colour;
-    for (qreal l = static_cast<qreal>(lch.x()); contrastOf(out, ground) < 7 && l > 0 && l < 1;) {
-        l = std::clamp(l + (light ? -0.02 : 0.02), 0.0, 1.0);
-        const auto h = static_cast<qreal>(lch.z());
-        out = Colours::oklch(l, std::min(static_cast<qreal>(lch.y()), Colours::maxChroma(l, h)), h);
+    const qreal baseL = static_cast<qreal>(lch.x());
+    const qreal origC = static_cast<qreal>(lch.y());
+    const qreal h = static_cast<qreal>(lch.z());
+    qreal lo = light ? 0.0 : baseL;
+    qreal hi = light ? baseL : 1.0;
+    QColor best = Colours::oklch(light ? 0.0 : 1.0, 0.0, h);
+    for (int step = 0; step < 9; ++step) {
+        const qreal mid = 0.5 * (lo + hi);
+        const QColor probe = Colours::oklch(mid, std::min(origC, Colours::maxChroma(mid, h)), h);
+        if (contrastLum(brightness(probe), gLum) >= 7.0) {
+            best = probe;
+            if (light)
+                lo = mid;
+            else
+                hi = mid;
+        } else if (light) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
     }
-    return out;
+    return best;
 }
 
 /// The steps of shell/services/HighContrast.qml
@@ -316,11 +353,16 @@ QVector3D Colours::toOklch(const QColor& colour) {
 }
 
 qreal Colours::maxChroma(qreal l, qreal h) {
-    qreal lo = 0;
+    if (l <= 0.0 || l >= 1.0)
+        return 0.0;
+    const auto rad = h * std::numbers::pi / 180.0;
+    const auto ca = std::cos(rad);
+    const auto sb = std::sin(rad);
+    qreal lo = 0.0;
     qreal hi = 0.4;
-    for (int i = 0; i < 24; ++i) {
-        const auto mid = (lo + hi) / 2;
-        if (inGamut(oklchToLinear(l, mid, h)))
+    for (int i = 0; i < 20; ++i) {
+        const auto mid = 0.5 * (lo + hi);
+        if (inGamut(oklabToLinear(l, mid * ca, mid * sb)))
             lo = mid;
         else
             hi = mid;

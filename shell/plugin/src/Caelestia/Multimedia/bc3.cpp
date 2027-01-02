@@ -184,42 +184,76 @@ struct Block {
 };
 
 Rgb axisOfMostDifference(const Block& block) {
-    const auto average = block.average();
-    std::array<Rgb, 3> sums{};
+    const auto avg = block.average();
+    int c00 = 0, c01 = 0, c02 = 0, c11 = 0, c12 = 0, c22 = 0;
     for (const auto& pixel : block.pixels) {
-        for (int i = 0; i < 3; ++i) {
-            for (int j = 0; j < 3; ++j)
-                sums[i][j] += (pixel[i] - average[i]) * (pixel[j] - average[j]);
-        }
+        const int d0 = pixel[0] - avg[0];
+        const int d1 = pixel[1] - avg[1];
+        const int d2 = pixel[2] - avg[2];
+        c00 += d0 * d0;
+        c01 += d0 * d1;
+        c02 += d0 * d2;
+        c11 += d1 * d1;
+        c12 += d1 * d2;
+        c22 += d2 * d2;
     }
 
-    Real axis;
-    for (int c = 0; c < 3; ++c) {
-        const auto range = static_cast<float>(block.most[c] - block.least[c]);
-        axis[c] = c < 2 && sums[c][2] < 0 ? -range : range;
-    }
+    const float r0 = static_cast<float>(block.most[0] - block.least[0]);
+    const float r1 = static_cast<float>(block.most[1] - block.least[1]);
+    const float r2 = static_cast<float>(block.most[2] - block.least[2]);
+    float a0 = c02 < 0 ? -r0 : r0;
+    float a1 = c12 < 0 ? -r1 : r1;
+    float a2 = r2;
+
+    constexpr float inv255 = 1.0f / 255.0f;
+    const float s00 = static_cast<float>(c00) * inv255;
+    const float s01 = static_cast<float>(c01) * inv255;
+    const float s02 = static_cast<float>(c02) * inv255;
+    const float s11 = static_cast<float>(c11) * inv255;
+    const float s12 = static_cast<float>(c12) * inv255;
+    const float s22 = static_cast<float>(c22) * inv255;
 
     for (int round = 0; round < 4; ++round) {
-        Real next{};
-        for (int i = 0; i < 3; ++i) {
-            for (int j = 0; j < 3; ++j)
-                next[i] += axis[j] * (static_cast<float>(sums[i][j]) * (1.0f / 255.0f));
-        }
-        axis = next;
+        const float n0 = s00 * a0 + s01 * a1 + s02 * a2;
+        const float n1 = s01 * a0 + s11 * a1 + s12 * a2;
+        const float n2 = s02 * a0 + s12 * a1 + s22 * a2;
+        a0 = n0;
+        a1 = n1;
+        a2 = n2;
     }
 
-    const float longest = std::max({ std::abs(axis[0]), std::abs(axis[1]), std::abs(axis[2]) });
-    if (longest < 2)
+    const float longest = std::max({ std::abs(a0), std::abs(a1), std::abs(a2) });
+    if (longest < 2.0f)
         return k_brightness;
     const float scale = 2048.0f / longest;
-    return { static_cast<int>(axis[0] * scale), static_cast<int>(axis[1] * scale), static_cast<int>(axis[2] * scale) };
+    return { static_cast<int>(a0 * scale), static_cast<int>(a1 * scale), static_cast<int>(a2 * scale) };
+}
+
+void sortNetwork16(std::array<int, 16>& k) {
+    const auto cmp = [&](size_t i, size_t j) {
+        const int a = k[i];
+        const int b = k[j];
+        k[i] = a < b ? a : b;
+        k[j] = a < b ? b : a;
+    };
+    cmp(0, 1); cmp(2, 3); cmp(4, 5); cmp(6, 7); cmp(8, 9); cmp(10, 11); cmp(12, 13); cmp(14, 15);
+    cmp(0, 2); cmp(1, 3); cmp(4, 6); cmp(5, 7); cmp(8, 10); cmp(9, 11); cmp(12, 14); cmp(13, 15);
+    cmp(1, 2); cmp(5, 6); cmp(9, 10); cmp(13, 14);
+    cmp(0, 4); cmp(1, 5); cmp(2, 6); cmp(3, 7); cmp(8, 12); cmp(9, 13); cmp(10, 14); cmp(11, 15);
+    cmp(0, 8); cmp(1, 9); cmp(2, 10); cmp(3, 11); cmp(4, 12); cmp(5, 13); cmp(6, 14); cmp(7, 15);
+    cmp(5, 10); cmp(6, 9); cmp(3, 12); cmp(7, 11); cmp(13, 14); cmp(1, 2); cmp(4, 8);
+    cmp(1, 4); cmp(7, 13); cmp(2, 8); cmp(11, 14);
+    cmp(2, 4); cmp(5, 6); cmp(9, 10); cmp(11, 13); cmp(3, 8); cmp(7, 12);
+    cmp(6, 8); cmp(3, 5); cmp(7, 9); cmp(10, 12);
+    cmp(3, 4); cmp(5, 6); cmp(7, 8); cmp(9, 10); cmp(11, 12);
+    cmp(6, 7); cmp(8, 9);
 }
 
 std::array<int, 16> sortedAlong(const Pixels& pixels, const Rgb& axis) {
     std::array<int, 16> keys;
     for (int i = 0; i < 16; ++i)
         keys[i] = dot(pixels[i], axis) * 16 + i;
-    std::ranges::sort(keys);
+    sortNetwork16(keys);
     for (auto& key : keys)
         key &= 15;
     return keys;
@@ -230,19 +264,33 @@ Ends565 firstEnds(const Block& block) {
         return block.most[0] - block.least[0] < 2
                    ? Ends565{ narrowed(block.pixels[0]), narrowed(block.pixels[0]) }
                    : Ends565{ narrowed(block.least), narrowed(block.most) };
-    const auto sorted = sortedAlong(block.pixels, axisOfMostDifference(block));
-    return { narrowed(block.pixels[sorted.front()]), narrowed(block.pixels[sorted.back()]) };
+    const auto axis = axisOfMostDifference(block);
+    size_t minIdx = 0, maxIdx = 0;
+    int minProj = dot(block.pixels[0], axis);
+    int maxProj = minProj;
+    for (size_t i = 1; i < 16; ++i) {
+        const int proj = dot(block.pixels[i], axis);
+        if (proj < minProj) {
+            minProj = proj;
+            minIdx = i;
+        }
+        if (proj > maxProj) {
+            maxProj = proj;
+            maxIdx = i;
+        }
+    }
+    return { narrowed(block.pixels[minIdx]), narrowed(block.pixels[maxIdx]) };
 }
 
 std::array<Rgb, 4> coloursOf(const Ends565& ends) {
     std::array<Rgb, 4> colours;
-    for (int c = 0; c < 3; ++c) {
-        const int low = widened(ends.low[c], c);
-        const int high = widened(ends.high[c], c);
-        colours[0][c] = low;
-        colours[1][c] = (low * 2 + high) / 3;
-        colours[2][c] = (high * 2 + low) / 3;
-        colours[3][c] = high;
+    for (size_t c = 0; c < 3; ++c) {
+        const quint32 low = static_cast<quint32>(widened(ends.low[c], static_cast<int>(c)));
+        const quint32 high = static_cast<quint32>(widened(ends.high[c], static_cast<int>(c)));
+        colours[0][c] = static_cast<int>(low);
+        colours[1][c] = static_cast<int>(((low * 2u + high) * 0xAAABu) >> 17);
+        colours[2][c] = static_cast<int>(((high * 2u + low) * 0xAAABu) >> 17);
+        colours[3][c] = static_cast<int>(high);
     }
     return colours;
 }
@@ -363,6 +411,28 @@ void writeColours(quint8* out, const Fit& fit) {
     std::memcpy(out + 4, &steps, 4);
 }
 
+consteval std::array<quint32, 256> makeAlphaReciprocals() {
+    std::array<quint32, 256> out{};
+    for (quint32 d = 1; d < 256; ++d)
+        out[d] = ((1u << 20) + d - 1u) / d;
+    return out;
+}
+
+constexpr auto k_alphaInv = makeAlphaReciprocals();
+
+consteval bool checkAlphaReciprocals() {
+    for (quint32 d = 1; d < 256; ++d) {
+        for (quint32 delta = 0; delta <= d; ++delta) {
+            const quint32 num = delta * 14u + 4u;
+            if (((num * k_alphaInv[d]) >> 20) != (num / d))
+                return false;
+        }
+    }
+    return true;
+}
+
+static_assert(checkAlphaReciprocals());
+
 void writeAlpha(quint8* out, const quint8* rgba) {
     int least = 255;
     int most = 0;
@@ -374,9 +444,11 @@ void writeAlpha(quint8* out, const quint8* rgba) {
     quint64 steps = 0;
     if (most > least) {
         constexpr std::array<quint64, 8> k_codes = { 1, 7, 6, 5, 4, 3, 2, 0 };
+        const quint32 inv = k_alphaInv[static_cast<quint32>(most - least)];
         for (int i = 0; i < 16; ++i) {
-            const int halves = ((rgba[i * 4 + 3] - least) * 14 + 4) / (most - least);
-            steps |= k_codes[std::min((halves + 1) / 2, 7)] << (i * 3);
+            const quint32 num = static_cast<quint32>(rgba[i * 4 + 3] - least) * 14u + 4u;
+            const quint32 halves = (num * inv) >> 20;
+            steps |= k_codes[std::min((halves + 1u) >> 1, 7u)] << (i * 3);
         }
     }
 
