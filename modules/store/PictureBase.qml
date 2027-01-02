@@ -35,7 +35,7 @@ ClippingRectangle {
         id: image
 
         anchors.fill: parent
-        asynchronous: !String(source).startsWith("image:")    // theme icons are not safe in the thread of the pictures
+        asynchronous: !root.shown.startsWith("image:")
         source: root.shown
         // No larger in memory than it is drawn. Height only: the width follows from the shape
         sourceSize.width: root.icon ? Math.ceil(root.width * Screen.devicePixelRatio) : 0
@@ -56,7 +56,7 @@ ClippingRectangle {
         anchors.centerIn: parent
         width: Math.min(128, parent.height * 0.6)
         height: width
-        asynchronous: !String(source).startsWith("image:")    // theme icons are not safe in the thread of the pictures
+        asynchronous: !root.instead.startsWith("image:")
         source: shot.none ? root.instead : ""
         sourceSize: Qt.size(width * Screen.devicePixelRatio, width * Screen.devicePixelRatio)
     }

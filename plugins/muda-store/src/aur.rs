@@ -380,7 +380,7 @@ fn builder(folder: &Path) -> Command {
     if let Some(names) = fs::canonicalize("/etc/resolv.conf").ok().filter(|p| p.starts_with("/run")) {
         c.arg("--ro-bind").arg(&names).arg(&names);
     }
-    c.args(["--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl", "--setenv", "LC_ALL", "C.UTF-8"]);
+    c.args(["--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl", "--setenv", "LC_ALL", "C.UTF-8", "--setenv", "FAKEROOTDONTTRYCHOWN", "1"]);
     for (key, sub) in [("HOME", "home"), ("PKGDEST", "made"), ("SRCDEST", "sources"), ("BUILDDIR", "build"), ("SRCPKGDEST", "made"), ("LOGDEST", "logs"), ("GNUPGHOME", "keys")] {
         let path = folder.join(sub);
         let _ = fs::create_dir_all(&path);
@@ -499,5 +499,35 @@ mod tests {
     #[test]
     fn a_hidden_character_is_written_out() {
         assert_eq!(shown("a\u{202e}b\tc\n"), "a\\u{202e}b\tc\n");
+    }
+
+    #[test]
+    fn fakeroot_extracts_root_owned_archive_in_builder() {
+        if !util::has("bwrap") || !util::has("fakeroot") || !util::has("bsdtar") {
+            return;
+        }
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let scratch = Scratch(std::env::temp_dir().join(format!("muda-store-bwrap-test-{}", std::process::id())));
+        let _ = fs::remove_dir_all(&scratch.0);
+        let payload = scratch.0.join("in");
+        let out = scratch.0.join("out");
+        fs::create_dir_all(scratch.0.join("script")).unwrap();
+        fs::create_dir_all(payload.join("opt/ladybird/share")).unwrap();
+        fs::create_dir_all(payload.join("usr/bin")).unwrap();
+        fs::create_dir_all(&out).unwrap();
+        fs::write(payload.join("opt/ladybird/share/utils.js"), b"1").unwrap();
+        fs::write(payload.join("usr/bin/ladybird"), b"1").unwrap();
+        let archive = scratch.0.join("data.tar");
+        assert!(command("bsdtar", &["-cf", &archive.to_string_lossy(), "--uid", "0", "--gid", "0", "-C", &payload.to_string_lossy(), "."]).status().unwrap().success());
+        let mut c = builder(&scratch.0);
+        c.args(["fakeroot", "--", "bsdtar", "-xf", &archive.to_string_lossy(), "-C", &out.to_string_lossy()]);
+        assert!(c.status().unwrap().success());
+        assert!(out.join("opt/ladybird/share/utils.js").is_file());
+        assert!(out.join("usr/bin/ladybird").is_file());
     }
 }

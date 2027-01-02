@@ -45,7 +45,10 @@ impl Program {
         };
         // Another computer may have got the same program from somewhere else
         let there = there || e.as_ref().is_some_and(|e| l.of(e).is_some());
-        json!({"ref": self.mark(), "name": self.name, "icon": e.as_ref().map(|e| e.icon.clone()).unwrap_or_default(), "source": self.source,
+        let icon = e.as_ref().map(|e| e.icon.clone()).filter(|i| !i.is_empty()).or_else(|| {
+            l.more.iter().find(|m| m.aur == self.id || m.pkgs.contains(&self.id) || m.key == format!("other:{}", self.id)).map(|m| m.icon.clone()).filter(|i| !i.is_empty())
+        }).unwrap_or_else(|| cat.icon_for(&self.id));
+        json!({"ref": self.mark(), "name": self.name, "icon": icon, "source": self.source,
                "state": if there { "installed" } else if offered { "none" } else { "missing" }, "kind": if e.is_none_or(|e| e.app) && self.source != Source::System || e_app(cat, self) { "app" } else { "package" }})
     }
 }
@@ -56,7 +59,7 @@ fn e_app(cat: &Catalog, p: &Program) -> bool {
 
 fn entry(cat: &Catalog, p: &Program) -> Option<Entry> {
     match p.source {
-        Source::System => cat.by_pkg.get(&p.id).map(|&i| cat.entries[i].clone()).or_else(|| cat.package(&p.id).map(Catalog::bare)),
+        Source::System => cat.by_pkg.get(&p.id).map(|&i| cat.entries[i].clone()).or_else(|| cat.package(&p.id).map(|pkg| cat.bare(pkg))),
         Source::Flathub => cat.entries.iter().find(|e| e.flat == p.id).cloned(),
         _ => None,
     }

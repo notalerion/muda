@@ -180,7 +180,9 @@ fn menu(path: &Path) -> Option<[String; 4]> {
 }
 
 fn from_menu(key: String, path: &Path) -> Option<Entry> {
-    let [name, summary, icon, _] = menu(path)?;
+    let [name, summary, raw_icon, _] = menu(path)?;
+    let resolved = crate::icons::resolve_stock(&raw_icon);
+    let icon = if resolved.is_empty() { raw_icon } else { resolved };
     let desktop = path.file_name()?.to_string_lossy().into_owned();
     Some(Entry { key, lname: fold(&name), lsum: fold(&summary), words: fold(&desktop), name, summary, icon, desktop, app: true, ..Entry::default() })
 }
@@ -311,6 +313,9 @@ impl Local {
             }
             let key = format!("{}:{name}", if listed || !l.sure { "package" } else { "aur" });
             let mut e = desktops(one).first().and_then(|p| from_menu(key.clone(), p)).unwrap_or_else(|| Entry { key, name: name.clone(), lname: name.clone(), ..Entry::default() });
+            if e.icon.is_empty() {
+                e.icon = cat.icon_for(name);
+            }
             if e.summary.is_empty() {
                 e.summary = one.desc.clone();
             }

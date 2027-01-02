@@ -558,12 +558,18 @@ pub fn work() {
                 std::thread::spawn(world::flathub);
             }
         }
+        let refreshed = if changed { Some(world::both()) } else { None };
         let end = end.err();
         h.change(true, |j| {
             j.phase.clear();
             j.cancel = false;
             j.at = util::now();
             (j.done, j.total) = (0, 0);
+            if j.icon.is_empty() && !j.key.is_empty() {
+                if let Some((cat, l)) = &refreshed {
+                    j.icon = world::entry(cat, l, &j.key).map(|e| e.icon).unwrap_or_default();
+                }
+            }
             match &end {
                 None => (j.state, j.progress) = (State::Done, 1.0),
                 Some(f) if f.word == "cancelled" => (j.state, j.progress) = (State::Cancelled, -1.0),

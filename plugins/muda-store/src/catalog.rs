@@ -108,6 +108,8 @@ pub struct Catalog {
     pub by_pkg: HashMap<String, usize>,
     #[serde(skip)]
     pub pkg: HashMap<String, usize>,
+    #[serde(skip)]
+    pub icons: crate::icons::CatalogIcons,
 }
 
 /// One component of a list, before entries that are the same are put together.
@@ -120,8 +122,25 @@ struct Found {
 
 // --- Where the lists are ---
 
-fn swcatalog() -> PathBuf {
-    "/usr/share/swcatalog".into()
+fn swcatalog_roots() -> [PathBuf; 4] {
+    ["/usr/share/swcatalog", "/var/cache/swcatalog", "/usr/share/app-info", "/var/cache/app-info"].map(PathBuf::from)
+}
+
+fn swcatalog_icon_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = swcatalog_roots()
+        .into_iter()
+        .flat_map(|r| fs::read_dir(r.join("icons")).into_iter().flatten().flatten())
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    let rank = |p: &Path| match p.file_name().and_then(|n| n.to_str()).unwrap_or("") {
+        "archlinux-arch-core" => 0,
+        "archlinux-arch-extra" => 1,
+        "archlinux-arch-multilib" => 2,
+        _ => 3,
+    };
+    dirs.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
+    dirs
 }
 
 /// The newest list of Flathub, of the system or of the user.
@@ -134,8 +153,15 @@ pub fn flathub() -> Option<PathBuf> {
 }
 
 fn lists() -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = fs::read_dir(swcatalog().join("xml")).into_iter().flatten().flatten().map(|f| f.path()).collect();
-    found.retain(|p| p.to_string_lossy().ends_with(".xml.gz") || p.extension().is_some_and(|e| e == "xml"));
+    let mut seen = std::collections::HashSet::new();
+    let mut found: Vec<PathBuf> = swcatalog_roots()
+        .into_iter()
+        .flat_map(|r| [r.join("xml"), r.join("xmls")])
+        .flat_map(|d| fs::read_dir(d).into_iter().flatten().flatten())
+        .map(|f| f.path())
+        .filter(|p| p.to_string_lossy().ends_with(".xml.gz") || p.extension().is_some_and(|e| e == "xml"))
+        .filter(|p| seen.insert(p.file_name().unwrap_or_default().to_os_string()))
+        .collect();
     found.sort();
     found
 }
@@ -143,7 +169,7 @@ fn lists() -> Vec<PathBuf> {
 /// Changes whenever one of the lists did.
 pub fn stamp() -> String {
     let dbs = fs::read_dir("/var/lib/pacman/sync").into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "db"));
-    let mut all: Vec<PathBuf> = dbs.chain(lists()).collect();
+    let mut all: Vec<PathBuf> = dbs.chain(lists()).chain(swcatalog_icon_dirs()).collect();
     all.sort();
     all.push("/etc/pacman.conf".into());
     let flat = flathub().and_then(|p| fs::read_link(&p).ok()).unwrap_or_default();
@@ -263,7 +289,7 @@ pub fn site(url: &str) -> String {
     host
 }
 
-fn component(xml: &str, flat: Option<&Path>, langs: &[String]) -> Option<Found> {
+fn component(xml: &str, flat: Option<&Path>, langs: &[String], icon_dirs: &[PathBuf]) -> Option<Found> {
     let doc = Document::parse(xml).ok()?;
     let c = doc.root_element();
     if !KINDS.contains(&c.attribute("type")?) {
@@ -327,10 +353,13 @@ fn component(xml: &str, flat: Option<&Path>, langs: &[String]) -> Option<Found> 
         }
         e.key = id.strip_suffix(".desktop").unwrap_or(&id).to_string();
         more.extend(e.pkgs.iter().cloned());
-        let origin = icons.iter().flat_map(|(w, n)| ["core", "extra", "multilib"].map(|r| swcatalog().join(format!("icons/archlinux-arch-{r}/{w}x{w}/{n}"))));
+        let sizes = |w: u32| if w > 0 { vec![w] } else { vec![128, 64, 48] };
+        let origin = icons.iter().flat_map(|(w, n)| sizes(*w).into_iter().flat_map(move |s| icon_dirs.iter().map(move |d| d.join(format!("{s}x{s}/{n}")))));
         e.icon = origin.into_iter().find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         if e.icon.is_empty() {
-            e.icon = c.children().find(|n| n.has_tag_name("icon") && n.attribute("type") == Some("stock")).map(words).filter(|n| !n.contains('/')).unwrap_or_default();
+            let stock = c.children().find(|n| n.has_tag_name("icon") && n.attribute("type") == Some("stock")).map(words).filter(|n| !n.contains('/')).unwrap_or_default();
+            let resolved = crate::icons::resolve_stock(&stock);
+            e.icon = if resolved.is_empty() { stock } else { resolved };
         }
     }
     e.words = fold(&more.join(" "));
@@ -395,8 +424,10 @@ fn packages() -> Vec<Pkg> {
 fn parse(xml: &str, flat: Option<&Path>, langs: &[String]) -> Vec<Found> {
     let all = pieces(xml);
     let part = all.len().div_ceil(4).max(1);
+    let icon_dirs = if flat.is_none() { swcatalog_icon_dirs() } else { Vec::new() };
+    let dirs = icon_dirs.as_slice();
     std::thread::scope(|s| {
-        let work: Vec<_> = all.chunks(part).map(|c| s.spawn(move || c.iter().filter_map(|x| component(x, flat, langs)).collect::<Vec<_>>())).collect();
+        let work: Vec<_> = all.chunks(part).map(|c| s.spawn(move || c.iter().filter_map(|x| component(x, flat, langs, dirs)).collect::<Vec<_>>())).collect();
         work.into_iter().flat_map(|w| w.join().unwrap_or_default()).collect()
     })
 }
@@ -594,12 +625,16 @@ impl Catalog {
 
     fn link(&mut self) {
         let short = crate::short_names();
+        self.icons = crate::icons::CatalogIcons::build(&self.entries, &short);
         for (i, e) in self.entries.iter_mut().enumerate() {
             if let Some(name) = short.get(&e.key) {
                 e.name = name.clone();
             }
             e.lname = fold(&e.name);
             e.lsum = fold(&e.summary);
+            if e.icon.is_empty() {
+                e.icon = e.pkgs.iter().map(|p| crate::icons::resolve(&self.icons, p)).find(|i| !i.is_empty()).unwrap_or_else(|| crate::icons::resolve(&self.icons, &e.key));
+            }
             self.by_id.entry(norm(&e.key)).or_insert(i);
             self.by_slug.entry(slug(&e.name)).or_insert(i);
         }
@@ -614,6 +649,10 @@ impl Catalog {
             }
         }
         self.pkg = self.pkgs.iter().enumerate().map(|(i, p)| (p.name.clone(), i)).collect();
+    }
+
+    pub fn icon_for(&self, name: &str) -> String {
+        crate::icons::resolve(&self.icons, name)
     }
 
     pub fn package(&self, name: &str) -> Option<&Pkg> {
@@ -638,14 +677,16 @@ impl Catalog {
     }
 
     /// A package as an entry of its own.
-    pub fn bare(p: &Pkg) -> Entry {
-        Entry { key: format!("package:{}", p.name), name: p.name.clone(), summary: p.desc.clone(), pkgs: vec![p.name.clone()], licence: p.licence.clone(), homepage: p.url.clone(), lname: fold(&p.name), ..Entry::default() }
+    pub fn bare(&self, p: &Pkg) -> Entry {
+        Entry { key: format!("package:{}", p.name), name: p.name.clone(), summary: p.desc.clone(), icon: self.icon_for(&p.name), pkgs: vec![p.name.clone()], licence: p.licence.clone(), homepage: p.url.clone(), lname: fold(&p.name), ..Entry::default() }
     }
 
     /// A Flatpak that is here and in no list.
     pub fn unlisted(id: &str) -> Entry {
         let name = id.rsplit('.').next().unwrap_or(id);
-        Entry { key: id.into(), name: name.into(), lname: fold(name), flat: id.into(), icon: id.into(), app: true, ..Entry::default() }
+        let resolved = crate::icons::resolve_stock(id);
+        let icon = if resolved.is_empty() { id.into() } else { resolved };
+        Entry { key: id.into(), name: name.into(), lname: fold(name), flat: id.into(), icon, app: true, ..Entry::default() }
     }
 
     /// The best first. All words have to be somewhere.
@@ -680,7 +721,7 @@ impl Catalog {
             let len = |h: &(i32, usize, bool)| if h.2 { self.pkgs[h.1].name.len() } else { mine[h.1].lname.len() };
             len(a).cmp(&len(b))
         }));
-        let found = hits.iter().take(most).map(|h| if h.2 { Self::bare(&self.pkgs[h.1]) } else { mine[h.1].clone() });
+        let found = hits.iter().take(most).map(|h| if h.2 { self.bare(&self.pkgs[h.1]) } else { mine[h.1].clone() });
         (hits.len(), found.collect())
     }
 }
@@ -751,8 +792,7 @@ pub fn card(e: &Entry, state: &str, source: Source) -> serde_json::Value {
         _ => false,
     };
     // Qt reads this kind of picture only with kimageformats
-    static JXL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| Path::new("/usr/lib/qt6/plugins/imageformats/kimg_jxl.so").exists());
-    let icon = if e.icon.ends_with(".jxl") && !*JXL { "" } else { &e.icon };
+    let icon = if e.icon.ends_with(".jxl") && !crate::icons::jxl_supported() { "" } else { &e.icon };
     json!({"key": e.key, "name": e.name, "summary": e.summary, "icon": icon, "state": state, "source": source, "verified": verified, "kind": if e.app { "app" } else { "package" }})
 }
 
@@ -761,7 +801,7 @@ mod tests {
     use super::*;
 
     fn found(xml: &str, flat: bool) -> Found {
-        component(xml, flat.then(|| Path::new("/nowhere")), &languages("pt_PT.UTF-8")).unwrap()
+        component(xml, flat.then(|| Path::new("/nowhere")), &languages("pt_PT.UTF-8"), &[]).unwrap()
     }
 
     #[test]
@@ -821,7 +861,7 @@ mod tests {
     #[test]
     fn an_installed_package_is_found_once() {
         let c = Catalog { pkgs: vec![Pkg { name: "cowsay".into(), ..Pkg::default() }], ..Catalog::default() };
-        let here = Catalog::bare(&c.pkgs[0]);
+        let here = c.bare(&c.pkgs[0]);
         assert_eq!(c.search("cowsay", &[], 9).0, 1);
         assert_eq!(c.search("cowsay", &[here], 9).0, 1);
     }
@@ -830,5 +870,22 @@ mod tests {
     fn a_wrong_letter_is_forgiven() {
         assert!(one_off("firefix", "firefox") && one_off("gmip", "gimp") && one_off("kritta", "krita") && one_off("krta", "krita"));
         assert!(!one_off("word", "wine"));
+    }
+
+    #[test]
+    fn swcatalog_custom_repo_icons_and_bare_variant_icons_are_resolved() {
+        let dir = std::env::temp_dir().join(format!("muda-store-swcat-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let cachy_icons = dir.join("cachyos/128x128");
+        fs::create_dir_all(&cachy_icons).unwrap();
+        let icon_file = cachy_icons.join("ladybird_ladybird.png");
+        fs::write(&icon_file, b"png").unwrap();
+        let xml = r#"<component type="desktop-application"><id>org.ladybird.Ladybird</id><name>Ladybird</name><pkgname>ladybird</pkgname><icon type="cached" width="128" height="128">ladybird_ladybird.png</icon></component>"#;
+        let f = component(xml, None, &[], &[dir.join("cachyos")]).unwrap();
+        assert_eq!(f.entry.icon, icon_file.to_string_lossy());
+        let mut c = Catalog { entries: vec![f.entry], pkgs: vec![Pkg { name: "ladybird-bin".into(), ..Pkg::default() }], ..Catalog::default() };
+        c.link();
+        assert_eq!(c.bare(&c.pkgs[0]).icon, icon_file.to_string_lossy());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

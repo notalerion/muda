@@ -211,6 +211,9 @@ pub fn found(cat: &Catalog, l: &Local, all: Vec<Info>) -> Vec<Entry> {
             None => l.more.iter().find(|e| e.aur == i.name).cloned().unwrap_or_else(|| i.entry()),
         };
         e.aur = i.name.clone();
+        if e.icon.is_empty() {
+            e.icon = cat.icon_for(&i.name);
+        }
         w.aur.insert(i.name.clone(), i);
         if !entries.iter().any(|x| x.key == e.key) {
             entries.push(e);
@@ -231,7 +234,7 @@ pub fn entry(cat: &Catalog, l: &Local, key: &str) -> Option<Entry> {
     let mut e = if let Some(e) = l.more.iter().find(|e| e.key == key) {
         e.clone()
     } else if let Some(name) = key.strip_prefix("package:") {
-        Catalog::bare(cat.package(name)?)
+        cat.bare(cat.package(name)?)
     } else if let Some(name) = key.strip_prefix("aur:") {
         info(name)?.entry()
     } else if let Some(&i) = cat.by_id.get(&norm(key)) {
@@ -243,5 +246,37 @@ pub fn entry(cat: &Catalog, l: &Local, key: &str) -> Option<Entry> {
         let also = lock().as_ref().unwrap().also.get(&e.key).cloned();
         e.aur = l.foreign.get(&e.key).cloned().or(also).unwrap_or_default();
     }
+    if e.icon.is_empty() {
+        let target = if !e.aur.is_empty() {
+            e.aur.as_str()
+        } else if let Some(p) = e.pkgs.first() {
+            p.as_str()
+        } else {
+            key.strip_prefix("aur:").or_else(|| key.strip_prefix("package:")).unwrap_or(&e.name)
+        };
+        e.icon = cat.icon_for(target);
+    }
     Some(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aur_search_and_entry_inherit_icons_from_catalog_and_stems() {
+        let mut cat = Catalog::default();
+        cat.icons.record(&["Zen"], &[], &["app.zen_browser.zen"], "/icons/app.zen_browser.zen.png");
+        cat.icons.record(&["Ladybird"], &["ladybird".to_string()], &["org.ladybird.Ladybird"], "/icons/ladybird.png");
+        let local = Local::default();
+        let results = found(&cat, &local, vec![
+            Info { name: "zen-browser-bin".into(), ..Info::default() },
+            Info { name: "ladybird-nightly".into(), ..Info::default() },
+        ]);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].icon, "/icons/app.zen_browser.zen.png");
+        assert_eq!(results[1].icon, "/icons/ladybird.png");
+        assert_eq!(entry(&cat, &local, "aur:zen-browser-bin").unwrap().icon, "/icons/app.zen_browser.zen.png");
+        assert_eq!(entry(&cat, &local, "aur:ladybird-nightly").unwrap().icon, "/icons/ladybird.png");
+    }
 }

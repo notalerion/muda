@@ -15,6 +15,7 @@ cachyos-keyring
 cachyos-mirrorlist
 cachyos-v3-mirrorlist
 cachyos-settings
+scx-scheds
 chwd
 mkinitcpio
 plymouth

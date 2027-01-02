@@ -3,6 +3,7 @@
 mod app;
 mod aur;
 mod catalog;
+mod icons;
 mod jobs;
 mod local;
 mod mine;

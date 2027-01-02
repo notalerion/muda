@@ -1153,7 +1153,7 @@ class Install:
         def number(part):
             return next((m[1] for m in re.finditer(r"(?m)^Boot([0-9A-F]{4})\*?\s.*$", entries) if part["id"].lower() in m[0].lower() and "bootmgfw.efi" in m[0].lower()), "")
         self.write("etc/default/grub", "# Made by muda-install. After a change: grub-mkconfig -o /boot/grub/grub.cfg\n"
-                   f'GRUB_DEFAULT=0\nGRUB_TIMEOUT=5\nGRUB_DISTRIBUTOR="Muda"\nGRUB_CMDLINE_LINUX="{self.args}"\nGRUB_CMDLINE_LINUX_DEFAULT="{"quiet splash" if splash else "quiet"}"\n'
+                   f'GRUB_DEFAULT=0\nGRUB_TIMEOUT=5\nGRUB_DISTRIBUTOR="Muda"\nGRUB_CMDLINE_LINUX="{self.args}"\nGRUB_CMDLINE_LINUX_DEFAULT="{"quiet splash nowatchdog zswap.enabled=0" if splash else "quiet nowatchdog zswap.enabled=0"}"\n'
                    'GRUB_PRELOAD_MODULES="part_gpt"\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_THEME="/boot/grub/themes/muda/theme.txt"\n')
         self.write("etc/default/muda-windows", "".join(f"{w['uuid']} {number(w)}".strip() + "\n" for w in windows))
         old = job["oldWindows"] if "oldWindows" in job else any(starts_old_windows(d) for d in job["disks"] if d not in (job["system"], job["second"]))
