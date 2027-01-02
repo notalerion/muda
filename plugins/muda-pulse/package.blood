@@ -7,7 +7,8 @@ Package {
     ffi: Ffi {
         symbols: ["muda_sys_*"]
         linux: Link {
-            c_sources: ["c/sys.c"]
+            c_sources: ["c/sys.c", "c/level_a.c"]
+            libs: ["systemd"]
         }
     }
     deps: [

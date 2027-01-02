@@ -423,7 +423,7 @@ def one_light(driver, spec, taken):
                "zones": [{"id": str(z["id"]), "name": str(z["name"])} for z in zones] if any(e.get("zone_set") for e in effects.values()) else [],
                "effects": [{"id": k, "name": e.get("name", k), "colors": int(e.get("colors", 0)), "speed": bool(e.get("speed")),
                             "zones": bool(e.get("zone_set")) and bool(zones)} for k, e in effects.items()],
-               "places": places, "keys": len(places) > 12, "draws": bool(frames),
+               "places": places, "frames": frames, "keys": len(places) > 12, "draws": bool(frames),
                "why": why, "usable": not refused(level["set"], words) if level and "set" in level else not why,
                "_frames": frames, "_id": base, "_path": path, "_single": "each" not in spec, "_level": level, "_effects": effects, "_zones": zones, "_words": words}
 

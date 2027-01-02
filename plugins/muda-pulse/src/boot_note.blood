@@ -1,0 +1,775 @@
+namespace muda_pulse
+
+@derive(std.Json)
+pub struct BootStampsRaw {
+    firmware: f64
+    loader: f64
+    initrd: f64
+    userspace: f64
+    session: f64
+    mono_now: f64
+    now_s: i64
+    stood: f64
+    encrypted: bool
+}
+
+@derive(std.Json)
+pub struct BootHeld {
+    who: str
+    name: str
+    s: f64
+}
+
+@derive(std.Json)
+pub struct JournalCpuLine {
+    USER_UNIT: Option<str> = .None
+    USER_INVOCATION_ID: Option<str> = .None
+    CPU_USAGE_NSEC: Option<str> = .None
+}
+
+priv struct SysUnit {
+    id: str
+    is_dm: bool
+    after: Vec<str>
+    about: str
+    where_path: str
+    fs_type: str
+    began: f64
+    done: f64
+    again: bool
+}
+
+priv fn bn_slice_str(b: [u8], from: u64, to: u64) -> str {
+    if to <= from {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(to - from)
+    for i in from..to {
+        out.push_byte(b[i])
+    }
+    let .Ok(s) = try out.to_str() else {
+        return ""
+    }
+    s
+}
+
+priv fn bn_split_ws(text: str) -> Vec<str> {
+    let b: [u8] = text
+    let out = Vec.new<str>()
+    let i: u64 = 0
+    while i < b.len() {
+        while i < b.len() && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
+            i += 1
+        }
+        let s = i
+        while i < b.len() && b[i] != ' ' && b[i] != '\t' && b[i] != '\r' && b[i] != '\n' {
+            i += 1
+        }
+        if i > s {
+            out.push(bn_slice_str(b, s, i))
+        }
+    }
+    out
+}
+
+priv fn bn_parse_usec(text: str) -> f64 {
+    if text.len() == 0 {
+        return 0.0
+    }
+    let parsed: Option<u64> = try std.num.parse_u64(text)
+    let .Some(v) = parsed else {
+        return 0.0
+    }
+    v.to_f64() * 0.000001
+}
+
+priv fn bn_is_person_unit(id: str) -> bool {
+    let b: [u8] = id
+    let p1: [u8] = "systemd-cryptsetup@"
+    if b.len() >= p1.len() {
+        let m = for i in 0u64..p1.len() {
+            if b[i] != p1[i] {
+                break false
+            }
+        } else {
+            true
+        }
+        if m {
+            return true
+        }
+    }
+    id == "muda-first-account.service"
+}
+
+priv fn bn_starts_with(s: str, pre: str) -> bool {
+    let sb: [u8] = s
+    let pb: [u8] = pre
+    if sb.len() < pb.len() {
+        return false
+    }
+    for i in 0u64..pb.len() {
+        if sb[i] != pb[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn bn_ends_with(s: str, suf: str) -> bool {
+    let sb: [u8] = s
+    let pb: [u8] = suf
+    if sb.len() < pb.len() {
+        return false
+    }
+    let off = sb.len() - pb.len()
+    for i in 0u64..pb.len() {
+        if sb[off + i] != pb[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn bn_is_net_fs(fs_type: str) -> bool {
+    let nets: [str; 8] = ["nfs", "cifs", "smb", "sshfs", "rclone", "davfs", "ceph", "gluster"]
+    let fb: [u8] = fs_type
+    for i in 0u64..8u64 {
+        if ne_contains(fb, nets[i]) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn bn_basename(path: str) -> str {
+    let b: [u8] = path
+    let end = b.len()
+    while end > 1 && b[end - 1] == '/' {
+        end -= 1
+    }
+    let last: Option<u64> = .None
+    for i in 0u64..end {
+        if b[i] == '/' {
+            last = .Some(i)
+        }
+    }
+    if last is .Some(at) {
+        let sub = bn_slice_str(b, at + 1, end)
+        return if sub.len() > 0 { sub } else { "/" }
+    }
+    if path.len() > 0 { path.clone() } else { "/" }
+}
+
+priv fn bn_parse_units(raw: [u8]) -> Vec<SysUnit> {
+    let units = Vec.new<SysUnit>()
+    let pos: u64 = 0
+    while pos < raw.len() {
+        while pos < raw.len() && (raw[pos] == '\n' || raw[pos] == '\r') {
+            pos += 1
+        }
+        if pos >= raw.len() {
+            break
+        }
+        let id: str = ""
+        let is_dm = false
+        let after = Vec.new<str>()
+        let about: str = ""
+        let where_p: str = ""
+        let fs_type: str = ""
+        let inact_exit: f64 = 0.0
+        let act_enter: f64 = 0.0
+        let inact_enter: f64 = 0.0
+
+        while pos < raw.len() {
+            let lend = pos
+            while lend < raw.len() && raw[lend] != '\n' {
+                lend += 1
+            }
+            let trim_end = if lend > pos && raw[lend - 1] == '\r' { lend - 1 } else { lend }
+            let cur_start = pos
+            pos = if lend < raw.len() { lend + 1 } else { raw.len() }
+            if trim_end == cur_start {
+                break
+            }
+            let eq: Option<u64> = .None
+            for k in cur_start..trim_end {
+                if raw[k] == '=' {
+                    eq = .Some(k)
+                    break
+                }
+            }
+            if eq is .Some(at) {
+                let key = bn_slice_str(raw, cur_start, at)
+                let val = bn_slice_str(raw, at + 1, trim_end)
+                if key == "Id" {
+                    id = val
+                } else if key == "Names" {
+                    let ws = bn_split_ws(val)
+                    for w in 0u64..ws.len() {
+                        if ws[w] == "display-manager.service" {
+                            is_dm = true
+                        }
+                    }
+                } else if key == "After" {
+                    after = bn_split_ws(val)
+                } else if key == "Description" {
+                    about = val
+                } else if key == "Where" {
+                    where_p = val
+                } else if key == "Type" {
+                    fs_type = val
+                } else if key == "InactiveExitTimestampMonotonic" {
+                    inact_exit = bn_parse_usec(val)
+                } else if key == "ActiveEnterTimestampMonotonic" {
+                    act_enter = bn_parse_usec(val)
+                } else if key == "InactiveEnterTimestampMonotonic" {
+                    inact_enter = bn_parse_usec(val)
+                }
+            }
+        }
+
+        if id.len() > 0 {
+            let done_t = if act_enter > 0.0 { act_enter } else { inact_enter }
+            let again = inact_enter > 0.0 && inact_enter <= inact_exit
+            units.push(SysUnit {
+                id: id,
+                is_dm: is_dm,
+                after: after,
+                about: about,
+                where_path: where_p,
+                fs_type: fs_type,
+                began: inact_exit,
+                done: done_t,
+                again: again,
+            })
+        }
+    }
+    units
+}
+
+priv fn bn_asked_seconds(units: [SysUnit], start_t: f64, end_t: f64) -> f64 {
+    let pairs_b = Vec.new<f64>()
+    let pairs_d = Vec.new<f64>()
+    for i in 0u64..units.len() {
+        if units[i].began > 0.0 && bn_is_person_unit(units[i].id) {
+            pairs_b.push(units[i].began)
+            pairs_d.push(units[i].done)
+        }
+    }
+    for i in 1u64..pairs_b.len() {
+        let cb = pairs_b[i]
+        let cd = pairs_d[i]
+        let j = i
+        while j > 0 && (cb < pairs_b[j - 1] || (cb == pairs_b[j - 1] && cd < pairs_d[j - 1])) {
+            pairs_b[j] = pairs_b[j - 1]
+            pairs_d[j] = pairs_d[j - 1]
+            j -= 1
+        }
+        pairs_b[j] = cb
+        pairs_d[j] = cd
+    }
+    let total: f64 = 0.0
+    let reached = start_t
+    for i in 0u64..pairs_b.len() {
+        let b = if pairs_b[i] > reached { pairs_b[i] } else { reached }
+        let raw_d = if pairs_d[i] > 0.0 { pairs_d[i] } else { end_t }
+        let d = if raw_d < end_t { raw_d } else { end_t }
+        if d > b {
+            total += d - b
+            reached = d
+        }
+    }
+    total
+}
+
+priv fn bn_find_unit(units: [SysUnit], id: str) -> Option<u64> {
+    for i in 0u64..units.len() {
+        if units[i].id == id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn bn_named_held(u: SysUnit, took: f64) -> BootHeld {
+    let who: str = "unit"
+    let called: str = if u.about.len() > 0 { u.about.clone() } else { u.id.clone() }
+    let idb: [u8] = u.id
+    if ne_contains(idb, "wait-online") {
+        who = "network"
+        called = ""
+    } else if bn_starts_with(u.id, "systemd-fsck") {
+        who = "check"
+        called = ""
+    } else if bn_ends_with(u.id, ".mount") {
+        who = if bn_is_net_fs(u.fs_type) { "drive" } else { "disk" }
+        called = bn_basename(u.where_path)
+    } else if bn_ends_with(u.id, ".device") {
+        who = "disk"
+    }
+    BootHeld {
+        who: who,
+        name: called,
+        s: round_n(if took > 0.0 { took } else { 0.0 }, 10.0),
+    }
+}
+
+priv fn bn_hex_val(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' {
+        .Some(c - '0')
+    } else if c >= 'a' && c <= 'f' {
+        .Some(c - 'a' + 10u8)
+    } else if c >= 'A' && c <= 'F' {
+        .Some(c - 'A' + 10u8)
+    } else {
+        .None
+    }
+}
+
+priv fn bn_autostart_entry(unit_name: str) -> str {
+    if !bn_starts_with(unit_name, "app-") || !bn_ends_with(unit_name, "@autostart.service") {
+        return ""
+    }
+    let b: [u8] = unit_name
+    if b.len() <= 22 {
+        return ""
+    }
+    let mid_end = b.len() - 18
+    let out = std.bytes.Bytes.with_capacity(mid_end + 8)
+    let i: u64 = 4
+    while i < mid_end {
+        if i + 3 < mid_end && b[i] == '\\' && b[i + 1] == 'x' {
+            if bn_hex_val(b[i + 2]) is .Some(hi) {
+                if bn_hex_val(b[i + 3]) is .Some(lo) {
+                    out.push_byte((hi << 4u8) | lo)
+                    i += 4
+                    continue
+                }
+            }
+        }
+        out.push_byte(b[i])
+        i += 1
+    }
+    out.push_str(".desktop")
+    let .Ok(s) = try out.to_str() else {
+        return ""
+    }
+    s
+}
+
+priv fn bn_encode_programs() -> str needs { Sys } {
+    let sbuf = Vec.filled<u8>(262144, 0u8)
+    let sn = Sys.boot_cmd(1i32, mut sbuf)
+    let slen = if sn > 0i32 { sn.to_u64() } else { 0u64 }
+
+    let row_name = Vec.new<str>()
+    let row_inv = Vec.new<str>()
+    let row_nsec = Vec.new<str>()
+    let row_cg = Vec.new<str>()
+
+    let pos: u64 = 0
+    let sraw = sbuf[0u64..slen]
+    while pos < sraw.len() {
+        while pos < sraw.len() && (sraw[pos] == '\n' || sraw[pos] == '\r') {
+            pos += 1
+        }
+        if pos >= sraw.len() {
+            break
+        }
+        let uid: str = ""
+        let inv: str = ""
+        let nsec: str = ""
+        let cg: str = ""
+        while pos < sraw.len() {
+            let lend = pos
+            while lend < sraw.len() && sraw[lend] != '\n' {
+                lend += 1
+            }
+            let tend = if lend > pos && sraw[lend - 1] == '\r' { lend - 1 } else { lend }
+            let cs = pos
+            pos = if lend < sraw.len() { lend + 1 } else { sraw.len() }
+            if tend == cs {
+                break
+            }
+            let eq: Option<u64> = .None
+            for k in cs..tend {
+                if sraw[k] == '=' {
+                    eq = .Some(k)
+                    break
+                }
+            }
+            if eq is .Some(at) {
+                let k = bn_slice_str(sraw, cs, at)
+                let v = bn_slice_str(sraw, at + 1, tend)
+                if k == "Id" { uid = v }
+                else if k == "InvocationID" { inv = v }
+                else if k == "CPUUsageNSec" { nsec = v }
+                else if k == "ControlGroup" { cg = v }
+            }
+        }
+        if uid.len() > 0 {
+            row_name.push(uid)
+            row_inv.push(inv)
+            row_nsec.push(nsec)
+            row_cg.push(cg)
+        }
+    }
+
+    let jbuf = Vec.filled<u8>(262144, 0u8)
+    let jn = Sys.boot_cmd(2i32, mut jbuf)
+    let jlen = if jn > 0i32 { jn.to_u64() } else { 0u64 }
+    let jraw = jbuf[0u64..jlen]
+    let jpos: u64 = 0
+    while jpos < jraw.len() {
+        let lend = jpos
+        while lend < jraw.len() && jraw[lend] != '\n' {
+            lend += 1
+        }
+        let line = bn_slice_str(jraw, jpos, lend)
+        jpos = if lend < jraw.len() { lend + 1 } else { jraw.len() }
+        if line.len() > 2 {
+            let parsed = try std.json.decode<JournalCpuLine>(line)
+            if parsed is .Ok(jl) {
+                let u_str = if jl.USER_UNIT is .Some(u) { u } else { "" }
+                let i_str = if jl.USER_INVOCATION_ID is .Some(iv) { iv } else { "" }
+                let c_str = if jl.CPU_USAGE_NSEC is .Some(cv) { cv } else { "" }
+                if u_str.len() > 0 {
+                    row_name.push(u_str)
+                    row_inv.push(i_str)
+                    row_nsec.push(c_str)
+                    row_cg.push("")
+                }
+            }
+        }
+    }
+
+    let own_inv = Vec.new<str>()
+    let own_app = Vec.new<str>()
+    for i in 0u64..row_name.len() {
+        let ent = bn_autostart_entry(row_name[i])
+        if ent.len() > 0 && row_inv[i].len() > 0 {
+            own_inv.push(row_inv[i].clone())
+            own_app.push(ent)
+        }
+    }
+
+    let app_keys = Vec.new<str>()
+    let app_secs = Vec.new<f64>()
+    for i in 0u64..row_name.len() {
+        let app = bn_autostart_entry(row_name[i])
+        if app.len() == 0 && row_cg[i].len() > 0 && bn_ends_with(row_name[i], ".scope") {
+            let cgb: [u8] = row_cg[i]
+            let ibuf = Vec.filled<u8>(96, 0u8)
+            let ilen = Sys.cgroup_inv_id(cgb, mut ibuf)
+            if ilen > 0i32 {
+                let inv_s = bn_slice_str(ibuf, 0, ilen.to_u64())
+                for k in 0u64..own_inv.len() {
+                    if own_inv[k] == inv_s {
+                        app = own_app[k].clone()
+                    }
+                }
+            }
+        }
+        if app.len() > 0 && row_nsec[i].len() > 0 {
+            let ns_opt: Option<u64> = try std.num.parse_u64(row_nsec[i])
+            if ns_opt is .Some(ns) {
+                let sec = ns.to_f64() * 0.000000001
+                let found_idx: Option<u64> = .None
+                for k in 0u64..app_keys.len() {
+                    if app_keys[k] == app {
+                        found_idx = .Some(k)
+                        break
+                    }
+                }
+                if found_idx is .Some(idx) {
+                    app_secs[idx] += sec
+                } else {
+                    app_keys.push(app)
+                    app_secs.push(sec)
+                }
+            }
+        }
+    }
+
+    let out = std.bytes.Bytes.with_capacity(256)
+    out.push_byte('{')
+    for i in 0u64..app_keys.len() {
+        if i > 0 {
+            out.push_byte(',')
+        }
+        let w = if app_secs[i] > 1.0 { "much" } else if app_secs[i] > 0.3 { "some" } else { "little" }
+        out.push_str(std.json.encode(app_keys[i]))
+        out.push_byte(':')
+        out.push_str(std.json.encode(w))
+    }
+    out.push_byte('}')
+    let .Ok(s) = try out.to_str() else {
+        return "{}"
+    }
+    s
+}
+
+priv fn bn_extract_existing_entries(raw_json: str, boot_id: str) -> (bool, Vec<str>) {
+    let entries = Vec.new<str>()
+    let b: [u8] = raw_json
+    let boot_pat = "\"boot\": \"${boot_id}\""
+    let boot_pat_compact = "\"boot\":\"${boot_id}\""
+    if ne_contains(b, boot_pat) || ne_contains(b, boot_pat_compact) {
+        return (true, entries)
+    }
+    let .Some(arr_at) = ne_find_bytes(b, 0, "\"starts\"") else {
+        return (false, entries)
+    }
+    let i = arr_at + 8
+    while i < b.len() && b[i] != '[' {
+        i += 1
+    }
+    if i >= b.len() {
+        return (false, entries)
+    }
+    i += 1
+    let in_str = false
+    let esc = false
+    let depth: u64 = 0
+    let obj_start: u64 = 0
+    while i < b.len() {
+        let ch = b[i]
+        if in_str {
+            if esc {
+                esc = false
+            } else if ch == '\\' {
+                esc = true
+            } else if ch == '"' {
+                in_str = false
+            }
+        } else if ch == '"' {
+            in_str = true
+        } else if ch == '{' {
+            if depth == 0 {
+                obj_start = i
+            }
+            depth += 1
+        } else if ch == '}' {
+            if depth > 0 {
+                depth -= 1
+                if depth == 0 {
+                    let item = bn_slice_str(b, obj_start, i + 1)
+                    if item.len() > 2 {
+                        entries.push(item)
+                    }
+                }
+            }
+        } else if ch == ']' && depth == 0 {
+            break
+        }
+        i += 1
+    }
+    (false, entries)
+}
+
+pub fn run_boot_note() -> u8 needs { Sys, std.sys.Env, std.sys.Fs } {
+    let boot_opt: Option<str> = try std.sys.Fs.read_text("/proc/sys/kernel/random/boot_id")
+    let .Some(boot_raw) = boot_opt else {
+        return 0
+    }
+    let bb: [u8] = boot_raw
+    let be = bb.len()
+    while be > 0 && (bb[be - 1] == '\n' || bb[be - 1] == '\r' || bb[be - 1] == ' ') {
+        be -= 1
+    }
+    let boot_id = bn_slice_str(bb, 0, be)
+    if boot_id.len() == 0 {
+        return 0
+    }
+
+    let state_base: str = ""
+    let xdg_res = try std.os.env("XDG_STATE_HOME")
+    if xdg_res is .Ok(xdg) {
+        if xdg.len() > 0 {
+            state_base = xdg
+        }
+    }
+    if state_base.len() == 0 {
+        let .Ok(home) = try std.os.env("HOME") else {
+            return 0
+        }
+        state_base = "${home}/.local/state"
+    }
+    let care_dir = "${state_base}/muda/care"
+    let .Ok(_) = try std.sys.Fs.make_dir_all(care_dir) else {
+        return 0
+    }
+
+    let lock_path = "${care_dir}/.starts.lock"
+    let lb: [u8] = lock_path
+    let lock_fd = Sys.boot_try_lock(lb)
+    if lock_fd < 0i32 {
+        return 0
+    }
+
+    let starts_path = "${care_dir}/starts.json"
+    let existing_raw: str = ""
+    let prev_opt: Option<str> = try std.sys.Fs.read_text(starts_path)
+    if prev_opt is .Some(pt) {
+        existing_raw = pt
+    }
+    let (already_seen, prev_entries) = bn_extract_existing_entries(existing_raw, boot_id)
+    if already_seen {
+        Sys.boot_unlock(lock_fd)
+        return 0
+    }
+
+    let sbuf = Vec.filled<u8>(1024, 0u8)
+    let sn = Sys.boot_stamps(mut sbuf)
+    if sn <= 0i32 {
+        Sys.boot_unlock(lock_fd)
+        return 0
+    }
+    let sjson = bn_slice_str(sbuf, 0, sn.to_u64())
+    let .Ok(stamps) = try std.json.decode<BootStampsRaw>(sjson) else {
+        Sys.boot_unlock(lock_fd)
+        return 0
+    }
+    if stamps.session <= 0.0 || (stamps.mono_now - stamps.session) >= 180.0 {
+        Sys.boot_unlock(lock_fd)
+        return 0
+    }
+
+    let ubuf = Vec.filled<u8>(2097152, 0u8)
+    let un = Sys.boot_cmd(0i32, mut ubuf)
+    if un <= 0i32 {
+        Sys.boot_unlock(lock_fd)
+        return 0
+    }
+    let units = bn_parse_units(ubuf[0u64..un.to_u64()])
+
+    let dm_idx: Option<u64> = .None
+    for i in 0u64..units.len() {
+        if units[i].is_dm {
+            dm_idx = .Some(i)
+            break
+        }
+    }
+    if dm_idx is .Some(dmi) {
+        if units[dmi].began > 0.0 && units[dmi].again {
+            Sys.boot_unlock(lock_fd)
+            return 0
+        }
+    }
+
+    let parts_buf = std.bytes.Bytes.with_capacity(128)
+    parts_buf.push_byte('{')
+    let p_any = false
+    if stamps.firmware > stamps.loader && stamps.loader > 0.0 {
+        let fw = round_n(stamps.firmware - stamps.loader, 10.0)
+        parts_buf.push_str("\"firmware\":${fw}")
+        p_any = true
+    }
+    let early = bn_asked_seconds(units, 0.0, stamps.userspace)
+    if (stamps.initrd > 0.0 && early > 0.0) || !stamps.encrypted {
+        let krn_raw = stamps.userspace - early
+        let krn = round_n(if krn_raw > 0.0 { krn_raw } else { 0.0 }, 10.0)
+        if p_any { parts_buf.push_byte(',') }
+        parts_buf.push_str("\"kernel\":${krn}")
+        p_any = true
+    }
+
+    let held_opt: Option<BootHeld> = .None
+    if dm_idx is .Some(dmi) {
+        if units[dmi].began > 0.0 {
+            let sys_raw = units[dmi].done - stamps.userspace - bn_asked_seconds(units, stamps.userspace, units[dmi].done)
+            let sys_v = round_n(if sys_raw > 0.0 { sys_raw } else { 0.0 }, 10.0)
+            if p_any { parts_buf.push_byte(',') }
+            parts_buf.push_str("\"system\":${sys_v}")
+            p_any = true
+
+            let seen_ids = Vec.new<str>()
+            seen_ids.push(units[dmi].id.clone())
+            let cur_idx = dmi
+            let best_took: f64 = -1.0
+            let best_unit_idx: Option<u64> = .None
+
+            while units[cur_idx].began > stamps.userspace {
+                let best_done: f64 = -1.0
+                let next_u: Option<u64> = .None
+                for a in 0u64..units[cur_idx].after.len() {
+                    let aname = units[cur_idx].after[a]
+                    let already = for s in 0u64..seen_ids.len() {
+                        if seen_ids[s] == aname {
+                            break true
+                        }
+                    } else {
+                        false
+                    }
+                    if !already {
+                        if bn_find_unit(units, aname) is .Some(uidx) {
+                            let ud = units[uidx].done
+                            if ud > stamps.userspace && ud <= units[cur_idx].began + 0.01 && ud > best_done {
+                                best_done = ud
+                                next_u = .Some(uidx)
+                            }
+                        }
+                    }
+                }
+                let .Some(chosen) = next_u else {
+                    break
+                }
+                seen_ids.push(units[chosen].id.clone())
+                let waited_from = if bn_ends_with(units[chosen].id, ".device") {
+                    stamps.userspace
+                } else if units[chosen].began > stamps.userspace {
+                    units[chosen].began
+                } else {
+                    stamps.userspace
+                }
+                let took = units[chosen].done - waited_from
+                if !bn_is_person_unit(units[chosen].id) && took > best_took {
+                    best_took = took
+                    best_unit_idx = .Some(chosen)
+                }
+                cur_idx = chosen
+            }
+
+            if best_unit_idx is .Some(bui) {
+                held_opt = .Some(bn_named_held(units[bui], best_took))
+            }
+        }
+    }
+
+    if stamps.session > 0.0 && stamps.stood > stamps.session && (stamps.stood - stamps.session) < 600.0 {
+        let dsk = round_n(stamps.stood - stamps.session, 10.0)
+        if p_any { parts_buf.push_byte(',') }
+        parts_buf.push_str("\"desktop\":${dsk}")
+    }
+    parts_buf.push_byte('}')
+
+    let .Ok(parts_json) = try parts_buf.to_str() else {
+        Sys.boot_unlock(lock_fd)
+        return 0
+    }
+    let held_json = if held_opt is .Some(hv) { std.json.encode(hv) } else { "null" }
+    let progs_json = bn_encode_programs()
+
+    let new_entry = "{\"boot\":${std.json.encode(boot_id)},\"t\":${stamps.now_s},\"parts\":${parts_json},\"held\":${held_json},\"programs\":${progs_json}}"
+
+    let all_entries = Vec.new<str>()
+    let keep_from = if prev_entries.len() >= 10 { prev_entries.len() - 9 } else { 0u64 }
+    for i in keep_from..prev_entries.len() {
+        all_entries.push(prev_entries[i].clone())
+    }
+    all_entries.push(new_entry)
+
+    let doc = std.bytes.Bytes.with_capacity(2048)
+    doc.push_str("{\"format\":1,\"starts\":[")
+    for i in 0u64..all_entries.len() {
+        if i > 0 {
+            doc.push_byte(',')
+        }
+        doc.push_str(all_entries[i])
+    }
+    doc.push_str("]}\n")
+
+    let _ = if (try std.sys.Fs.write_atomic(starts_path, doc)) is .Ok(_) { true } else { false }
+    Sys.boot_unlock(lock_fd)
+    0
+}

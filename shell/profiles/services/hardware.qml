@@ -395,11 +395,21 @@ Scope {
         react: { keys: root.react.keys && !root.locked, heat: root.react.heat },
         lights: root.glowing.map(l => {
             const look = root.look(l.id);
+            const zoneMap = look.accent || look.palette ? {} : (look.zones ?? {});
             return {
                 id: l.id,
                 drive: root.drawnHere(l.id),
                 scale: l.scaled ? look.level / 100 : 1,
-                look: { effect: look.effect, colors: root.colorsOf(look), zones: look.accent || look.palette ? {} : look.zones, settings: look.settings[look.effect] ?? {}, speed: look.speed }
+                places: l.places ?? [],
+                frames: l.frames ?? null,
+                look: {
+                    effect: look.effect,
+                    colors: root.colorsOf(look),
+                    zones: zoneMap,
+                    zoneList: Object.entries(zoneMap).map(([k, v]) => ({ id: k, color: String(v) })),
+                    settings: look.settings[look.effect] ?? {},
+                    speed: look.speed
+                }
             };
         })
     })
@@ -853,7 +863,7 @@ Scope {
 
         property var pending: []
 
-        command: ["setpriv", "--pdeathsig", "TERM", "python3", root.engine, "glow"]
+        command: ["sh", "-c", 'if [ -x "$1" ]; then BLOOD_THREADS=1 exec setpriv --pdeathsig TERM "$1" glow "$2"; fi; exec setpriv --pdeathsig TERM python3 "$2" glow', "sh", root.pulse, root.engine]
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => root.glowSaid(line)

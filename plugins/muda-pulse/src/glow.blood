@@ -1,0 +1,1205 @@
+namespace muda_pulse
+
+@derive(std.Json, Copy)
+pub struct LinRgb {
+    r: f64
+    g: f64
+    b: f64
+}
+
+@derive(std.Json)
+pub struct GlowPlaceIn {
+    id: str = ""
+    box: Vec<f64> = []
+}
+
+@derive(std.Json)
+pub struct GlowZonePair {
+    id: str = ""
+    color: str = ""
+}
+
+@derive(std.Json)
+pub struct GlowSettingsIn {
+    speed: Option<f64> = .None
+    strength: Option<f64> = .None
+    direction: Option<str> = .None
+    tail: Option<f64> = .None
+    soft: Option<f64> = .None
+    rate: Option<f64> = .None
+    width: Option<f64> = .None
+    rest: Option<f64> = .None
+    amount: Option<f64> = .None
+    height: Option<f64> = .None
+}
+
+@derive(std.Json)
+pub struct GlowLookIn {
+    effect: str = ""
+    colors: Vec<str> = []
+    zoneList: Vec<GlowZonePair> = []
+    settings: GlowSettingsIn = GlowSettingsIn {}
+    speed: str = ""
+}
+
+@derive(std.Json)
+pub struct GlowFramesIn {
+    file: str = ""
+    text: str = ""
+    order: str = ""
+    fps: f64 = 10.0
+    dbus: str = ""
+    service: str = ""
+    path: str = ""
+    interface: str = ""
+    method: str = ""
+    first: Vec<u64> = []
+    head: Vec<u64> = []
+    map: Vec<u64> = []
+    size: u64 = 64
+    openrgb: str = ""
+}
+
+@derive(std.Json)
+pub struct GlowLightIn {
+    id: str = ""
+    drive: bool = false
+    scale: f64 = 1.0
+    places: Vec<GlowPlaceIn> = []
+    frames: Option<GlowFramesIn> = .None
+    look: GlowLookIn = GlowLookIn {}
+}
+
+@derive(std.Json, Copy)
+pub struct GlowReactIn {
+    keys: bool = false
+    heat: bool = false
+}
+
+@derive(std.Json)
+pub struct GlowMsgIn {
+    bar: Option<f64> = .None
+    color: str = "#ffffff"
+    job: Option<str> = .None
+    again: bool = false
+    show: bool = false
+    react: GlowReactIn = GlowReactIn {}
+    lights: Option<Vec<GlowLightIn>> = .None
+}
+
+@derive(std.Json)
+pub struct GlowFailedOut {
+    failed: str
+    error: str
+}
+
+@derive(std.Json)
+pub struct GlowKeysOut {
+    keys: str
+}
+
+@derive(Copy)
+priv struct KeyRipple {
+    x: f64
+    y: f64
+    since: f64
+}
+
+@derive(Copy)
+priv struct BarFlash {
+    level: f64
+    tint: LinRgb
+    since: f64
+}
+
+@derive(Copy)
+priv struct JobFlash {
+    tint: LinRgb
+    since: f64
+}
+
+priv struct PreparedPlace {
+    x: f64
+    y: f64
+    colors: Vec<LinRgb>
+}
+
+priv struct PreparedLight {
+    id: str
+    drive: bool
+    scale: f64
+    raw_first_color: str
+    effect_kind: u8
+    still: bool
+    wide: f64
+    speed: f64
+    strength: f64
+    dir_mode: u8
+    tail: f64
+    soft: f64
+    rate: f64
+    width_val: f64
+    rest: f64
+    amount: f64
+    height_val: f64
+    places: Vec<PreparedPlace>
+    has_frames: bool
+    is_dbus: bool
+    dbus_session: bool
+    file_path: str
+    file_order: str
+    file_hex: bool
+    fps: f64
+    dbus_service: str
+    dbus_path: str
+    dbus_iface: str
+    dbus_method: str
+    dbus_first: Vec<u8>
+    dbus_head: Vec<u8>
+    dbus_map: Vec<u64>
+    dbus_size: u64
+    dbus_started: bool
+    due: f64
+    last_sent: Vec<u8>
+    last_shown: str
+    active: bool
+}
+
+priv struct GlowTables {
+    to_lin: Vec<f64>
+    to_srgb: Vec<f64>
+    swing: Vec<f64>
+    key_x: Vec<f64>
+    key_y: Vec<f64>
+}
+
+priv fn gl_pow_inv24(v: f64) -> f64 {
+    if v <= 0.000000001 {
+        return 0.0
+    }
+    let c = cbrt_halley(v)
+    c * std.f64.sqrt(std.f64.sqrt(c))
+}
+
+priv fn build_glow_tables() -> GlowTables {
+    let to_lin = Vec.with_capacity<f64>(256)
+    for i in 0u64..256u64 {
+        let v = i.to_f64() / 255.0
+        let lin = if v <= 0.04045 {
+            v / 12.92
+        } else {
+            let t = (v + 0.055) / 1.055
+            let t2 = t * t
+            t2 * std.f64.sqrt(cbrt_halley(t2))
+        }
+        to_lin.push(lin)
+    }
+
+    let to_srgb = Vec.with_capacity<f64>(1025)
+    for i in 0u64..1025u64 {
+        let v = i.to_f64() / 1024.0
+        let s = if v <= 0.0031308 {
+            12.92 * v
+        } else {
+            1.055 * gl_pow_inv24(v) - 0.055
+        }
+        to_srgb.push(s * 255.0)
+    }
+
+    let swing = Vec.with_capacity<f64>(1024)
+    let (ds, dc) = std.f64.sin_cos(6.28318530717958647692 / 1024.0)
+    let ct: f64 = 1.0
+    let st: f64 = 0.0
+    for _i in 0u64..1024u64 {
+        swing.push(0.5 - 0.5 * ct)
+        let nc = ct * dc - st * ds
+        let ns = ct * ds + st * dc
+        ct = nc
+        st = ns
+    }
+
+    let kx = Vec.filled<f64>(512, -1.0)
+    let ky = Vec.filled<f64>(512, -1.0)
+
+    let r0_codes: [u64; 15] = [1, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 87, 88, 99, 111]
+    for i in 0u64..15u64 {
+        let c = r0_codes[i]
+        kx[c] = (i.to_f64() + 0.5) / 15.0
+        ky[c] = 0.5 / 6.0
+    }
+
+    let x1: f64 = 0.0
+    let r1_codes: [u64; 14] = [41, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    for i in 0u64..14u64 {
+        let w = if i == 13 { 2.0 } else { 1.0 }
+        let c = r1_codes[i]
+        kx[c] = (x1 + w * 0.5) / 15.0
+        ky[c] = 1.5 / 6.0
+        x1 += w
+    }
+
+    let x2: f64 = 0.0
+    let r2_codes: [u64; 14] = [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 43]
+    for i in 0u64..14u64 {
+        let w = if i == 0 || i == 13 { 1.5 } else { 1.0 }
+        let c = r2_codes[i]
+        kx[c] = (x2 + w * 0.5) / 15.0
+        ky[c] = 2.5 / 6.0
+        x2 += w
+    }
+
+    let x3: f64 = 0.0
+    let r3_codes: [u64; 13] = [58, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 28]
+    for i in 0u64..13u64 {
+        let w = if i == 0 { 1.75 } else if i == 12 { 2.25 } else { 1.0 }
+        let c = r3_codes[i]
+        kx[c] = (x3 + w * 0.5) / 15.0
+        ky[c] = 3.5 / 6.0
+        x3 += w
+    }
+
+    let x4: f64 = 0.0
+    let r4_codes: [u64; 13] = [42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 103]
+    for i in 0u64..13u64 {
+        let w = if i == 0 { 2.25 } else if i == 11 { 1.75 } else { 1.0 }
+        let c = r4_codes[i]
+        kx[c] = (x4 + w * 0.5) / 15.0
+        ky[c] = 4.5 / 6.0
+        x4 += w
+    }
+
+    let x5: f64 = 0.0
+    let r5_codes: [u64; 10] = [29, 464, 125, 56, 57, 100, 97, 105, 108, 106]
+    let r5_w: [f64; 10] = [1.25, 1.0, 1.25, 1.0, 5.5, 1.0, 1.0, 1.0, 1.0, 1.0]
+    for i in 0u64..10u64 {
+        let w = r5_w[i]
+        let c = r5_codes[i]
+        kx[c] = (x5 + w * 0.5) / 15.0
+        ky[c] = 5.5 / 6.0
+        x5 += w
+    }
+
+    GlowTables {
+        to_lin: to_lin,
+        to_srgb: to_srgb,
+        swing: swing,
+        key_x: kx,
+        key_y: ky,
+    }
+}
+
+priv fn gl_hex_nibble_val(c: u8) -> Option<u64> {
+    if c >= '0' && c <= '9' {
+        .Some((c - '0').to_u64())
+    } else if c >= 'a' && c <= 'f' {
+        .Some((c - 'a' + 10u8).to_u64())
+    } else if c >= 'A' && c <= 'F' {
+        .Some((c - 'A' + 10u8).to_u64())
+    } else {
+        .None
+    }
+}
+
+priv fn gl_parse_hex_lin(hexed: str, to_lin: [f64]) -> LinRgb {
+    let b: [u8] = hexed
+    let off: u64 = if b.len() > 0 && b[0] == 35u8 { 1 } else { 0 }
+    let rem = b.len() - off
+    let start = if rem == 8 { off + 2 } else if rem == 6 { off } else { return LinRgb { r: 0.0, g: 0.0, b: 0.0 } }
+    let .Some(r1) = gl_hex_nibble_val(b[start]) else { return LinRgb { r: 0.0, g: 0.0, b: 0.0 } }
+    let .Some(r0) = gl_hex_nibble_val(b[start + 1]) else { return LinRgb { r: 0.0, g: 0.0, b: 0.0 } }
+    let .Some(g1) = gl_hex_nibble_val(b[start + 2]) else { return LinRgb { r: 0.0, g: 0.0, b: 0.0 } }
+    let .Some(g0) = gl_hex_nibble_val(b[start + 3]) else { return LinRgb { r: 0.0, g: 0.0, b: 0.0 } }
+    let .Some(b1) = gl_hex_nibble_val(b[start + 4]) else { return LinRgb { r: 0.0, g: 0.0, b: 0.0 } }
+    let .Some(b0) = gl_hex_nibble_val(b[start + 5]) else { return LinRgb { r: 0.0, g: 0.0, b: 0.0 } }
+    LinRgb {
+        r: to_lin[(r1 << 4) | r0],
+        g: to_lin[(g1 << 4) | g0],
+        b: to_lin[(b1 << 4) | b0],
+    }
+}
+
+priv fn gl_to_srgb_u8(c: LinRgb, scale: f64, to_srgb: [f64]) -> (u8, u8, u8) {
+    let ri: u64 = if c.r <= 0.0 { 0 } else if c.r >= 1.0 { 1024 } else { (c.r * 1024.0 + 0.5).to_i64().to_u64() }
+    let gi: u64 = if c.g <= 0.0 { 0 } else if c.g >= 1.0 { 1024 } else { (c.g * 1024.0 + 0.5).to_i64().to_u64() }
+    let bi: u64 = if c.b <= 0.0 { 0 } else if c.b >= 1.0 { 1024 } else { (c.b * 1024.0 + 0.5).to_i64().to_u64() }
+    let rv = (to_srgb[ri] * scale + 0.5).to_i64()
+    let gv = (to_srgb[gi] * scale + 0.5).to_i64()
+    let bv = (to_srgb[bi] * scale + 0.5).to_i64()
+    let ru = if rv <= 0i64 { 0u8 } else if rv >= 255i64 { 255u8 } else { rv.to_u8() }
+    let gu = if gv <= 0i64 { 0u8 } else if gv >= 255i64 { 255u8 } else { gv.to_u8() }
+    let bu = if bv <= 0i64 { 0u8 } else if bv >= 255i64 { 255u8 } else { bv.to_u8() }
+    (ru, gu, bu)
+}
+
+priv fn gl_clamp01(v: f64) -> f64 {
+    if v <= 0.0 { 0.0 } else if v >= 1.0 { 1.0 } else { v }
+}
+
+priv fn gl_rem_unit(v: f64, period: f64) -> f64 {
+    let q = (v / period).to_i64().to_f64()
+    let r = v - q * period
+    if r < 0.0 { r + period } else { r }
+}
+
+priv fn gl_floor(v: f64) -> f64 {
+    let t = v.to_i64().to_f64()
+    if v < t { t - 1.0 } else { t }
+}
+
+priv fn gl_mix(a: LinRgb, b: LinRgb, part: f64) -> LinRgb {
+    let p = gl_clamp01(part)
+    LinRgb {
+        r: a.r + (b.r - a.r) * p,
+        g: a.g + (b.g - a.g) * p,
+        b: a.b + (b.b - a.b) * p,
+    }
+}
+
+priv fn gl_dim(c: LinRgb, part: f64) -> LinRgb {
+    let p = if part > 0.0 { part } else { 0.0 }
+    LinRgb { r: c.r * p, g: c.g * p, b: c.b * p }
+}
+
+priv fn gl_along(colors: [LinRgb], part: f64) -> LinRgb {
+    if colors.len() == 0 {
+        return LinRgb { r: 0.0, g: 0.0, b: 0.0 }
+    }
+    if colors.len() == 1 {
+        return colors[0]
+    }
+    let span = (colors.len() - 1).to_f64()
+    let at = gl_clamp01(part) * span
+    let idx_raw = at.to_i64()
+    let max_first = (colors.len() - 2).to_i64()
+    let first_i = if idx_raw < 0i64 { 0i64 } else if idx_raw > max_first { max_first } else { idx_raw }
+    let first = first_i.to_u64()
+    gl_mix(colors[first], colors[first + 1], at - first_i.to_f64())
+}
+
+priv fn gl_hue(part: f64) -> LinRgb {
+    let u0 = gl_rem_unit(part * 6.0, 6.0) - 3.0
+    let u1 = gl_rem_unit(part * 6.0 + 4.0, 6.0) - 3.0
+    let u2 = gl_rem_unit(part * 6.0 + 2.0, 6.0) - 3.0
+    let a0 = if u0 < 0.0 { -u0 } else { u0 }
+    let a1 = if u1 < 0.0 { -u1 } else { u1 }
+    let a2 = if u2 < 0.0 { -u2 } else { u2 }
+    LinRgb {
+        r: gl_clamp01(a0 - 1.0),
+        g: gl_clamp01(a1 - 1.0),
+        b: gl_clamp01(a2 - 1.0),
+    }
+}
+
+priv fn gl_swing(part: f64, lut: [f64]) -> f64 {
+    let scaled = (part * 1024.0).to_i64()
+    let idx = (scaled & 1023i64).to_u64()
+    lut[idx]
+}
+
+priv fn gl_bump(distance: f64, width: f64) -> f64 {
+    let ad = if distance < 0.0 { -distance } else { distance }
+    let w = if width > 0.000001 { width } else { 0.000001 }
+    let away = if ad / w < 1.0 { ad / w } else { 1.0 }
+    let t = 1.0 - away * away
+    t * t
+}
+
+priv fn gl_hash_step(h: u64, n: f64) -> u64 {
+    let vi = (n * 65536.0).to_i64()
+    let v = (vi & 0xFFFFFFFFi64).to_u64()
+    ((h ^ v) * 0x9E3779B1u64) & 0xFFFFFFFFu64
+}
+
+priv fn gl_hash_finish(h0: u64) -> f64 {
+    let h1 = ((h0 ^ (h0 >> 16u64)) * 0x85EBCA6Bu64) & 0xFFFFFFFFu64
+    let h2 = ((h1 ^ (h1 >> 13u64)) * 0xC2B2AE35u64) & 0xFFFFFFFFu64
+    let out = (h2 ^ (h2 >> 16u64)) & 0xFFFFFFu64
+    out.to_f64() / 16777216.0
+}
+
+priv fn gl_chance2(a: f64, b: f64) -> f64 {
+    let h = gl_hash_step(0x811C9DC5u64, a)
+    gl_hash_finish(gl_hash_step(h, b))
+}
+
+priv fn gl_chance3(a: f64, b: f64, c: f64) -> f64 {
+    let h1 = gl_hash_step(0x811C9DC5u64, a)
+    let h2 = gl_hash_step(h1, b)
+    gl_hash_finish(gl_hash_step(h2, c))
+}
+
+priv fn gl_drift(value: f64, seed: f64) -> f64 {
+    let whole = gl_floor(value)
+    let p = value - whole
+    let s = p * p * (3.0 - 2.0 * p)
+    gl_chance2(whole, seed) * (1.0 - s) + gl_chance2(whole + 1.0, seed) * s
+}
+
+priv fn gl_way(x: f64, dir_mode: u8) -> f64 {
+    if dir_mode == 1u8 { 1.0 - x } else { x }
+}
+
+priv fn gl_effect_code(name: str) -> Option<u8> {
+    if name == "static" { return .Some(0u8) }
+    if name == "blend" { return .Some(1u8) }
+    if name == "aurora" { return .Some(2u8) }
+    if name == "breathe" { return .Some(3u8) }
+    if name == "comet" { return .Some(4u8) }
+    if name == "ember" { return .Some(5u8) }
+    if name == "flash" { return .Some(6u8) }
+    if name == "heartbeat" { return .Some(7u8) }
+    if name == "highlight" { return .Some(8u8) }
+    if name == "pulse" { return .Some(9u8) }
+    if name == "rainbow" { return .Some(10u8) }
+    if name == "scanner" { return .Some(11u8) }
+    if name == "stars" { return .Some(12u8) }
+    if name == "tide" { return .Some(13u8) }
+    if name == "wave" { return .Some(14u8) }
+    .None
+}
+
+priv fn gl_eval_light(p: PreparedLight, x: f64, y: f64, run_t: f64, colors: [LinRgb], swing_lut: [f64]) -> LinRgb {
+    let kind = p.effect_kind
+    if kind == 0u8 {
+        return if colors.len() < 3 { colors[0] } else { gl_along(colors, x) }
+    }
+    if kind == 1u8 {
+        let coord = if p.dir_mode == 2u8 { y } else { gl_way(x, p.dir_mode) }
+        return gl_along(colors, coord)
+    }
+    if kind == 2u8 {
+        let now = run_t * p.speed * 0.25
+        let tint = gl_drift(x * 2.2 + now + y * 0.4, 1.0)
+        let veil = gl_drift(x * 3.1 - now * 0.7 + y * 0.8, 5.0)
+        return gl_dim(gl_along(colors, tint), 1.0 - p.strength * veil)
+    }
+    if kind == 3u8 {
+        return gl_mix(colors[1], colors[0], gl_swing(run_t * p.speed * 0.2, swing_lut))
+    }
+    if kind == 4u8 {
+        let head = gl_rem_unit(run_t * p.speed * 0.4, 1.0) * (1.2 + p.tail) - 0.1
+        let behind = head - gl_way(x, p.dir_mode)
+        let part = if behind < 0.0 {
+            let v = 1.0 + behind * 10.0
+            if v > 0.0 { v } else { 0.0 }
+        } else {
+            let t = if p.tail > 0.001 { p.tail } else { 0.001 }
+            let v = 1.0 - behind / t
+            let c = if v > 0.0 { v } else { 0.0 }
+            c * c
+        }
+        return gl_mix(colors[1], colors[0], part)
+    }
+    if kind == 5u8 {
+        let now = run_t * p.speed
+        let own = gl_chance2(x, y) * 100.0
+        let glow = 0.7 * gl_drift(now * 0.8, own) + 0.3 * gl_drift(now * 3.0, own + 9.0)
+        return gl_dim(gl_mix(colors[1], colors[0], glow), 1.0 - p.strength * (1.0 - glow))
+    }
+    if kind == 6u8 {
+        let sp = if p.speed < 2.0 { p.speed } else { 2.0 }
+        let beat = gl_rem_unit(run_t * sp, 1.0)
+        let d_half = if beat >= 0.5 { beat - 0.5 } else { 0.5 - beat }
+        let m1 = if beat < d_half { beat } else { d_half }
+        let m2 = if m1 < 1.0 - beat { m1 } else { 1.0 - beat }
+        let sf = if p.soft > 0.001 { p.soft } else { 0.001 }
+        let edge = if m2 / sf < 1.0 { m2 / sf } else { 1.0 }
+        let sign = if beat < 0.5 { 1.0 } else { -1.0 }
+        return gl_mix(colors[1], colors[0], 0.5 + 0.5 * edge * sign)
+    }
+    if kind == 7u8 {
+        let beat = gl_rem_unit(run_t * p.rate / 60.0, 1.0)
+        let b1 = gl_bump(beat - 0.12, 0.13)
+        let b2 = 0.65 * gl_bump(beat - 0.38, 0.17)
+        return gl_mix(colors[1], colors[0], if b1 > b2 { b1 } else { b2 })
+    }
+    if kind == 8u8 {
+        let mid = gl_drift(run_t * p.speed / 3.0, 0.0)
+        return gl_mix(colors[1], colors[0], gl_bump(x - mid, p.width_val))
+    }
+    if kind == 9u8 {
+        let beat = gl_rem_unit(run_t * p.speed * 0.5, 1.0)
+        let shape = if beat < 0.12 {
+            beat / 0.12
+        } else {
+            let u = 1.0 - (beat - 0.12) / 0.88
+            u * u
+        }
+        return gl_dim(colors[0], p.rest + (1.0 - p.rest) * shape)
+    }
+    if kind == 10u8 {
+        return gl_hue(run_t * p.speed / 12.0)
+    }
+    if kind == 11u8 {
+        return gl_mix(colors[1], colors[0], gl_bump(x - gl_swing(run_t * p.speed * 0.25, swing_lut), p.width_val))
+    }
+    if kind == 12u8 {
+        let own = run_t * p.speed / 3.0 + gl_chance2(x, y) * 7.0
+        let lit = gl_chance3(x, y, own.to_i64().to_f64()) < p.amount
+        return gl_mix(colors[1], colors[0], if lit { gl_swing(own, swing_lut) } else { 0.0 })
+    }
+    if kind == 13u8 {
+        let now = run_t * p.speed
+        let edge = p.height_val * gl_swing(now / 9.0, swing_lut) + 0.04 * gl_swing(now / 2.3, swing_lut)
+        let depth = gl_way(x, p.dir_mode) - edge
+        let water = gl_mix(colors[1], colors[0], 0.5 - depth / 0.16)
+        return gl_mix(water, LinRgb { r: 1.0, g: 1.0, b: 1.0 }, 0.08 * gl_bump(depth, 0.12))
+    }
+    let w = if p.width_val > 0.001 { p.width_val } else { 1.0 }
+    gl_hue(gl_way(x, p.dir_mode) / w - run_t * p.speed / 6.0)
+}
+
+priv fn gl_pow07(x: f64) -> f64 {
+    if x <= 0.0001 {
+        return 0.0
+    }
+    if x >= 1.0 {
+        return 1.0
+    }
+    let s = std.f64.sqrt(x)
+    let q = std.f64.sqrt(s)
+    s * std.f64.sqrt(q)
+}
+
+priv fn gl_custom_effect_exists(user_cfg: str, effect: str) -> bool needs { std.sys.Fs } {
+    if user_cfg.len() == 0 || effect.len() == 0 {
+        return false
+    }
+    let res = try std.sys.Fs.exists("${user_cfg}/devices/effects/${effect}.py")
+    if res is .Ok(found) {
+        return found
+    }
+    false
+}
+
+priv fn gl_prepare_light(item: GlowLightIn, to_lin: [f64], user_cfg: str) -> Option<PreparedLight> needs { std.sys.Fs } {
+    let eff = item.look.effect
+    if gl_custom_effect_exists(user_cfg, eff) {
+        return .None
+    }
+    let .Some(kind) = gl_effect_code(eff) else {
+        return .None
+    }
+
+    let has_frames = false
+    let is_dbus = false
+    let dbus_session = false
+    let file_path: str = ""
+    let file_order: str = ""
+    let file_hex = false
+    let fps: f64 = 10.0
+    let dbus_srv: str = ""
+    let dbus_p: str = ""
+    let dbus_if: str = ""
+    let dbus_m: str = ""
+    let dbus_first = Vec.new<u8>()
+    let dbus_head = Vec.new<u8>()
+    let dbus_map = Vec.new<u64>()
+    let dbus_sz: u64 = 64
+
+    if item.frames is .Some(fr) {
+        if item.drive && fr.openrgb.len() > 0 {
+            return .None
+        }
+        fps = if fr.fps > 0.1 { fr.fps } else { 10.0 }
+        if fr.file.len() > 0 {
+            has_frames = true
+            file_path = fr.file.clone()
+            file_order = fr.order.clone()
+            let tb: [u8] = fr.text
+            file_hex = ne_contains(tb, "{hex}")
+        } else if fr.dbus.len() > 0 {
+            has_frames = true
+            is_dbus = true
+            dbus_session = fr.dbus == "session"
+            dbus_srv = fr.service.clone()
+            dbus_p = fr.path.clone()
+            dbus_if = fr.interface.clone()
+            dbus_m = fr.method.clone()
+            for i in 0u64..fr.first.len() {
+                dbus_first.push((fr.first[i] & 255u64).to_u8())
+            }
+            for i in 0u64..fr.head.len() {
+                dbus_head.push((fr.head[i] & 255u64).to_u8())
+            }
+            for i in 0u64..fr.map.len() {
+                dbus_map.push(fr.map[i])
+            }
+            dbus_sz = if fr.size > 0 { fr.size } else { 64 }
+        } else if item.drive {
+            return .None
+        }
+    } else if item.drive {
+        return .None
+    }
+
+    let base_cols = Vec.new<LinRgb>()
+    let raw_first = if item.look.colors.len() > 0 { item.look.colors[0].clone() } else { "#ffffff" }
+    if item.look.colors.len() == 0 {
+        base_cols.push(gl_parse_hex_lin("#ffffff", to_lin))
+    } else {
+        for i in 0u64..item.look.colors.len() {
+            base_cols.push(gl_parse_hex_lin(item.look.colors[i], to_lin))
+        }
+    }
+    if base_cols.len() == 1 {
+        base_cols.push(LinRgb { r: 0.0, g: 0.0, b: 0.0 })
+    }
+
+    let places = Vec.new<PreparedPlace>()
+    if item.places.len() == 0 {
+        if item.drive {
+            return .None
+        }
+        let cp = Vec.new<LinRgb>()
+        for k in 0u64..base_cols.len() {
+            cp.push(base_cols[k])
+        }
+        places.push(PreparedPlace { x: 0.5, y: 0.5, colors: cp })
+    } else {
+        for i in 0u64..item.places.len() {
+            let bx = if item.places[i].box.len() >= 4 { item.places[i].box[0] + item.places[i].box[2] * 0.5 } else { 0.5 }
+            let by = if item.places[i].box.len() >= 4 { item.places[i].box[1] + item.places[i].box[3] * 0.5 } else { 0.5 }
+            let zone_override: Option<LinRgb> = .None
+            for z in 0u64..item.look.zoneList.len() {
+                if item.look.zoneList[z].id == item.places[i].id {
+                    zone_override = .Some(gl_parse_hex_lin(item.look.zoneList[z].color, to_lin))
+                    break
+                }
+            }
+            let pcols = Vec.new<LinRgb>()
+            if zone_override is .Some(zc) {
+                pcols.push(zc)
+                for k in 1u64..base_cols.len() {
+                    pcols.push(base_cols[k])
+                }
+            } else {
+                for k in 0u64..base_cols.len() {
+                    pcols.push(base_cols[k])
+                }
+            }
+            places.push(PreparedPlace { x: bx, y: by, colors: pcols })
+        }
+    }
+
+    let wide = if item.places.len() > 0 && item.places[0].box.len() >= 4 {
+        let w0 = 0.6 * item.places[0].box[2]
+        if w0 > 0.09 { w0 } else { 0.09 }
+    } else {
+        1.0
+    }
+
+    let sp_preset: Option<f64> = if item.look.speed == "low" {
+        .Some(0.5)
+    } else if item.look.speed == "med" {
+        .Some(1.0)
+    } else if item.look.speed == "high" {
+        .Some(2.0)
+    } else {
+        .None
+    }
+
+    let speed = if item.look.settings.speed is .Some(sv) { sv } else if sp_preset is .Some(pv) { pv } else { 1.0 }
+    let strength = if item.look.settings.strength is .Some(stv) { stv } else { 0.6 }
+    let dir_s = if item.look.settings.direction is .Some(dv) { dv } else { "right" }
+    let dir_mode: u8 = if dir_s == "left" { 1u8 } else if dir_s == "down" { 2u8 } else { 0u8 }
+    let tail = if item.look.settings.tail is .Some(tv) { tv } else { 0.6 }
+    let soft = if item.look.settings.soft is .Some(sfv) { sfv } else { 0.15 }
+    let rate = if item.look.settings.rate is .Some(rv) { rv } else { 65.0 }
+    let def_w = if kind == 8u8 { 0.35 } else if kind == 11u8 { 0.3 } else { 1.0 }
+    let width_val = if item.look.settings.width is .Some(wv) { wv } else { def_w }
+    let rest = if item.look.settings.rest is .Some(rsv) { rsv } else { 0.08 }
+    let amount = if item.look.settings.amount is .Some(av) { av } else { 0.4 }
+    let height_val = if item.look.settings.height is .Some(hv) { hv } else { 0.85 }
+
+    .Some(PreparedLight {
+        id: item.id.clone(),
+        drive: item.drive,
+        scale: gl_clamp01(item.scale),
+        raw_first_color: raw_first,
+        effect_kind: kind,
+        still: kind == 0u8 || kind == 1u8,
+        wide: wide,
+        speed: speed,
+        strength: strength,
+        dir_mode: dir_mode,
+        tail: tail,
+        soft: soft,
+        rate: rate,
+        width_val: width_val,
+        rest: rest,
+        amount: amount,
+        height_val: height_val,
+        places: places,
+        has_frames: has_frames,
+        is_dbus: is_dbus,
+        dbus_session: dbus_session,
+        file_path: file_path,
+        file_order: file_order,
+        file_hex: file_hex,
+        fps: fps,
+        dbus_service: dbus_srv,
+        dbus_path: dbus_p,
+        dbus_iface: dbus_if,
+        dbus_method: dbus_m,
+        dbus_first: dbus_first,
+        dbus_head: dbus_head,
+        dbus_map: dbus_map,
+        dbus_size: dbus_sz,
+        dbus_started: false,
+        due: 0.0,
+        last_sent: Vec.new<u8>(),
+        last_shown: "",
+        active: true,
+    })
+}
+
+priv fn gl_write_stdout_line(text: str) needs { std.sys.Stdio } {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 1)
+    out.push_str(text)
+    out.push_byte('\n')
+    let _ = if (try std.sys.Stdio.write_out(out)) is .Ok(_) { true } else { false }
+}
+
+priv fn gl_user_config_dir() -> str needs { std.sys.Env } {
+    let m_res = try std.os.env("MUDA_USER_DIR")
+    if m_res is .Ok(md) {
+        if md.len() > 0 {
+            return md
+        }
+    }
+    let c_res = try std.os.env("XDG_CONFIG_HOME")
+    if c_res is .Ok(cd) {
+        if cd.len() > 0 {
+            return "${cd}/muda"
+        }
+    }
+    let h_res = try std.os.env("HOME")
+    if h_res is .Ok(hd) {
+        if hd.len() > 0 {
+            return "${hd}/.config/muda"
+        }
+    }
+    ""
+}
+
+priv fn gl_bytes_eq(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0u64..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+pub fn run_glow(engine_script: str) -> u8 needs { Sys, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    Sys.glow_init()
+    let tables = build_glow_tables()
+    let user_cfg = gl_user_config_dir()
+    let start_s = Sys.glow_mono_ms().to_f64() * 0.001
+
+    let lights = Vec.new<PreparedLight>()
+    let show = false
+    let react_keys = false
+    let react_heat = false
+    let keys_active = false
+    let heat_val: Option<f64> = .None
+    let heat_at: f64 = 0.0
+    let pressed = Vec.new<KeyRipple>()
+    let bar_opt: Option<BarFlash> = .None
+    let job_opt: Option<JobFlash> = .None
+    let last_lights_json: str = ""
+
+    let line_buf = Vec.filled<u8>(65536, 0u8)
+    let key_buf = Vec.filled<i32>(128, 0i32)
+
+    while true {
+        let now = Sys.glow_mono_ms().to_f64() * 0.001
+
+        let any_active = for i in 0u64..lights.len() {
+            if lights[i].active {
+                break true
+            }
+        } else {
+            false
+        }
+
+        let want_heat = react_heat && any_active
+        if want_heat && now >= heat_at {
+            let deg = Sys.glow_temp()
+            heat_val = if deg <= -500i32 {
+                .None
+            } else {
+                .Some(round_n(gl_clamp01((deg.to_f64() - 40.0) / 55.0), 100.0))
+            }
+            heat_at = now + 3.0
+            for i in 0u64..lights.len() {
+                lights[i].due = 0.0
+            }
+        }
+
+        let kept_keys = Vec.new<KeyRipple>()
+        for i in 0u64..pressed.len() {
+            if now - pressed[i].since < 0.7 {
+                kept_keys.push(pressed[i])
+            }
+        }
+        pressed = kept_keys
+        if bar_opt is .Some(bf) {
+            if now - bf.since >= 1.6 {
+                bar_opt = .None
+            }
+        }
+        if job_opt is .Some(jf) {
+            if now - jf.since >= 2.4 {
+                job_opt = .None
+            }
+        }
+        let passing = pressed.len() > 0 || (bar_opt is .Some(_)) || (job_opt is .Some(_))
+
+        let soonest: f64 = 1000000000.0
+        let frame_out = std.bytes.Bytes.with_capacity(256)
+        frame_out.push_str("{\"frame\":{")
+        let frame_any = false
+
+        for li in 0u64..lights.len() {
+            if lights[li].active && (lights[li].drive || show) {
+                let moves = passing || !lights[li].still
+                if now >= lights[li].due {
+                    let run_t = if lights[li].still { 0.0 } else { now - start_s }
+                    let nplaces = lights[li].places.len()
+                    let rendered = Vec.with_capacity<LinRgb>(nplaces)
+
+                    for pi in 0u64..nplaces {
+                        let px = lights[li].places[pi].x
+                        let py = lights[li].places[pi].y
+                        let val = gl_eval_light(lights[li], px, py, run_t, lights[li].places[pi].colors, tables.swing)
+
+                        if react_heat {
+                            if heat_val is .Some(hv) {
+                                let thresh = if hv > 0.05 { hv } else { 0.05 }
+                                if px <= thresh {
+                                    let om = 1.0 - hv
+                                    val = LinRgb { r: gl_pow07(hv), g: 0.25 * om, b: om * om }
+                                }
+                            }
+                        }
+
+                        for ki in 0u64..pressed.len() {
+                            let kr = pressed[ki]
+                            let near = if nplaces > 1 {
+                                let dx = px - kr.x
+                                let dy = (py - kr.y) * 0.4
+                                let dist = std.f64.sqrt(dx * dx + dy * dy)
+                                let v = 1.0 - dist / (lights[li].wide * 1.2)
+                                if v > 0.0 { v } else { 0.0 }
+                            } else {
+                                1.0
+                            }
+                            let part = near * (1.0 - (now - kr.since) / 0.7)
+                            val = LinRgb {
+                                r: val.r + (1.0 - val.r) * part,
+                                g: val.g + (1.0 - val.g) * part,
+                                b: val.b + (1.0 - val.b) * part,
+                            }
+                        }
+
+                        if bar_opt is .Some(bf) {
+                            if px <= bf.level && bf.level > 0.0 {
+                                val = bf.tint
+                            } else {
+                                val = LinRgb { r: val.r * 0.08, g: val.g * 0.08, b: val.b * 0.08 }
+                            }
+                        }
+
+                        if job_opt is .Some(jf) {
+                            let fade_raw = (2.4 - now + jf.since) / 0.6
+                            let fade = if fade_raw < 1.0 { (if fade_raw > 0.0 { fade_raw } else { 0.0 }) } else { 1.0 }
+                            let cyc = gl_rem_unit((now - jf.since) * 1.6, 2.0)
+                            let tri = if 1.0 >= cyc { 1.0 - cyc } else { cyc - 1.0 }
+                            let part = fade * (0.55 + 0.45 * tri)
+                            val = LinRgb {
+                                r: val.r + (jf.tint.r - val.r) * part,
+                                g: val.g + (jf.tint.g - val.g) * part,
+                                b: val.b + (jf.tint.b - val.b) * part,
+                            }
+                        }
+
+                        rendered.push(val)
+                    }
+
+                    let send_err: str = ""
+                    if lights[li].drive && lights[li].has_frames {
+                        let sc = lights[li].scale
+                        let packed = Vec.with_capacity<u8>(nplaces * 3)
+                        for pi in 0u64..nplaces {
+                            let (ru, gu, bu) = gl_to_srgb_u8(rendered[pi], sc, tables.to_srgb)
+                            packed.push(ru)
+                            packed.push(gu)
+                            packed.push(bu)
+                        }
+                        if !gl_bytes_eq(packed, lights[li].last_sent) {
+                            let ebuf = Vec.filled<u8>(512, 0u8)
+                            if lights[li].is_dbus {
+                                let rsz = lights[li].dbus_size
+                                let send_first = !lights[li].dbus_started && lights[li].dbus_first.len() > 0
+                                let total_reports: u64 = if send_first { 2 } else { 1 }
+                                let reports = Vec.filled<u8>(total_reports * rsz, 0u8)
+                                let roff: u64 = 0
+                                if send_first {
+                                    let fn_len = if lights[li].dbus_first.len() < rsz { lights[li].dbus_first.len() } else { rsz }
+                                    for bi in 0u64..fn_len {
+                                        reports[bi] = lights[li].dbus_first[bi]
+                                    }
+                                    roff = rsz
+                                }
+                                let hlen = if lights[li].dbus_head.len() < rsz { lights[li].dbus_head.len() } else { rsz }
+                                for bi in 0u64..hlen {
+                                    reports[roff + bi] = lights[li].dbus_head[bi]
+                                }
+                                let cursor = hlen
+                                for mi in 0u64..lights[li].dbus_map.len() {
+                                    let idx_m = lights[li].dbus_map[mi]
+                                    let clamped = if idx_m < nplaces { idx_m } else { nplaces - 1 }
+                                    if cursor + 3 <= rsz {
+                                        reports[roff + cursor] = packed[clamped * 3]
+                                        reports[roff + cursor + 1] = packed[clamped * 3 + 1]
+                                        reports[roff + cursor + 2] = packed[clamped * 3 + 2]
+                                        cursor += 3
+                                    }
+                                }
+                                let sb: [u8] = lights[li].dbus_service
+                                let pb: [u8] = lights[li].dbus_path
+                                let ib: [u8] = lights[li].dbus_iface
+                                let mb: [u8] = lights[li].dbus_method
+                                let sess_i = if lights[li].dbus_session { 1i32 } else { 0i32 }
+                                let rc = Sys.glow_send_dbus(sess_i, sb, pb, ib, mb, reports, rsz.to_i32(), mut ebuf)
+                                if rc > 0i32 {
+                                    send_err = bn_slice_str(ebuf, 0, rc.to_u64())
+                                } else {
+                                    lights[li].dbus_started = true
+                                    lights[li].last_sent = packed
+                                }
+                            } else {
+                                let fb: [u8] = lights[li].file_path
+                                let ob: [u8] = lights[li].file_order
+                                let hex_i = if lights[li].file_hex { 1i32 } else { 0i32 }
+                                let rc = Sys.glow_write_file(fb, ob, packed[0].to_i32(), packed[1].to_i32(), packed[2].to_i32(), hex_i, mut ebuf)
+                                if rc != 0i32 {
+                                    let elen = if rc > 0i32 { rc.to_u64() } else { 0u64 }
+                                    send_err = if elen > 0 { bn_slice_str(ebuf, 0, elen) } else { "write failed" }
+                                } else {
+                                    lights[li].last_sent = packed
+                                }
+                            }
+                        }
+                    }
+
+                    if send_err.len() > 0 {
+                        lights[li].active = false
+                        gl_write_stdout_line(std.json.encode(GlowFailedOut {
+                            failed: lights[li].id.clone(),
+                            error: send_err,
+                        }))
+                    } else {
+                        if show {
+                            let hex_b = std.bytes.Bytes.with_capacity(nplaces * 6)
+                            for pi in 0u64..nplaces {
+                                let (ru, gu, bu) = gl_to_srgb_u8(rendered[pi], 1.0, tables.to_srgb)
+                                hex_b.push_byte(hex_nibble(ru >> 4u8))
+                                hex_b.push_byte(hex_nibble(ru & 15u8))
+                                hex_b.push_byte(hex_nibble(gu >> 4u8))
+                                hex_b.push_byte(hex_nibble(gu & 15u8))
+                                hex_b.push_byte(hex_nibble(bu >> 4u8))
+                                hex_b.push_byte(hex_nibble(bu & 15u8))
+                            }
+                            let seen_res = try hex_b.to_str()
+                            let seen = if seen_res is .Ok(sv) { sv } else { "" }
+                            if seen != lights[li].last_shown {
+                                lights[li].last_shown = seen.clone()
+                                if frame_any {
+                                    frame_out.push_byte(',')
+                                }
+                                frame_any = true
+                                frame_out.push_str(std.json.encode(lights[li].id))
+                                frame_out.push_byte(':')
+                                frame_out.push_str(std.json.encode(seen))
+                            }
+                        }
+
+                        let eff_fps = if lights[li].drive {
+                            if lights[li].fps < 20.0 { lights[li].fps } else { 20.0 }
+                        } else {
+                            20.0
+                        }
+                        lights[li].due = if moves { now + (1.0 / eff_fps) } else { 1000000000.0 }
+                    }
+                }
+
+                if lights[li].active {
+                    let rem = lights[li].due - now
+                    if rem < soonest {
+                        soonest = rem
+                    }
+                }
+            }
+        }
+
+        if frame_any {
+            frame_out.push_str("}}")
+            let f_res = try frame_out.to_str()
+            if f_res is .Ok(fs) {
+                gl_write_stdout_line(fs)
+            }
+        }
+
+        if want_heat {
+            let hrem = heat_at - now
+            if hrem < soonest {
+                soonest = hrem
+            }
+        }
+
+        let is_inf = soonest >= 99999999.0
+        let idle = is_inf && lights.len() > 0 && !show && !keys_active
+        let wait_ms: i32 = if idle {
+            3000i32
+        } else if is_inf {
+            -1i32
+        } else if soonest <= 0.0 {
+            0i32
+        } else {
+            (soonest * 1000.0 + 0.5).to_i64().to_i32()
+        }
+
+        let out_n: i32 = 0i32
+        let ev = Sys.glow_wait(wait_ms, mut line_buf, mut key_buf, mut out_n)
+        if ev < 0i32 || (ev == 0i32 && idle) {
+            break
+        }
+
+        let wake_now = Sys.glow_mono_ms().to_f64() * 0.001
+        if ev == 2i32 {
+            let count = out_n.to_u64()
+            let added = false
+            for k in 0u64..count {
+                let code = key_buf[k]
+                if code >= 0i32 && code < 512i32 {
+                    let cu = code.to_u64()
+                    if tables.key_x[cu] >= 0.0 {
+                        pressed.push(KeyRipple { x: tables.key_x[cu], y: tables.key_y[cu], since: wake_now })
+                        added = true
+                    }
+                }
+            }
+            if pressed.len() > 12 {
+                let trimmed = Vec.with_capacity<KeyRipple>(12)
+                let start_k = pressed.len() - 12
+                for k in start_k..pressed.len() {
+                    trimmed.push(pressed[k])
+                }
+                pressed = trimmed
+            }
+            if added {
+                let soon_t = wake_now + 0.1
+                for li in 0u64..lights.len() {
+                    if lights[li].due > soon_t {
+                        lights[li].due = soon_t
+                    }
+                }
+            }
+        } else if ev == 1i32 {
+            let raw_line = bn_slice_str(line_buf, 0, out_n.to_u64())
+            let parsed = try std.json.decode<GlowMsgIn>(raw_line)
+            if parsed is .Ok(msg) {
+                if msg.bar is .Some(bv) {
+                    bar_opt = .Some(BarFlash {
+                        level: gl_clamp01(bv),
+                        tint: gl_parse_hex_lin(msg.color, tables.to_lin),
+                        since: wake_now,
+                    })
+                }
+                if msg.job is .Some(jc) {
+                    job_opt = .Some(JobFlash {
+                        tint: gl_parse_hex_lin(jc, tables.to_lin),
+                        since: wake_now,
+                    })
+                }
+                if msg.again {
+                    for li in 0u64..lights.len() {
+                        lights[li].last_sent = Vec.new<u8>()
+                        lights[li].due = 0.0
+                    }
+                }
+                if msg.lights is .Some(in_lights) {
+                    let next_lights = Vec.with_capacity<PreparedLight>(in_lights.len())
+                    let can_handle_all = for i in 0u64..in_lights.len() {
+                        if gl_prepare_light(in_lights[i], tables.to_lin, user_cfg) is .Some(prep) {
+                            for old_i in 0u64..lights.len() {
+                                if lights[old_i].id == prep.id && lights[old_i].dbus_started {
+                                    prep.dbus_started = true
+                                }
+                            }
+                            next_lights.push(prep)
+                        } else {
+                            break false
+                        }
+                    } else {
+                        true
+                    }
+
+                    if !can_handle_all {
+                        let sb: [u8] = engine_script
+                        let raw_b: [u8] = raw_line
+                        let empty_b: [u8] = ""
+                        let _ = Sys.glow_handoff(sb, raw_b, empty_b)
+                        return 1
+                    }
+
+                    last_lights_json = raw_line
+                    lights = next_lights
+                    show = msg.show
+                    react_keys = msg.react.keys
+                    react_heat = msg.react.heat
+
+                    if react_keys && !keys_active {
+                        let wbuf = Vec.filled<u8>(256, 0u8)
+                        let wn = Sys.glow_set_keys(1i32, mut wbuf)
+                        let why = if wn > 0i32 { bn_slice_str(wbuf, 0, wn.to_u64()) } else { "" }
+                        keys_active = true
+                        gl_write_stdout_line(std.json.encode(GlowKeysOut { keys: why }))
+                    } else if !react_keys && keys_active {
+                        let wbuf = Vec.filled<u8>(8, 0u8)
+                        let _ = Sys.glow_set_keys(0i32, mut wbuf)
+                        keys_active = false
+                        pressed = Vec.new<KeyRipple>()
+                    }
+                } else {
+                    let _ = last_lights_json.len()
+                    let soon_t = wake_now + 0.1
+                    for li in 0u64..lights.len() {
+                        if lights[li].due > soon_t {
+                            lights[li].due = soon_t
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for li in 0u64..lights.len() {
+        if lights[li].drive && lights[li].last_sent.len() > 0 && !lights[li].still && engine_script.len() > 0 {
+            let lvl = (lights[li].scale * 100.0 + 0.5).to_i64()
+            let reset_json = "{\"effect\":\"static\",\"color\":${std.json.encode(lights[li].raw_first_color)},\"level\":${lvl}}"
+            let sb: [u8] = engine_script
+            let idb: [u8] = lights[li].id
+            let jb: [u8] = reset_json
+            Sys.glow_reset_light(sb, idb, jb)
+        }
+    }
+    Sys.glow_cleanup()
+    0
+}

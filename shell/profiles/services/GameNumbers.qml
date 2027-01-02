@@ -202,7 +202,7 @@ Scope {
         property int fps: -1
 
         running: root.watchers > 0 && root.on && root.show !== "off" && !root.hidden
-        command: ["python3", "-IB", `${Paths.modules}/games/numbers.py`, "watch"]
+        command: ["sh", "-c", 'if [ -x "$1" ]; then BLOOD_THREADS=1 exec "$1" fps-watch; fi; exec python3 -IB "$2" watch', "sh", Paths.pulse, `${Paths.modules}/games/numbers.py`]
         stdout: SplitParser {
             onRead: text => watcher.fps = Json.read(text, watcher, "games").fps
         }

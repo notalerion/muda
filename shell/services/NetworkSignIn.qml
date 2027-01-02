@@ -202,11 +202,13 @@ Singleton {
     // ---- Failures of the lists ----
     // After a try with nmcli that did not say enough: looks into the journal. said: its error, with the number of the reason. done(kind)
     function explain(since: real, said: string, done: var): void {
-        root.ask({
-            do: "explain",
-            since: since,
-            reason: parseInt(/\((\d+)\)/.exec(said)?.[1] ?? "0", 10)
-        }, r => done(r.kind));
+        const reason = parseInt(/\((\d+)\)/.exec(said)?.[1] ?? "0", 10);
+        explainProc.createObject(root, {
+            sinceSec: String(Math.floor(since)),
+            reasonCode: String(reason),
+            done: done,
+            running: true
+        });
     }
 
     function rescue(uuid: string, kind: string, done: var): void {
@@ -454,6 +456,35 @@ Singleton {
             }
         }
     }
+    Component {
+        id: explainProc
+
+        Process {
+            id: eproc
+
+            property string sinceSec: "0"
+            property string reasonCode: "0"
+            property var done: null
+            property var answer: null
+
+            command: ["sh", "-c", 'if [ -x "$1" ]; then BLOOD_THREADS=1 exec "$1" net-explain "$3" "$4" 0; fi; printf "{\"do\":\"explain\",\"since\":%s,\"reason\":%s}\\n" "$3" "$4" | exec python3 -I "$2"', "sh", Paths.pulse, root.helper, eproc.sinceSec, eproc.reasonCode]
+            stdout: SplitParser {
+                onRead: line => {
+                    const r = Json.read(line, null, "net-explain");
+                    if (r?.done)
+                        eproc.answer = r;
+                }
+            }
+            onRunningChanged: {
+                if (!running)
+                    Qt.callLater(() => {
+                        eproc.done?.((eproc.answer ?? { kind: "other" }).kind);
+                        eproc.destroy();
+                    });
+            }
+        }
+    }
+
 
     Notices {
         id: notices

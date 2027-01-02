@@ -17,6 +17,24 @@ extern service Sys {
     fn net_probe() -> i32 = "muda_sys_net_probe"
     fn window_work(kind: i32, pid: i64, mut out: [u8]) -> i32 = "muda_sys_window_work"
     fn fans(mut out: [u8]) -> i32 = "muda_sys_fans"
+    fn journal_net(since_sec: i64, mut out: [u8]) -> i32 = "muda_sys_journal_net"
+    fn no_country() -> i32 = "muda_sys_no_country"
+    fn fps_watch() -> i32 = "muda_sys_fps_watch"
+    fn boot_try_lock(path: [u8]) -> i32 = "muda_sys_boot_try_lock"
+    fn boot_unlock(fd: i32) = "muda_sys_boot_unlock"
+    fn boot_stamps(mut out: [u8]) -> i32 = "muda_sys_boot_stamps"
+    fn boot_cmd(which: i32, mut out: [u8]) -> i32 = "muda_sys_boot_cmd"
+    fn cgroup_inv_id(cg: [u8], mut out: [u8]) -> i32 = "muda_sys_cgroup_inv_id"
+    fn glow_init() = "muda_sys_glow_init"
+    fn glow_mono_ms() -> i64 = "muda_sys_glow_mono_ms"
+    fn glow_temp() -> i32 = "muda_sys_glow_temp"
+    fn glow_set_keys(enable: i32, mut why_out: [u8]) -> i32 = "muda_sys_glow_set_keys"
+    fn glow_wait(wait_ms: i32, mut line_out: [u8], mut keys_out: [i32], mut out_len: i32) -> i32 = "muda_sys_glow_wait"
+    fn glow_write_file(file_p: [u8], order_p: [u8], r: i32, g: i32, b: i32, use_hex: i32, mut err_out: [u8]) -> i32 = "muda_sys_glow_write_file"
+    fn glow_send_dbus(is_session: i32, srv: [u8], path: [u8], iface: [u8], meth: [u8], reports: [u8], report_size: i32, mut err_out: [u8]) -> i32 = "muda_sys_glow_send_dbus"
+    fn glow_cleanup() = "muda_sys_glow_cleanup"
+    fn glow_handoff(script: [u8], state: [u8], extra: [u8]) -> i32 = "muda_sys_glow_handoff"
+    fn glow_reset_light(script: [u8], id: [u8], json: [u8]) = "muda_sys_glow_reset_light"
 }
 
 priv fn run_focus(path: str, shape_text: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
@@ -142,6 +160,20 @@ pub fn main() -> u8 {
         }
         if verb == "net-probe" {
             return run_net_probe()
+        }
+        if verb == "net-explain" {
+            return run_net_explain(args)
+        }
+        if verb == "fps-watch" {
+            let rc = Sys.fps_watch()
+            return if rc == 0i32 { 0 } else { 1 }
+        }
+        if verb == "boot-note" {
+            return run_boot_note()
+        }
+        if verb == "glow" {
+            let script = if args.len() >= 2 { args[1] } else { "" }
+            return run_glow(script)
         }
         if verb == "work" {
             if args.len() < 3 {

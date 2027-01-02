@@ -171,7 +171,7 @@ Scope {
     Timer {
         running: true
         interval: 35000
-        onTriggered: Quickshell.execDetached(["python3", "-B", `${root.folder}/start.py`, "note"])
+        onTriggered: Quickshell.execDetached(["sh", "-c", 'if [ -x "$1" ]; then BLOOD_THREADS=1 exec "$1" boot-note; fi; exec python3 -B "$2" note', "sh", Paths.pulse, `${root.folder}/start.py`])
     }
 
     // --- Cleaning by itself ---

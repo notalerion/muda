@@ -1,0 +1,364 @@
+namespace muda_pulse
+
+@derive(std.Json)
+pub struct CertExplain {
+    problem: str
+    server: str
+    issuer: str
+    sha256: str
+}
+
+@derive(std.Json)
+pub struct CertExplainOut {
+    done: bool
+    kind: str
+    certificate: CertExplain
+}
+
+@derive(std.Json)
+pub struct KindExplainOut {
+    done: bool
+    kind: str
+}
+
+priv fn ne_slice_str(b: [u8], from: u64, to: u64) -> str {
+    if to <= from {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(to - from)
+    for i in from..to {
+        out.push_byte(b[i])
+    }
+    let .Ok(s) = try out.to_str() else {
+        return ""
+    }
+    s
+}
+
+priv fn ne_lower(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' {
+        c + 32u8
+    } else {
+        c
+    }
+}
+
+priv fn ne_find_bytes(hay: [u8], from: u64, needle: str) -> Option<u64> {
+    let nb: [u8] = needle
+    if nb.len() == 0 {
+        return .Some(from)
+    }
+    if hay.len() < nb.len() || from > hay.len() - nb.len() {
+        return .None
+    }
+    let limit = hay.len() - nb.len()
+    let i = from
+    while i <= limit {
+        let ok = for j in 0u64..nb.len() {
+            if hay[i + j] != nb[j] {
+                break false
+            }
+        } else {
+            true
+        }
+        if ok {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn ne_contains(hay: [u8], needle: str) -> bool {
+    ne_find_bytes(hay, 0, needle) is .Some(_)
+}
+
+priv fn ne_contains_icase(hay: [u8], needle_lower: str) -> bool {
+    let nb: [u8] = needle_lower
+    if nb.len() == 0 {
+        return true
+    }
+    if hay.len() < nb.len() {
+        return false
+    }
+    let limit = hay.len() - nb.len()
+    let i: u64 = 0
+    while i <= limit {
+        let ok = for j in 0u64..nb.len() {
+            if ne_lower(hay[i + j]) != nb[j] {
+                break false
+            }
+        } else {
+            true
+        }
+        if ok {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+priv fn ne_has_old_tls(hay: [u8]) -> bool {
+    let patterns: [str; 13] = [
+        "unsupported protocol",
+        "protocol version",
+        "version too low",
+        "no protocols available",
+        "dh key too small",
+        "ee key too small",
+        "ca md too weak",
+        "unsafe legacy renegotiation",
+        "no shared cipher",
+        "insufficient security",
+        "handshake failure",
+        "wrong signature type",
+        "legacy sigalg",
+    ]
+    for i in 0u64..13u64 {
+        if ne_contains_icase(hay, patterns[i]) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn ne_extract_quoted(hay: [u8], from: u64, key: str) -> Option<(str, u64)> {
+    let .Some(at) = ne_find_bytes(hay, from, key) else {
+        return .None
+    }
+    let start = at + key.len()
+    let end = start
+    while end < hay.len() && hay[end] != '\'' && hay[end] != '\n' {
+        end += 1
+    }
+    if end >= hay.len() || hay[end] != '\'' {
+        return .None
+    }
+    .Some((ne_slice_str(hay, start, end), end + 1))
+}
+
+priv fn ne_extract_cn(subject: str) -> Option<str> {
+    let sb: [u8] = subject
+    let .Some(at) = ne_find_bytes(sb, 0, "CN=") else {
+        return .None
+    }
+    let start = at + 3
+    let end = start
+    while end < sb.len() && sb[end] != '/' && sb[end] != ',' {
+        end += 1
+    }
+    while start < end && (sb[start] == ' ' || sb[start] == '\t') {
+        start += 1
+    }
+    while end > start && (sb[end - 1] == ' ' || sb[end - 1] == '\t') {
+        end -= 1
+    }
+    if end <= start {
+        return .None
+    }
+    .Some(ne_slice_str(sb, start, end))
+}
+
+priv fn ne_check_cert_error(hay: [u8]) -> Option<CertExplain> {
+    let .Some(tag) = ne_find_bytes(hay, 0, "CTRL-EVENT-EAP-TLS-CERT-ERROR ") else {
+        return .None
+    }
+    let line_end = tag
+    while line_end < hay.len() && hay[line_end] != '\n' {
+        line_end += 1
+    }
+    let line = hay[tag..line_end]
+    let .Some((err_subj, after_subj)) = ne_extract_quoted(line, 0, "subject='") else {
+        return .None
+    }
+    let .Some((err_msg, _)) = ne_extract_quoted(line, after_subj, "err='") else {
+        return .None
+    }
+    let eb: [u8] = err_msg
+    let what: str = if ne_contains_icase(eb, "mismatch") {
+        "name"
+    } else if ne_contains_icase(eb, "expired") || ne_contains_icase(eb, "not yet valid") {
+        "date"
+    } else {
+        "unknown"
+    }
+
+    let last_subj: str = err_subj
+    let last_hash: str = ""
+    let pos: u64 = 0
+    while ne_find_bytes(hay, pos, "CTRL-EVENT-EAP-PEER-CERT depth=0 ") is .Some(p0) {
+        let lend = p0
+        while lend < hay.len() && hay[lend] != '\n' {
+            lend += 1
+        }
+        let pline = hay[p0..lend]
+        if ne_extract_quoted(pline, 0, "subject='") is .Some((psubj, pnext)) {
+            last_subj = psubj
+            last_hash = ""
+            if ne_find_bytes(pline, pnext, "hash=") is .Some(hat) {
+                let hs = hat + 5
+                let he = hs
+                while he < pline.len() && ((pline[he] >= '0' && pline[he] <= '9') || (pline[he] >= 'a' && pline[he] <= 'f')) {
+                    he += 1
+                }
+                if he > hs {
+                    last_hash = ne_slice_str(pline, hs, he)
+                }
+            }
+        }
+        pos = lend
+    }
+
+    let server_name = if ne_extract_cn(last_subj) is .Some(cn) { cn } else { last_subj }
+
+    let issuer_cn: str = ""
+    let ipos: u64 = 0
+    while ne_find_bytes(hay, ipos, "CTRL-EVENT-EAP-PEER-CERT depth=") is .Some(pi) {
+        let dpos = pi + 31
+        let lend = pi
+        while lend < hay.len() && hay[lend] != '\n' {
+            lend += 1
+        }
+        if dpos < lend && hay[dpos] >= '1' && hay[dpos] <= '9' {
+            let iline = hay[pi..lend]
+            if ne_extract_quoted(iline, 0, "subject='") is .Some((isubj, _)) {
+                if ne_extract_cn(isubj) is .Some(icn) {
+                    issuer_cn = icn
+                }
+                break
+            }
+        }
+        ipos = lend
+    }
+
+    .Some(CertExplain {
+        problem: what,
+        server: server_name,
+        issuer: issuer_cn,
+        sha256: last_hash,
+    })
+}
+
+priv fn ne_check_reject_code(hay: [u8], marker: str) -> Option<u64> {
+    let .Some(at) = ne_find_bytes(hay, 0, marker) else {
+        return .None
+    }
+    let lend = at
+    while lend < hay.len() && hay[lend] != '\n' {
+        lend += 1
+    }
+    let line = hay[at..lend]
+    let .Some(sc) = ne_find_bytes(line, 0, "status_code=") else {
+        return .None
+    }
+    let ds = sc + 12
+    let de = ds
+    while de < line.len() && line[de] >= '0' && line[de] <= '9' {
+        de += 1
+    }
+    if de == ds {
+        return .None
+    }
+    let parsed: Option<u64> = try std.num.parse_u64(ne_slice_str(line, ds, de))
+    parsed
+}
+
+priv fn ne_has_mschap_fail(hay: [u8]) -> bool {
+    let pos: u64 = 0
+    while ne_find_bytes(hay, pos, "EAP-MSCHAPV2: ") is .Some(at) {
+        let lend = at
+        while lend < hay.len() && hay[lend] != '\n' {
+            lend += 1
+        }
+        let line = hay[at..lend]
+        if ne_contains(line, "failure") || ne_contains(line, "error 691") {
+            return true
+        }
+        pos = lend
+    }
+    false
+}
+
+priv fn ne_has_dhcp_timeout(hay: [u8]) -> bool {
+    let pos: u64 = 0
+    while ne_find_bytes(hay, pos, "dhcp4 ") is .Some(at) {
+        let lend = at
+        while lend < hay.len() && hay[lend] != '\n' {
+            lend += 1
+        }
+        let line = hay[at..lend]
+        if ne_contains(line, "timed out") || (ne_contains(line, "state changed ") && ne_contains(line, " -> timeout")) {
+            return true
+        }
+        pos = lend
+    }
+    false
+}
+
+pub fn run_net_explain(args: [str]) -> u8 needs { Sys, std.sys.Stdio } {
+    if args.len() < 3 {
+        return 2
+    }
+    let since_f_res = try std.num.parse_f64(args[1])
+    let since_sec: i64 = if since_f_res is .Ok(sf) {
+        sf.to_i64()
+    } else {
+        let su_opt: Option<i64> = try std.num.parse_i64(args[1])
+        if su_opt is .Some(si) { si } else { 0i64 }
+    }
+    let reason_opt: Option<i64> = try std.num.parse_i64(args[2])
+    let reason: i64 = if reason_opt is .Some(rv) { rv } else { 0i64 }
+    let enterprise = args.len() >= 4 && (args[3] == "1" || args[3] == "true")
+
+    let jbuf = Vec.filled<u8>(131072, 0u8)
+    let jn = Sys.journal_net(since_sec, mut jbuf)
+    let hay_len = if jn > 0i32 { jn.to_u64() } else { 0u64 }
+    let hay = jbuf[0u64..hay_len]
+
+    let json_line: str = if ne_check_cert_error(hay) is .Some(cert) {
+        std.json.encode(CertExplainOut {
+            done: true,
+            kind: "certificate",
+            certificate: cert,
+        })
+    } else {
+        let kind: str = if ne_has_old_tls(hay) {
+            "old"
+        } else if ne_contains(hay, "pre-shared key may be incorrect") || ne_contains(hay, "reason=WRONG_KEY") {
+            "password"
+        } else if ne_contains(hay, "CTRL-EVENT-EAP-FAILURE") || ne_contains(hay, "reason=AUTH_FAILED") || ne_has_mschap_fail(hay) {
+            if enterprise { "user" } else { "password" }
+        } else if ne_check_reject_code(hay, "CTRL-EVENT-ASSOC-REJECT ") is .Some(acode) {
+            if acode == 17 { "full" } else if acode == 30 || acode == 31 { "old" } else { "refused" }
+        } else if ne_check_reject_code(hay, "CTRL-EVENT-AUTH-REJECT ") is .Some(aucode) {
+            if aucode == 17 { "full" } else if aucode == 30 || aucode == 31 { "old" } else { "refused" }
+        } else if reason == 5i64 || reason == 6i64 || reason == 15i64 || reason == 16i64 || reason == 17i64 || ne_has_dhcp_timeout(hay) {
+            "address"
+        } else if reason == 7i64 {
+            if enterprise { "user" } else { "password" }
+        } else if reason == 53i64 {
+            if Sys.no_country() == 1i32 { "country" } else { "range" }
+        } else if reason == 11i64 || reason == 1000i64 {
+            "timeout"
+        } else if reason == 40i64 {
+            "cable"
+        } else if reason == 35i64 || reason == 36i64 {
+            "device"
+        } else {
+            "other"
+        }
+        std.json.encode(KindExplainOut {
+            done: true,
+            kind: kind,
+        })
+    }
+
+    let out = std.bytes.Bytes.with_capacity(json_line.len() + 1)
+    out.push_str(json_line)
+    out.push_byte('\n')
+    let .Ok(_) = try std.sys.Stdio.write_out(out) else {
+        return 1
+    }
+    0
+}
