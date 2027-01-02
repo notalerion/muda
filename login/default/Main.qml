@@ -212,7 +212,7 @@ Login {
                 id: picture
 
                 anchors.fill: parent
-                source: root.avatarOverride !== "" ? root.resolvedAvatar : root.typingName ? "" : root.pictureOf(root.currentUser)
+                source: root.resolvedAvatar
                 sourceSize: Qt.size(512, 512)
                 visible: status === Image.Ready
                 fillMode: Image.PreserveAspectCrop

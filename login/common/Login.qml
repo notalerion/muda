@@ -18,6 +18,7 @@ Rectangle {
     // The wallpaper of the session that just ended, given by login/muda/Main.qml
     property string sessionPicture: ""
     property string sessionHours: ""
+    property string sessionAccent: ""
     readonly property string picture: root.cfgStr("background", "") || root.sessionPicture
 
     // The password was wrong: empty the field and take the keys again
@@ -235,7 +236,7 @@ Rectangle {
     readonly property string resolvedAvatar: {
         if (root.allowThemeUserOverrides && root.avatarOverride !== "")
             return root.avatarOverride;
-        return root.selectedUserEntry ? root.selectedUserEntry.userIcon : "";
+        return root.typingName ? "" : root.pictureOf(root.currentUser);
     }
 
     readonly property string currentSessionName: sessionProxy.count > 0
@@ -252,7 +253,7 @@ Rectangle {
 
     readonly property var accounts: Array.from({ length: userProxy.count }, (_, i) => {
         const entry = userProxy.itemAt(i) as UserEntry;
-        return { id: entry?.userName ?? "", name: entry?.displayName || entry?.userName || "", picture: String(entry?.userIcon ?? "") };
+        return { id: entry?.userName ?? "", name: entry?.displayName || entry?.userName || "", picture: root.pictureOf(entry?.userName ?? "") };
     })
     readonly property bool hidesAccounts: root.accounts.length > 0 && root.userModelRef?.containsAllUsers === false
 
@@ -262,7 +263,7 @@ Rectangle {
     }
 
     function pictureOf(account: string): string {
-        return account !== "" ? `file:///var/lib/AccountsService/icons/${encodeURIComponent(account)}` : "";
+        return account !== "" ? `file:///run/muda-sign-in/face-${encodeURIComponent(account)}` : "";
     }
 
     function take(index: int): void {

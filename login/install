@@ -44,7 +44,7 @@ theme() { # folder in login/
     mkdir -p "${conf%/*}" "${word%/*}"
     printf 'd /run/muda-login 1773 root sddm\n' >"$word"
     systemd-tmpfiles --create "$word" || true
-    printf '# Written by login/install of Muda\n[Theme]\nCurrent=%s\n' "$name" >"$conf"
+    [[ ${2:-} == keep-conf ]] || printf '# Written by login/install of Muda\n[Theme]\nCurrent=%s\n' "$name" >"$conf"
 }
 
 # What SDDM runs as root before each sign-in
@@ -58,6 +58,25 @@ before_sign_in() {
 /usr/share/sddm/scripts/Xsetup
 [ ! -r /etc/vconsole.conf ] || . /etc/vconsole.conf
 [ -z "$XKBLAYOUT" ] || setxkbmap -layout "$XKBLAYOUT" -variant "$XKBVARIANT"
+if [ -d /run/muda-login ]; then
+    newest_look=$(ls -1t /run/muda-login 2>/dev/null | grep -E '^[0-9]+\.(windows|nothing|default)$' | head -n 1 || true)
+    uid=${newest_look%%.*}
+    if [ -n "$uid" ]; then
+        mode_entry=$(ls -1t /run/muda-login 2>/dev/null | grep -E "^${uid}\.mode_[A-Za-z0-9_-]+_[0-9]+x[0-9]+$" | head -n 1 || true)
+        if [ -n "$mode_entry" ]; then
+            rest=${mode_entry#"${uid}.mode_"}
+            wh=${rest##*_}
+            out=${rest%"_${wh}"}
+            xrandr --output "$out" --mode "$wh" 2>/dev/null || true
+        fi
+        dpi_entry=$(ls -1t /run/muda-login 2>/dev/null | grep -E "^${uid}\.dpi[0-9]+$" | head -n 1 || true)
+        dpi=${dpi_entry#"${uid}.dpi"}
+        if [ -n "$dpi" ] && [ "$dpi" -ge 72 ] 2>/dev/null && [ "$dpi" -le 288 ] 2>/dev/null; then
+            xrandr --dpi "$dpi" 2>/dev/null || true
+            printf 'Xft.dpi: %s\n' "$dpi" | xrdb -merge 2>/dev/null || true
+        fi
+    fi
+fi
 timeout 3 /usr/bin/python3 -I /usr/local/lib/muda/login-pictures.py || true
 timeout 3 /usr/bin/python3 -I /usr/local/lib/muda/login-keys.py || true
 signed_in=$(timeout 3 loginctl list-users --json=short) && [ -d /run/muda-sign-in ] && (
@@ -75,8 +94,12 @@ if [[ $what == off ]]; then
     rm -rf "$themes"/muda{,-windows,-nothing,-default}
 elif [[ $what == --refresh ]]; then
     [[ $here == "$(realpath /usr/lib/muda/current)/login" && $(stat -c %u "$here") == 0 ]] || { echo "only the copy that belongs to root does this" >&2; exit 1; }
-    [[ -f $conf && $(<"$conf") == $'# Written by login/install of Muda\n[Theme]\nCurrent=muda' ]] || exit 0
-    theme muda
+    [[ -f $conf ]] && grep -q '^# Written by login/install of Muda$' "$conf" || exit 0
+    for existing in muda windows nothing default; do
+        target=$themes/muda
+        [[ $existing == muda ]] || target=$themes/muda-$existing
+        [[ ! -d $target ]] || theme "$existing" keep-conf
+    done
     [[ ! -e /usr/local/lib/muda/login-keyboard ]] || before_sign_in
 elif [[ $what != --system ]]; then
     theme "$what"

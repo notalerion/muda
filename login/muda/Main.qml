@@ -22,11 +22,13 @@ Rectangle {
         if (page.source.toString() !== "")
             return;
         const names = words.status === FolderListModel.Ready ? Array.from({ length: words.count }, (_, i) => String(words.get(i, "fileName"))) : [];
-        const newest = names.find(name => !/\.clock(12|24)$/.test(name)) ?? "";
+        const newest = names.find(name => /^[0-9]+\.(windows|nothing|default)$/.test(name)) ?? "";
         const [, account, look] = newest.match(/^([0-9]+)\.([a-z]+)$/) ?? [];
         const hours = ["12", "24"].find(h => names.includes(`${account}.clock${h}`)) ?? "";
+        const accentEntry = account ? (names.find(name => name.startsWith(`${account}.accent_`) && /^[0-9]+\.accent_[0-9a-f]{6}$/.test(name)) ?? "") : "";
+        const accent = accentEntry !== "" ? `#${accentEntry.slice(-6)}` : "";
         if (root.looks.includes(look))
-            page.setSource(Qt.resolvedUrl(`${look}/Main.qml`), { sessionPicture: `file:///run/muda-sign-in/${account}.jpg`, sessionHours: hours });
+            page.setSource(Qt.resolvedUrl(`${look}/Main.qml`), { sessionPicture: `file:///run/muda-sign-in/${account}.jpg`, sessionHours: hours, sessionAccent: accent });
         else
             page.source = root.plain;
     }

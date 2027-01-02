@@ -17,7 +17,6 @@ Item {
         id: picture
 
         anchors.fill: parent
-        anchors.margins: -Math.round(root.size / 8)
         visible: false
         source: root.sign !== "" ? Qt.resolvedUrl(`icons/${root.sign}.svg`) : ""
         sourceSize: Qt.size(Math.round(width * Screen.devicePixelRatio), Math.round(height * Screen.devicePixelRatio))

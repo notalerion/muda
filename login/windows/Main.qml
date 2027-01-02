@@ -27,7 +27,7 @@ Login {
         passwordView: !root.cfgBool("startOnCurtain", false)
         picture: root.picture !== "" ? Qt.resolvedUrl(root.picture) : ""
         family: Qt.fontFamilies().includes(root.uiFont) ? root.uiFont : "Noto Sans"
-        accent: root.cfgStr("accent", "#4cc2ff")
+        accent: root.cfgStr("accent", "") || root.sessionAccent || "#4cc2ff"
         tr: root.tr
 
         time: root.timeText
