@@ -44,7 +44,9 @@ FROM_INSTALLER, FAULTS_KEPT, IN_ONE = 5, 400, 40
 HOUR, LONGEST = 3600, 86400
 IN_THE_INBOX = 5000
 
-KINDS = ("crash", "safe", "gpu", "module", "update", "unit", "style", "installed", "not installed", "programs", "finished", "not finished", "slow", "faults")
+KINDS = ("crash", "safe", "gpu", "module", "update", "unit", "style", "installed", "not installed", "programs", "finished", "not finished", "slow", "faults", "vitals")
+VITALS_SLOTS = ("Start", "quickSettings", "notifications", "power", "altTab", "taskView", "widgets", "clipboard", "emoji", "layouts", "screenshot", "recorder", "wallpaper")
+BOTTLENECKS = ("none", "cpu", "ram", "io")
 FAULT_KINDS = ("shell", "crash", "safe", "gpu", "module", "update", "unit", "style", "programs", "slow", "config")
 SENTENCE = 3
 SINCE_SENTENCE = {"programs": 2, "finished": 2, "not finished": 2, "slow": 2, "shell": 3, "config": 3}
@@ -145,9 +147,32 @@ FAULT = {
 }
 NOT_THE_FAULT = ("first", "times", "style", "near", "late")
 
+VITALS_ENTRY = fields({"slot": one_of(VITALS_SLOTS), "opens": whole(999999), "p95_ms": whole(60000)}, ("slot", "opens", "p95_ms"))
+VITALS_BODY = fields({
+    "samples": whole(999999),
+    "sat_p50": whole(100),
+    "sat_p95": whole(100),
+    "bottleneck": one_of(BOTTLENECKS),
+    "shell_mb_p50": whole(65535),
+    "shell_mb_p95": whole(65535),
+    "shell_cpu_p95": whole(10000),
+    "hypr_mb_p50": whole(65535),
+    "hypr_cpu_p95": whole(10000),
+    "helpers_mb_p50": whole(65535),
+    "threads_p50": whole(4096),
+    "ram_p95": whole(100),
+    "swap_max": whole(262144),
+    "psi_cpu_max": whole(10000),
+    "psi_mem_max": whole(10000),
+    "psi_io_max": whole(10000),
+    "ready_p50_ms": whole(600000),
+    "entries": several(VITALS_ENTRY, len(VITALS_SLOTS)),
+}, ("samples", "sat_p50", "sat_p95", "bottleneck", "shell_mb_p50", "shell_mb_p95"))
+
 FIELDS = {
     **{name: FAULT[name] for name in ("times", "style", "signal", "libraries", "near", "level", "xid", "module", "unit", "late", "beside")},
     "faults": several(fields(FAULT, ("kind", "times")), IN_ONE),
+    "vitals": VITALS_BODY,
     "format": lambda value: type(value) is int and value == 2,
     "number": form(r"[0-9a-f]{8}"),
     "kind": one_of(KINDS),
@@ -171,7 +196,13 @@ SAME_FAULT = ("kind", "program", "signal", "libraries", "cause", "xid", "module"
 
 
 def fits(body):
-    return fields(FIELDS, NEEDED)(body) and (body["kind"] == "faults") == bool(body.get("faults"))
+    if not fields(FIELDS, NEEDED)(body):
+        return False
+    if (body["kind"] == "faults") != bool(body.get("faults")):
+        return False
+    if (body["kind"] == "vitals") != bool(body.get("vitals")):
+        return False
+    return True
 
 
 def fault_of(body):
@@ -543,6 +574,65 @@ def empty():
         keep_book(ledger)
 
 
+def pack_vitals():
+    if d.VERSION == "dev" or not heard(SENTENCE):
+        return
+    if any(d.load(path, {}).get("kind") == "vitals" for path in WAITING.glob("*.json")):
+        return
+    ledger, now = book(), int(time.time())
+    if 0 <= now - int(ledger.get("vitals_told") or 0) < LONGEST:
+        return
+    pulse = d.pulse_binary()
+    if pulse is None:
+        return
+    done = d.subprocess.run(
+        [str(pulse), "vitals", str(d.STORE), str(d.STORE / "pulse-state.json"), str(d.TRAIL), "--json"],
+        stdin=d.subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
+        env={**os.environ, "BLOOD_THREADS": "1"},
+    )
+    if done.returncode != 0 or not done.stdout.strip():
+        return
+    with contextlib.suppress(ValueError, KeyError, TypeError):
+        raw = json.loads(done.stdout.splitlines()[-1])
+        samples = int(raw.get("samples") or 0)
+        if samples < 6:
+            return
+        bmap = raw.get("bottlenecks") or {}
+        top_b = max(bmap, key=lambda k: bmap[k]) if bmap else "none"
+        if top_b not in BOTTLENECKS:
+            top_b = "none"
+        entries = [
+            {"slot": str(e["slot"]), "opens": min(999999, max(0, int(e["opens"]))), "p95_ms": min(60000, max(0, int(e["p95_ms"])))}
+            for e in (raw.get("entries") or [])
+            if isinstance(e, dict) and e.get("slot") in VITALS_SLOTS and int(e.get("opens") or 0) > 0
+        ][:len(VITALS_SLOTS)]
+        payload = {
+            "samples": min(999999, samples),
+            "sat_p50": min(100, max(0, round(float(raw["sat"]["p50"])))),
+            "sat_p95": min(100, max(0, round(float(raw["sat"]["p95"])))),
+            "bottleneck": top_b,
+            "shell_mb_p50": min(65535, max(0, round(float(raw["shell_mb"]["p50"])))),
+            "shell_mb_p95": min(65535, max(0, round(float(raw["shell_mb"]["p95"])))),
+            "shell_cpu_p95": min(10000, max(0, round(float(raw["shell_cpu"]["p95"]) * 10))),
+            "hypr_mb_p50": min(65535, max(0, round(float(raw["hypr_mb"]["p50"])))),
+            "hypr_cpu_p95": min(10000, max(0, round(float(raw["hypr_cpu"]["p95"]) * 10))),
+            "helpers_mb_p50": min(65535, max(0, round(float(raw["helpers_mb"]["p50"])))),
+            "threads_p50": min(4096, max(0, round(float(raw["threads"]["p50"])))),
+            "ram_p95": min(100, max(0, round(float(raw["ram_pct"]["p95"])))),
+            "swap_max": min(262144, max(0, int(raw.get("swap_max_mb") or 0))),
+            "psi_cpu_max": min(10000, max(0, round(float(raw.get("psi_cpu_max") or 0) * 10))),
+            "psi_mem_max": min(10000, max(0, round(float(raw.get("psi_mem_max") or 0) * 10))),
+            "psi_io_max": min(10000, max(0, round(float(raw.get("psi_io_max") or 0) * 10))),
+            "ready_p50_ms": min(600000, max(0, round(float(raw["ready_s"]["p50"]) * 1000))),
+            "entries": entries,
+        }
+        body = bare_body("vitals", {"vitals": payload})
+        if fits(body) and len(as_bytes(body)) <= BYTES:
+            ledger["vitals_told"] = now
+            keep_book(ledger)
+            d.private_write(WAITING / f"{body['number']}.json", as_bytes(body))
+
+
 def sample():
     with d.alone(BASE):
         if not wanted():
@@ -555,6 +645,7 @@ def sample():
             if heard(SINCE_SENTENCE["finished"]):
                 from_the_finish()
             pack()
+            pack_vitals()
             go()
     return None
 
@@ -574,6 +665,8 @@ def take_in(ident, text, when):
 
 def told_faults(body):
     """[(key, what, times, first)] of one report. One of before 0.0.4 is one fault, told by each computer once a week"""
+    if body["kind"] == "vitals":
+        return []
     if body["kind"] == "faults":
         return [(key_of(fault, ""), fault, fault["times"], "first" in fault) for fault in body["faults"]]
     return [(fault_of(body), body, body.get("times", 1), True)]
@@ -623,13 +716,47 @@ def as_lines(group):
     return lines
 
 
+def vitals_text():
+    packets = [body["vitals"] for path in INBOX.glob("*.json") if fits(body := d.load(path, {})) and body["kind"] == "vitals"]
+    if not packets:
+        return ""
+    mid = lambda vals: sorted(vals)[len(vals) // 2] if vals else 0
+    sh50 = mid([p["shell_mb_p50"] for p in packets])
+    sh95 = max(p["shell_mb_p95"] for p in packets)
+    hy50 = mid([p["hypr_mb_p50"] for p in packets])
+    sat95 = max(p["sat_p95"] for p in packets)
+    thr50 = mid([p.get("threads_p50", 0) for p in packets])
+    hlp50 = mid([p.get("helpers_mb_p50", 0) for p in packets])
+    bcounts = {}
+    slots = {}
+    for p in packets:
+        b = p.get("bottleneck", "none")
+        if b != "none":
+            bcounts[b] = bcounts.get(b, 0) + 1
+        for e in p.get("entries", []):
+            prev_o, prev_ms = slots.get(e["slot"], (0, 0))
+            slots[e["slot"]] = (prev_o + e["opens"], max(prev_ms, e["p95_ms"]))
+    btext = ", ".join(f"{k}:{v}" for k, v in sorted(bcounts.items(), key=lambda x: -x[1])) or "none"
+    lines = [
+        f"Vitals & usage, {len(packets)} daily summaries",
+        f"    saturation p95={sat95}/100 (bottlenecks: {btext})  |  shell p50={sh50} MB p95={sh95} MB  |  Hyprland p50={hy50} MB  |  helpers p50={hlp50} MB  |  threads p50={thr50}",
+    ]
+    if slots:
+        top = sorted(slots.items(), key=lambda x: -x[1][0])[:8]
+        lines.append("    entries: " + ", ".join(f"{name} {opens}x ({ms} ms)" for name, (opens, ms) in top))
+    return "\n".join(lines)
+
+
 def grouped_text():
     """What most computers have stands first. The times are those of the arrival"""
     groups = grouped()
     faults = [g for g in groups if g["body"]["kind"] not in INSTALLATIONS]
     ways = sorted((g for g in groups if g["body"]["kind"] in INSTALLATIONS), key=lambda g: -g["last"])
     parts = [(f"Faults, {len(faults)}, what most computers have first", faults[:100]), ("Installations, the newest first", ways[:30])]
-    return "\n\n".join("\n".join([title, *(line for g in found for line in as_lines(g))]) for title, found in parts if found) or "No report came by itself"
+    blocks = ["\n".join([title, *(line for g in found for line in as_lines(g))]) for title, found in parts if found]
+    if vt := vitals_text():
+        blocks.append(vt)
+    return "\n\n".join(blocks) or "No report came by itself"
 
 
 def answer():

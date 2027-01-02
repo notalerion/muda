@@ -433,7 +433,24 @@ def usage(name, pid, state):
     return {"mem": round(int(pss[1]) / 1024) if pss else None, "cpu": round(100 * (used - before) / max(1, now - since), 2)}
 
 
+def pulse_binary():
+    cand = HERE.parents[1] / "build" / "plugins" / "muda-pulse"
+    return cand if cand.is_file() and os.access(cand, os.X_OK) else None
+
+
 def numbers(style, state):
+    pulse = pulse_binary()
+    if pulse is not None:
+        done = subprocess.run(
+            [str(pulse), "sample", VERSION, style, str(STORE / "pulse-state.json"), str(TRAIL)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
+            env={**os.environ, "BLOOD_THREADS": "1"},
+        )
+        if done.returncode == 0 and done.stdout.strip():
+            with contextlib.suppress(ValueError):
+                parsed = json.loads(done.stdout.splitlines()[-1])
+                if isinstance(parsed, dict) and parsed.get("k") == "sample":
+                    return parsed
     lock = RUNTIME / "hypr" / (os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or "-") / "hyprland.lock"
     return {"k": "sample", "t": int(time.time()), "version": VERSION, "style": re.sub(r"[^\w-]", "", style)[:40],
             "shell": usage("shell", read(RUNTIME / "muda-shell.up").strip(), state), "hyprland": usage("hyprland", read(lock).split("\n")[0].strip(), state)}
@@ -879,6 +896,18 @@ def main(argv):
         answer["path"] = report()
     elif action == "feedback" and len(argv) > 1:
         answer |= feedback(argv[1], argv[2] if len(argv) > 2 else "")
+    elif action == "vitals":
+        pulse = pulse_binary()
+        as_json = "--json" in argv[1:]
+        if pulse is not None:
+            cmd = [str(pulse), "vitals", str(STORE), str(STORE / "pulse-state.json"), str(TRAIL), *(["--json"] if as_json else [])]
+            return subprocess.run(cmd, env={**os.environ, "BLOOD_THREADS": "1"}).returncode
+        _, samples, starts = gathered()
+        sh_m = [s["shell"]["mem"] for s in samples if s.get("shell") and s["shell"].get("mem") is not None]
+        hy_m = [s["hyprland"]["mem"] for s in samples if s.get("hyprland") and s["hyprland"].get("mem") is not None]
+        summary = {"samples": len(samples), "shell_p50": sorted(sh_m)[len(sh_m) // 2] if sh_m else 0, "hypr_p50": sorted(hy_m)[len(hy_m) // 2] if hy_m else 0, "starts": len(starts)}
+        print(json.dumps(summary) if as_json else f"Samples: {summary['samples']} | Shell p50: {summary['shell_p50']} MB | Hyprland p50: {summary['hypr_p50']} MB")
+        return 0
     elif action == "errors":
         if switched_on():
             collect()

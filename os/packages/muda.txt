@@ -19,6 +19,8 @@ libqalculate
 cmake
 ninja
 rust
+clang
+lld
 git
 jq
 bubblewrap

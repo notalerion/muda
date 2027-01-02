@@ -12,6 +12,7 @@ extern service Sys {
         addrs: [u8],
         cmd: [u8],
     ) -> i32 = "muda_sys_listen"
+    fn probe(mut out: [u8]) -> i32 = "muda_sys_probe"
 }
 
 priv fn run_focus(path: str, shape_text: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
@@ -63,6 +64,29 @@ pub fn main() -> u8 {
             let sb: [u8] = script
             let rc = Sys.stay(sb)
             return if rc == 0i32 { 0 } else { 1 }
+        }
+        if verb == "sample" {
+            if args.len() < 5 {
+                return 2
+            }
+            return run_sample(SampleArgs {
+                version: args[1].clone(),
+                style: args[2].clone(),
+                state_path: args[3].clone(),
+                trail_path: args[4].clone(),
+            })
+        }
+        if verb == "vitals" {
+            if args.len() < 4 {
+                return 2
+            }
+            let as_json = args.len() >= 5 && args[4] == "--json"
+            return run_vitals(VitalsArgs {
+                diag_dir: args[1].clone(),
+                state_path: args[2].clone(),
+                trail_path: args[3].clone(),
+                as_json: as_json,
+            })
         }
         if verb == "listen" {
             if args.len() < 8 {

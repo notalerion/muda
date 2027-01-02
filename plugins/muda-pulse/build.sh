@@ -5,12 +5,15 @@ root=$(cd "$here/../.." && pwd)
 mkdir -p "$root/build/plugins" "$root/build/src" "$root/build/obj"
 
 find_blood() {
+    local cand
+    for cand in /usr/lib/muda/blood/blood /usr/local/lib/muda/blood "${HOME:-/nonexistent}/.blood/bin/blood"; do
+        if [[ -x $cand ]]; then
+            echo "$cand"
+            return
+        fi
+    done
     if command -v blood >/dev/null 2>&1; then
         command -v blood
-        return
-    fi
-    if [[ -x ${HOME:-/nonexistent}/.blood/bin/blood ]]; then
-        echo "$HOME/.blood/bin/blood"
         return
     fi
     local ver=0.0.28 sum=6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
@@ -38,6 +41,8 @@ blood_bin=$(find_blood)
 db=$root/build/obj/muda-pulse-db
 export BLOOD_CPU=${BLOOD_CPU:-${MUDA_BUILD_CACHE:+generic}}
 export BLOOD_CPU=${BLOOD_CPU:-native}
+lto=()
+! command -v ld.lld >/dev/null 2>&1 || lto=(--lto thin)
 cd "$here"
-"$blood_bin" --db "$db" build muda_pulse.main --release --opt 3 -o "$root/build/plugins/.muda-pulse.$$"
+"$blood_bin" --db "$db" build muda_pulse.main --release --opt 3 "${lto[@]}" -o "$root/build/plugins/.muda-pulse.$$"
 mv -f "$root/build/plugins/.muda-pulse.$$" "$root/build/plugins/muda-pulse"

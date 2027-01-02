@@ -153,6 +153,13 @@ case $action in
     care) exec python3 -B "$tree/modules/care/care.py" "$@" ;;
     errors) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" errors "$@" ;;
     reports) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" inbox ;;
+    vitals)
+        pulse=$(current 2>/dev/null || echo "$tree")/build/plugins/muda-pulse
+        if [[ -x $pulse ]]; then
+            BLOOD_THREADS=1 exec "$pulse" vitals "$state/diagnostics" "$state/diagnostics/pulse-state.json" "$runtime/muda-trail.json" "$@"
+        fi
+        exec python3 -B "$tree/modules/diagnostics/diagnostics.py" vitals "$@"
+        ;;
     feedback) to_shell feedback open ;;
     twindesk) twindesk "$@" ;;
     start-file) start_file "${1:-$share}" ;;

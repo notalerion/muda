@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -633,4 +634,261 @@ int muda_sys_listen(
     if (argc > 0)
         execvp(argv[0], argv);
     return 2;
+}
+
+static int read_small_file(const char *path, char *buf, size_t cap) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        buf[0] = '\0';
+        return -1;
+    }
+    ssize_t n = read(fd, buf, cap - 1);
+    close(fd);
+    if (n < 0) {
+        buf[0] = '\0';
+        return -1;
+    }
+    buf[n] = '\0';
+    return (int)n;
+}
+
+static uint64_t parse_psi_total(const char *path) {
+    char buf[512];
+    if (read_small_file(path, buf, sizeof(buf)) <= 0)
+        return 0;
+    const char *p = strstr(buf, "total=");
+    if (!p)
+        return 0;
+    return (uint64_t)strtoull(p + 6, NULL, 10);
+}
+
+static int read_proc_usage(long pid, long *pss_kb, int *threads, double *cpu_sec, double *began_sec) {
+    *pss_kb = -1;
+    *threads = 0;
+    *cpu_sec = 0.0;
+    *began_sec = 0.0;
+    if (pid <= 1)
+        return 0;
+
+    char path[128], buf[4096];
+    snprintf(path, sizeof(path), "/proc/%ld/stat", pid);
+    if (read_small_file(path, buf, sizeof(buf)) <= 0)
+        return 0;
+    char *rp = strrchr(buf, ')');
+    if (!rp || rp[1] != ' ')
+        return 0;
+
+    char *p = rp + 2;
+    long utime = 0, stime = 0, num_threads = 0;
+    unsigned long long starttime = 0;
+    for (int idx = 0; idx < 21 && *p; idx++) {
+        while (*p == ' ')
+            p++;
+        char *end = p;
+        while (*end && *end != ' ')
+            end++;
+        if (idx == 11)
+            utime = strtol(p, NULL, 10);
+        else if (idx == 12)
+            stime = strtol(p, NULL, 10);
+        else if (idx == 17)
+            num_threads = strtol(p, NULL, 10);
+        else if (idx == 19)
+            starttime = strtoull(p, NULL, 10);
+        p = end;
+    }
+
+    long hz = sysconf(_SC_CLK_TCK);
+    if (hz <= 0)
+        hz = 100;
+    *threads = (int)num_threads;
+    *cpu_sec = (double)(utime + stime) / (double)hz;
+    *began_sec = (double)starttime / (double)hz;
+
+    snprintf(path, sizeof(path), "/proc/%ld/smaps_rollup", pid);
+    if (read_small_file(path, buf, sizeof(buf)) > 0) {
+        char *pss = strstr(buf, "Pss:");
+        if (pss)
+            *pss_kb = strtol(pss + 4, NULL, 10);
+    }
+    if (*pss_kb < 0) {
+        snprintf(path, sizeof(path), "/proc/%ld/status", pid);
+        if (read_small_file(path, buf, sizeof(buf)) > 0) {
+            char *rss = strstr(buf, "VmRSS:");
+            if (rss)
+                *pss_kb = strtol(rss + 6, NULL, 10);
+        }
+    }
+    return 1;
+}
+
+static int is_muda_helper(const char *comm, const char *cmdline) {
+    if (strncmp(comm, "muda-", 5) == 0 || strcmp(comm, "twindesk") == 0 ||
+        strcmp(comm, "kdeconnectd") == 0 || strcmp(comm, "Xwayland") == 0 ||
+        strcmp(comm, "wl-paste") == 0 || strcmp(comm, "wl-clip-persist") == 0 ||
+        strcmp(comm, "mpris-proxy") == 0 || strcmp(comm, "lan-mouse") == 0)
+        return 1;
+    if (strstr(cmdline, "/muda/releases/") != NULL || strstr(cmdline, "/muda/twindesk/") != NULL)
+        return 1;
+    return 0;
+}
+
+static void scan_muda_helpers(long shell_pid, long hypr_pid, int *out_count, long *out_kb) {
+    *out_count = 0;
+    *out_kb = 0;
+    uid_t my_uid = getuid();
+    pid_t self_pid = getpid();
+    DIR *dir = opendir("/proc");
+    if (!dir)
+        return;
+
+    struct dirent *ent;
+    char path[128], buf[4096], cmd[1024];
+    while ((ent = readdir(dir)) != NULL) {
+        if (!isdigit((unsigned char)ent->d_name[0]))
+            continue;
+        long pid = strtol(ent->d_name, NULL, 10);
+        if (pid <= 1 || pid == (long)self_pid || pid == shell_pid || pid == hypr_pid)
+            continue;
+
+        snprintf(path, sizeof(path), "/proc/%ld/status", pid);
+        if (read_small_file(path, buf, sizeof(buf)) <= 0)
+            continue;
+        char *u = strstr(buf, "\nUid:");
+        if (!u)
+            continue;
+        long uid = strtol(u + 5, NULL, 10);
+        if ((uid_t)uid != my_uid)
+            continue;
+
+        char comm[64] = "";
+        if (strncmp(buf, "Name:", 5) == 0) {
+            const char *c = buf + 5;
+            while (*c == ' ' || *c == '\t')
+                c++;
+            size_t i = 0;
+            while (*c && *c != '\n' && i + 1 < sizeof(comm))
+                comm[i++] = *c++;
+            comm[i] = '\0';
+        }
+        if (strcmp(comm, "qs") == 0 || strcmp(comm, "quickshell") == 0 || strcmp(comm, "Hyprland") == 0)
+            continue;
+
+        snprintf(path, sizeof(path), "/proc/%ld/cmdline", pid);
+        int clen = read_small_file(path, cmd, sizeof(cmd));
+        for (int i = 0; i < clen; i++) {
+            if (cmd[i] == '\0')
+                cmd[i] = ' ';
+        }
+        if (!is_muda_helper(comm, cmd))
+            continue;
+
+        long kb = -1;
+        snprintf(path, sizeof(path), "/proc/%ld/smaps_rollup", pid);
+        char sbuf[2048];
+        if (read_small_file(path, sbuf, sizeof(sbuf)) > 0) {
+            char *pss = strstr(sbuf, "Pss:");
+            if (pss)
+                kb = strtol(pss + 4, NULL, 10);
+        }
+        if (kb < 0) {
+            char *rss = strstr(buf, "\nVmRSS:");
+            if (rss)
+                kb = strtol(rss + 7, NULL, 10);
+        }
+        if (kb > 0) {
+            (*out_count)++;
+            *out_kb += kb;
+        }
+    }
+    closedir(dir);
+}
+
+int muda_sys_probe(uint8_t *out_ptr, size_t out_cap) {
+    char buf[4096];
+    double uptime = 0.0;
+    if (read_small_file("/proc/uptime", buf, sizeof(buf)) > 0)
+        uptime = strtod(buf, NULL);
+
+    double load1 = 0.0;
+    if (read_small_file("/proc/loadavg", buf, sizeof(buf)) > 0)
+        load1 = strtod(buf, NULL);
+
+    long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    if (cores < 1)
+        cores = 1;
+
+    long mem_total = 0, mem_avail = 0, swap_total = 0, swap_free = 0;
+    if (read_small_file("/proc/meminfo", buf, sizeof(buf)) > 0) {
+        char *p;
+        if ((p = strstr(buf, "MemTotal:")) != NULL)
+            mem_total = strtol(p + 9, NULL, 10);
+        if ((p = strstr(buf, "MemAvailable:")) != NULL)
+            mem_avail = strtol(p + 13, NULL, 10);
+        if ((p = strstr(buf, "SwapTotal:")) != NULL)
+            swap_total = strtol(p + 10, NULL, 10);
+        if ((p = strstr(buf, "SwapFree:")) != NULL)
+            swap_free = strtol(p + 9, NULL, 10);
+    }
+
+    uint64_t pgmajfault = 0;
+    int vmfd = open("/proc/vmstat", O_RDONLY | O_CLOEXEC);
+    if (vmfd >= 0) {
+        char vmbuf[16384];
+        ssize_t vn = read(vmfd, vmbuf, sizeof(vmbuf) - 1);
+        close(vmfd);
+        if (vn > 0) {
+            vmbuf[vn] = '\0';
+            char *p = strstr(vmbuf, "\npgmajfault ");
+            if (p)
+                pgmajfault = (uint64_t)strtoull(p + 12, NULL, 10);
+        }
+    }
+
+    uint64_t psi_cpu = parse_psi_total("/proc/pressure/cpu");
+    uint64_t psi_mem = parse_psi_total("/proc/pressure/memory");
+    uint64_t psi_io = parse_psi_total("/proc/pressure/io");
+
+    const char *rt = getenv("XDG_RUNTIME_DIR");
+    const char *sig = getenv("HYPRLAND_INSTANCE_SIGNATURE");
+    long shell_pid = 0, hypr_pid = 0;
+    if (rt && *rt) {
+        char ppath[512], pbuf[128];
+        snprintf(ppath, sizeof(ppath), "%s/muda-shell.up", rt);
+        if (read_small_file(ppath, pbuf, sizeof(pbuf)) > 0)
+            shell_pid = strtol(pbuf, NULL, 10);
+        if (sig && *sig) {
+            snprintf(ppath, sizeof(ppath), "%s/hypr/%s/hyprland.lock", rt, sig);
+            if (read_small_file(ppath, pbuf, sizeof(pbuf)) > 0)
+                hypr_pid = strtol(pbuf, NULL, 10);
+        }
+    }
+
+    long sh_kb = -1, hy_kb = -1;
+    int sh_thr = 0, hy_thr = 0;
+    double sh_cpu = 0.0, sh_beg = 0.0, hy_cpu = 0.0, hy_beg = 0.0;
+    int sh_ok = read_proc_usage(shell_pid, &sh_kb, &sh_thr, &sh_cpu, &sh_beg);
+    int hy_ok = read_proc_usage(hypr_pid, &hy_kb, &hy_thr, &hy_cpu, &hy_beg);
+
+    int helpers_n = 0;
+    long helpers_kb = 0;
+    scan_muda_helpers(shell_pid, hypr_pid, &helpers_n, &helpers_kb);
+
+    int n = snprintf(
+        (char *)out_ptr, out_cap,
+        "{\"now_s\":%lld,\"uptime\":%.3f,\"load1\":%.2f,\"cores\":%ld,"
+        "\"mem_total_kb\":%ld,\"mem_avail_kb\":%ld,\"swap_total_kb\":%ld,\"swap_free_kb\":%ld,"
+        "\"pgmajfault\":%llu,\"psi_cpu_us\":%llu,\"psi_mem_us\":%llu,\"psi_io_us\":%llu,"
+        "\"shell_ok\":%s,\"shell_pid\":%ld,\"shell_kb\":%ld,\"shell_threads\":%d,\"shell_cpu\":%.3f,\"shell_began\":%.3f,"
+        "\"hypr_ok\":%s,\"hypr_pid\":%ld,\"hypr_kb\":%ld,\"hypr_threads\":%d,\"hypr_cpu\":%.3f,\"hypr_began\":%.3f,"
+        "\"helpers_n\":%d,\"helpers_kb\":%ld}",
+        (long long)time(NULL), uptime, load1, cores,
+        mem_total, mem_avail, swap_total, swap_free,
+        (unsigned long long)pgmajfault,
+        (unsigned long long)psi_cpu, (unsigned long long)psi_mem, (unsigned long long)psi_io,
+        sh_ok ? "true" : "false", shell_pid, sh_kb, sh_thr, sh_cpu, sh_beg,
+        hy_ok ? "true" : "false", hypr_pid, hy_kb, hy_thr, hy_cpu, hy_beg,
+        helpers_n, helpers_kb
+    );
+    return (n > 0 && (size_t)n < out_cap) ? n : -1;
 }

@@ -21,6 +21,16 @@ ln -s /usr/lib/systemd/system/avahi-daemon.service /etc/systemd/system/dbus-org.
 systemctl mask passim # shares downloads of fwupd with the network, and says so there once avahi runs
 
 echo "== Muda, for all users"
+sources=/var/cache/muda/looks
+mkdir -p "$sources" /usr/lib/muda /usr/local/lib/muda /usr/local/bin
+blood_archive=$sources/blood-0.0.28-linux-x86_64.tar.gz
+[[ -e $blood_archive ]] || curl -sSfL -o "$blood_archive" https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz
+sha256sum -c <<<"6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  $blood_archive"
+rm -rf /usr/lib/muda/blood
+mkdir -p /usr/lib/muda/blood
+tar -xzf "$blood_archive" -C /usr/lib/muda/blood
+ln -sfn /usr/lib/muda/blood/blood /usr/local/lib/muda/blood
+ln -sfn /usr/lib/muda/blood/blood /usr/local/bin/blood
 bash compile
 git -C /usr/lib/muda/current tag -l | xargs -r git -C /usr/lib/muda/current tag -d
 version=$(<muda.git/version)

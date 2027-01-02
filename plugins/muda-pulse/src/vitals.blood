@@ -1,0 +1,733 @@
+namespace muda_pulse
+
+@derive(std.Json)
+pub struct ProbeRaw {
+    now_s: i64
+    uptime: f64
+    load1: f64
+    cores: i64
+    mem_total_kb: i64
+    mem_avail_kb: i64
+    swap_total_kb: i64
+    swap_free_kb: i64
+    pgmajfault: u64
+    psi_cpu_us: u64
+    psi_mem_us: u64
+    psi_io_us: u64
+    shell_ok: bool
+    shell_pid: i64
+    shell_kb: i64
+    shell_threads: i64
+    shell_cpu: f64
+    shell_began: f64
+    hypr_ok: bool
+    hypr_pid: i64
+    hypr_kb: i64
+    hypr_threads: i64
+    hypr_cpu: f64
+    hypr_began: f64
+    helpers_n: i64
+    helpers_kb: i64
+}
+
+@derive(std.Json)
+pub struct PulseState {
+    uptime: f64
+    pgmajfault: u64
+    psi_cpu_us: u64
+    psi_mem_us: u64
+    psi_io_us: u64
+    shell_pid: i64
+    shell_began: f64
+    shell_cpu: f64
+    hypr_pid: i64
+    hypr_began: f64
+    hypr_cpu: f64
+    trail_t: f64
+}
+
+pub struct SampleArgs {
+    pub version: str
+    pub style: str
+    pub state_path: str
+    pub trail_path: str
+}
+@derive(std.Json, Copy)
+pub struct ProcSample {
+    mem: i64
+    cpu: f64
+}
+
+@derive(std.Json, Copy)
+pub struct PsiSample {
+    cpu: f64
+    mem: f64
+    io: f64
+}
+
+@derive(std.Json, Copy)
+pub struct ThreadSample {
+    shell: i64
+    hypr: i64
+}
+
+@derive(std.Json, Copy)
+pub struct HelperSample {
+    n: i64
+    mb: i64
+}
+
+@derive(std.Json)
+pub struct EntryUse {
+    slot: str
+    opens: u64
+    max_ms: u64
+}
+
+@derive(std.Json)
+pub struct VitalsBlock {
+    sat: i64
+    bottleneck: str
+    ram_pct: i64
+    swap_mb: i64
+    majflt_pm: f64
+    load_pct: i64
+    psi: PsiSample
+    threads: ThreadSample
+    helpers: HelperSample
+    entries: Vec<EntryUse>
+}
+
+@derive(std.Json)
+pub struct SampleRecord {
+    k: str
+    t: i64
+    version: str
+    style: str
+    @std.Json(omit_empty)
+    shell: Option<ProcSample>
+    @std.Json(omit_empty)
+    hyprland: Option<ProcSample>
+    vitals: VitalsBlock
+}
+
+@derive(std.Json)
+priv struct TrailEvent {
+    t: f64 = 0.0
+    did: str = ""
+    ms: i64 = -1
+    late: i64 = -1
+}
+
+@derive(std.Json)
+priv struct StoredSampleLine {
+    k: str = ""
+    t: i64 = 0
+    ready: f64 = -1.0
+    shell: Option<ProcSample> = .None
+    hyprland: Option<ProcSample> = .None
+    vitals: Option<VitalsBlock> = .None
+}
+
+@derive(std.Json, Copy)
+pub struct Quantiles {
+    n: u64
+    mean: f64
+    std: f64
+    p50: f64
+    p95: f64
+    max: f64
+}
+
+@derive(std.Json)
+pub struct EntrySummary {
+    slot: str
+    opens: u64
+    p95_ms: u64
+}
+
+@derive(std.Json)
+pub struct VitalsReport {
+    samples: u64
+    live_sat: i64
+    live_bottleneck: str
+    live_ram_pct: i64
+    live_swap_mb: i64
+    live_helpers_n: i64
+    live_helpers_mb: i64
+    live_shell_threads: i64
+    live_hypr_threads: i64
+    sat: Quantiles
+    shell_mb: Quantiles
+    shell_cpu: Quantiles
+    hypr_mb: Quantiles
+    hypr_cpu: Quantiles
+    helpers_mb: Quantiles
+    threads: Quantiles
+    ram_pct: Quantiles
+    psi_cpu_max: f64
+    psi_mem_max: f64
+    psi_io_max: f64
+    swap_max_mb: i64
+    ready_s: Quantiles
+    bottlenecks: Map<str, u64>
+    entries: Vec<EntrySummary>
+}
+
+priv fn hill2(x: f64, knee: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0
+    }
+    let x2 = x * x
+    let k2 = knee * knee
+    x2 / (x2 + k2)
+}
+
+priv fn saturation_model(
+    psi_cpu: f64,
+    psi_mem: f64,
+    psi_io: f64,
+    load_norm: f64,
+    ram_pct: f64,
+    majflt_pm: f64,
+) -> (i64, str) {
+    let s_cpu_a = hill2(psi_cpu, 8.0)
+    let s_cpu_b = hill2(load_norm, 1.15)
+    let s_cpu = if s_cpu_a > s_cpu_b { s_cpu_a } else { s_cpu_b }
+
+    let ram_excess = if ram_pct > 65.0 { ram_pct - 65.0 } else { 0.0 }
+    let s_ram_a = hill2(psi_mem * 4.0 + majflt_pm * 0.15, 6.0)
+    let s_ram_b = hill2(ram_excess, 22.0)
+    let s_ram = if s_ram_a > s_ram_b { s_ram_a } else { s_ram_b }
+
+    let s_io = hill2(psi_io, 10.0)
+
+    let c3 = s_cpu * s_cpu * s_cpu
+    let r3 = s_ram * s_ram * s_ram
+    let i3 = s_io * s_io * s_io
+    let num = c3 + r3 + i3
+    let den = 1.0 + 0.5 * (c3 * r3 + r3 * i3 + c3 * i3)
+    let raw = cbrt_halley(num / den)
+    let clamped = if raw > 1.0 { 1.0 } else if raw < 0.0 { 0.0 } else { raw }
+    let score = (clamped * 100.0 + 0.5).to_i64()
+
+    let top = if s_cpu >= s_ram && s_cpu >= s_io {
+        (s_cpu, "cpu")
+    } else if s_ram >= s_io {
+        (s_ram, "ram")
+    } else {
+        (s_io, "io")
+    }
+    let kind = if top.0 >= 0.25 { top.1 } else { "none" }
+    (score, kind)
+}
+
+priv fn canonical_slot(name: str) -> Option<str> {
+    match name {
+        "Start" | "launcher" => .Some("Start")
+        "quick settings" | "quickSettings" => .Some("quickSettings")
+        "notifications" => .Some("notifications")
+        "power menu" | "power" => .Some("power")
+        "Alt+Tab" | "altTab" => .Some("altTab")
+        "task view" | "taskView" => .Some("taskView")
+        "widgets" => .Some("widgets")
+        "clipboard" => .Some("clipboard")
+        "emoji" => .Some("emoji")
+        "keyboard layouts" | "layouts" => .Some("layouts")
+        "screenshot" => .Some("screenshot")
+        "screen recorder" | "recorder" => .Some("recorder")
+        "wallpaper" => .Some("wallpaper")
+        _ => .None
+    }
+}
+
+priv fn clean_style(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let b: [u8] = raw
+    let limit = if b.len() > 40 { 40u64 } else { b.len() }
+    for i in 0u64..limit {
+        let c = b[i]
+        let ok = (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) || c == 45u8 || c == 95u8
+        if ok {
+            out.push_byte(c)
+        }
+    }
+    let text: Option<str> = try out.to_str()
+    text ?? "default"
+}
+
+priv fn collect_trail(trail_path: str, since_t: f64) -> (f64, Vec<EntryUse>) needs { std.sys.Fs } {
+    let newest = since_t
+    let counts = Map.new<str, u64>()
+    let peaks = Map.new<str, u64>()
+    let raw: Option<str> = try std.sys.Fs.read_text(trail_path)
+    if raw is .Some(text) {
+        let parsed: Option<Vec<TrailEvent>> = try std.json.decode<Vec<TrailEvent>>(text)
+        if parsed is .Some(events) {
+            for i in 0u64..events.len() {
+                let ev_opt = events.get_view(i)
+                if ev_opt is .Some(ev) {
+                    if ev.t > since_t {
+                        if ev.t > newest {
+                            newest = ev.t
+                        }
+                        if ev.did.starts_with("opened ") && ev.did.len() > 7 {
+                            let rest = ev.did[7..ev.did.len()]
+                            let slot_opt = canonical_slot(rest)
+                            if slot_opt is .Some(slot) {
+                                let prev = counts.lookup(slot) ?? 0u64
+                                counts.insert(slot.clone(), prev + 1u64)
+                                let ms_raw = if ev.ms >= 0 { ev.ms } else if ev.late >= 0 { ev.late } else { 0 }
+                                let ms_u = ms_raw.to_u64()
+                                let prev_ms = peaks.lookup(slot) ?? 0u64
+                                if ms_u > prev_ms {
+                                    peaks.insert(slot, ms_u)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let out = Vec.new<EntryUse>()
+    let keys = counts.keys_view()
+    for i in 0u64..keys.len() {
+        let k = keys[i].clone()
+        let c = counts.lookup(k) ?? 0u64
+        let m = peaks.lookup(k) ?? 0u64
+        out.push(EntryUse { slot: k, opens: c, max_ms: m })
+    }
+    (newest, out)
+}
+
+priv fn compute_live(raw: view ProbeRaw, prev_opt: view Option<PulseState>) -> (Option<ProcSample>, Option<ProcSample>, VitalsBlock, PulseState) {
+    let dt = if prev_opt is .Some(prev) {
+        if raw.uptime > prev.uptime { raw.uptime - prev.uptime } else { 0.0 }
+    } else {
+        0.0
+    }
+
+    let psi_cpu = if prev_opt is .Some(prev) && dt > 0.5 && raw.psi_cpu_us >= prev.psi_cpu_us {
+        round_n((raw.psi_cpu_us - prev.psi_cpu_us).to_f64() / (dt * 10000.0), 100.0)
+    } else {
+        0.0
+    }
+    let psi_mem = if prev_opt is .Some(prev) && dt > 0.5 && raw.psi_mem_us >= prev.psi_mem_us {
+        round_n((raw.psi_mem_us - prev.psi_mem_us).to_f64() / (dt * 10000.0), 100.0)
+    } else {
+        0.0
+    }
+    let psi_io = if prev_opt is .Some(prev) && dt > 0.5 && raw.psi_io_us >= prev.psi_io_us {
+        round_n((raw.psi_io_us - prev.psi_io_us).to_f64() / (dt * 10000.0), 100.0)
+    } else {
+        0.0
+    }
+    let majflt_pm = if prev_opt is .Some(prev) && dt > 0.5 && raw.pgmajfault >= prev.pgmajfault {
+        round_n((raw.pgmajfault - prev.pgmajfault).to_f64() * 60.0 / dt, 10.0)
+    } else {
+        0.0
+    }
+
+    let shell_sample: Option<ProcSample> = if raw.shell_ok {
+        let mem_mb = (raw.shell_kb + 512) / 1024
+        let (since, before): (f64, f64) = if prev_opt is .Some(prev) && prev.shell_pid == raw.shell_pid && raw.uptime > prev.uptime {
+            let b_diff = if raw.shell_began > prev.shell_began { raw.shell_began - prev.shell_began } else { prev.shell_began - raw.shell_began }
+            if b_diff < 0.5 { (prev.uptime, prev.shell_cpu) } else { (raw.shell_began, 0.0f64) }
+        } else {
+            (raw.shell_began, 0.0f64)
+        }
+        let span = if raw.uptime - since > 1.0 { raw.uptime - since } else { 1.0 }
+        let used = if raw.shell_cpu >= before { raw.shell_cpu - before } else { 0.0 }
+        .Some(ProcSample { mem: mem_mb, cpu: round_n(100.0 * used / span, 100.0) })
+    } else {
+        .None
+    }
+
+    let hypr_sample: Option<ProcSample> = if raw.hypr_ok {
+        let mem_mb = (raw.hypr_kb + 512) / 1024
+        let (since, before): (f64, f64) = if prev_opt is .Some(prev) && prev.hypr_pid == raw.hypr_pid && raw.uptime > prev.uptime {
+            let b_diff = if raw.hypr_began > prev.hypr_began { raw.hypr_began - prev.hypr_began } else { prev.hypr_began - raw.hypr_began }
+            if b_diff < 0.5 { (prev.uptime, prev.hypr_cpu) } else { (raw.hypr_began, 0.0f64) }
+        } else {
+            (raw.hypr_began, 0.0f64)
+        }
+        let span = if raw.uptime - since > 1.0 { raw.uptime - since } else { 1.0 }
+        let used = if raw.hypr_cpu >= before { raw.hypr_cpu - before } else { 0.0 }
+        .Some(ProcSample { mem: mem_mb, cpu: round_n(100.0 * used / span, 100.0) })
+    } else {
+        .None
+    }
+
+    let ram_pct_f = if raw.mem_total_kb > 0 {
+        let used_kb = if raw.mem_total_kb > raw.mem_avail_kb { raw.mem_total_kb - raw.mem_avail_kb } else { 0 }
+        used_kb.to_f64() * 100.0 / raw.mem_total_kb.to_f64()
+    } else {
+        0.0
+    }
+    let ram_pct = (ram_pct_f + 0.5).to_i64()
+    let swap_used_kb = if raw.swap_total_kb > raw.swap_free_kb { raw.swap_total_kb - raw.swap_free_kb } else { 0 }
+    let swap_mb = (swap_used_kb + 512) / 1024
+    let cores_f = if raw.cores > 0 { raw.cores.to_f64() } else { 1.0 }
+    let load_norm = raw.load1 / cores_f
+    let load_pct = (load_norm * 100.0 + 0.5).to_i64()
+
+    let (sat, bottleneck) = saturation_model(psi_cpu, psi_mem, psi_io, load_norm, ram_pct_f, majflt_pm)
+
+    let prev_trail = if prev_opt is .Some(prev) { prev.trail_t } else { 0.0 }
+    let next_state = PulseState {
+        uptime: raw.uptime,
+        pgmajfault: raw.pgmajfault,
+        psi_cpu_us: raw.psi_cpu_us,
+        psi_mem_us: raw.psi_mem_us,
+        psi_io_us: raw.psi_io_us,
+        shell_pid: raw.shell_pid,
+        shell_began: raw.shell_began,
+        shell_cpu: raw.shell_cpu,
+        hypr_pid: raw.hypr_pid,
+        hypr_began: raw.hypr_began,
+        hypr_cpu: raw.hypr_cpu,
+        trail_t: prev_trail,
+    }
+
+    let vitals = VitalsBlock {
+        sat: sat,
+        bottleneck: bottleneck,
+        ram_pct: ram_pct,
+        swap_mb: swap_mb,
+        majflt_pm: majflt_pm,
+        load_pct: load_pct,
+        psi: PsiSample { cpu: psi_cpu, mem: psi_mem, io: psi_io },
+        threads: ThreadSample {
+            shell: if raw.shell_ok { raw.shell_threads } else { 0 },
+            hypr: if raw.hypr_ok { raw.hypr_threads } else { 0 },
+        },
+        helpers: HelperSample {
+            n: raw.helpers_n,
+            mb: (raw.helpers_kb + 512) / 1024,
+        },
+        entries: Vec.new<EntryUse>(),
+    }
+    (shell_sample, hypr_sample, vitals, next_state)
+}
+
+priv fn read_probe() -> Option<ProbeRaw> needs { Sys } {
+    let buf = Vec.filled<u8>(2048, 0u8)
+    let len = Sys.probe(mut buf)
+    if len <= 0i32 {
+        return .None
+    }
+    let slice = buf.slice(0, len.to_u64())
+    let text: Option<str> = try std.text.from_utf8(slice)
+    let .Some(json_str) = text else {
+        return .None
+    }
+    try std.json.decode<ProbeRaw>(json_str)
+}
+
+pub fn run_sample(cfg: SampleArgs) -> u8 needs { std.sys.Fs, std.sys.Stdio, Sys } {
+    let .Some(raw) = read_probe() else {
+        return 1
+    }
+    let prev_text: Option<str> = try std.sys.Fs.read_text(cfg.state_path)
+    let prev_state: Option<PulseState> = if prev_text is .Some(st) {
+        try std.json.decode<PulseState>(st)
+    } else {
+        .None
+    }
+
+    let (shell_s, hypr_s, vitals_base, state_mid) = compute_live(raw, prev_state)
+    let (newest_trail, entries) = collect_trail(cfg.trail_path, state_mid.trail_t)
+
+    let next_state = PulseState {
+        uptime: state_mid.uptime,
+        pgmajfault: state_mid.pgmajfault,
+        psi_cpu_us: state_mid.psi_cpu_us,
+        psi_mem_us: state_mid.psi_mem_us,
+        psi_io_us: state_mid.psi_io_us,
+        shell_pid: state_mid.shell_pid,
+        shell_began: state_mid.shell_began,
+        shell_cpu: state_mid.shell_cpu,
+        hypr_pid: state_mid.hypr_pid,
+        hypr_began: state_mid.hypr_began,
+        hypr_cpu: state_mid.hypr_cpu,
+        trail_t: newest_trail,
+    }
+    if (try std.sys.write_text(cfg.state_path, std.json.encode(next_state))).is_err() {
+        return 1
+    }
+
+    let vitals = VitalsBlock {
+        sat: vitals_base.sat,
+        bottleneck: vitals_base.bottleneck,
+        ram_pct: vitals_base.ram_pct,
+        swap_mb: vitals_base.swap_mb,
+        majflt_pm: vitals_base.majflt_pm,
+        load_pct: vitals_base.load_pct,
+        psi: vitals_base.psi,
+        threads: vitals_base.threads,
+        helpers: vitals_base.helpers,
+        entries: entries,
+    }
+    let rec = SampleRecord {
+        k: "sample",
+        t: raw.now_s,
+        version: cfg.version.clone(),
+        style: clean_style(cfg.style),
+        shell: shell_s,
+        hyprland: hypr_s,
+        vitals: vitals,
+    }
+    let line = std.json.encode(rec)
+    let out = std.bytes.Bytes.with_capacity(line.len() + 1)
+    out.push_str(line)
+    out.push_byte('\n')
+    let .Ok(_) = try std.sys.Stdio.write_out(out) else {
+        return 1
+    }
+    0
+}
+
+priv fn quantiles_of(mut vals: Vec<f64>) -> Quantiles {
+    let n = vals.len()
+    if n == 0 {
+        return Quantiles { n: 0, mean: 0.0, std: 0.0, p50: 0.0, p95: 0.0, max: 0.0 }
+    }
+    let mean: f64 = 0.0
+    let m2: f64 = 0.0
+    for i in 0u64..n {
+        let x = vals[i]
+        let k = (i + 1).to_f64()
+        let delta = x - mean
+        mean += delta / k
+        let delta2 = x - mean
+        m2 += delta * delta2
+    }
+    vals.sort_by { a, b =>
+        if a < b { .Less } else if a > b { .Greater } else { .Equal }
+    }
+    let variance = if n > 1 { m2 / (n - 1).to_f64() } else { 0.0 }
+    let p50_idx = (n - 1) / 2
+    let p95_idx = ((n - 1) * 95) / 100
+    Quantiles {
+        n: n,
+        mean: round_n(mean, 100.0),
+        std: round_n(std.f64.sqrt(variance), 100.0),
+        p50: round_n(vals[p50_idx], 100.0),
+        p95: round_n(vals[p95_idx], 100.0),
+        max: round_n(vals[n - 1], 100.0),
+    }
+}
+
+priv fn quantile_u64_p95(mut vals: Vec<u64>) -> u64 {
+    let n = vals.len()
+    if n == 0 {
+        return 0
+    }
+    vals.sort()
+    vals[((n - 1) * 95) / 100]
+}
+
+pub struct VitalsArgs {
+    pub diag_dir: str
+    pub state_path: str
+    pub trail_path: str
+    pub as_json: bool
+}
+
+pub fn run_vitals(cfg: VitalsArgs) -> u8 needs { std.sys.Fs, std.sys.Stdio, Sys } {
+    let .Some(raw) = read_probe() else {
+        return 1
+    }
+    let prev_text: Option<str> = try std.sys.Fs.read_text(cfg.state_path)
+    let prev_state: Option<PulseState> = if prev_text is .Some(st) {
+        try std.json.decode<PulseState>(st)
+    } else {
+        .None
+    }
+    let (_, _, live_v, _) = compute_live(raw, prev_state)
+
+    let sat_v = Vec.new<f64>()
+    let sh_mb_v = Vec.new<f64>()
+    let sh_cpu_v = Vec.new<f64>()
+    let hy_mb_v = Vec.new<f64>()
+    let hy_cpu_v = Vec.new<f64>()
+    let hlp_mb_v = Vec.new<f64>()
+    let thr_v = Vec.new<f64>()
+    let ram_v = Vec.new<f64>()
+    let ready_v = Vec.new<f64>()
+    let bottlenecks = Map.new<str, u64>()
+    let entry_opens = Map.new<str, u64>()
+    let entry_ms = Map.new<str, Vec<u64>>()
+
+    let psi_cpu_max: f64 = live_v.psi.cpu
+    let psi_mem_max: f64 = live_v.psi.mem
+    let psi_io_max: f64 = live_v.psi.io
+    let swap_max: i64 = live_v.swap_mb
+
+    let listed: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(cfg.diag_dir)
+    if listed is .Some(files) {
+        for i in 0u64..files.len() {
+            let de_opt = files.get_view(i)
+            if de_opt is .Some(de) {
+                if de.name.ends_with(".jsonl") {
+                    let full = std.path.join(cfg.diag_dir, de.name)
+                    let content: Option<str> = try std.sys.Fs.read_text(full)
+                    if content is .Some(body) {
+                        let lines = body.lines()
+                        for li in 0u64..lines.len() {
+                            let line = lines[li]
+                            if line.is_empty() {
+                                continue
+                            }
+                            let parsed: Option<StoredSampleLine> = try std.json.decode<StoredSampleLine>(line)
+                            if parsed is .Some(rec) {
+                                if rec.k == "start" && rec.ready >= 0.0 {
+                                    ready_v.push(rec.ready)
+                                } else if rec.k == "sample" {
+                                    if rec.shell is .Some(sh) {
+                                        if sh.mem >= 0 {
+                                            sh_mb_v.push(sh.mem.to_f64())
+                                        }
+                                        sh_cpu_v.push(sh.cpu)
+                                    }
+                                    if rec.hyprland is .Some(hy) {
+                                        if hy.mem >= 0 {
+                                            hy_mb_v.push(hy.mem.to_f64())
+                                        }
+                                        hy_cpu_v.push(hy.cpu)
+                                    }
+                                    if rec.vitals is .Some(vt) {
+                                        sat_v.push(vt.sat.to_f64())
+                                        hlp_mb_v.push(vt.helpers.mb.to_f64())
+                                        thr_v.push((vt.threads.shell + vt.threads.hypr).to_f64())
+                                        ram_v.push(vt.ram_pct.to_f64())
+                                        if vt.psi.cpu > psi_cpu_max {
+                                            psi_cpu_max = vt.psi.cpu
+                                        }
+                                        if vt.psi.mem > psi_mem_max {
+                                            psi_mem_max = vt.psi.mem
+                                        }
+                                        if vt.psi.io > psi_io_max {
+                                            psi_io_max = vt.psi.io
+                                        }
+                                        if vt.swap_mb > swap_max {
+                                            swap_max = vt.swap_mb
+                                        }
+                                        if vt.bottleneck != "none" && !vt.bottleneck.is_empty() {
+                                            let prev_b = bottlenecks.lookup(vt.bottleneck) ?? 0u64
+                                            bottlenecks.insert(vt.bottleneck, prev_b + 1u64)
+                                        }
+                                        for ei in 0u64..vt.entries.len() {
+                                            let eu_opt = vt.entries.get_view(ei)
+                                            if eu_opt is .Some(eu) {
+                                                let prev_o = entry_opens.lookup(eu.slot) ?? 0u64
+                                                entry_opens.insert(eu.slot.clone(), prev_o + eu.opens)
+                                                let arr = entry_ms.remove(eu.slot) ?? Vec.new<u64>()
+                                                arr.push(eu.max_ms)
+                                                entry_ms.insert(eu.slot.clone(), move arr)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let (_, live_entries) = collect_trail(cfg.trail_path, 0.0)
+    if entry_opens.len() == 0 {
+        for ei in 0u64..live_entries.len() {
+            let eu_opt = live_entries.get_view(ei)
+            if eu_opt is .Some(eu) {
+                entry_opens.insert(eu.slot.clone(), eu.opens)
+                let arr = Vec.new<u64>()
+                arr.push(eu.max_ms)
+                entry_ms.insert(eu.slot.clone(), move arr)
+            }
+        }
+    }
+
+    let summaries = Vec.new<EntrySummary>()
+    let ekeys = entry_opens.keys_view()
+    for i in 0u64..ekeys.len() {
+        let slot = ekeys[i].clone()
+        let opens = entry_opens.lookup(slot) ?? 0u64
+        let ms_vec = entry_ms.remove(slot) ?? Vec.new<u64>()
+        summaries.push(EntrySummary {
+            slot: slot,
+            opens: opens,
+            p95_ms: quantile_u64_p95(mut ms_vec),
+        })
+    }
+    summaries.sort_by { a, b =>
+        if a.opens > b.opens { .Less } else if a.opens < b.opens { .Greater } else { .Equal }
+    }
+
+    let sample_n = sh_mb_v.len()
+    let report = VitalsReport {
+        samples: sample_n,
+        live_sat: live_v.sat,
+        live_bottleneck: live_v.bottleneck,
+        live_ram_pct: live_v.ram_pct,
+        live_swap_mb: live_v.swap_mb,
+        live_helpers_n: live_v.helpers.n,
+        live_helpers_mb: live_v.helpers.mb,
+        live_shell_threads: live_v.threads.shell,
+        live_hypr_threads: live_v.threads.hypr,
+        sat: quantiles_of(mut sat_v),
+        shell_mb: quantiles_of(mut sh_mb_v),
+        shell_cpu: quantiles_of(mut sh_cpu_v),
+        hypr_mb: quantiles_of(mut hy_mb_v),
+        hypr_cpu: quantiles_of(mut hy_cpu_v),
+        helpers_mb: quantiles_of(mut hlp_mb_v),
+        threads: quantiles_of(mut thr_v),
+        ram_pct: quantiles_of(mut ram_v),
+        psi_cpu_max: psi_cpu_max,
+        psi_mem_max: psi_mem_max,
+        psi_io_max: psi_io_max,
+        swap_max_mb: swap_max,
+        ready_s: quantiles_of(mut ready_v),
+        bottlenecks: move bottlenecks,
+        entries: move summaries,
+    }
+
+    let out = std.bytes.Bytes.new()
+    if cfg.as_json {
+        out.push_str(std.json.encode(report))
+        out.push_byte('\n')
+    } else {
+        let sh_live_mb = if raw.shell_ok { (raw.shell_kb + 512) / 1024 } else { 0 }
+        let hy_live_mb = if raw.hypr_ok { (raw.hypr_kb + 512) / 1024 } else { 0 }
+        out.push_str("Muda Vitals (Blood engine)\n")
+        out.push_str("  Live saturation : ${report.live_sat}/100 (bottleneck: ${report.live_bottleneck}) | RAM ${report.live_ram_pct}% | Swap ${report.live_swap_mb} MB\n")
+        out.push_str("  Live processes  : shell ${sh_live_mb} MB (${report.live_shell_threads} threads) | Hyprland ${hy_live_mb} MB (${report.live_hypr_threads} threads) | helpers ${report.live_helpers_n} (${report.live_helpers_mb} MB)\n")
+        out.push_str("  Peak PSI stalls : cpu ${report.psi_cpu_max}% | mem ${report.psi_mem_max}% | io ${report.psi_io_max}%\n")
+        if report.samples > 0 {
+            out.push_str("  History (${report.samples} samples):\n")
+            out.push_str("    Shell RAM     : p50=${report.shell_mb.p50} MB  p95=${report.shell_mb.p95} MB  max=${report.shell_mb.max} MB  (mean ${report.shell_mb.mean} ± ${report.shell_mb.std})\n")
+            out.push_str("    Shell CPU     : p50=${report.shell_cpu.p50}%   p95=${report.shell_cpu.p95}%   max=${report.shell_cpu.max}%\n")
+            out.push_str("    Hyprland RAM  : p50=${report.hypr_mb.p50} MB  p95=${report.hypr_mb.p95} MB  max=${report.hypr_mb.max} MB\n")
+            out.push_str("    Hyprland CPU  : p50=${report.hypr_cpu.p50}%   p95=${report.hypr_cpu.p95}%   max=${report.hypr_cpu.max}%\n")
+            if report.ready_s.n > 0 {
+                out.push_str("    Start ready   : p50=${report.ready_s.p50} s   p95=${report.ready_s.p95} s   max=${report.ready_s.max} s\n")
+            }
+        }
+        if report.entries.len() > 0 {
+            out.push_str("  Entry-point usage & UI latency:\n")
+            for i in 0u64..report.entries.len() {
+                let e_opt = report.entries.get_view(i)
+                if e_opt is .Some(e) {
+                    out.push_str("    ${e.slot}: ${e.opens} opens (p95 stall: ${e.p95_ms} ms)\n")
+                }
+            }
+        }
+    }
+    let .Ok(_) = try std.sys.Stdio.write_out(out) else {
+        return 1
+    }
+    0
+}

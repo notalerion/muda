@@ -258,10 +258,18 @@ Scope {
 
         interval: 100
         onTriggered: {
-            const late = Date.now() - lateness.began - lateness.interval;
-            if (late < 250 || late > 60000)
+            const late = Math.max(0, Date.now() - lateness.began - lateness.interval);
+            if (late > 60000)
                 return;
-            root.trail = root.trail.map(s => s.t === lateness.step ? Object.assign({}, s, { late: Math.round(late) }) : s);
+            const rounded = Math.round(late);
+            root.trail = root.trail.map(s => {
+                if (s.t !== lateness.step)
+                    return s;
+                const extra = { ms: rounded };
+                if (rounded >= 250)
+                    extra.late = rounded;
+                return Object.assign({}, s, extra);
+            });
             trailFile.setText(JSON.stringify(root.trail));
         }
     }
