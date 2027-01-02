@@ -84,8 +84,44 @@ function findBest(list, typed, namesOf, textOf) {
 
 const OTHER = 0, SMALL = 1, CAPITAL = 2, NUMBER = 3;
 
+const ASCII_KIND = (() => {
+    const t = new Uint8Array(128);
+    for (let i = 48; i <= 57; i++)
+        t[i] = NUMBER;
+    for (let i = 65; i <= 90; i++)
+        t[i] = CAPITAL;
+    for (let i = 97; i <= 122; i++)
+        t[i] = SMALL;
+    return t;
+})();
+
+const ASCII_LOWER = Array.from({ length: 128 }, (_, i) => String.fromCharCode(i >= 65 && i <= 90 ? i + 32 : i));
+
+function isAscii(text) {
+    for (let i = 0; i < text.length; i++) {
+        if (text.charCodeAt(i) > 127)
+            return false;
+    }
+    return true;
+}
+
+function asciiMask(text) {
+    let mask = 0;
+    for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        if (c <= 127) {
+            const low = c >= 65 && c <= 90 ? c + 32 : c;
+            mask |= 1 << (low & 31);
+        }
+    }
+    return mask;
+}
+
 function kindOf(letter) {
-    return letter >= "0" && letter <= "9" ? NUMBER : letter !== letter.toUpperCase() ? SMALL : letter !== letter.toLowerCase() ? CAPITAL : OTHER;
+    const c = letter.charCodeAt(0);
+    if (c < 128)
+        return ASCII_KIND[c];
+    return letter !== letter.toUpperCase() ? SMALL : letter !== letter.toLowerCase() ? CAPITAL : OTHER;
 }
 
 function bonusOf(before, now) {
@@ -95,6 +131,14 @@ function bonusOf(before, now) {
 const UNDIVIDED = { "\u0131": "i", "\u0142": "l", "\u0141": "L", "\u00f8": "o", "\u00d8": "O", "\u0111": "d", "\u0110": "D" };
 
 function lettersOf(text, small) {
+    if (isAscii(text)) {
+        const out = new Array(text.length);
+        for (let i = 0; i < text.length; i++) {
+            const c = text.charCodeAt(i);
+            out[i] = small ? ASCII_LOWER[c] : text[i];
+        }
+        return out;
+    }
     return text.normalize().split("").map(c => {
         const bare = c <= "\x7f" ? c : UNDIVIDED[c] ?? c.normalize("NFD").replace(/[\u0300-\u036f]+$/, "");
         return small ? bare.toLowerCase() : bare;
@@ -106,46 +150,116 @@ function inOrder(letters, wanted) {
     return wanted.every(letter => (at = letters.indexOf(letter, at + 1)) >= 0);
 }
 
-function likeness(text, typed) {
-    const letters = lettersOf(text, typed === typed.toLowerCase()), wanted = lettersOf(typed, false);
+let scratchCap = 256;
+let scoresA = new Int32Array(scratchCap);
+let scoresB = new Int32Array(scratchCap);
+let runsA = new Int32Array(scratchCap);
+let runsB = new Int32Array(scratchCap);
+let bonusBuf = new Int32Array(scratchCap);
+
+function ensureScratch(len) {
+    if (len <= scratchCap)
+        return;
+    while (scratchCap < len)
+        scratchCap <<= 1;
+    scoresA = new Int32Array(scratchCap);
+    scoresB = new Int32Array(scratchCap);
+    runsA = new Int32Array(scratchCap);
+    runsB = new Int32Array(scratchCap);
+    bonusBuf = new Int32Array(scratchCap);
+}
+
+function likeness(text, typed, wantedMask, preWanted, lowerTyped) {
+    const textAscii = isAscii(text);
+    if (textAscii && wantedMask !== undefined && (asciiMask(text) & wantedMask) !== wantedMask)
+        return 0;
+    const small = lowerTyped !== undefined ? lowerTyped : typed === typed.toLowerCase();
+    const wanted = preWanted ?? lettersOf(typed, false);
+    const letters = textAscii ? (() => {
+        const out = new Array(text.length);
+        for (let i = 0; i < text.length; i++)
+            out[i] = small ? ASCII_LOWER[text.charCodeAt(i)] : text[i];
+        return out;
+    })() : lettersOf(text, small);
     if (!inOrder(letters, wanted))
         return 0;
-    const kinds = text.normalize().split("").map(kindOf);
-    const bonus = kinds.map((kind, i) => bonusOf(i > 0 ? kinds[i - 1] : OTHER, kind));
+    const n = letters.length;
+    ensureScratch(n);
+    if (textAscii) {
+        let prev = OTHER;
+        for (let i = 0; i < n; i++) {
+            const k = ASCII_KIND[text.charCodeAt(i)];
+            bonusBuf[i] = bonusOf(prev, k);
+            prev = k;
+        }
+    } else {
+        const raw = text.normalize();
+        let prev = OTHER;
+        for (let i = 0; i < n; i++) {
+            const k = i < raw.length ? kindOf(raw[i]) : OTHER;
+            bonusBuf[i] = bonusOf(prev, k);
+            prev = k;
+        }
+    }
     const last = letters.lastIndexOf(wanted[wanted.length - 1]);
-    let scores = [], runs = [], from = -1;
-    for (const [row, letter] of wanted.entries()) {
-        from = letters.indexOf(letter, from + 1);
-        const nextScores = [], nextRuns = [];
+    scoresA.fill(0, 0, last + 1);
+    scoresB.fill(0, 0, last + 1);
+    runsA.fill(0, 0, last + 1);
+    runsB.fill(0, 0, last + 1);
+    let scores = scoresA, nextScores = scoresB, runs = runsA, nextRuns = runsB;
+    let from = -1;
+    for (let row = 0; row < wanted.length; row++) {
+        const letter = wanted[row];
+        const nextFrom = letters.indexOf(letter, from + 1);
+        for (let z = Math.max(0, from); z < nextFrom; z++)
+            nextScores[z] = nextRuns[z] = 0;
+        from = nextFrom;
         let inGap = false;
         for (let i = from; i <= last; i++) {
-            const skipped = (nextScores[i - 1] ?? 0) - (inGap ? 1 : 3);
+            const skipped = (i > from ? nextScores[i - 1] : 0) - (inGap ? 1 : 3);
             let hit = 0, run = 0;
             if (letters[i] === letter && row === 0) {
-                hit = 16 + 2 * bonus[i];
+                hit = 16 + 2 * bonusBuf[i];
                 run = 1;
             } else if (letters[i] === letter) {
-                run = bonus[i] === 8 ? 1 : (runs[i - 1] ?? 0) + 1;
-                const inRun = run > 1 ? Math.max(bonus[i], 4, bonus[i - run + 1]) : bonus[i];
-                hit = (scores[i - 1] ?? 0) + 16;
+                run = bonusBuf[i] === 8 ? 1 : (i > 0 ? runs[i - 1] : 0) + 1;
+                const inRun = run > 1 ? Math.max(bonusBuf[i], 4, bonusBuf[i - run + 1]) : bonusBuf[i];
+                hit = (i > 0 ? scores[i - 1] : 0) + 16;
                 if (hit + inRun < skipped)
                     run = 0;
-                hit += run === 0 ? bonus[i] : inRun;
+                hit += run === 0 ? bonusBuf[i] : inRun;
             }
             inGap = row === 0 ? run === 0 : hit < skipped;
-            nextScores[i] = Math.max(hit, row === 0 && run === 1 ? 0 : skipped, 0);
+            const floor = row === 0 && run === 1 ? 0 : skipped;
+            nextScores[i] = hit > floor ? (hit > 0 ? hit : 0) : (floor > 0 ? floor : 0);
             nextRuns[i] = run;
         }
-        [scores, runs] = [nextScores, nextRuns];
+        prevFrom = from;
+        [scores, nextScores] = [nextScores, scores];
+        [runs, nextRuns] = [nextRuns, runs];
     }
-    return scores.reduce((most, score) => Math.max(most, score), 0);
+    let most = 0;
+    for (let i = from; i <= last; i++) {
+        if (scores[i] > most)
+            most = scores[i];
+    }
+    return most;
 }
 
 function likest(list, typed, textOf) {
     const all = Array.from(list ?? []), whole = String(typed ?? "").trim().replace(/\s+/g, " ");
     if (whole === "")
         return all;
-    const hits = all.map(e => ({ e, text: String(textOf(e) ?? "") })).map(({ e, text }, at) => ({ e, at, score: likeness(text, whole), length: text.trim().length })).filter(hit => hit.score > 0);
+    const lowerTyped = whole === whole.toLowerCase();
+    const preWanted = lettersOf(whole, false);
+    const wantedMask = isAscii(whole) ? asciiMask(whole) : undefined;
+    const hits = [];
+    for (let at = 0; at < all.length; at++) {
+        const e = all[at], text = String(textOf(e) ?? "");
+        const score = likeness(text, whole, wantedMask, preWanted, lowerTyped);
+        if (score > 0)
+            hits.push({ e, at, score, length: text.trim().length });
+    }
     return hits.length > 0 ? hits.sort((a, b) => b.score - a.score || a.length - b.length || a.at - b.at).map(hit => hit.e) : find(all, typed, textOf);
 }
 

@@ -7,7 +7,7 @@ local zones   = require("hyprland.zones")
 
 local clamp = windows.clamp
 
-local DRAG_THRESHOLD = 4
+local DRAG_THRESHOLD_SQ = 16
 local STILL          = 2
 local TICK_MS        = 16
 local LAYOUTS_REACH  = 360
@@ -132,7 +132,8 @@ local function is_small_by_itself(d, win, far)
 end
 
 local function begins_to_move(d, win, now, pos)
-    local far = math.sqrt((pos.x - d.pressed_at.x) ^ 2 + (pos.y - d.pressed_at.y) ^ 2) >= DRAG_THRESHOLD
+    local dx, dy = pos.x - d.pressed_at.x, pos.y - d.pressed_at.y
+    local far = dx * dx + dy * dy >= DRAG_THRESHOLD_SQ
     local small = is_small_by_itself(d, win, far)
     if not small and has_other_size(now, d.from) then
         resize_neighbours(d, now)

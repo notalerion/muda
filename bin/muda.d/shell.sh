@@ -51,9 +51,29 @@ bound_log() { # process of the shell, file: when it is too long, its newest part
     done
 }
 
+shell_malloc_conf() {
+    local k v mem=16000000
+    while read -r k v _; do
+        [[ $k == MemTotal: ]] && { mem=$v; break; }
+    done </proc/meminfo 2>/dev/null || true
+    if ((mem <= 8500000)); then
+        echo "background_thread:false,narenas:1,dirty_decay_ms:1000,muzzy_decay_ms:0,tcache_max:4096"
+    else
+        echo "background_thread:false,narenas:2,dirty_decay_ms:1500,muzzy_decay_ms:0,tcache_max:8192"
+    fi
+}
+
+shell_hw_decode() {
+    local d drv
+    for d in /sys/class/drm/renderD*/device/driver; do
+        drv=$(readlink "$d" 2>/dev/null) || continue
+        case ${drv##*/} in amdgpu | i915 | xe) echo "vaapi"; return ;; esac
+    done
+}
+
 # The parent of the shell for as long as it runs. When the shell ends by itself, it starts again
 run_shell() { # folder release
-    local pid log keeper ends=$runtime/muda-shell.ends now zone
+    local pid log keeper ends=$runtime/muda-shell.ends now zone hwdec
     log=$(realpath "/proc/$$/fd/1" 2>/dev/null) || log='' # a pipe has no path
     # With the system clock in UTC (security), the shell alone shows the local time
     zone=''
@@ -61,9 +81,11 @@ run_shell() { # folder release
     [[ ! $zone =~ ^[A-Za-z0-9_+/-]+$ ]] || export TZ=$zone MUDA_ZONE=$zone
     # Quickshell watches only the folders of programs that are there when it starts: https://git.outfoxxed.me/quickshell/quickshell/src/branch/master/src/core/desktopentrymonitor.cpp
     mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/applications" || true
-    # Memory of closed panels goes back to the system also while nothing happens
-    # Quickshell's detailed log has no end and lies in memory: https://git.outfoxxed.me/quickshell/quickshell/src/branch/master/src/core/logging.cpp
-    MALLOC_CONF=${MALLOC_CONF:-background_thread:true,narenas:2,dirty_decay_ms:2000,muzzy_decay_ms:0} qs -p "$1" --no-detailed-logs &
+    hwdec=${QT_FFMPEG_DECODING_HW_DEVICE_TYPES:-$(shell_hw_decode)}
+    MALLOC_CONF=${MALLOC_CONF:-$(shell_malloc_conf)} \
+        LP_NUM_THREADS=${LP_NUM_THREADS:-2} OMP_NUM_THREADS=${OMP_NUM_THREADS:-2} \
+        ${hwdec:+QT_FFMPEG_DECODING_HW_DEVICE_TYPES="$hwdec"} \
+        qs -p "$1" --no-detailed-logs &
     pid=$!
     echo "$pid" >"$runtime/muda-shell.pid"
     [[ $1 == */shell/rescue ]] || own_notices "$pid" & # the rescue shell shows no messages itself

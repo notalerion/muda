@@ -80,23 +80,25 @@ def told(name, module):
                           "choices": [{"value": c[0], "name": c[1]} for c in s.get("choices", [])]} for k, s in getattr(module, "SETTINGS", {}).items()]}
 
 
+TO_LINEAR = tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (i / 255 for i in range(256)))
+TO_SRGB = tuple((12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055) * 255 for v in (i / 1024 for i in range(1025)))
+
+
 def linear(hexed):
     hexed = re.sub(r"^#(..)?(?=.{6}$)", "", str(hexed))
     try:
-        values = [int(hexed[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        return (TO_LINEAR[int(hexed[0:2], 16)], TO_LINEAR[int(hexed[2:4], 16)], TO_LINEAR[int(hexed[4:6], 16)])
     except ValueError:
         return (0.0, 0.0, 0.0)
-    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in values)
 
 
 def colour(value, scale=1.0):
     """0 to 255 each, as a screen has them"""
-    out = []
-    for v in value:
-        v = min(1.0, max(0.0, float(v)))
-        out.append(round((12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055) * 255 * scale))
-    r, g, b = out
-    return r, g, b
+    r, g, b = value
+    ri = 0 if r <= 0.0 else 1024 if r >= 1.0 else int(r * 1024 + 0.5)
+    gi = 0 if g <= 0.0 else 1024 if g >= 1.0 else int(g * 1024 + 0.5)
+    bi = 0 if b <= 0.0 else 1024 if b >= 1.0 else int(b * 1024 + 0.5)
+    return (round(TO_SRGB[ri] * scale), round(TO_SRGB[gi] * scale), round(TO_SRGB[bi] * scale))
 
 
 # --- Typed keys

@@ -32,27 +32,58 @@ function glass(grey, behind) {
     return Qt.rgba(l + (v[0] - l) * k, l + (v[1] - l) * k, l + (v[2] - l) * k, c.a);
 }
 
+const SRGB_LUT = (() => {
+    const lut = new Float64Array(256);
+    for (let i = 0; i < 256; i++) {
+        const v = i / 255;
+        lut[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    }
+    return lut;
+})();
+
 function luminance(colour) {
     const c = Qt.color(colour);
-    const lin = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+    return 0.2126 * SRGB_LUT[(c.r * 255 + 0.5) | 0]
+        + 0.7152 * SRGB_LUT[(c.g * 255 + 0.5) | 0]
+        + 0.0722 * SRGB_LUT[(c.b * 255 + 0.5) | 0];
 }
 
-// Black or white, whichever reads better on the colour (WCAG contrast, always above 4.5:1)
 function textOn(colour) {
     return luminance(colour) > 0.179 ? "#000000" : "#ffffff";
 }
 
+function contrastLum(a, b) {
+    return a > b ? (a + 0.05) / (b + 0.05) : (b + 0.05) / (a + 0.05);
+}
+
 function contrast(one, other) {
-    const [low, high] = [luminance(one), luminance(other)].sort((a, b) => a - b);
-    return (high + 0.05) / (low + 0.05);
+    return contrastLum(luminance(one), luminance(other));
 }
 
 function legible(colour, ground) {
     const c = Qt.color(colour);
-    const step = textOn(ground) === "#ffffff" ? 0.02 : -0.02;
-    let out = c;
-    for (let l = c.hslLightness; contrast(out, ground) < 4.5 && l > 0 && l < 1; l += step)
-        out = Qt.hsla(Math.max(0, c.hslHue), c.hslSaturation, Math.max(0, Math.min(1, l + step)), 1);
-    return out;
+    const gLum = luminance(ground);
+    if (contrastLum(luminance(c), gLum) >= 4.5)
+        return c;
+    const hue = Math.max(0, c.hslHue), sat = c.hslSaturation;
+    const up = gLum <= 0.179;
+    let lo = up ? c.hslLightness : 0;
+    let hi = up ? 1 : c.hslLightness;
+    let best = Qt.hsla(hue, sat, up ? 1 : 0, 1);
+    for (let step = 0; step < 8; step++) {
+        const mid = (lo + hi) * 0.5;
+        const probe = Qt.hsla(hue, sat, mid, 1);
+        if (contrastLum(luminance(probe), gLum) >= 4.5) {
+            best = probe;
+            if (up)
+                hi = mid;
+            else
+                lo = mid;
+        } else if (up) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return best;
 }

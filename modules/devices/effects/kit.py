@@ -30,21 +30,30 @@ def hue(part):
     return tuple(min(1.0, max(0.0, abs((part * 6 + shift) % 6 - 3) - 1)) for shift in (0, 4, 2))
 
 
+SWING_LUT = tuple(0.5 - 0.5 * math.cos(i * math.tau / 1024) for i in range(1024))
+
+
 def swing(part):
     """0 to 1 and back, softly, once for each whole number"""
-    return 0.5 - 0.5 * math.cos(part * math.tau)
+    return SWING_LUT[int(part * 1024) & 1023]
 
 
 def bump(distance, width):
     """1 in the middle, softly 0 at `width`"""
     away = min(1.0, abs(distance) / max(width, 1e-6))
-    return (1 - away * away) ** 2
+    t = 1.0 - away * away
+    return t * t
 
 
 def chance(*numbers):
     """0 to 1, always the same for the same numbers: it looks random and needs no memory"""
-    value = math.sin(sum(n * k for n, k in zip(numbers, (12.9898, 78.233, 37.719)))) * 43758.5453
-    return value - math.floor(value)
+    h = 0x811C9DC5
+    for n in numbers:
+        v = int(n * 65536) & 0xFFFFFFFF
+        h = ((h ^ v) * 0x9E3779B1) & 0xFFFFFFFF
+    h = ((h ^ (h >> 16)) * 0x85EBCA6B) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 0xC2B2AE35) & 0xFFFFFFFF
+    return ((h ^ (h >> 16)) & 0xFFFFFF) / 0x1000000
 
 
 def drift(value, seed=0.0):

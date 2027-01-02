@@ -83,31 +83,41 @@ def tint(rgb: Sequence[int], accent: str, amount: int) -> RGB:
     return of_hls(hue, hls(rgb)[1], amount / 100 * min(1.0, saturation * 3))
 
 
+LINEAR_LUT = tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in range(256)))
+
+
 def luminance(rgb: Sequence[int]) -> float:
-    red, green, blue = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in rgb))
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    return 0.2126 * LINEAR_LUT[rgb[0]] + 0.7152 * LINEAR_LUT[rgb[1]] + 0.0722 * LINEAR_LUT[rgb[2]]
 
 
 def contrast(one: Sequence[int], other: Sequence[int]) -> float:
-    dark, light = sorted((luminance(one), luminance(other)))
-    return (light + 0.05) / (dark + 0.05)
+    a, b = luminance(one) + 0.05, luminance(other) + 0.05
+    return a / b if a > b else b / a
 
 
 def readable(rgb: RGB, grounds: Iterable[RGB]) -> RGB:
     """The nearest lightness of a colour that can be read on all these grounds, else the best there is"""
-    hue, light, saturation = hls(rgb)
-    grounds = list(grounds)
+    ground_lums = tuple(luminance(g) + 0.05 for g in grounds)
+    if not ground_lums:
+        return rgb
 
     def least(colour: RGB) -> float:
-        return min(contrast(colour, ground) for ground in grounds)
+        lum = luminance(colour) + 0.05
+        return min(lum / g if lum > g else g / lum for g in ground_lums)
 
-    def nearest() -> Iterable[RGB]:
-        yield rgb
-        for step in range(1, 101):
-            for way in (1, -1):
-                yield of_hls(hue, max(0.0, min(1.0, light + way * step / 100)), saturation)
-
-    return next((colour for colour in nearest() if least(colour) >= READABLE), None) or max(nearest(), key=least)
+    if least(rgb) >= READABLE:
+        return rgb
+    hue, light, saturation = hls(rgb)
+    best, best_score = rgb, least(rgb)
+    for step in range(1, 101):
+        for way in (1, -1):
+            candidate = of_hls(hue, max(0.0, min(1.0, light + way * step / 100)), saturation)
+            score = least(candidate)
+            if score >= READABLE:
+                return candidate
+            if score > best_score:
+                best, best_score = candidate, score
+    return best
 
 
 def tinted(scheme: Scheme, accent: str, amount: int) -> Scheme:

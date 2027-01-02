@@ -49,7 +49,7 @@ MouseArea {
         if (root.trackingScroll) {
             const dx = mouse.x - root.lastScrollX;
             const dy = mouse.y - root.lastScrollY;
-            if (Math.sqrt(dx * dx + dy * dy) > root.moveThreshold) {
+            if (dx * dx + dy * dy > root.moveThreshold * root.moveThreshold) {
                 root.movedAway();
                 root.trackingScroll = false;
             }
