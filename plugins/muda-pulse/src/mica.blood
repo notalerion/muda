@@ -100,7 +100,7 @@ priv fn cache_dir_root() -> Option<str> needs { std.sys.Env } {
     let xdg_res = try std.os.env("XDG_CACHE_HOME")
     if xdg_res is .Ok(xdg) {
         if xdg.len() > 0 {
-            return .Some("{xdg}/muda/mica")
+            return .Some("${xdg}/muda/mica")
         }
     }
     let .Ok(home) = try std.os.env("HOME") else {
@@ -109,7 +109,7 @@ priv fn cache_dir_root() -> Option<str> needs { std.sys.Env } {
     if home.len() == 0 {
         return .None
     }
-    .Some("{home}/.cache/muda/mica")
+    .Some("${home}/.cache/muda/mica")
 }
 
 priv fn mica_cache_path(
@@ -153,7 +153,7 @@ priv fn mica_cache_path(
     let .Ok(h) = try hex.to_str() else {
         return .None
     }
-    .Some("{dir}/mica-{kind}-{mode}-{h}.png")
+    .Some("${dir}/mica-${kind}-${mode}-${h}.png")
 }
 
 priv fn clamp_u8_i64(v: i64) -> u8 {

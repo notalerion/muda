@@ -41,7 +41,7 @@ import listen  # noqa: E402
 HERE = pathlib.Path(__file__).resolve().parent
 UNIT = "muda-twindesk.service"
 REST = "muda-twindesk-rest"
-REST_EVERY = 300
+REST_EVERY = 90
 ONLY_WAITED_FOR = ("waiting", "connecting", "reconnecting")
 SWITCHES = {"pointer": True, "clipboard": True, "files": True, "phone": False}
 HELPER = "macshare-linuxhelper"
@@ -300,7 +300,8 @@ def command():
     # Chromium fetches spelling dictionaries from there at every start, unasked. The last one: when its GPU process
     # dies twice, as when it is stopped, it does not start itself again as an X11 program, which knows no monitors here
     return [str(program.resolve()), "--host-rules=MAP *.gvt1.com ~NOTFOUND", "--user-data-dir=%s" % data_dir(),
-            "--twindesk-gpu-fallback"]
+            "--twindesk-gpu-fallback", "--disable-background-networking", "--disable-component-update",
+            "--disable-domain-reliability", "--no-pings", "--renderer-process-limit=2"]
 
 
 def transient(unit, options, todo):
@@ -388,7 +389,7 @@ def in_use(pid):
         states = [d.get("state") for d in api("debug/devices") if d.get("id") in listen.paired(data_dir())]
     except (Problem, ValueError):
         return True
-    return clients is None or looked_ago() < REST_EVERY or any(c["pid"] == pid for c in clients) or any(s not in ONLY_WAITED_FOR for s in states)
+    return clients is None or looked_ago() < 60 or any(c["pid"] == pid for c in clients) or any(s not in ONLY_WAITED_FOR for s in states)
 
 
 def looked_ago():

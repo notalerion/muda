@@ -337,8 +337,8 @@ Singleton {
     }
 
     Timer {
-        interval: 3600000
-        running: root.asked
+        interval: Nmcli.metered ? 10800000 : 3600000
+        running: root.asked && root.allowed && root.online
         repeat: true
         onTriggered: root.refresh()
     }

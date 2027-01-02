@@ -20,6 +20,7 @@ Singleton {
     readonly property string own: Quickshell.env("MUDA_USER_DIR") || `${Quickshell.env("XDG_CONFIG_HOME") || `${home}/.config`}/muda`
     readonly property string modules: Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")
     readonly property string core: `${modules}/../build/plugins/muda-core`
+    readonly property string pulse: `${modules}/../build/plugins/muda-pulse`
 
     function openFolder(path: string): void {
         Quickshell.execDetached([`${modules}/files/open`, path]);

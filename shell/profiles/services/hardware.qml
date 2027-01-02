@@ -821,12 +821,17 @@ Scope {
     }
 
     readonly property string engine: `${Paths.modules}/devices/devices.py`
-    readonly property string pulse: `${Paths.modules}/../build/plugins/muda-pulse`
+    readonly property string pulse: Paths.pulse
 
     HelperProcess {
         id: helper
 
         script: `file://${root.engine}`
+    }
+    HelperProcess {
+        id: fansHelper
+
+        script: "sh"
     }
 
     HelperProcess {
@@ -942,7 +947,7 @@ Scope {
         interval: 2500
         repeat: true
         running: root.watchers > 0 && root.fans.fans.length + root.fans.temps.length > 0
-        onTriggered: helper.call(["fans"], said => {
+        onTriggered: fansHelper.call(["-c", 'if [ -x "$1" ]; then BLOOD_THREADS=1 exec "$1" fans; fi; exec python3 "$2" fans', "sh", root.pulse, root.engine], said => {
             if (said.ok)
                 root.fans = Object.assign({}, root.fans, { fans: said.fans, temps: said.temps });
         }, null)

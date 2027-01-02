@@ -3,6 +3,15 @@
 # What the window of a process works on, while it is open (closedWindows.qml): "terminal PID" its folder,
 # "files PID" the folder Dolphin shows, as JSON, "program PID" the files it was started with, one on a line
 # New: looked at openagain.py, which reads the same; to start Python for each window that is used costs 0.15 s of processor
+PULSE="$(dirname "$0")/../../build/plugins/muda-pulse"
+case $1 in
+terminal|program)
+    if [ -x "$PULSE" ]; then
+        BLOOD_THREADS=1 exec "$PULSE" work "$1" "$2"
+    fi
+    ;;
+esac
+
 is_shell() {
     child=$1
     stat=$(cat "/proc/$child/stat" 2>/dev/null) || return 1

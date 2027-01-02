@@ -1,0 +1,541 @@
+namespace muda_pulse
+
+@derive(std.Json)
+pub struct SoundChoice {
+    file: str
+    volume: f64
+}
+
+priv struct SoundTheme {
+    name: str
+    folders: Vec<str>
+    inherits: Vec<str>
+}
+
+priv fn db_to_linear_pade(db: f64) -> f64 {
+    if db == 0.0 {
+        return 1.0
+    }
+    let u = db * 0.028782313662425573
+    let u2 = u * u
+    let u3 = u2 * u
+    let even = 120.0 + 12.0 * u2
+    let odd = 60.0 * u + u3
+    let r = (even + odd) / (even - odd)
+    let r2 = r * r
+    round_n(r2 * r2, 1000.0)
+}
+
+priv fn trim_db(theme_name: str, sound_name: str) -> f64 {
+    if theme_name == "ocean" {
+        if sound_name == "message-new-instant" { return -13.8 }
+        if sound_name == "desktop-login" { return -14.6 }
+        if sound_name == "service-login" { return -12.4 }
+        if sound_name == "power-plug" { return -11.4 }
+        if sound_name == "power-unplug" { return -12.1 }
+        if sound_name == "device-added" { return -12.6 }
+        if sound_name == "device-removed" { return -12.8 }
+        if sound_name == "battery-low" { return -12.3 }
+        if sound_name == "battery-caution" { return -13.3 }
+        if sound_name == "dialog-warning" { return -12.6 }
+        return 0.0
+    }
+    if theme_name == "freedesktop" {
+        if sound_name == "message-new-instant" { return 0.9 }
+        if sound_name == "service-login" { return -10.6 }
+        if sound_name == "power-plug" { return 6.8 }
+        if sound_name == "power-unplug" { return 6.9 }
+        if sound_name == "device-added" { return 6.8 }
+        if sound_name == "device-removed" { return 6.9 }
+        if sound_name == "dialog-warning" { return 1.6 }
+        if sound_name == "screen-capture" { return -4.3 }
+        return 0.0
+    }
+    0.0
+}
+
+priv fn is_regular_file(path: str) -> bool needs { std.sys.Fs } {
+    let res = try std.sys.Fs.stat(path)
+    if res is .Ok(st) {
+        if st.kind == .File {
+            return true
+        }
+        if st.kind == .Symlink {
+            let r_res = try std.sys.Fs.resolve(path)
+            if r_res is .Ok(target) {
+                let t_res = try std.sys.Fs.stat(target)
+                if t_res is .Ok(tst) {
+                    return tst.kind == .File
+                }
+            }
+        }
+    }
+    false
+}
+
+priv fn str_less(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    for i in 0u64..n {
+        if ab[i] < bb[i] {
+            return true
+        }
+        if ab[i] > bb[i] {
+            return false
+        }
+    }
+    ab.len() < bb.len()
+}
+
+priv fn slice_to_str(src: [u8], start: u64, end: u64) -> str {
+    if end <= start {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(end - start)
+    for i in start..end {
+        out.push_byte(src[i])
+    }
+    let .Ok(s) = try out.to_str() else {
+        return ""
+    }
+    s
+}
+
+priv fn split_words_commas(text: str) -> Vec<str> {
+    let b: [u8] = text
+    let out = Vec.new<str>()
+    let i: u64 = 0
+    while i < b.len() {
+        while i < b.len() && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == ',') {
+            i += 1
+        }
+        let start = i
+        while i < b.len() && b[i] != ' ' && b[i] != '\t' && b[i] != '\r' && b[i] != ',' {
+            i += 1
+        }
+        if i > start {
+            let word = slice_to_str(b, start, i)
+            if word.len() > 0 {
+                out.push(word)
+            }
+        }
+    }
+    out
+}
+
+priv fn has_dotdot(text: str) -> bool {
+    let b: [u8] = text
+    if b.len() < 2 {
+        return false
+    }
+    for i in 0u64..(b.len() - 1) {
+        if b[i] == '.' && b[i + 1] == '.' {
+            return true
+        }
+    }
+    false
+}
+
+priv fn has_slash(text: str) -> bool {
+    let b: [u8] = text
+    for i in 0u64..b.len() {
+        if b[i] == '/' {
+            return true
+        }
+    }
+    false
+}
+
+priv fn trim_ascii_bounds(b: [u8], from: u64, to: u64) -> (u64, u64) {
+    let s = from
+    let e = to
+    while s < e && (b[s] == ' ' || b[s] == '\t' || b[s] == '\r') {
+        s += 1
+    }
+    while e > s && (b[e - 1] == ' ' || b[e - 1] == '\t' || b[e - 1] == '\r') {
+        e -= 1
+    }
+    (s, e)
+}
+
+priv fn ascii_eq_nocase(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    if ab.len() != bb.len() {
+        return false
+    }
+    for i in 0u64..ab.len() {
+        let ca = if ab[i] >= 'A' && ab[i] <= 'Z' { ab[i] + 32u8 } else { ab[i] }
+        let cb = if bb[i] >= 'A' && bb[i] <= 'Z' { bb[i] + 32u8 } else { bb[i] }
+        if ca != cb {
+            return false
+        }
+    }
+    true
+}
+
+priv fn parse_index_theme(content: str) -> Option<(str, str)> {
+    let b: [u8] = content
+    let in_sound = false
+    let seen_sound = false
+    let dirs_val: str = "stereo"
+    let inh_val: str = ""
+
+    let pos: u64 = 0
+    while pos < b.len() {
+        let line_end = pos
+        while line_end < b.len() && b[line_end] != '\n' {
+            line_end += 1
+        }
+        let (ls, le) = trim_ascii_bounds(b, pos, line_end)
+        pos = if line_end < b.len() { line_end + 1 } else { b.len() }
+
+        if le > ls && b[ls] != ';' && b[ls] != 35u8 {
+            if b[ls] == '[' && b[le - 1] == ']' {
+                let sec = slice_to_str(b, ls + 1, le - 1)
+                in_sound = sec == "Sound Theme"
+                if in_sound {
+                    seen_sound = true
+                }
+            } else if in_sound {
+                let eq: Option<u64> = .None
+                for k in ls..le {
+                    if b[k] == '=' {
+                        eq = .Some(k)
+                        break
+                    }
+                }
+                if eq is .Some(at) {
+                    let (ks, ke) = trim_ascii_bounds(b, ls, at)
+                    let (vs, ve) = trim_ascii_bounds(b, at + 1, le)
+                    let key = slice_to_str(b, ks, ke)
+                    let val = slice_to_str(b, vs, ve)
+                    if ascii_eq_nocase(key, "directories") {
+                        dirs_val = val
+                    } else if ascii_eq_nocase(key, "inherits") {
+                        inh_val = val
+                    }
+                }
+            }
+        }
+    }
+
+    if !seen_sound {
+        return .None
+    }
+    .Some((dirs_val, inh_val))
+}
+
+priv fn sound_places(ours: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let data_home: str = ""
+    let xdg_res = try std.os.env("XDG_DATA_HOME")
+    if xdg_res is .Ok(xdg) {
+        if xdg.len() > 0 {
+            data_home = xdg
+        }
+    }
+    if data_home.len() == 0 {
+        let home_res = try std.os.env("HOME")
+        if home_res is .Ok(h) {
+            if h.len() > 0 {
+                data_home = "${h}/.local/share"
+            }
+        }
+    }
+
+    let places = Vec.new<str>()
+    if data_home.len() > 0 {
+        places.push("${data_home}/sounds")
+        let priv_root = "${data_home}/muda/private"
+        let list_res = try std.sys.Fs.list(priv_root)
+        if list_res is .Ok(entries) {
+            let names = Vec.new<str>()
+            for i in 0u64..entries.len() {
+                names.push(entries[i].name.clone())
+            }
+            for i in 1u64..names.len() {
+                let cur = names[i].clone()
+                let j = i
+                while j > 0 && str_less(cur, names[j - 1]) {
+                    names[j] = names[j - 1].clone()
+                    j -= 1
+                }
+                names[j] = cur
+            }
+            for i in 0u64..names.len() {
+                let nm = names[i]
+                places.push("${priv_root}/${nm}/sounds")
+            }
+        }
+    }
+
+    if ours.len() > 0 {
+        places.push(ours.clone())
+    }
+
+    let data_dirs: str = "/usr/local/share:/usr/share"
+    let dirs_res = try std.os.env("XDG_DATA_DIRS")
+    if dirs_res is .Ok(d) {
+        if d.len() > 0 {
+            data_dirs = d
+        }
+    }
+    let db: [u8] = data_dirs
+    let p: u64 = 0
+    while p < db.len() {
+        let end = p
+        while end < db.len() && db[end] != ':' {
+            end += 1
+        }
+        if end > p {
+            let seg = slice_to_str(db, p, end)
+            if seg.len() > 0 {
+                places.push("${seg}/sounds")
+            }
+        }
+        p = if end < db.len() { end + 1 } else { db.len() }
+    }
+    places
+}
+
+priv fn load_sound_theme(name: str, places: [str]) -> Option<SoundTheme> needs { std.sys.Fs } {
+    if name.len() == 0 || has_slash(name) {
+        return .None
+    }
+    let found = Vec.new<str>()
+    for i in 0u64..places.len() {
+        let p = places[i]
+        let candidate = "${p}/${name}"
+        if is_regular_file("${candidate}/index.theme") {
+            found.push(candidate)
+        }
+    }
+    if found.len() == 0 {
+        return .None
+    }
+    let first_dir = found[0]
+    let raw_opt: Option<str> = try std.sys.Fs.read_text("${first_dir}/index.theme")
+    let .Some(raw) = raw_opt else {
+        return .None
+    }
+    let .Some((dirs_raw, inh_raw)) = parse_index_theme(raw) else {
+        return .None
+    }
+    let parts_all = split_words_commas(dirs_raw)
+    let folders = Vec.new<str>()
+    for i in 0u64..found.len() {
+        let base = found[i]
+        for j in 0u64..parts_all.len() {
+            let sub = parts_all[j]
+            if !has_dotdot(sub) {
+                folders.push("${base}/${sub}")
+            }
+        }
+    }
+    .Some(SoundTheme {
+        name: name.clone(),
+        folders: folders,
+        inherits: split_words_commas(inh_raw),
+    })
+}
+
+priv fn contains_str(list: [str], target: str) -> bool {
+    for i in 0u64..list.len() {
+        if list[i] == target {
+            return true
+        }
+    }
+    false
+}
+
+priv fn resolve_themes(names: [str], places: [str]) -> Vec<SoundTheme> needs { std.sys.Fs } {
+    let out = Vec.new<SoundTheme>()
+    let queue = Vec.new<str>()
+    for i in 0u64..names.len() {
+        queue.push(names[i].clone())
+    }
+    let seen = Vec.new<str>()
+    seen.push("freedesktop")
+
+    let head: u64 = 0
+    while head < queue.len() {
+        let name = queue[head].clone()
+        head += 1
+        if !contains_str(seen, name) {
+            seen.push(name.clone())
+            if load_sound_theme(name, places) is .Some(one) {
+                for k in 0u64..one.inherits.len() {
+                    queue.push(one.inherits[k].clone())
+                }
+                out.push(one)
+            }
+        }
+    }
+    if load_sound_theme("freedesktop", places) is .Some(last) {
+        out.push(last)
+    }
+    out
+}
+
+priv fn push_shorter_fallbacks(name: str, mut out: Vec<str>) {
+    let b: [u8] = name
+    let i = b.len()
+    while i > 0 {
+        i -= 1
+        if b[i] == '-' && i > 0 {
+            out.push(slice_to_str(b, 0, i))
+        }
+    }
+}
+
+priv fn find_one_sound(wanted: [str], themes: [SoundTheme]) -> Option<SoundChoice> needs { std.sys.Fs } {
+    let candidates = Vec.new<str>()
+    for i in 0u64..wanted.len() {
+        candidates.push(wanted[i].clone())
+    }
+    for i in 0u64..wanted.len() {
+        push_shorter_fallbacks(wanted[i], mut candidates)
+    }
+    let endings: [str; 3] = [".oga", ".ogg", ".wav"]
+    for t in 0u64..themes.len() {
+        for c in 0u64..candidates.len() {
+            let nm = candidates[c]
+            for f in 0u64..themes[t].folders.len() {
+                let folder = themes[t].folders[f]
+                for e in 0u64..3u64 {
+                    let ext = endings[e]
+                    let full = "${folder}/${nm}${ext}"
+                    if is_regular_file(full) {
+                        let vol = db_to_linear_pade(trim_db(themes[t].name, nm))
+                        return .Some(SoundChoice { file: full, volume: vol })
+                    }
+                }
+            }
+        }
+    }
+    .None
+}
+
+priv fn append_event_json(mut buf: std.bytes.Bytes, mut any: bool, key: str, wanted: [str], themes: [SoundTheme]) needs { std.sys.Fs } {
+    if find_one_sound(wanted, themes) is .Some(choice) {
+        if any {
+            buf.push_byte(',')
+        }
+        any = true
+        buf.push_byte('"')
+        buf.push_str(key)
+        buf.push_str("\":")
+        buf.push_str(std.json.encode(choice))
+    }
+}
+
+priv fn encode_files_map(ours: str, sets_in: [str]) -> str needs { std.sys.Env, std.sys.Fs } {
+    let places = sound_places(ours)
+    let themes = resolve_themes(sets_in, places)
+    let buf = std.bytes.Bytes.with_capacity(512)
+    buf.push_byte('{')
+    let any = false
+
+    let w_bat: [str; 3] = ["battery-low", "battery-caution", "dialog-warning"]
+    let w_unp: [str; 1] = ["power-unplug"]
+    let w_plg: [str; 1] = ["power-plug"]
+    let w_add: [str; 1] = ["device-added"]
+    let w_rem: [str; 1] = ["device-removed"]
+    let w_pic: [str; 1] = ["screen-capture"]
+    let w_log: [str; 2] = ["desktop-login", "service-login"]
+    let w_not: [str; 3] = ["message-new-instant", "message", "dialog-information"]
+
+    append_event_json(mut buf, mut any, "battery", w_bat, themes)
+    append_event_json(mut buf, mut any, "unplugged", w_unp, themes)
+    append_event_json(mut buf, mut any, "plugged", w_plg, themes)
+    append_event_json(mut buf, mut any, "added", w_add, themes)
+    append_event_json(mut buf, mut any, "removed", w_rem, themes)
+    append_event_json(mut buf, mut any, "picture", w_pic, themes)
+    append_event_json(mut buf, mut any, "login", w_log, themes)
+    append_event_json(mut buf, mut any, "notice", w_not, themes)
+
+    buf.push_byte('}')
+    let .Ok(s) = try buf.to_str() else {
+        return "{}"
+    }
+    s
+}
+
+priv fn sanitize_session(raw: str) -> str {
+    let b: [u8] = raw
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    for i in 0u64..b.len() {
+        out.push_byte(if b[i] == '/' { '_' } else { b[i] })
+    }
+    let .Ok(s) = try out.to_str() else {
+        return "none"
+    }
+    s
+}
+
+pub fn run_sounds(args: [str]) -> u8 needs { Sys, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 2 {
+        return 2
+    }
+    let sub = args[1]
+    let out = std.bytes.Bytes.with_capacity(640)
+
+    if sub == "find" {
+        if args.len() < 3 {
+            return 2
+        }
+        let ours = args[2]
+        let sets_in = Vec.new<str>()
+        for i in 3u64..args.len() {
+            sets_in.push(args[i].clone())
+        }
+        let files_json = encode_files_map(ours, sets_in)
+        out.push_str("{\"ok\":true,\"files\":")
+        out.push_str(files_json)
+        out.push_str("}\n")
+    } else if sub == "first" {
+        let .Ok(rt) = try std.os.env("XDG_RUNTIME_DIR") else {
+            out.push_str("{\"ok\":false,\"error\":\"XDG_RUNTIME_DIR\"}\n")
+            let .Ok(_) = try std.sys.Stdio.write_out(out) else {
+                return 1
+            }
+            return 0
+        }
+        let sig_raw: str = "none"
+        let sig_res = try std.os.env("HYPRLAND_INSTANCE_SIGNATURE")
+        if sig_res is .Ok(sv) {
+            if sv.len() > 0 {
+                sig_raw = sv
+            }
+        }
+        let sess = sanitize_session(sig_raw)
+        let marker = "${rt}/muda-signed-in-${sess}"
+        let mb: [u8] = marker
+        let claimed = Sys.claim_once(mb)
+        if claimed < 0i32 {
+            out.push_str("{\"ok\":false,\"error\":\"cannot create session marker\"}\n")
+        } else if claimed == 0i32 {
+            out.push_str("{\"ok\":true,\"first\":false}\n")
+        } else if args.len() >= 3 && args[2].len() > 0 {
+            let ours = args[2]
+            let sets_in = Vec.new<str>()
+            for i in 3u64..args.len() {
+                sets_in.push(args[i].clone())
+            }
+            let files_json = encode_files_map(ours, sets_in)
+            out.push_str("{\"ok\":true,\"first\":true,\"files\":")
+            out.push_str(files_json)
+            out.push_str("}\n")
+        } else {
+            out.push_str("{\"ok\":true,\"first\":true}\n")
+        }
+    } else {
+        return 2
+    }
+
+    let .Ok(_) = try std.sys.Stdio.write_out(out) else {
+        return 1
+    }
+    0
+}

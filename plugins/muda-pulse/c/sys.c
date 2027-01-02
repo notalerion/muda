@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -14,6 +15,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -891,4 +893,561 @@ int muda_sys_probe(uint8_t *out_ptr, size_t out_cap) {
         helpers_n, helpers_kb
     );
     return (n > 0 && (size_t)n < out_cap) ? n : -1;
+}
+
+int muda_sys_claim_once(const uint8_t *path_p, size_t path_n) {
+    char path[1024];
+    if (path_n == 0 || path_n >= sizeof(path))
+        return -1;
+    memcpy(path, path_p, path_n);
+    path[path_n] = '\0';
+    int fd = open(path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+    if (fd >= 0) {
+        close(fd);
+        return 1;
+    }
+    return errno == EEXIST ? 0 : -1;
+}
+
+static int find_primary_carrier(char *iface_out, size_t cap, int *ifindex_out) {
+    char buf[8192];
+    if (read_small_file("/proc/net/route", buf, sizeof(buf)) <= 0)
+        return 0;
+    char *save = NULL;
+    char *line = strtok_r(buf, "\n", &save);
+    int best_rank = 99;
+    long best_metric = 2147483647L;
+    char best_iface[64] = "";
+
+    for (line = strtok_r(NULL, "\n", &save); line != NULL; line = strtok_r(NULL, "\n", &save)) {
+        char ifname[64];
+        unsigned long dest = 1, gw = 0, flags = 0;
+        int refc = 0, use = 0;
+        long metric = 0;
+        if (sscanf(line, "%63s %lx %lx %lx %d %d %ld", ifname, &dest, &gw, &flags, &refc, &use, &metric) < 7)
+            continue;
+        if (dest != 0 || (flags & 0x3UL) != 0x3UL)
+            continue;
+        char devpath[160];
+        snprintf(devpath, sizeof(devpath), "/sys/class/net/%s/device", ifname);
+        if (access(devpath, F_OK) != 0)
+            continue;
+        char wipath[160], phypath[160];
+        snprintf(wipath, sizeof(wipath), "/sys/class/net/%s/wireless", ifname);
+        snprintf(phypath, sizeof(phypath), "/sys/class/net/%s/phy80211", ifname);
+        int is_wifi = (access(wipath, F_OK) == 0 || access(phypath, F_OK) == 0) ? 1 : 0;
+        if (is_wifi < best_rank || (is_wifi == best_rank && metric < best_metric)) {
+            best_rank = is_wifi;
+            best_metric = metric;
+            snprintf(best_iface, sizeof(best_iface), "%s", ifname);
+        }
+    }
+
+    if (best_iface[0] == '\0')
+        return 0;
+    char idxpath[160], idxbuf[32];
+    snprintf(idxpath, sizeof(idxpath), "/sys/class/net/%s/ifindex", best_iface);
+    if (read_small_file(idxpath, idxbuf, sizeof(idxbuf)) <= 0)
+        return 0;
+    int idx = (int)strtol(idxbuf, NULL, 10);
+    if (idx <= 0)
+        return 0;
+    snprintf(iface_out, cap, "%s", best_iface);
+    *ifindex_out = idx;
+    return 1;
+}
+
+static int dns_resolve_on_iface(const char *host, const char *server_ip, const char *iface, struct in_addr *out_addr) {
+    uint8_t pkt[512];
+    uint16_t qid = (uint16_t)((getpid() ^ (int)mono_ms()) & 0xFFFF);
+    pkt[0] = (uint8_t)(qid >> 8);
+    pkt[1] = (uint8_t)(qid & 0xFF);
+    pkt[2] = 0x01;
+    pkt[3] = 0x00;
+    pkt[4] = 0x00;
+    pkt[5] = 0x01;
+    memset(pkt + 6, 0, 6);
+
+    size_t pos = 12;
+    const char *p = host;
+    while (*p) {
+        const char *dot = strchr(p, '.');
+        size_t len = dot ? (size_t)(dot - p) : strlen(p);
+        if (len == 0 || len > 63 || pos + 1 + len + 5 >= sizeof(pkt))
+            return 0;
+        pkt[pos++] = (uint8_t)len;
+        memcpy(pkt + pos, p, len);
+        pos += len;
+        if (!dot)
+            break;
+        p = dot + 1;
+    }
+    pkt[pos++] = 0;
+    pkt[pos++] = 0;
+    pkt[pos++] = 1;
+    pkt[pos++] = 0;
+    pkt[pos++] = 1;
+    size_t qlen = pos;
+
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0)
+        return 0;
+    (void)setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, iface, (socklen_t)(strlen(iface) + 1));
+
+    struct sockaddr_in srv;
+    memset(&srv, 0, sizeof(srv));
+    srv.sin_family = AF_INET;
+    srv.sin_port = htons(53);
+    if (inet_pton(AF_INET, server_ip, &srv.sin_addr) != 1) {
+        close(fd);
+        return 0;
+    }
+    if (sendto(fd, pkt, qlen, 0, (struct sockaddr *)&srv, sizeof(srv)) < 0) {
+        close(fd);
+        return 0;
+    }
+
+    struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+    int rc = poll(&pfd, 1, 2500);
+    if (rc <= 0) {
+        close(fd);
+        return 0;
+    }
+    uint8_t ans[1500];
+    ssize_t n = recv(fd, ans, sizeof(ans), 0);
+    close(fd);
+    if (n < (ssize_t)qlen || ans[0] != pkt[0] || ans[1] != pkt[1])
+        return 0;
+
+    uint16_t ancount = (uint16_t)(((uint16_t)ans[6] << 8) | ans[7]);
+    size_t at = qlen;
+    for (uint16_t a = 0; a < ancount && at < (size_t)n; a++) {
+        while (at < (size_t)n && ans[at] != 0 && (ans[at] & 0xC0) != 0xC0)
+            at += (size_t)ans[at] + 1;
+        if (at >= (size_t)n)
+            return 0;
+        if ((ans[at] & 0xC0) == 0xC0)
+            at += 2;
+        else
+            at += 1;
+        if (at + 10 > (size_t)n)
+            return 0;
+        uint16_t rtype = (uint16_t)(((uint16_t)ans[at] << 8) | ans[at + 1]);
+        uint16_t rdlen = (uint16_t)(((uint16_t)ans[at + 8] << 8) | ans[at + 9]);
+        at += 10;
+        if (at + rdlen > (size_t)n)
+            return 0;
+        if (rtype == 1 && rdlen == 4) {
+            memcpy(&out_addr->s_addr, ans + at, 4);
+            return 1;
+        }
+        at += rdlen;
+    }
+    return 0;
+}
+
+int muda_sys_net_probe(void) {
+    char iface[64];
+    int ifindex = 0;
+    if (!find_primary_carrier(iface, sizeof(iface), &ifindex))
+        return 2;
+
+    char nmpath[128], nmbuf[4096];
+    snprintf(nmpath, sizeof(nmpath), "/run/NetworkManager/devices/%d", ifindex);
+    if (read_small_file(nmpath, nmbuf, sizeof(nmbuf)) <= 0)
+        return 2;
+
+    const char *key = "dhcp4.domain_name_servers=";
+    char *p = strstr(nmbuf, key);
+    if (!p)
+        return 2;
+    p += strlen(key);
+    char *eol = strchr(p, '\n');
+    if (eol)
+        *eol = '\0';
+
+    const char *host = "ping.archlinux.org";
+    char *save = NULL;
+    for (char *srv = strtok_r(p, " \t\r", &save); srv != NULL; srv = strtok_r(NULL, " \t\r", &save)) {
+        struct in_addr target;
+        if (!dns_resolve_on_iface(host, srv, iface, &target))
+            continue;
+
+        int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        if (fd < 0)
+            continue;
+        (void)setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, iface, (socklen_t)(strlen(iface) + 1));
+
+        struct sockaddr_in dst;
+        memset(&dst, 0, sizeof(dst));
+        dst.sin_family = AF_INET;
+        dst.sin_port = htons(80);
+        dst.sin_addr = target;
+
+        int cr = connect(fd, (struct sockaddr *)&dst, sizeof(dst));
+        if (cr < 0 && errno != EINPROGRESS) {
+            close(fd);
+            continue;
+        }
+        if (cr < 0) {
+            struct pollfd wpfd = { .fd = fd, .events = POLLOUT, .revents = 0 };
+            if (poll(&wpfd, 1, 2500) <= 0) {
+                close(fd);
+                continue;
+            }
+            int so_err = 0;
+            socklen_t slen = sizeof(so_err);
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_err, &slen) < 0 || so_err != 0) {
+                close(fd);
+                continue;
+            }
+        }
+
+        const char req[] = "GET /nm-check.txt HTTP/1.1\r\nHost: ping.archlinux.org\r\nConnection: close\r\n\r\n";
+        if (send(fd, req, sizeof(req) - 1, MSG_NOSIGNAL) <= 0) {
+            close(fd);
+            continue;
+        }
+
+        struct pollfd rpfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+        if (poll(&rpfd, 1, 2500) <= 0) {
+            close(fd);
+            continue;
+        }
+        char resp[4096];
+        ssize_t rn = recv(fd, resp, sizeof(resp) - 1, 0);
+        close(fd);
+        if (rn <= 0)
+            continue;
+        resp[rn] = '\0';
+
+        int code = 0;
+        if (strncmp(resp, "HTTP/1.", 7) == 0 && strlen(resp) >= 12)
+            code = (int)strtol(resp + 9, NULL, 10);
+        if ((code >= 300 && code < 400) || code == 511 || (code == 200 && strstr(resp, "NetworkManager is online") == NULL))
+            return 1;
+        return code == 200 ? 0 : 2;
+    }
+    return 2;
+}
+
+static int is_session_shell(long child) {
+    char path[128], buf[2048];
+    snprintf(path, sizeof(path), "/proc/%ld/stat", child);
+    if (read_small_file(path, buf, sizeof(buf)) <= 0)
+        return 0;
+    char *rp = strrchr(buf, ')');
+    if (!rp || rp[1] != ' ')
+        return 0;
+    char st = '\0';
+    long ppid = 0, pgrp = 0, sid = 0, tty_nr = 0;
+    if (sscanf(rp + 2, "%c %ld %ld %ld %ld", &st, &ppid, &pgrp, &sid, &tty_nr) < 5)
+        return 0;
+    return sid == child && tty_nr != 0;
+}
+
+static void clean_join_path(const char *cwd, const char *word, char *out, size_t cap) {
+    char combined[PATH_MAX * 2];
+    if (word[0] == '/')
+        snprintf(combined, sizeof(combined), "%s", word);
+    else
+        snprintf(combined, sizeof(combined), "%s/%s", cwd, word);
+
+    const char *segs[256];
+    size_t lens[256];
+    size_t nsegs = 0;
+    const char *p = combined;
+    while (*p) {
+        while (*p == '/')
+            p++;
+        if (!*p)
+            break;
+        const char *end = p;
+        while (*end && *end != '/')
+            end++;
+        size_t len = (size_t)(end - p);
+        if (len == 1 && p[0] == '.') {
+        } else if (len == 2 && p[0] == '.' && p[1] == '.') {
+            if (nsegs > 0)
+                nsegs--;
+        } else if (nsegs < 256) {
+            segs[nsegs] = p;
+            lens[nsegs] = len;
+            nsegs++;
+        }
+        p = end;
+    }
+
+    if (nsegs == 0) {
+        snprintf(out, cap, "/");
+        return;
+    }
+    size_t pos = 0;
+    for (size_t i = 0; i < nsegs && pos + 2 + lens[i] < cap; i++) {
+        out[pos++] = '/';
+        memcpy(out + pos, segs[i], lens[i]);
+        pos += lens[i];
+    }
+    out[pos] = '\0';
+}
+
+static int has_ignored_ext(const char *word) {
+    size_t n = strlen(word);
+    static const char *const exts[] = { ".asar", ".js", ".py", ".jar", ".so" };
+    for (size_t i = 0; i < sizeof(exts) / sizeof(exts[0]); i++) {
+        size_t el = strlen(exts[i]);
+        if (n >= el && strcmp(word + n - el, exts[i]) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+int muda_sys_window_work(int kind, long pid, uint8_t *out_ptr, size_t out_cap) {
+    if (pid <= 1 || out_cap < 4)
+        return -1;
+
+    char cwd_link[128], cwd[PATH_MAX];
+    snprintf(cwd_link, sizeof(cwd_link), "/proc/%ld/cwd", pid);
+    ssize_t cn = readlink(cwd_link, cwd, sizeof(cwd) - 1);
+    if (cn <= 0)
+        return -1;
+    cwd[cn] = '\0';
+
+    if (kind == 0) {
+        char task_dir[128];
+        snprintf(task_dir, sizeof(task_dir), "/proc/%ld/task", pid);
+        DIR *dir = opendir(task_dir);
+        if (dir) {
+            struct dirent *ent;
+            char cpath[256], cbuf[2048];
+            while ((ent = readdir(dir)) != NULL) {
+                if (!isdigit((unsigned char)ent->d_name[0]))
+                    continue;
+                snprintf(cpath, sizeof(cpath), "%s/%s/children", task_dir, ent->d_name);
+                if (read_small_file(cpath, cbuf, sizeof(cbuf)) <= 0)
+                    continue;
+                char *save = NULL;
+                for (char *tok = strtok_r(cbuf, " \t\n", &save); tok != NULL; tok = strtok_r(NULL, " \t\n", &save)) {
+                    long child = strtol(tok, NULL, 10);
+                    if (child > 1 && is_session_shell(child)) {
+                        char clink[128], ccwd[PATH_MAX];
+                        snprintf(clink, sizeof(clink), "/proc/%ld/cwd", child);
+                        ssize_t ccn = readlink(clink, ccwd, sizeof(ccwd) - 1);
+                        if (ccn > 0) {
+                            ccwd[ccn] = '\0';
+                            snprintf(cwd, sizeof(cwd), "%s", ccwd);
+                        }
+                    }
+                }
+            }
+            closedir(dir);
+        }
+        int wn = snprintf((char *)out_ptr, out_cap, "%s\n", cwd);
+        return (wn > 0 && (size_t)wn < out_cap) ? wn : -1;
+    }
+
+    if (kind == 1) {
+        char cmd_path[128], cmd_buf[16384];
+        snprintf(cmd_path, sizeof(cmd_path), "/proc/%ld/cmdline", pid);
+        int fd = open(cmd_path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0)
+            return -1;
+        ssize_t n = read(fd, cmd_buf, sizeof(cmd_buf) - 1);
+        close(fd);
+        if (n <= 0)
+            return 0;
+        cmd_buf[n] = '\0';
+
+        size_t out_pos = 0;
+        out_ptr[0] = '\0';
+        int arg_idx = 0;
+        ssize_t i = 0;
+        while (i < n) {
+            const char *word = cmd_buf + i;
+            size_t wlen = strlen(word);
+            i += (ssize_t)wlen + 1;
+            if (arg_idx++ == 0 || wlen == 0 || word[0] == '-' || has_ignored_ext(word))
+                continue;
+            char candidate[PATH_MAX];
+            clean_join_path(cwd, word, candidate, sizeof(candidate));
+            struct stat st;
+            if (stat(candidate, &st) == 0 && S_ISREG(st.st_mode)) {
+                size_t clen = strlen(candidate);
+                if (out_pos + clen + 2 < out_cap) {
+                    memcpy(out_ptr + out_pos, candidate, clen);
+                    out_pos += clen;
+                    out_ptr[out_pos++] = '\n';
+                    out_ptr[out_pos] = '\0';
+                }
+            }
+        }
+        return (int)out_pos;
+    }
+
+    return -1;
+}
+
+static size_t json_append_escaped(char *dst, size_t cap, size_t pos, const char *src) {
+    if (pos + 2 >= cap)
+        return pos;
+    dst[pos++] = '"';
+    for (; *src && pos + 6 < cap; src++) {
+        unsigned char c = (unsigned char)*src;
+        if (c == '"' || c == '\\') {
+            dst[pos++] = '\\';
+            dst[pos++] = (char)c;
+        } else if (c >= 0x20) {
+            dst[pos++] = (char)c;
+        }
+    }
+    if (pos + 1 < cap)
+        dst[pos++] = '"';
+    dst[pos] = '\0';
+    return pos;
+}
+
+int muda_sys_fans(uint8_t *out_ptr, size_t out_cap) {
+    DIR *dir = opendir("/sys/class/hwmon");
+    if (!dir) {
+        int n = snprintf((char *)out_ptr, out_cap, "{\"ok\":true,\"fans\":[],\"temps\":[]}");
+        return (n > 0 && (size_t)n < out_cap) ? n : -1;
+    }
+
+    struct fan_row {
+        char name[64];
+        char chip[64];
+        long rpm;
+    } fans[32];
+    size_t nfans = 0;
+    int any_spinning = 0;
+
+    static const char *const chip_ids[] = { "k10temp", "zenpower", "coretemp", "cpu_thermal", "amdgpu" };
+    static const char *const chip_labels[] = { "Processor", "Processor", "Processor", "Processor", "Graphics" };
+    int chip_seen[5] = { 0, 0, 0, 0, 0 };
+    long chip_deg[5] = { 0, 0, 0, 0, 0 };
+
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        if (ent->d_name[0] == '.')
+            continue;
+        char hdir[256], npath[300], chip[64];
+        snprintf(hdir, sizeof(hdir), "/sys/class/hwmon/%s", ent->d_name);
+        snprintf(npath, sizeof(npath), "%s/name", hdir);
+        if (read_small_file(npath, chip, sizeof(chip)) > 0) {
+            size_t cl = strlen(chip);
+            while (cl > 0 && (chip[cl - 1] == '\n' || chip[cl - 1] == '\r' || chip[cl - 1] == ' '))
+                chip[--cl] = '\0';
+        } else {
+            chip[0] = '\0';
+        }
+
+        for (size_t c = 0; c < 5; c++) {
+            if (!chip_seen[c] && strcmp(chip, chip_ids[c]) == 0) {
+                char tpath[300], tbuf[64];
+                snprintf(tpath, sizeof(tpath), "%s/temp1_input", hdir);
+                if (read_small_file(tpath, tbuf, sizeof(tbuf)) > 0) {
+                    char *end = NULL;
+                    long milli = strtol(tbuf, &end, 10);
+                    if (end != tbuf) {
+                        chip_deg[c] = milli >= 0 ? (milli + 500) / 1000 : (milli - 500) / 1000;
+                        chip_seen[c] = 1;
+                    }
+                }
+            }
+        }
+
+        DIR *sub = opendir(hdir);
+        if (!sub)
+            continue;
+        struct dirent *fent;
+        while ((fent = readdir(sub)) != NULL && nfans < 32) {
+            if (strncmp(fent->d_name, "fan", 3) != 0)
+                continue;
+            const char *us = strchr(fent->d_name + 3, '_');
+            if (!us || strcmp(us, "_input") != 0)
+                continue;
+            char fpath[320], fbuf[64];
+            snprintf(fpath, sizeof(fpath), "%s/%s", hdir, fent->d_name);
+            if (read_small_file(fpath, fbuf, sizeof(fbuf)) <= 0)
+                continue;
+            size_t fl = strlen(fbuf);
+            while (fl > 0 && (fbuf[fl - 1] == '\n' || fbuf[fl - 1] == '\r' || fbuf[fl - 1] == ' '))
+                fbuf[--fl] = '\0';
+            if (fl == 0)
+                continue;
+            int all_digits = 1;
+            for (size_t k = 0; k < fl; k++) {
+                if (!isdigit((unsigned char)fbuf[k])) {
+                    all_digits = 0;
+                    break;
+                }
+            }
+            if (!all_digits)
+                continue;
+            long rpm = strtol(fbuf, NULL, 10);
+            if (rpm < 0 || rpm >= 20000)
+                continue;
+            if (rpm > 0)
+                any_spinning = 1;
+
+            char num[16];
+            size_t nlen = (size_t)(us - (fent->d_name + 3));
+            if (nlen >= sizeof(num))
+                nlen = sizeof(num) - 1;
+            memcpy(num, fent->d_name + 3, nlen);
+            num[nlen] = '\0';
+
+            char lpath[320], lbuf[64];
+            snprintf(lpath, sizeof(lpath), "%s/fan%s_label", hdir, num);
+            if (read_small_file(lpath, lbuf, sizeof(lbuf)) > 0) {
+                size_t ll = strlen(lbuf);
+                while (ll > 0 && (lbuf[ll - 1] == '\n' || lbuf[ll - 1] == '\r' || lbuf[ll - 1] == ' '))
+                    lbuf[--ll] = '\0';
+                for (size_t k = 0; k < ll; k++) {
+                    if (lbuf[k] == '_')
+                        lbuf[k] = ' ';
+                }
+            } else {
+                lbuf[0] = '\0';
+            }
+            if (lbuf[0] != '\0')
+                snprintf(fans[nfans].name, sizeof(fans[nfans].name), "%s", lbuf);
+            else
+                snprintf(fans[nfans].name, sizeof(fans[nfans].name), "Fan %s", num);
+            snprintf(fans[nfans].chip, sizeof(fans[nfans].chip), "%s", chip);
+            fans[nfans].rpm = rpm;
+            nfans++;
+        }
+        closedir(sub);
+    }
+    closedir(dir);
+
+    char *dst = (char *)out_ptr;
+    size_t pos = (size_t)snprintf(dst, out_cap, "{\"ok\":true,\"fans\":[");
+    int first_fan = 1;
+    for (size_t i = 0; i < nfans; i++) {
+        if (any_spinning && fans[i].rpm == 0 &&
+            (strncmp(fans[i].chip, "nct", 3) == 0 || strncmp(fans[i].chip, "it8", 3) == 0 || strncmp(fans[i].chip, "w83", 3) == 0))
+            continue;
+        if (!first_fan && pos + 2 < out_cap)
+            dst[pos++] = ',';
+        first_fan = 0;
+        pos += (size_t)snprintf(dst + pos, out_cap - pos, "{\"name\":");
+        pos = json_append_escaped(dst, out_cap, pos, fans[i].name);
+        pos += (size_t)snprintf(dst + pos, out_cap - pos, ",\"chip\":");
+        pos = json_append_escaped(dst, out_cap, pos, fans[i].chip);
+        pos += (size_t)snprintf(dst + pos, out_cap - pos, ",\"rpm\":%ld}", fans[i].rpm);
+    }
+    pos += (size_t)snprintf(dst + pos, out_cap - pos, "],\"temps\":[");
+    int first_temp = 1;
+    for (size_t c = 0; c < 5; c++) {
+        if (!chip_seen[c])
+            continue;
+        if (!first_temp && pos + 2 < out_cap)
+            dst[pos++] = ',';
+        first_temp = 0;
+        pos += (size_t)snprintf(dst + pos, out_cap - pos, "{\"name\":\"%s\",\"degrees\":%ld}", chip_labels[c], chip_deg[c]);
+    }
+    pos += (size_t)snprintf(dst + pos, out_cap - pos, "]}");
+    return pos + 1 < out_cap ? (int)pos : -1;
 }

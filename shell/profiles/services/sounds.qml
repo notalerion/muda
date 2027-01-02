@@ -16,6 +16,10 @@ Scope {
     property var sets: []
     // The folder with the sets of Muda
     readonly property string folder: Quickshell.shellPath("assets/sounds")
+    readonly property string soundScript: Qt.resolvedUrl("sounds.py").toString().replace(/^file:\/\//, "")
+    function askHelper(args: var, done: var): void {
+        helper.call(["-c", 'p=$1; s=$2; shift 2; if [ -x "$p" ]; then BLOOD_THREADS=1 exec "$p" sounds "$@"; fi; exec python3 "$s" "$@"', "sh", Paths.pulse, root.soundScript, ...args], done, null);
+    }
     property bool hasOutput: false
     // Do not disturb, a full screen program, a microphone in use
     property var quiet: event => false
@@ -76,7 +80,7 @@ Scope {
             return;
         if (root.foundFor !== root.wanted) {
             const asked = root.wanted;
-            helper.call(["find", root.folder, ...root.sets], said => {
+            root.askHelper(["find", root.folder, ...root.sets], said => {
                 root.files = said.files ?? {};
                 root.foundFor = asked;
                 root.start();
@@ -125,7 +129,7 @@ Scope {
                 return;
             }
             const asked = root.wanted;
-            helper.call(["first", root.folder, ...root.sets], said => {
+            root.askHelper(["first", root.folder, ...root.sets], said => {
                 if (said.files && asked === root.wanted) {
                     root.files = said.files;
                     root.foundFor = asked;
@@ -141,7 +145,7 @@ Scope {
     HelperProcess {
         id: helper
 
-        script: "sounds.py"
+        script: "sh"
     }
 
     Process {

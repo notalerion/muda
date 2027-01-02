@@ -138,16 +138,24 @@ Scope {
         app: Tr.tr("Settings")
     }
 
+    readonly property string tidyScript: Qt.resolvedUrl("programdata.py").toString().replace(/^file:\/\//, "")
+
+    HelperProcess {
+        id: tidier
+
+        script: "sh"
+    }
+
     Timer {
         id: old
 
         interval: 60000
         running: true
-        onTriggered: changer.call(["tidy"], said => {
+        onTriggered: tidier.call(["-c", 'aside="${XDG_DATA_HOME:-$HOME/.local/share}/muda/put-aside"; if [ ! -d "$aside" ] || [ -z "$(ls -A "$aside" 2>/dev/null)" ]; then printf "{\"ok\":true,\"kept\":0}\\n"; exit 0; fi; exec python3 "$1" tidy', "sh", root.tidyScript], said => {
             old.interval = 6 * 3600 * 1000;
             if (said.kept > 0 || !said.ok)
                 old.restart();
-        })
+        }, null)
     }
 
     IpcHandler {

@@ -19,9 +19,9 @@ Item {
     // Funny binding hack to make lyrics update
     readonly property var _: {
         const p = Players.active;
-        if (p)
+        if (p && root.visible && !Internet.quiet)
             Lyrics.setTrack(p.trackArtist, p.trackTitle, p.trackAlbum, p.length);
-        else
+        else if (!p || !root.visible)
             Lyrics.clearTrack();
     }
 
@@ -29,14 +29,14 @@ Item {
     property var shown: Lyrics.hasLyrics ? Lyrics.lyrics : Lyrics.loading ? "loading" : "noLyrics"
     readonly property bool hasLines: typeof shown !== "string"
 
-    layer.enabled: true
+    layer.enabled: root.visible && root.hasLines
     layer.effect: Mask {
         maskSource: mask
 
         Rectangle {
             id: mask
 
-            layer.enabled: true
+            layer.enabled: root.visible && root.hasLines
             visible: false
             implicitWidth: root.width
             implicitHeight: root.height

@@ -353,7 +353,8 @@ Singleton {
     function lookForPortal(): void {
         if (root.told !== Nmcli.activeConnection)
             notices.takeBack("portal");
-        if (Nmcli.isConnected && ["limited", "none", "portal"].includes(Nmcli.connectivity))
+        signedInYet.limitedTries = 0;
+        if (!Internet.quiet && Nmcli.isConnected && ["limited", "none", "portal"].includes(Nmcli.connectivity))
             portalWait.restart();
         else
             portalWait.stop();
@@ -398,10 +399,23 @@ Singleton {
     Timer {
         id: signedInYet
 
-        interval: root.portal ? 5000 : 20000
+        property int portalTries: 0
+        property int limitedTries: 0
+
+        interval: root.portal ? (portalTries < 24 ? 5000 : 30000) : (limitedTries === 0 ? 15000 : limitedTries === 1 ? 45000 : 120000)
         repeat: true
-        running: Nmcli.isConnected && !root.portalOpen && ["portal", "limited"].includes(Nmcli.connectivity)
-        onTriggered: Nmcli.executeCommand(["networking", "connectivity", "check"], () => {}, "")
+        running: !Internet.quiet && Nmcli.isConnected && !root.portalOpen && (root.portal || (Nmcli.connectivity === "limited" && limitedTries < 3))
+        onRunningChanged: {
+            if (!running)
+                portalTries = 0;
+        }
+        onTriggered: {
+            if (root.portal)
+                portalTries += 1;
+            else
+                limitedTries += 1;
+            Nmcli.executeCommand(["networking", "connectivity", "check"], () => {}, "");
+        }
     }
 
     Timer {
@@ -409,10 +423,35 @@ Singleton {
 
         interval: 1500
         onTriggered: {
-            if (Nmcli.connectivity !== "portal" && !root.portalOpen)
-                root.ask({
-                    do: "probe"
-                }, r => root.hiddenPortal = r.kind === "portal" && Nmcli.isConnected && Nmcli.connectivity !== "full");
+            if (!Internet.quiet && Nmcli.connectivity !== "portal" && !root.portalOpen)
+                probeProc.createObject(root, { running: true });
+        }
+    }
+
+    Component {
+        id: probeProc
+
+        Process {
+            id: pproc
+
+            property var answer: null
+
+            command: ["sh", "-c", 'if [ -x "$1" ]; then BLOOD_THREADS=1 exec "$1" net-probe; fi; printf "{\"do\":\"probe\"}\\n" | exec python3 -I "$2"', "sh", Paths.pulse, root.helper]
+            stdout: SplitParser {
+                onRead: line => {
+                    const r = Json.read(line, null, "net-probe");
+                    if (r?.done)
+                        pproc.answer = r;
+                }
+            }
+            onRunningChanged: {
+                if (!running)
+                    Qt.callLater(() => {
+                        const r = pproc.answer ?? { kind: "limited" };
+                        root.hiddenPortal = r.kind === "portal" && Nmcli.isConnected && Nmcli.connectivity !== "full";
+                        pproc.destroy();
+                    });
+            }
         }
     }
 
