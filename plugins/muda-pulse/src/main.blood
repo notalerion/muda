@@ -35,6 +35,12 @@ extern service Sys {
     fn glow_cleanup() = "muda_sys_glow_cleanup"
     fn glow_handoff(script: [u8], state: [u8], extra: [u8]) -> i32 = "muda_sys_glow_handoff"
     fn glow_reset_light(script: [u8], id: [u8], json: [u8]) = "muda_sys_glow_reset_light"
+    fn snip_pdeathsig() = "muda_sys_snip_pdeathsig"
+    fn snip_freeze(names: [u8], mut dir_out: [u8]) -> i32 = "muda_sys_snip_freeze"
+    fn snip_thaw(dirs: [u8]) = "muda_sys_snip_thaw"
+    fn snip_grim_area(area: [u8], mut out: [u8]) -> i32 = "muda_sys_snip_grim_area"
+    fn snip_open(file_p: [u8], run_app: [u8]) = "muda_sys_snip_open"
+    fn snip_save_and_copy(png: [u8], folder: [u8], usual: [u8], more: [u8], unlink_src: [u8], loose: i32) -> i32 = "muda_sys_snip_save_and_copy"
 }
 
 priv fn run_focus(path: str, shape_text: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
@@ -174,6 +180,9 @@ pub fn main() -> u8 {
         if verb == "glow" {
             let script = if args.len() >= 2 { args[1] } else { "" }
             return run_glow(script)
+        }
+        if verb == "snip" {
+            return run_snip(args)
         }
         if verb == "work" {
             if args.len() < 3 {

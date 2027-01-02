@@ -14,6 +14,8 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/prctl.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <systemd/sd-bus.h>
@@ -1126,4 +1128,296 @@ void muda_sys_glow_reset_light(
     uint8_t dummy[256];
     char *const argv[] = { "python3", script, "light", lid, jbuf, NULL };
     (void)capture_argv(argv, dummy, sizeof(dummy), 4000);
+}
+
+static void remove_still_dir(const char *dpath) {
+    const char *base = strrchr(dpath, '/');
+    base = base ? base + 1 : dpath;
+    if (strncmp(base, "muda-still-", 11) != 0)
+        return;
+    DIR *dir = opendir(dpath);
+    if (!dir)
+        return;
+    struct dirent *ent;
+    char fpath[PATH_MAX];
+    while ((ent = readdir(dir)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
+            continue;
+        snprintf(fpath, sizeof(fpath), "%s/%s", dpath, ent->d_name);
+        (void)unlink(fpath);
+    }
+    closedir(dir);
+    (void)rmdir(dpath);
+}
+
+void muda_sys_snip_pdeathsig(void) {
+    pid_t pp = getppid();
+    (void)prctl(PR_SET_PDEATHSIG, SIGTERM, 0, 0, 0);
+    if (getppid() != pp)
+        _exit(0);
+}
+
+int muda_sys_snip_freeze(const uint8_t *names_p, size_t names_n, uint8_t *dir_out, size_t dir_cap) {
+    const char *rt = getenv("XDG_RUNTIME_DIR");
+    if (!rt || !*rt || dir_cap < 64)
+        return -1;
+
+    DIR *rdir = opendir(rt);
+    if (rdir) {
+        struct dirent *ent;
+        char oldp[PATH_MAX];
+        while ((ent = readdir(rdir)) != NULL) {
+            if (strncmp(ent->d_name, "muda-still-", 11) == 0) {
+                snprintf(oldp, sizeof(oldp), "%s/%s", rt, ent->d_name);
+                remove_still_dir(oldp);
+            }
+        }
+        closedir(rdir);
+    }
+
+    char tmpl[PATH_MAX];
+    snprintf(tmpl, sizeof(tmpl), "%s/muda-still-XXXXXX", rt);
+    if (!mkdtemp(tmpl))
+        return -1;
+
+    char nbuf[2048];
+    if (names_n >= sizeof(nbuf)) {
+        remove_still_dir(tmpl);
+        return -1;
+    }
+    memcpy(nbuf, names_p, names_n);
+    nbuf[names_n] = '\0';
+
+    pid_t pids[32];
+    int npids = 0;
+    char *save = NULL;
+    for (char *tok = strtok_r(nbuf, "\x1f", &save); tok != NULL && npids < 32; tok = strtok_r(NULL, "\x1f", &save)) {
+        char out_ppm[PATH_MAX];
+        snprintf(out_ppm, sizeof(out_ppm), "%s/%d.ppm", tmpl, npids);
+        pid_t pid = fork();
+        if (pid < 0) {
+            for (int k = 0; k < npids; k++)
+                (void)waitpid(pids[k], NULL, 0);
+            remove_still_dir(tmpl);
+            return -1;
+        }
+        if (pid == 0) {
+            char *argv[] = { "grim", "-t", "ppm", "-o", tok, out_ppm, NULL };
+            execvp("grim", argv);
+            _exit(127);
+        }
+        pids[npids++] = pid;
+    }
+
+    int failed = (npids == 0) ? 1 : 0;
+    for (int k = 0; k < npids; k++) {
+        int st = 0;
+        if (waitpid(pids[k], &st, 0) < 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0)
+            failed = 1;
+    }
+    if (failed) {
+        remove_still_dir(tmpl);
+        return -1;
+    }
+    int n = snprintf((char *)dir_out, dir_cap, "%s", tmpl);
+    return (n > 0 && (size_t)n < dir_cap) ? n : -1;
+}
+
+void muda_sys_snip_thaw(const uint8_t *dirs_p, size_t dirs_n) {
+    char dbuf[4096];
+    if (dirs_n == 0 || dirs_n >= sizeof(dbuf))
+        return;
+    memcpy(dbuf, dirs_p, dirs_n);
+    dbuf[dirs_n] = '\0';
+    char *save = NULL;
+    for (char *tok = strtok_r(dbuf, "\x1f", &save); tok != NULL; tok = strtok_r(NULL, "\x1f", &save))
+        remove_still_dir(tok);
+}
+
+int muda_sys_snip_grim_area(const uint8_t *area_p, size_t area_n, uint8_t *out_ptr, size_t out_cap) {
+    char area[128];
+    if (area_n == 0 || area_n >= sizeof(area))
+        return -1;
+    memcpy(area, area_p, area_n);
+    area[area_n] = '\0';
+    char *const argv[] = { "grim", "-g", area, "-", NULL };
+    return capture_argv(argv, out_ptr, out_cap, 10000);
+}
+
+void muda_sys_snip_open(const uint8_t *file_p, size_t file_n, const uint8_t *run_app_p, size_t run_app_n) {
+    char file[PATH_MAX], run_app[PATH_MAX];
+    if (file_n == 0 || file_n >= sizeof(file) || run_app_n >= sizeof(run_app))
+        return;
+    memcpy(file, file_p, file_n); file[file_n] = '\0';
+    memcpy(run_app, run_app_p, run_app_n); run_app[run_app_n] = '\0';
+
+    pid_t pid = fork();
+    if (pid != 0)
+        return;
+    (void)setsid();
+    int devnull = open("/dev/null", O_RDWR);
+    if (devnull >= 0) {
+        dup2(devnull, STDIN_FILENO);
+        dup2(devnull, STDOUT_FILENO);
+        dup2(devnull, STDERR_FILENO);
+        if (devnull > 2)
+            close(devnull);
+    }
+    int has_satty = (access("/usr/bin/satty", X_OK) == 0 || access("/usr/local/bin/satty", X_OK) == 0);
+    if (run_app[0] != '\0' && access(run_app, F_OK) == 0) {
+        if (has_satty) {
+            char *argv[] = { "bash", run_app, "satty", "--filename", file, NULL };
+            execvp("bash", argv);
+        } else {
+            char *argv[] = { "bash", run_app, "xdg-open", file, NULL };
+            execvp("bash", argv);
+        }
+    } else if (has_satty) {
+        char *argv[] = { "satty", "--filename", file, NULL };
+        execvp("satty", argv);
+    } else {
+        char *argv[] = { "xdg-open", file, NULL };
+        execvp("xdg-open", argv);
+    }
+    _exit(127);
+}
+
+static int mkdir_p(const char *dir) {
+    char tmp[PATH_MAX];
+    size_t len = strlen(dir);
+    if (len == 0 || len >= sizeof(tmp))
+        return -1;
+    memcpy(tmp, dir, len + 1);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            (void)mkdir(tmp, 0755);
+            *p = '/';
+        }
+    }
+    return (mkdir(tmp, 0755) == 0 || errno == EEXIST) ? 0 : -1;
+}
+
+static int dir_can_fit(const char *folder, size_t bytes) {
+    char probe[PATH_MAX];
+    snprintf(probe, sizeof(probe), "%s/.muda-snip-XXXXXX", folder);
+    int fd = mkstemp(probe);
+    if (fd < 0)
+        return 0;
+    close(fd);
+    (void)unlink(probe);
+    struct statvfs vfs;
+    if (statvfs(folder, &vfs) != 0)
+        return 0;
+    uint64_t avail = (uint64_t)vfs.f_bavail * (uint64_t)vfs.f_frsize;
+    return avail > (uint64_t)bytes;
+}
+
+static int write_reserved_png(const char *dir, const char *more, const uint8_t *png_p, size_t png_n, char *saved_out, size_t saved_cap) {
+    if (mkdir_p(dir) != 0)
+        return -1;
+    time_t now = time(NULL);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    char stem[128];
+    strftime(stem, sizeof(stem), "Screenshot %Y-%m-%d %H%M%S", &tmv);
+
+    int fd = -1;
+    for (int n = 0; n < 1000; n++) {
+        if (n == 0)
+            snprintf(saved_out, saved_cap, "%s/%s%s.png", dir, stem, more);
+        else
+            snprintf(saved_out, saved_cap, "%s/%s%s (%d).png", dir, stem, more, n);
+        fd = open(saved_out, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+        if (fd >= 0)
+            break;
+        if (errno != EEXIST)
+            return -1;
+    }
+    if (fd < 0)
+        return -1;
+
+    size_t off = 0;
+    while (off < png_n) {
+        ssize_t w = write(fd, png_p + off, png_n - off);
+        if (w <= 0) {
+            if (w < 0 && errno == EINTR)
+                continue;
+            close(fd);
+            (void)unlink(saved_out);
+            return -1;
+        }
+        off += (size_t)w;
+    }
+    (void)fsync(fd);
+    close(fd);
+    return 0;
+}
+
+int muda_sys_snip_save_and_copy(
+    const uint8_t *png_p, size_t png_n,
+    const uint8_t *folder_p, size_t folder_n,
+    const uint8_t *usual_p, size_t usual_n,
+    const uint8_t *more_p, size_t more_n,
+    const uint8_t *unlink_p, size_t unlink_n,
+    int loose
+) {
+    char folder[PATH_MAX], usual[PATH_MAX], more[128], unlink_src[PATH_MAX];
+    if (folder_n == 0 || folder_n >= sizeof(folder) || usual_n == 0 || usual_n >= sizeof(usual) ||
+        more_n >= sizeof(more) || unlink_n >= sizeof(unlink_src))
+        return 1;
+    memcpy(folder, folder_p, folder_n); folder[folder_n] = '\0';
+    memcpy(usual, usual_p, usual_n); usual[usual_n] = '\0';
+    memcpy(more, more_p, more_n); more[more_n] = '\0';
+    memcpy(unlink_src, unlink_p, unlink_n); unlink_src[unlink_n] = '\0';
+
+    if (loose) {
+        DIR *ldir = opendir(folder);
+        if (ldir) {
+            time_t cutoff = time(NULL) - 86400;
+            struct dirent *ent;
+            char fpath[PATH_MAX];
+            while ((ent = readdir(ldir)) != NULL) {
+                size_t nl = strlen(ent->d_name);
+                if (nl > 15 && strncmp(ent->d_name, "Screenshot ", 11) == 0 && strcmp(ent->d_name + nl - 4, ".png") == 0) {
+                    snprintf(fpath, sizeof(fpath), "%s/%s", folder, ent->d_name);
+                    struct stat st;
+                    if (stat(fpath, &st) == 0 && S_ISREG(st.st_mode) && st.st_mtime < cutoff)
+                        (void)unlink(fpath);
+                }
+            }
+            closedir(ldir);
+        }
+    }
+
+    const char *chosen = (strcmp(folder, usual) != 0 && dir_can_fit(folder, png_n)) ? folder : usual;
+    char saved[PATH_MAX];
+    if (write_reserved_png(chosen, more, png_p, png_n, saved, sizeof(saved)) != 0) {
+        if (strcmp(chosen, usual) == 0 || write_reserved_png(usual, more, png_p, png_n, saved, sizeof(saved)) != 0)
+            return 1;
+    }
+
+    if (unlink_src[0] != '\0')
+        (void)unlink(unlink_src);
+
+    fprintf(stdout, "%s\n", saved);
+    fflush(stdout);
+
+    int rfd = open(saved, O_RDONLY);
+    int devnull = open("/dev/null", O_WRONLY);
+    if (rfd < 0 || devnull < 0) {
+        if (rfd >= 0) close(rfd);
+        if (devnull >= 0) close(devnull);
+        return 1;
+    }
+    dup2(rfd, STDIN_FILENO);
+    dup2(devnull, STDOUT_FILENO);
+    dup2(devnull, STDERR_FILENO);
+    if (rfd > 2) close(rfd);
+    if (devnull > 2) close(devnull);
+    signal(SIGPIPE, SIG_DFL);
+    signal(SIGXFSZ, SIG_DFL);
+    char *argv[] = { "wl-copy", "--foreground", "-t", "image/png", NULL };
+    execvp("wl-copy", argv);
+    return 1;
 }

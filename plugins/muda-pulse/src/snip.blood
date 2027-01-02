@@ -1,0 +1,593 @@
+namespace muda_pulse
+
+@derive(std.Json)
+pub struct SnipScreenIn {
+    name: str = ""
+    x: i64 = 0
+    y: i64 = 0
+    width: i64 = 0
+    height: i64 = 0
+    file: str = ""
+}
+
+@derive(std.Json)
+pub struct SnipScreenOut {
+    name: str
+    x: i64
+    y: i64
+    width: i64
+    height: i64
+    file: str
+}
+
+priv struct SnipPart {
+    own_scale: f64
+    img: image.Image
+    x1: f64
+    y1: f64
+    x2: f64
+    y2: f64
+}
+
+priv fn sn_round_u64(v: f64) -> u64 {
+    let i = if v >= 0.0 { (v + 0.5).to_i64() } else { 0i64 }
+    if i <= 0i64 { 0u64 } else { i.to_u64() }
+}
+
+priv fn sn_skip_ppm_ws(b: [u8], i0: u64) -> u64 {
+    let i = i0
+    while i < b.len() {
+        if b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n' {
+            i += 1
+        } else if b[i] == 35u8 {
+            while i < b.len() && b[i] != '\n' {
+                i += 1
+            }
+        } else {
+            break
+        }
+    }
+    i
+}
+
+priv fn sn_read_ppm_u64(b: [u8], i0: u64) -> Option<(u64, u64)> {
+    let i = sn_skip_ppm_ws(b, i0)
+    if i >= b.len() || b[i] < '0' || b[i] > '9' {
+        return .None
+    }
+    let val: u64 = 0
+    while i < b.len() && b[i] >= '0' && b[i] <= '9' {
+        val = val * 10 + (b[i] - '0').to_u64()
+        i += 1
+    }
+    .Some((val, i))
+}
+
+priv fn sn_decode_ppm_or_image(bytes: [u8]) -> Option<image.Image> {
+    if bytes.len() > 12 && bytes[0] == 'P' && bytes[1] == '6' {
+        let .Some((w, p1)) = sn_read_ppm_u64(bytes, 2) else { return .None }
+        let .Some((h, p2)) = sn_read_ppm_u64(bytes, p1) else { return .None }
+        let .Some((maxv, p3)) = sn_read_ppm_u64(bytes, p2) else { return .None }
+        if w == 0 || h == 0 || w > 32768 || h > 32768 || maxv != 255 || p3 >= bytes.len() {
+            return .None
+        }
+        let start = p3 + 1
+        let n = w * h
+        if start + n * 3 > bytes.len() {
+            return .None
+        }
+        let rgba = Vec.filled<u8>(n * 4, 255u8)
+        for idx in 0u64..n {
+            let s = start + idx * 3
+            let d = idx * 4
+            rgba[d] = bytes[s]
+            rgba[d + 1] = bytes[s + 1]
+            rgba[d + 2] = bytes[s + 2]
+        }
+        return .Some(image.Image {
+            w: w.to_u32(),
+            h: h.to_u32(),
+            pixels: rgba,
+        })
+    }
+    let caps = image.Caps {}
+    let .Ok(decoded) = try image.decode(bytes, caps) else {
+        return .None
+    }
+    .Some(decoded)
+}
+
+priv fn sn_crop_rgba(src: image.Image, x0: u64, y0: u64, x1: u64, y1: u64) -> Option<image.Image> {
+    let sw = src.w.to_u64()
+    let sh = src.h.to_u64()
+    let cx0 = if x0 < sw { x0 } else { sw }
+    let cy0 = if y0 < sh { y0 } else { sh }
+    let cx1 = if x1 > sw { sw } else { x1 }
+    let cy1 = if y1 > sh { sh } else { y1 }
+    if cx1 <= cx0 || cy1 <= cy0 {
+        return .None
+    }
+    let cw = cx1 - cx0
+    let ch = cy1 - cy0
+    let out = Vec.filled<u8>(cw * ch * 4, 0u8)
+    let spx: [u8] = src.pixels
+    for y in 0u64..ch {
+        let srow = ((cy0 + y) * sw + cx0) * 4
+        let drow = y * cw * 4
+        for k in 0u64..(cw * 4) {
+            out[drow + k] = spx[srow + k]
+        }
+    }
+    .Some(image.Image {
+        w: cw.to_u32(),
+        h: ch.to_u32(),
+        pixels: out,
+    })
+}
+
+priv fn sn_parse_area(area: str) -> Option<(i64, i64, i64, i64)> {
+    let b: [u8] = area
+    let sp: Option<u64> = .None
+    for i in 0u64..b.len() {
+        if b[i] == ' ' {
+            sp = .Some(i)
+            break
+        }
+    }
+    let .Some(sp_at) = sp else { return .None }
+    let left_part = bn_slice_str(b, 0, sp_at)
+    let right_part = bn_slice_str(b, sp_at + 1, b.len())
+
+    let lb: [u8] = left_part
+    let comma: Option<u64> = .None
+    for i in 0u64..lb.len() {
+        if lb[i] == ',' {
+            comma = .Some(i)
+            break
+        }
+    }
+    let .Some(c_at) = comma else { return .None }
+    let x_opt: Option<i64> = try std.num.parse_i64(bn_slice_str(lb, 0, c_at))
+    let y_opt: Option<i64> = try std.num.parse_i64(bn_slice_str(lb, c_at + 1, lb.len()))
+    let .Some(ax) = x_opt else { return .None }
+    let .Some(ay) = y_opt else { return .None }
+
+    let rb: [u8] = right_part
+    let xch: Option<u64> = .None
+    for i in 0u64..rb.len() {
+        if rb[i] == 'x' {
+            xch = .Some(i)
+            break
+        }
+    }
+    let .Some(x_at) = xch else { return .None }
+    let w_opt: Option<i64> = try std.num.parse_i64(bn_slice_str(rb, 0, x_at))
+    let h_opt: Option<i64> = try std.num.parse_i64(bn_slice_str(rb, x_at + 1, rb.len()))
+    let .Some(aw) = w_opt else { return .None }
+    let .Some(ah) = h_opt else { return .None }
+    if aw <= 0i64 || ah <= 0i64 {
+        return .None
+    }
+    .Some((ax, ay, aw, ah))
+}
+
+priv fn sn_cut_from_stills(stills: [SnipScreenIn], ax: i64, ay: i64, aw: i64, ah: i64) -> Option<image.Image> needs { std.sys.Fs } {
+    let parts = Vec.new<SnipPart>()
+    let max_scale: f64 = 0.0
+    for i in 0u64..stills.len() {
+        let sx = stills[i].x
+        let sy = stills[i].y
+        let sw = stills[i].width
+        let sh = stills[i].height
+        if sw > 0i64 && sh > 0i64 {
+            let x1 = if ax > sx { ax } else { sx }
+            let y1 = if ay > sy { ay } else { sy }
+            let x2 = if ax + aw < sx + sw { ax + aw } else { sx + sw }
+            let y2 = if ay + ah < sy + sh { ay + ah } else { sy + sh }
+            if x1 < x2 && y1 < y2 {
+                let .Ok(raw) = try std.sys.Fs.read(stills[i].file) else { return .None }
+                let .Some(opened) = sn_decode_ppm_or_image(raw) else { return .None }
+                let own = opened.w.to_f64() / sw.to_f64()
+                let cx0 = sn_round_u64((x1 - sx).to_f64() * own)
+                let cy0 = sn_round_u64((y1 - sy).to_f64() * own)
+                let cx1 = sn_round_u64((x2 - sx).to_f64() * own)
+                let cy1 = sn_round_u64((y2 - sy).to_f64() * own)
+                if sn_crop_rgba(opened, cx0, cy0, cx1, cy1) is .Some(cropped) {
+                    if own > max_scale {
+                        max_scale = own
+                    }
+                    parts.push(SnipPart {
+                        own_scale: own,
+                        img: cropped,
+                        x1: (x1 - ax).to_f64(),
+                        y1: (y1 - ay).to_f64(),
+                        x2: (x2 - ax).to_f64(),
+                        y2: (y2 - ay).to_f64(),
+                    })
+                }
+            }
+        }
+    }
+    if parts.len() == 0 || max_scale <= 0.0 {
+        return .None
+    }
+
+    let out_w = sn_round_u64(aw.to_f64() * max_scale)
+    let out_h = sn_round_u64(ah.to_f64() * max_scale)
+    if out_w == 0 || out_h == 0 {
+        return .None
+    }
+
+    let canvas = Vec.filled<u8>(out_w * out_h * 4, 0u8)
+    for i in 0u64..parts.len() {
+        let bx0 = sn_round_u64(parts[i].x1 * max_scale)
+        let by0 = sn_round_u64(parts[i].y1 * max_scale)
+        let bx1 = sn_round_u64(parts[i].x2 * max_scale)
+        let by1 = sn_round_u64(parts[i].y2 * max_scale)
+        if bx1 > bx0 && by1 > by0 {
+            let rw = bx1 - bx0
+            let rh = by1 - by0
+            let tile = if parts[i].img.w.to_u64() == rw && parts[i].img.h.to_u64() == rh {
+                image.Image { w: parts[i].img.w, h: parts[i].img.h, pixels: parts[i].img.pixels.clone() }
+            } else {
+                let rect = image.Rect { x: 0u32, y: 0u32, w: parts[i].img.w, h: parts[i].img.h }
+                let .Ok(res) = try image.resample_region(parts[i].img, rect, rw.to_u32(), rh.to_u32(), .Lanczos) else {
+                    return .None
+                }
+                res
+            }
+            let tpx: [u8] = tile.pixels
+            for ty in 0u64..rh {
+                let dy = by0 + ty
+                if dy < out_h {
+                    for tx in 0u64..rw {
+                        let dx = bx0 + tx
+                        if dx < out_w {
+                            let sb = (ty * rw + tx) * 4
+                            let db = (dy * out_w + dx) * 4
+                            canvas[db] = tpx[sb]
+                            canvas[db + 1] = tpx[sb + 1]
+                            canvas[db + 2] = tpx[sb + 2]
+                            canvas[db + 3] = tpx[sb + 3]
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    .Some(image.Image {
+        w: out_w.to_u32(),
+        h: out_h.to_u32(),
+        pixels: canvas,
+    })
+}
+
+priv fn sn_apply_polygon_mask(mut img: image.Image, poly: [Vec<f64>], area_w: f64, area_h: f64) {
+    if poly.len() < 3 || area_w <= 0.0 || area_h <= 0.0 {
+        return
+    }
+    let w = img.w.to_u64()
+    let h = img.h.to_u64()
+    let sx = w.to_f64() / area_w
+    let sy = h.to_f64() / area_h
+
+    let vx = Vec.with_capacity<f64>(poly.len())
+    let vy = Vec.with_capacity<f64>(poly.len())
+    for i in 0u64..poly.len() {
+        if poly[i].len() >= 2 {
+            vx.push(poly[i][0] * sx)
+            vy.push(poly[i][1] * sy)
+        }
+    }
+    let nv = vx.len()
+    if nv < 3 {
+        return
+    }
+
+    let counts = Vec.filled<u8>(w, 0u8)
+    let hits = Vec.with_capacity<f64>(nv)
+    let offs: [f64; 4] = [0.125, 0.375, 0.625, 0.875]
+
+    for y in 0u64..h {
+        for x in 0u64..w {
+            counts[x] = 0u8
+        }
+        let yf = y.to_f64()
+        for sub_y in 0u64..4u64 {
+            let y_s = yf + offs[sub_y]
+            hits.clear()
+            for e in 0u64..nv {
+                let ne = if e + 1 < nv { e + 1 } else { 0u64 }
+                let y0 = vy[e]
+                let y1 = vy[ne]
+                if (y0 <= y_s && y_s < y1) || (y1 <= y_s && y_s < y0) {
+                    let x0 = vx[e]
+                    let x1 = vx[ne]
+                    hits.push(x0 + (y_s - y0) * (x1 - x0) / (y1 - y0))
+                }
+            }
+            for a in 1u64..hits.len() {
+                let kv = hits[a]
+                let b = a
+                while b > 0 && kv < hits[b - 1] {
+                    hits[b] = hits[b - 1]
+                    b -= 1
+                }
+                hits[b] = kv
+            }
+            let p: u64 = 0
+            while p + 1 < hits.len() {
+                let xa = if hits[p] > 0.0 { hits[p] } else { 0.0 }
+                let xb = if hits[p + 1] < w.to_f64() { hits[p + 1] } else { w.to_f64() }
+                if xb > xa {
+                    let ix0 = xa.to_i64().to_u64()
+                    let ix1_raw = xb.to_i64()
+                    let ix1 = if ix1_raw < 0i64 { 0u64 } else if ix1_raw.to_u64() >= w { w - 1 } else { ix1_raw.to_u64() }
+                    for px in ix0..=ix1 {
+                        let pxf = px.to_f64()
+                        if pxf >= xa && pxf + 1.0 <= xb {
+                            counts[px] += 4u8
+                        } else {
+                            for sub_x in 0u64..4u64 {
+                                let xs_p = pxf + offs[sub_x]
+                                if xs_p >= xa && xs_p < xb {
+                                    counts[px] += 1u8
+                                }
+                            }
+                        }
+                    }
+                }
+                p += 2
+            }
+        }
+
+        let row_base = y * w * 4
+        for x in 0u64..w {
+            let cnt = counts[x]
+            let idx = row_base + x * 4
+            if cnt == 0u8 {
+                img.pixels[idx] = 0u8
+                img.pixels[idx + 1] = 0u8
+                img.pixels[idx + 2] = 0u8
+                img.pixels[idx + 3] = 0u8
+            } else if cnt < 16u8 {
+                let a = img.pixels[idx + 3].to_u64()
+                img.pixels[idx + 3] = ((a * cnt.to_u64() + 8u64) >> 4u64).to_u8()
+            }
+        }
+    }
+}
+
+priv fn sn_thaw_stills(stills: [SnipScreenIn]) needs { Sys } {
+    if stills.len() == 0 {
+        return
+    }
+    let joined = std.bytes.Bytes.new()
+    for i in 0u64..stills.len() {
+        let dir = parent_dir(stills[i].file)
+        if dir.len() > 0 {
+            if joined.len() > 0 {
+                joined.push_byte(31u8)
+            }
+            joined.push_str(dir)
+        }
+    }
+    if joined.len() > 0 {
+        Sys.snip_thaw(joined)
+    }
+}
+
+pub fn run_snip(args: [str]) -> u8 needs { Sys, std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 2 {
+        return 2
+    }
+    let sub = args[1]
+
+    if sub == "freeze" {
+        if args.len() < 3 {
+            return 2
+        }
+        let .Ok(screens) = try std.json.decode<Vec<SnipScreenIn>>(args[2]) else {
+            return 1
+        }
+        if screens.len() == 0 {
+            return 1
+        }
+        let names = std.bytes.Bytes.new()
+        for i in 0u64..screens.len() {
+            if i > 0 {
+                names.push_byte(31u8)
+            }
+            names.push_str(screens[i].name)
+        }
+        let dir_buf = Vec.filled<u8>(1024, 0u8)
+        let dn = Sys.snip_freeze(names, mut dir_buf)
+        if dn <= 0i32 {
+            return 1
+        }
+        let dir = bn_slice_str(dir_buf, 0, dn.to_u64())
+        let out_screens = Vec.with_capacity<SnipScreenOut>(screens.len())
+        for i in 0u64..screens.len() {
+            out_screens.push(SnipScreenOut {
+                name: screens[i].name.clone(),
+                x: screens[i].x,
+                y: screens[i].y,
+                width: screens[i].width,
+                height: screens[i].height,
+                file: "${dir}/${i}.ppm",
+            })
+        }
+        let line = std.json.encode(out_screens)
+        let out = std.bytes.Bytes.with_capacity(line.len() + 1)
+        out.push_str(line)
+        out.push_byte('\n')
+        let .Ok(_) = try std.sys.Stdio.write_out(out) else {
+            return 1
+        }
+        return 0
+    }
+
+    if sub == "thaw" {
+        if args.len() < 3 {
+            return 2
+        }
+        let .Ok(stills) = try std.json.decode<Vec<SnipScreenIn>>(args[2]) else {
+            return 1
+        }
+        sn_thaw_stills(stills)
+        return 0
+    }
+
+    if sub == "open" {
+        if args.len() < 3 {
+            return 2
+        }
+        let run_app = if args.len() >= 4 { args[3] } else { "" }
+        let fb: [u8] = args[2]
+        let rb: [u8] = run_app
+        Sys.snip_open(fb, rb)
+        return 0
+    }
+
+    let loose = false
+    let unsure_flag = false
+    let stills = Vec.new<SnipScreenIn>()
+    let pos_args = Vec.new<str>()
+    let i: u64 = 2
+    while i < args.len() {
+        if args[i] == "--loose" {
+            loose = true
+            i += 1
+        } else if args[i] == "--unsure" {
+            unsure_flag = true
+            i += 1
+        } else if args[i] == "--still" && i + 1 < args.len() {
+            let parsed_stills = try std.json.decode<Vec<SnipScreenIn>>(args[i + 1])
+            if parsed_stills is .Ok(sv) {
+                stills = sv
+            }
+            i += 2
+        } else {
+            pos_args.push(args[i].clone())
+            i += 1
+        }
+    }
+
+    if sub == "keep" {
+        if pos_args.len() < 3 {
+            return 2
+        }
+        Sys.snip_pdeathsig()
+        let src = pos_args[0]
+        let folder = pos_args[1]
+        let usual = pos_args[2]
+        let .Ok(bytes) = try std.sys.Fs.read(src) else {
+            return 1
+        }
+        let sb: [u8] = src
+        let more: str = if ne_contains(sb, " (a part may be missing)") { " (a part may be missing)" } else { "" }
+        let fb: [u8] = folder
+        let ub: [u8] = usual
+        let mb: [u8] = more
+        let rc = Sys.snip_save_and_copy(bytes, fb, ub, mb, sb, if loose { 1i32 } else { 0i32 })
+        return if rc == 0i32 { 0 } else { 1 }
+    }
+
+    if sub == "long" {
+        if pos_args.len() < 3 {
+            return 2
+        }
+        Sys.snip_pdeathsig()
+        let src = pos_args[0]
+        let folder = pos_args[1]
+        let usual = pos_args[2]
+        let read_res = try std.sys.Fs.read(src)
+        let _ = if (try std.sys.Fs.remove(src)) is .Ok(_) { true } else { false }
+        let .Ok(raw) = read_res else {
+            return 1
+        }
+        let .Some(decoded) = sn_decode_ppm_or_image(raw) else {
+            return 1
+        }
+        let .Ok(png_bytes) = try image.png.encode(decoded) else {
+            return 1
+        }
+        let more: str = if unsure_flag { " (a part may be missing)" } else { "" }
+        let fb: [u8] = folder
+        let ub: [u8] = usual
+        let mb: [u8] = more
+        let empty_b: [u8] = ""
+        let rc = Sys.snip_save_and_copy(png_bytes, fb, ub, mb, empty_b, if loose { 1i32 } else { 0i32 })
+        return if rc == 0i32 { 0 } else { 1 }
+    }
+
+    if sub == "image" {
+        if pos_args.len() < 4 {
+            return 2
+        }
+        Sys.snip_pdeathsig()
+        let area = pos_args[0]
+        let shape_raw = pos_args[1]
+        let folder = pos_args[2]
+        let usual = pos_args[3]
+        let .Some((ax, ay, aw, ah)) = sn_parse_area(area) else {
+            sn_thaw_stills(stills)
+            return 1
+        }
+
+        let has_shape = shape_raw.len() > 2
+        let png_bytes: Vec<u8> = if stills.len() > 0 {
+            let cut_opt = sn_cut_from_stills(stills, ax, ay, aw, ah)
+            sn_thaw_stills(stills)
+            let .Some(cut_img) = cut_opt else {
+                return 1
+            }
+            if has_shape {
+                let .Ok(poly) = try std.json.decode<Vec<Vec<f64>>>(shape_raw) else {
+                    return 1
+                }
+                sn_apply_polygon_mask(mut cut_img, poly, aw.to_f64(), ah.to_f64())
+            }
+            let .Ok(enc) = try image.png.encode(cut_img) else {
+                return 1
+            }
+            enc
+        } else {
+            let ab: [u8] = area
+            let gbuf = Vec.filled<u8>(33554432, 0u8)
+            let gn = Sys.snip_grim_area(ab, mut gbuf)
+            if gn <= 0i32 {
+                return 1
+            }
+            let gslice = gbuf[0u64..gn.to_u64()]
+            if has_shape {
+                let .Some(gimg) = sn_decode_ppm_or_image(gslice) else {
+                    return 1
+                }
+                let .Ok(poly) = try std.json.decode<Vec<Vec<f64>>>(shape_raw) else {
+                    return 1
+                }
+                sn_apply_polygon_mask(mut gimg, poly, aw.to_f64(), ah.to_f64())
+                let .Ok(enc) = try image.png.encode(gimg) else {
+                    return 1
+                }
+                enc
+            } else {
+                let out_v = Vec.with_capacity<u8>(gn.to_u64())
+                for k in 0u64..gn.to_u64() {
+                    out_v.push(gbuf[k])
+                }
+                out_v
+            }
+        }
+
+        let fb: [u8] = folder
+        let ub: [u8] = usual
+        let empty_b: [u8] = ""
+        let rc = Sys.snip_save_and_copy(png_bytes, fb, ub, empty_b, empty_b, if loose { 1i32 } else { 0i32 })
+        return if rc == 0i32 { 0 } else { 1 }
+    }
+
+    2
+}

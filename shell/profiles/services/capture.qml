@@ -36,9 +36,10 @@ Scope {
     }
 
     readonly property string _snip: Qt.resolvedUrl("snip.py").toString().replace(/^file:\/\//, "")
+    readonly property string _runApp: Quickshell.shellPath("assets/run-app.sh")
 
     function _snipping(args: var, more: var): void {
-        snipProc.createObject(root, Object.assign({ command: ["python3", root._snip, ...args] }, more));
+        snipProc.createObject(root, Object.assign({ command: ["sh", "-c", 'p=$1; s=$2; shift 2; if [ -x "$p" ]; then BLOOD_THREADS=1 exec "$p" snip "$@"; fi; exec python3 "$s" "$@"', "sh", Paths.pulse, root._snip, ...args] }, more));
     }
 
     component CountDown: Timer {
@@ -159,7 +160,7 @@ Scope {
         if (kept.values.otherEditor && root.isGoneAfterADay(file))
             root._snipping(["keep", file, root.shotsFolder, root.usualShotsFolder], { edit: true });
         else if (kept.values.otherEditor)
-            Quickshell.execDetached(["python3", root._snip, "open", file]);
+            Quickshell.execDetached(["sh", "-c", 'if [ -x "$1" ]; then BLOOD_THREADS=1 exec "$1" snip open "$3" "$4"; fi; exec python3 "$2" open "$3"', "sh", Paths.pulse, root._snip, file, root._runApp]);
         else
             root.drawingAsked(file, screen);
     }
@@ -222,13 +223,13 @@ Scope {
 
     function dropStills(stills: var): void {
         if (stills.length > 0)
-            Quickshell.execDetached(["python3", root._snip, "thaw", JSON.stringify(stills)]);
+            Quickshell.execDetached(["sh", "-c", 'if [ -x "$1" ]; then BLOOD_THREADS=1 exec "$1" snip thaw "$3"; fi; exec python3 "$2" thaw "$3"', "sh", Paths.pulse, root._snip, JSON.stringify(stills)]);
     }
 
     function _freeze(): void {
         root.freezing = true;
         const screens = Screens.screens.map(s => ({ name: s.name, x: s.x, y: s.y, width: s.width, height: s.height }));
-        freezer.call(["freeze", JSON.stringify(screens)], said => {
+        freezer.call(["-c", 'if [ -x "$1" ]; then BLOOD_THREADS=1 exec "$1" snip freeze "$3"; fi; exec python3 "$2" freeze "$3"', "sh", Paths.pulse, root._snip, JSON.stringify(screens)], said => {
             const stills = Array.isArray(said) ? said : [];
             if (!root.freezing)
                 return root.dropStills(stills);
@@ -244,7 +245,7 @@ Scope {
     HelperProcess {
         id: freezer
 
-        script: "snip.py"
+        script: "sh"
         repeats: true
         limit: 10
     }

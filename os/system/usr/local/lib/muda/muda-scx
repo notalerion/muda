@@ -1,0 +1,67 @@
+#!/usr/bin/python3 -I
+import fcntl
+import os
+import subprocess
+import sys
+
+UNIT = "muda-scx-lavd.service"
+MINE = "/run/muda-scx.mine"
+STATE = "/sys/kernel/sched_ext/state"
+BIN = "/usr/bin/scx_lavd"
+
+
+def state_now():
+    try:
+        with open(STATE, encoding="ascii") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def on():
+    if os.path.exists(MINE):
+        return
+    if not os.access(BIN, os.X_OK):
+        return
+    cur = state_now()
+    if cur in ("", "enabled"):
+        return
+    done = subprocess.run(
+        ["/usr/bin/systemd-run", "--quiet", "--collect", "--unit=" + UNIT, BIN],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=8,
+        check=False,
+    )
+    if done.returncode == 0:
+        with open(MINE, "w", encoding="ascii") as f:
+            f.write("1\n")
+
+
+def off():
+    if not os.path.exists(MINE):
+        return
+    subprocess.run(
+        ["/usr/bin/systemctl", "stop", UNIT],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=8,
+        check=False,
+    )
+    try:
+        os.unlink(MINE)
+    except FileNotFoundError:
+        pass
+
+
+def main(args):
+    if len(args) != 1 or args[0] not in ("on", "off") or os.geteuid() != 0:
+        sys.exit(2)
+    os.umask(0o077)
+    lock = os.open("/run/muda-scx.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    (on if args[0] == "on" else off)()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
